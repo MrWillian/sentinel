@@ -181,8 +181,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes `ensure_creates_32_byte_hex_token_mode_600`, `ensure_keeps_existing_token`, `matches_rejects_wrong_or_missing_bearer`
-- [ ] Gate quick passa
+- [x] Testes `ensure_creates_32_byte_hex_token_mode_600`, `ensure_keeps_existing_token`, `matches_rejects_wrong_or_missing_bearer`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
