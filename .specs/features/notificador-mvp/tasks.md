@@ -487,8 +487,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes das Checks C52, C54 em `tests/install.rs`
-- [ ] Gate full passa
+- [x] Testes das Checks C52, C54 em `tests/install.rs`
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full

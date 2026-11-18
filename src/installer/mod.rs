@@ -1,6 +1,7 @@
 //! `sentinel install` / `uninstall` (design: installer).
 
 pub mod settings;
+pub mod systemd;
 
 use crate::config::{Config, Paths};
 use crate::token;
@@ -116,11 +117,12 @@ pub fn install(
     }
     let updated = settings::add_hooks(current, exe, cfg.timeout_secs);
     write_atomic(&file, &updated)?;
+    report.warnings.extend(systemd::install(paths, exe, sys)?);
     Ok(report)
 }
 
 /// Removes the Sentinel hooks and puts back what install recorded (RF-09, RNF-08).
-pub fn uninstall(paths: &Paths, _sys: &dyn System) -> Result<Report, String> {
+pub fn uninstall(paths: &Paths, sys: &dyn System) -> Result<Report, String> {
     let file = settings_file(paths);
     let mut report = Report {
         settings: file.clone(),
@@ -152,6 +154,7 @@ pub fn uninstall(paths: &Paths, _sys: &dyn System) -> Result<Report, String> {
             .push(format!("{} não existe", file.display()));
     }
     let _ = std::fs::remove_file(install_record(paths));
+    report.warnings.extend(systemd::uninstall(paths, sys));
     Ok(report)
 }
 

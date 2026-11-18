@@ -19,7 +19,10 @@ const COMMAND: &str = "\"/opt/sentinel/bin/sentinel\" hook";
 struct FakeSystem {
     version: Option<String>,
     systemctl_fails: bool,
-    calls: Mutex<Vec<Vec<String>>>,
+    /// Unit file whose presence is noted at each `systemctl` call.
+    unit: Option<PathBuf>,
+    /// `systemctl --user` arguments, and whether the unit file existed then.
+    calls: Mutex<Vec<(Vec<String>, bool)>>,
 }
 
 impl FakeSystem {
@@ -27,8 +30,13 @@ impl FakeSystem {
         FakeSystem {
             version: version.map(String::from),
             systemctl_fails: false,
+            unit: None,
             calls: Mutex::new(Vec::new()),
         }
+    }
+
+    fn calls(&self) -> Vec<(Vec<String>, bool)> {
+        self.calls.lock().unwrap().clone()
     }
 }
 
@@ -38,10 +46,11 @@ impl System for FakeSystem {
     }
 
     fn systemctl(&self, args: &[&str]) -> Result<(), String> {
+        let unit_exists = self.unit.as_ref().is_some_and(|u| u.exists());
         self.calls
             .lock()
             .unwrap()
-            .push(args.iter().map(|a| a.to_string()).collect());
+            .push((args.iter().map(|a| a.to_string()).collect(), unit_exists));
         if self.systemctl_fails {
             Err("systemctl indisponível".into())
         } else {
@@ -391,4 +400,84 @@ fn install_warns_on_other_permission_request_handler() {
     for p in [paths, paths2] {
         let _ = std::fs::remove_dir_all(&p.home);
     }
+}
+
+const UNIT_TEXT: &str = "[Unit]
+Description=Sentinel: notificações do Claude Code
+
+[Service]
+ExecStart=/opt/sentinel/bin/sentinel daemon
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+";
+
+fn unit_path(paths: &Paths) -> PathBuf {
+    paths.home.join(".config/systemd/user/sentinel.service")
+}
+
+fn args(call: &[&str]) -> Vec<String> {
+    call.iter().map(|a| a.to_string()).collect()
+}
+
+#[test]
+fn install_writes_and_enables_user_unit() {
+    let paths = home_with("unit", Some(EXISTING));
+    let sys = FakeSystem {
+        unit: Some(unit_path(&paths)),
+        ..ok_system()
+    };
+    let report = install(&paths, &sys);
+    assert_eq!(
+        std::fs::read_to_string(unit_path(&paths)).unwrap(),
+        UNIT_TEXT
+    );
+    // `systemctl --user enable --now sentinel.service` once the unit is on disk.
+    let calls = sys.calls();
+    assert_eq!(
+        calls.last().unwrap(),
+        &(args(&["enable", "--now", "sentinel.service"]), true)
+    );
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+
+    // systemctl failing is a warning; the hooks stay installed.
+    let paths2 = home_with("unit-fail", Some(EXISTING));
+    let failing = FakeSystem {
+        systemctl_fails: true,
+        ..ok_system()
+    };
+    let report = install(&paths2, &failing);
+    assert!(
+        report.warnings.iter().any(|w| w.contains("systemctl")),
+        "{:?}",
+        report.warnings
+    );
+    assert!(unit_path(&paths2).exists());
+    let s = read_json(&settings_path(&paths2));
+    for event in settings::EVENTS {
+        assert_eq!(sentinel_handlers(&s, event).len(), 1, "{event}");
+    }
+    for p in [paths, paths2] {
+        let _ = std::fs::remove_dir_all(&p.home);
+    }
+}
+
+#[test]
+fn uninstall_disables_and_removes_unit() {
+    let paths = home_with("unit-off", Some(EXISTING));
+    install(&paths, &ok_system());
+    assert!(unit_path(&paths).exists());
+
+    let sys = FakeSystem {
+        unit: Some(unit_path(&paths)),
+        ..ok_system()
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    // Disabled (and stopped) while the unit still existed, then removed.
+    assert!(sys
+        .calls()
+        .contains(&(args(&["disable", "--now", "sentinel.service"]), true)));
+    assert!(!unit_path(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
 }
