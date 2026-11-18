@@ -1,6 +1,7 @@
 //! Sentinel: desktop notifier for Claude Code agents.
 pub mod config;
 pub mod daemon;
+pub mod eventlog;
 pub mod hook;
 pub mod protocol;
 pub mod render;

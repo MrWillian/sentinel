@@ -295,8 +295,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes da Check C49 e `append_ignores_unwritable_path`
-- [ ] Gate quick passa
+- [x] Testes da Check C49 e `append_ignores_unwritable_path`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
