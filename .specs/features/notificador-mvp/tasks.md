@@ -200,8 +200,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes das Checks C2, C3, C47, C58
-- [ ] Gate quick passa
+- [x] Testes das Checks C2, C3, C47, C58
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -727,7 +727,7 @@ Proof: walk - `sentinel install`, `claude` numa pasta descartável pede `rm -rf 
 ## Handoff
 
 **Settled mid-build:** 2026-11-17 - sub-agentes: "Run each batch through a sub-agent" (4 lotes: Fases 1, 2, 3, 4). Toolchain: usuário perguntou "Can we use the docker to avoid install dependencies in my home directory?" → build e testes via `dev/cargo` em container
-**Dispatched:** 2026-11-17 - batch worker 1 (Phase 1: T1, T3, T4, T5; T2 feito pelo orquestrador com o usuário, pois exige tela GNOME e sessão `claude` real) - HEAD 3db7ea8, branch `feat/notificador-mvp`
+**Dispatched:** 2026-11-17 - batch worker 1 (Phase 1: T1, T3, T4, T5; T2 feito pelo orquestrador com o usuário, pois exige tela GNOME e sessão `claude` real) - HEAD 3db7ea8, branch `feat/notificador-mvp` - returned (T1 cc56a29, T3 49bf347, T4 cb613c9, T5 49cda88; rust:1.95-bookworm); 2026-11-17 - batch worker 2 (Phase 2: T6-T11) - HEAD 49cda88
 **Walked:** none
 
 ---
