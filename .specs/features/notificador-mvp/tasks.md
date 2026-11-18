@@ -430,8 +430,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] `tests/hook_cli.rs` com os testes das Checks C1, C4, C5, C6, C7, C12, C13, C21, C45, C55, C56, C57
-- [ ] Gate full passa
+- [x] `tests/hook_cli.rs` com os testes das Checks C1, C4, C5, C6, C7, C12, C13, C21, C45, C55, C56, C57
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
@@ -727,7 +727,8 @@ Proof: walk - `sentinel install`, `claude` numa pasta descartável pede `rm -rf 
 ## Handoff
 
 **Settled mid-build:** 2026-11-17 - sub-agentes: "Run each batch through a sub-agent" (4 lotes: Fases 1, 2, 3, 4). Toolchain: usuário perguntou "Can we use the docker to avoid install dependencies in my home directory?" → build e testes via `dev/cargo` em container
-**Dispatched:** 2026-11-17 - batch worker 1 (Phase 1: T1, T3, T4, T5; T2 feito pelo orquestrador com o usuário, pois exige tela GNOME e sessão `claude` real) - HEAD 3db7ea8, branch `feat/notificador-mvp` - returned (T1 cc56a29, T3 49bf347, T4 cb613c9, T5 49cda88; rust:1.95-bookworm); 2026-11-17 - batch worker 2 (Phase 2: T6-T11) - HEAD 49cda88 - returned (T6 21e1be7 … T11 45ea077); 2026-11-17 - batch worker 3 (Phase 3: T12-T17) - HEAD 45ea077
+**Dispatched:** 2026-11-17 - batch worker 1 (Phase 1: T1, T3, T4, T5; T2 feito pelo orquestrador com o usuário, pois exige tela GNOME e sessão `claude` real) - HEAD 3db7ea8, branch `feat/notificador-mvp` - returned (T1 cc56a29, T3 49bf347, T4 cb613c9, T5 49cda88; rust:1.95-bookworm); 2026-11-17 - batch worker 2 (Phase 2: T6-T11) - HEAD 49cda88 - returned (T6 21e1be7 … T11 45ea077); 2026-11-17 - batch worker 3 (Phase 3: T12-T17) - HEAD 45ea077 - returned (T12 478f8b5 … T17 cf5cb53; dev image agora `sentinel-dev:1.95-dbus` com dbus-daemon privado nos testes); 2026-11-17 - batch worker 4 (Phase 4: T18-T23) - HEAD cf5cb53
+**Open finding (Phase 3):** `notifier.show()` não corre contra timeout/shutdown; um `Notify` D-Bus travado segura o pedido até o read timeout do hook (`timeout_secs + 5`). Corrigir na rodada de verificação.
 **Walked:** none
 
 ---

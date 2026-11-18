@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+use sentinel::config::{Config, Paths};
 
 #[derive(Parser)]
 #[command(
@@ -28,6 +29,16 @@ enum Command {
 fn main() {
     match Cli::parse().command {
         Command::Daemon => std::process::exit(sentinel::daemon::run()),
-        Command::Hook | Command::Install | Command::Uninstall | Command::Status => {}
+        Command::Hook => {
+            let paths = Paths::from_env();
+            let cfg = Config::load(&paths);
+            std::process::exit(sentinel::hook::run(
+                std::io::stdin().lock(),
+                std::io::stdout().lock(),
+                &paths,
+                &cfg,
+            ))
+        }
+        Command::Install | Command::Uninstall | Command::Status => {}
     }
 }
