@@ -142,9 +142,9 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Teste `hook_input_parses_documented_fixtures` lê as 3 fixtures; campos desconhecidos são ignorados
-- [ ] `DecisionResponse` serializa `{ "decision": null }` quando sem decisão
-- [ ] Gate quick passa
+- [x] Teste `hook_input_parses_documented_fixtures` lê as 3 fixtures; campos desconhecidos são ignorados
+- [x] `DecisionResponse` serializa `{ "decision": null }` quando sem decisão
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
