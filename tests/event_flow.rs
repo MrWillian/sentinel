@@ -28,7 +28,11 @@ async fn event_responds_202_before_notifying() {
         .call(
             "POST",
             "/v1/event",
-            Some(&stop_event_json("s1", "/p/beta", "Pronto, testes passando.")),
+            Some(&stop_event_json(
+                "s1",
+                "/p/beta",
+                "Pronto, testes passando.",
+            )),
         )
         .await;
     let answered = t.elapsed();
@@ -55,8 +59,12 @@ async fn second_status_event_replaces_session_notification() {
     let first = d.wait_shown(1, Duration::from_secs(2)).await[0].clone();
     assert_eq!(first.1.replaces_id, None);
 
-    d.call("POST", "/v1/event", Some(&idle_event_json("s1", "/p/alpha")))
-        .await;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&idle_event_json("s1", "/p/alpha")),
+    )
+    .await;
     let second = d.wait_shown(2, Duration::from_secs(2)).await[1].clone();
     assert_eq!(second.1.replaces_id, Some(first.0));
     assert_eq!(second.0, first.0);
@@ -150,10 +158,7 @@ async fn event_appends_log_line() {
     d.call("POST", "/v1/event", Some(&other)).await;
     let lines = d.log_lines();
     assert_eq!(lines.len(), 2);
-    for (l, (session, event)) in lines
-        .iter()
-        .zip([("s1", "Stop"), ("s2", "Notification")])
-    {
+    for (l, (session, event)) in lines.iter().zip([("s1", "Stop"), ("s2", "Notification")]) {
         assert_eq!(l["session_id"], session);
         assert_eq!(l["event"], event);
         assert!(!l["ts"].as_str().unwrap().is_empty());

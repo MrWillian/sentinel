@@ -39,7 +39,13 @@ async fn requests_without_valid_token_get_401_and_no_side_effects() {
     let wrong = format!("Bearer {}", "f".repeat(64));
     let basic = format!("Basic {TOKEN}");
     let bare = TOKEN.to_string();
-    let auths: [Option<&str>; 5] = [None, Some(&wrong), Some(&basic), Some(&bare), Some("Bearer ")];
+    let auths: [Option<&str>; 5] = [
+        None,
+        Some(&wrong),
+        Some(&basic),
+        Some(&bare),
+        Some("Bearer "),
+    ];
     for (method, path, body) in routes {
         for auth in auths {
             let (status, _) = http(d.addr, method, path, auth, body).await;

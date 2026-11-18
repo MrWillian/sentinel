@@ -26,5 +26,8 @@ enum Command {
 }
 
 fn main() {
-    let _cli = Cli::parse();
+    match Cli::parse().command {
+        Command::Daemon => std::process::exit(sentinel::daemon::run()),
+        Command::Hook | Command::Install | Command::Uninstall | Command::Status => {}
+    }
 }

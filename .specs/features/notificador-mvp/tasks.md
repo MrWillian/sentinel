@@ -411,8 +411,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] `tests/daemon_bin.rs` com os testes das Checks C35, C41, C42, C53
-- [ ] Gate build passa
+- [x] `tests/daemon_bin.rs` com os testes das Checks C35, C41, C42, C53
+- [x] Gate build passa
 
 **Tests**: integration
 **Gate**: build

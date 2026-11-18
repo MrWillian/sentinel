@@ -121,7 +121,11 @@ async fn no_allow_without_click_on_any_failure_path() {
     d.fake.click(id_a, "approve");
     d.fake.click(id_a, "always");
     assert_eq!(a.await.unwrap().1["decision"], "allow");
-    assert_eq!(b.await.unwrap().1, null_decision(), "click on other request");
+    assert_eq!(
+        b.await.unwrap().1,
+        null_decision(),
+        "click on other request"
+    );
 
     // Notify error.
     d.fake.set_fail(true);
@@ -176,8 +180,14 @@ async fn notification_shown_within_500ms() {
 #[tokio::test(flavor = "multi_thread")]
 async fn concurrent_requests_get_separate_notifications_and_own_decisions() {
     let d = Daemon::start("concurrent", config(30)).await;
-    let alpha = ask(d.addr, permission_json("s-alpha", "/p/alpha", "npm test", true));
-    let beta = ask(d.addr, permission_json("s-beta", "/p/beta", "rm -rf build", true));
+    let alpha = ask(
+        d.addr,
+        permission_json("s-alpha", "/p/alpha", "npm test", true),
+    );
+    let beta = ask(
+        d.addr,
+        permission_json("s-beta", "/p/beta", "rm -rf build", true),
+    );
     let shown = d.wait_shown(2, Duration::from_secs(2)).await;
     assert_eq!(shown.len(), 2);
     let id_of = |title: &str| shown.iter().find(|(_, s)| s.title == title).unwrap().0;
@@ -281,7 +291,10 @@ async fn hook_disconnect_removes_pending_and_closes_notification() {
 #[tokio::test(flavor = "multi_thread")]
 async fn always_click_returns_allow_with_remember_rule() {
     let d = Daemon::start("always", config(30)).await;
-    let req = ask(d.addr, permission_json("s1", "/p/a", "npm run test:unit", true));
+    let req = ask(
+        d.addr,
+        permission_json("s1", "/p/a", "npm run test:unit", true),
+    );
     let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
     d.fake.click(id, "always");
     let (status, v) = req.await.unwrap();
@@ -296,7 +309,11 @@ async fn always_click_returns_allow_with_remember_rule() {
 async fn log_line_has_required_fields_per_resolution() {
     let d = Daemon::start("log", config(1)).await;
 
-    let clicks = [("approve", "approve"), ("deny", "deny"), ("always", "always")];
+    let clicks = [
+        ("approve", "approve"),
+        ("deny", "deny"),
+        ("always", "always"),
+    ];
     for (n, (session, key)) in clicks.iter().enumerate() {
         let req = ask(d.addr, permission_json(session, "/p/x", "ls", true));
         let id = d.wait_shown(n + 1, Duration::from_secs(2)).await[n].0;
@@ -382,7 +399,10 @@ async fn log_write_failure_does_not_affect_decisions() {
         (200, json!({ "decision": "deny", "reason": DENY_REASON }))
     );
 
-    let req = ask(d.addr, permission_json("s3", "/p/c", "npm run test:x", true));
+    let req = ask(
+        d.addr,
+        permission_json("s3", "/p/c", "npm run test:x", true),
+    );
     let id = d.wait_shown(3, Duration::from_secs(2)).await[2].0;
     d.fake.click(id, "always");
     assert_eq!(

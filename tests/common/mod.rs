@@ -54,12 +54,7 @@ impl Daemon {
 
     pub async fn start_with(paths: Paths, cfg: Config) -> Daemon {
         let fake = Arc::new(FakeNotifier::new());
-        let ctx = Ctx::new(
-            cfg,
-            TOKEN.to_string(),
-            fake.clone(),
-            EventLog::new(&paths),
-        );
+        let ctx = Ctx::new(cfg, TOKEN.to_string(), fake.clone(), EventLog::new(&paths));
         let state = ctx.state.clone();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

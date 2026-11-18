@@ -1,8 +1,8 @@
 //! HTTP server of the daemon: router, token check, health and sessions (design: daemon::server).
 
 use crate::config::Config;
-use crate::daemon::{events, permission};
 use crate::daemon::state::State;
+use crate::daemon::{events, permission};
 use crate::eventlog::EventLog;
 use crate::notifier::{Notifier, NotifierEvent};
 use crate::token;
