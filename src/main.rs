@@ -1,5 +1,6 @@
 use clap::{Parser, Subcommand};
 use sentinel::config::{Config, Paths};
+use sentinel::installer::{self, RealSystem};
 
 #[derive(Parser)]
 #[command(
@@ -39,6 +40,42 @@ fn main() {
                 &cfg,
             ))
         }
-        Command::Install | Command::Uninstall | Command::Status => {}
+        Command::Install => {
+            let paths = Paths::from_env();
+            let cfg = Config::load(&paths);
+            let exe = std::env::current_exe()
+                .and_then(|p| p.canonicalize())
+                .unwrap_or_else(|_| "sentinel".into());
+            finish(
+                "install",
+                installer::install(&paths, &cfg, &exe, &RealSystem),
+                "Hooks do Sentinel instalados em",
+            )
+        }
+        Command::Uninstall => finish(
+            "uninstall",
+            installer::uninstall(&Paths::from_env(), &RealSystem),
+            "Hooks do Sentinel removidos de",
+        ),
+        Command::Status => {}
+    }
+}
+
+/// Prints the installer report and exits: 0 on success, 1 on error.
+fn finish(cmd: &str, result: Result<installer::Report, String>, done: &str) {
+    match result {
+        Ok(report) => {
+            for w in &report.warnings {
+                eprintln!("aviso: {w}");
+            }
+            if let Some(b) = &report.backup {
+                println!("Backup: {}", b.display());
+            }
+            println!("{done} {}", report.settings.display());
+        }
+        Err(e) => {
+            eprintln!("sentinel {cmd}: {e}");
+            std::process::exit(1);
+        }
     }
 }

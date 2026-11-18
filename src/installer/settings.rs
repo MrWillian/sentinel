@@ -102,10 +102,11 @@ pub fn remove_hooks(mut settings: Value) -> Value {
             emptied.push(event.clone());
         }
     }
+    let removed_any = !emptied.is_empty();
     for event in emptied {
         hooks.remove(&event);
     }
-    if hooks.is_empty() {
+    if removed_any && hooks.is_empty() {
         settings.as_object_mut().expect("object").remove("hooks");
     }
     settings

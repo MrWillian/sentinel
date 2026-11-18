@@ -1,3 +1,259 @@
 //! `sentinel install` / `uninstall` (design: installer).
 
 pub mod settings;
+
+use crate::config::{Config, Paths};
+use crate::token;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Lowest Claude Code version tested with Sentinel (RNF-09).
+pub const MIN_CLAUDE_VERSION: (u64, u64, u64) = (2, 1, 326);
+
+/// What the installer needs from the machine; tests pass a fake.
+pub trait System {
+    /// Output of `claude --version`, `None` when it cannot run.
+    fn claude_version(&self) -> Option<String>;
+    /// Runs `systemctl --user <args>`.
+    fn systemctl(&self, args: &[&str]) -> Result<(), String>;
+}
+
+/// The real machine: runs `claude` and `systemctl` from `PATH`.
+pub struct RealSystem;
+
+impl System for RealSystem {
+    fn claude_version(&self) -> Option<String> {
+        let out = Command::new("claude").arg("--version").output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    fn systemctl(&self, args: &[&str]) -> Result<(), String> {
+        let status = Command::new("systemctl")
+            .arg("--user")
+            .args(args)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "systemctl --user {} saiu com {status}",
+                args.join(" ")
+            ))
+        }
+    }
+}
+
+/// What install/uninstall did, for the terminal.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub settings: PathBuf,
+    pub backup: Option<PathBuf>,
+    pub warnings: Vec<String>,
+}
+
+pub fn settings_file(paths: &Paths) -> PathBuf {
+    paths.home.join(".claude/settings.json")
+}
+
+/// Where install records what uninstall must put back.
+fn install_record(paths: &Paths) -> PathBuf {
+    paths.state_dir.join("install.json")
+}
+
+/// Adds the Sentinel hooks to `~/.claude/settings.json` (RF-05). An invalid
+/// settings file is an error and nothing is written.
+pub fn install(
+    paths: &Paths,
+    cfg: &Config,
+    exe: &Path,
+    sys: &dyn System,
+) -> Result<Report, String> {
+    let file = settings_file(paths);
+    let existing = read_settings(&file)?;
+    let mut report = Report {
+        settings: file.clone(),
+        ..Default::default()
+    };
+    if let Some(w) = version_warning(sys.claude_version().as_deref()) {
+        report.warnings.push(w);
+    }
+    let current = existing
+        .as_ref()
+        .map(|(v, _)| v.clone())
+        .unwrap_or(json!({}));
+    if has_other_permission_handler(&current) {
+        report.warnings.push(
+            "outro hook de PermissionRequest já está configurado; ele pode decidir antes do Sentinel"
+                .to_string(),
+        );
+    }
+    token::ensure(paths).map_err(|e| format!("não foi possível criar o token: {e}"))?;
+
+    // Fresh install (none of our hooks yet): remember what uninstall must restore.
+    if settings::remove_hooks(current.clone()) == current {
+        let record = json!({
+            "created_settings": existing.is_none(),
+            "empty_keys": settings::empty_hook_keys(&current),
+        });
+        std::fs::create_dir_all(&paths.state_dir)
+            .and_then(|_| std::fs::write(install_record(paths), record.to_string()))
+            .map_err(|e| {
+                format!(
+                    "não foi possível gravar {}: {e}",
+                    install_record(paths).display()
+                )
+            })?;
+    }
+
+    if let Some((_, raw)) = &existing {
+        report.backup = Some(write_backup(&file, raw)?);
+    }
+    let updated = settings::add_hooks(current, exe, cfg.timeout_secs);
+    write_atomic(&file, &updated)?;
+    Ok(report)
+}
+
+/// Removes the Sentinel hooks and puts back what install recorded (RF-09, RNF-08).
+pub fn uninstall(paths: &Paths, _sys: &dyn System) -> Result<Report, String> {
+    let file = settings_file(paths);
+    let mut report = Report {
+        settings: file.clone(),
+        ..Default::default()
+    };
+    let record: Value = std::fs::read_to_string(install_record(paths))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(json!({}));
+    if let Some((current, _)) = read_settings(&file)? {
+        let keys: Vec<String> = record["empty_keys"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|k| k.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let restored = settings::restore_empty_keys(settings::remove_hooks(current), &keys);
+        if record["created_settings"] == true && restored == json!({}) {
+            std::fs::remove_file(&file)
+                .map_err(|e| format!("não foi possível remover {}: {e}", file.display()))?;
+        } else {
+            write_atomic(&file, &restored)?;
+        }
+    } else {
+        report
+            .warnings
+            .push(format!("{} não existe", file.display()));
+    }
+    let _ = std::fs::remove_file(install_record(paths));
+    Ok(report)
+}
+
+/// Parsed settings and their raw bytes; `None` when the file does not exist.
+fn read_settings(file: &Path) -> Result<Option<(Value, Vec<u8>)>, String> {
+    let raw = match std::fs::read(file) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("não foi possível ler {}: {e}", file.display())),
+    };
+    let value: Value = serde_json::from_slice(&raw).map_err(|e| {
+        format!(
+            "{} não é JSON válido ({e}); nada foi alterado",
+            file.display()
+        )
+    })?;
+    if !value.is_object() {
+        return Err(format!(
+            "{} não contém um objeto JSON; nada foi alterado",
+            file.display()
+        ));
+    }
+    Ok(Some((value, raw)))
+}
+
+/// Warning for a Claude Code older than 2.1.326 or a version we cannot read (RNF-09).
+fn version_warning(output: Option<&str>) -> Option<String> {
+    let (min_a, min_b, min_c) = MIN_CLAUDE_VERSION;
+    let min = format!("{min_a}.{min_b}.{min_c}");
+    let parsed = output.and_then(|o| {
+        let v = o.split_whitespace().next()?;
+        let mut n = v.split('.').map(|p| p.parse::<u64>().ok());
+        let version = (n.next()??, n.next()??, n.next()??);
+        n.next().is_none().then_some((v.to_string(), version))
+    });
+    match parsed {
+        None => Some(format!(
+            "versão do Claude Code não reconhecida ({}); testado com {min} ou mais nova",
+            output.unwrap_or("claude --version falhou")
+        )),
+        Some((v, version)) if version < MIN_CLAUDE_VERSION => Some(format!(
+            "Claude Code {v} é anterior a {min}, a versão testada; o Sentinel pode não funcionar"
+        )),
+        Some(_) => None,
+    }
+}
+
+fn has_other_permission_handler(settings: &Value) -> bool {
+    settings["hooks"]["PermissionRequest"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g["hooks"].as_array())
+        .flatten()
+        .any(|h| !settings::is_ours(h))
+}
+
+/// Copies the original bytes to `settings.json.sentinel-bak-AAAAMMDD-HHMMSS`;
+/// never overwrites an earlier backup.
+fn write_backup(file: &Path, raw: &[u8]) -> Result<PathBuf, String> {
+    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let stamp = now
+        .format(time::macros::format_description!(
+            "[year][month][day]-[hour][minute][second]"
+        ))
+        .map_err(|e| e.to_string())?;
+    let base = format!("{}.sentinel-bak-{stamp}", file.display());
+    for n in 0.. {
+        let path = PathBuf::from(if n == 0 {
+            base.clone()
+        } else {
+            format!("{base}-{n}")
+        });
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                f.write_all(raw)
+                    .map_err(|e| format!("não foi possível gravar {}: {e}", path.display()))?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("não foi possível gravar {}: {e}", path.display())),
+        }
+    }
+    unreachable!()
+}
+
+/// Writes `value` with 2-space indentation via a temp file and rename, keeping the file mode.
+fn write_atomic(file: &Path, value: &Value) -> Result<(), String> {
+    let err = |e: std::io::Error| format!("não foi possível gravar {}: {e}", file.display());
+    let dir = file.parent().expect("settings has a parent");
+    std::fs::create_dir_all(dir).map_err(err)?;
+    let tmp = dir.join(".settings.json.sentinel-tmp");
+    let mut text = serde_json::to_string_pretty(value).expect("serializable");
+    text.push('\n');
+    std::fs::write(&tmp, text).map_err(err)?;
+    if let Ok(meta) = std::fs::metadata(file) {
+        std::fs::set_permissions(&tmp, meta.permissions()).map_err(err)?;
+    }
+    std::fs::rename(&tmp, file).map_err(err)
+}

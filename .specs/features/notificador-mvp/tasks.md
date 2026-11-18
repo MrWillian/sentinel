@@ -468,8 +468,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] `tests/install.rs` com os testes das Checks C22, C23, C25, C26, C27, C28, C29, C30, C31; Check C32 passa
-- [ ] Gate full passa
+- [x] `tests/install.rs` com os testes das Checks C22, C23, C25, C26, C27, C28, C29, C30, C31; Check C32 passa
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
