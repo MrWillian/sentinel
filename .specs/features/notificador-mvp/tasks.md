@@ -734,6 +734,9 @@ Proof: run unit | test slow_notify_still_times_out_from_request_arrival ... ok
 **C68** - SIGTERM com `Notify` pendente → pedido recebe `null` e o daemon sai em até 1 s (RF-22, Edge pós-verificação AC 3)
 Proof: run unit | test shutdown_does_not_wait_for_slow_notify ... ok
 
+**C69** - Um clique que chega antes de o daemon ligar a notificação ao pedido ainda decide esse pedido (e só ele) (RF-14, P1 Aprovar AC 4)
+Proof: run unit | test daemon::state::tests::click_before_notif_id_is_linked_still_resolves ... ok
+
 ---
 
 ## Handoff

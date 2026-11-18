@@ -261,7 +261,11 @@ pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
             st.resolve(req, resolution);
             true
         }
-        None => false,
+        None => {
+            // Possibly ours, shown but not linked yet; status notifications fall through.
+            st.note_early(notif, resolution);
+            false
+        }
     }
 }
 

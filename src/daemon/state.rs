@@ -1,7 +1,7 @@
 //! Sessions and pending permission requests in memory (design: daemon::state).
 
 use crate::protocol::{PendingInfo, SessionInfo, SessionsResponse};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
@@ -53,7 +53,12 @@ pub struct State {
     sessions: BTreeMap<String, Session>,
     pending: HashMap<RequestId, PendingRequest>,
     next_id: RequestId,
+    /// Clicks on notifications not yet linked to a request: the notifier can
+    /// report a click before `set_notif_id` runs. Bounded to the newest few.
+    early: VecDeque<(u32, Resolution)>,
 }
+
+const EARLY_MAX: usize = 32;
 
 impl State {
     /// `ttl`: how long a session without events or pending requests stays listed.
@@ -63,6 +68,7 @@ impl State {
             sessions: BTreeMap::new(),
             pending: HashMap::new(),
             next_id: 1,
+            early: VecDeque::new(),
         }
     }
 
@@ -184,10 +190,23 @@ impl State {
     }
 
     /// Records the notification shown for a pending request.
+    /// A click that arrived before the link resolves the request now.
     pub fn set_notif_id(&mut self, id: RequestId, notif: u32) {
         if let Some(p) = self.pending.get_mut(&id) {
             p.notif_id = Some(notif);
         }
+        if let Some(i) = self.early.iter().position(|(n, _)| *n == notif) {
+            let (_, r) = self.early.remove(i).expect("index from position");
+            self.resolve(id, r);
+        }
+    }
+
+    /// Keeps a click on a notification no pending request owns yet.
+    pub fn note_early(&mut self, notif: u32, r: Resolution) {
+        if self.early.len() == EARLY_MAX {
+            self.early.pop_front();
+        }
+        self.early.push_back((notif, r));
     }
 
     /// The pending request a notification belongs to.
@@ -400,5 +419,27 @@ mod tests {
         assert_eq!(st.session_by_status_notif(7), None);
         st.remove_pending(r1);
         assert_eq!(st.request_by_notif(7), None);
+    }
+
+    #[test]
+    fn click_before_notif_id_is_linked_still_resolves() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
+        let (other, mut other_rx) = st.add_pending("s1", "Bash", "pwd", t0);
+        // The click on notification 7 arrives before 7 is linked to `id`.
+        st.note_early(7, Resolution::Always);
+        st.set_notif_id(other, 8);
+        assert!(
+            other_rx.try_recv().is_err(),
+            "a click on 7 must not resolve 8"
+        );
+        st.set_notif_id(id, 7);
+        assert_eq!(rx.try_recv().unwrap(), Resolution::Always);
+        // Used once: a later link to the same id resolves nothing.
+        let (again, mut again_rx) = st.add_pending("s1", "Bash", "id", t0);
+        st.set_notif_id(again, 7);
+        assert!(again_rx.try_recv().is_err());
     }
 }
