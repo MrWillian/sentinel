@@ -1,0 +1,362 @@
+//! Sessions and pending permission requests in memory (design: daemon::state).
+
+use crate::protocol::{PendingInfo, SessionInfo, SessionsResponse};
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::time::{Duration, Instant};
+use tokio::sync::oneshot;
+
+pub type RequestId = u64;
+
+/// How a pending request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolution {
+    Approve,
+    Deny,
+    Always,
+    Closed,
+    Timeout,
+    Disconnect,
+    NotifyError,
+    Shutdown,
+}
+
+#[derive(Debug)]
+pub struct Session {
+    pub id: String,
+    pub cwd: String,
+    /// Folder name of `cwd`.
+    pub project: String,
+    pub last_event: String,
+    pub last_event_at: Instant,
+    pub claude_pid: Option<u32>,
+    pub pending: Vec<RequestId>,
+    /// Id of the session's visible status notification, for `replaces_id`.
+    pub status_notif: Option<u32>,
+}
+
+#[derive(Debug)]
+pub struct PendingRequest {
+    pub id: RequestId,
+    pub session_id: String,
+    pub tool: String,
+    pub subject: String,
+    pub created_at: Instant,
+    pub notif_id: Option<u32>,
+    /// Taken by the first resolution; `None` afterwards.
+    pub tx: Option<oneshot::Sender<Resolution>>,
+}
+
+#[derive(Debug)]
+pub struct State {
+    ttl: Duration,
+    sessions: BTreeMap<String, Session>,
+    pending: HashMap<RequestId, PendingRequest>,
+    next_id: RequestId,
+}
+
+impl State {
+    /// `ttl`: how long a session without events or pending requests stays listed.
+    pub fn new(ttl: Duration) -> State {
+        State {
+            ttl,
+            sessions: BTreeMap::new(),
+            pending: HashMap::new(),
+            next_id: 1,
+        }
+    }
+
+    /// Creates or updates the session with its latest event.
+    pub fn touch_session(
+        &mut self,
+        session_id: &str,
+        cwd: &str,
+        event: &str,
+        claude_pid: Option<u32>,
+        now: Instant,
+    ) {
+        let s = self
+            .sessions
+            .entry(session_id.to_string())
+            .or_insert_with(|| Session {
+                id: session_id.to_string(),
+                cwd: String::new(),
+                project: String::new(),
+                last_event: String::new(),
+                last_event_at: now,
+                claude_pid: None,
+                pending: Vec::new(),
+                status_notif: None,
+            });
+        s.cwd = cwd.to_string();
+        s.project = Path::new(cwd)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| cwd.to_string());
+        s.last_event = event.to_string();
+        s.last_event_at = now;
+        if claude_pid.is_some() {
+            s.claude_pid = claude_pid;
+        }
+    }
+
+    pub fn session(&self, session_id: &str) -> Option<&Session> {
+        self.sessions.get(session_id)
+    }
+
+    /// Registers a pending request; the receiver gets its single resolution.
+    pub fn add_pending(
+        &mut self,
+        session_id: &str,
+        tool: &str,
+        subject: &str,
+        now: Instant,
+    ) -> (RequestId, oneshot::Receiver<Resolution>) {
+        let id = self.next_id;
+        self.next_id += 1;
+        let (tx, rx) = oneshot::channel();
+        self.pending.insert(
+            id,
+            PendingRequest {
+                id,
+                session_id: session_id.to_string(),
+                tool: tool.to_string(),
+                subject: subject.to_string(),
+                created_at: now,
+                notif_id: None,
+                tx: Some(tx),
+            },
+        );
+        if let Some(s) = self.sessions.get_mut(session_id) {
+            s.pending.push(id);
+        }
+        (id, rx)
+    }
+
+    /// Delivers the first resolution of a request; `false` for any later one
+    /// or for an unknown request.
+    pub fn resolve(&mut self, id: RequestId, resolution: Resolution) -> bool {
+        let Some(tx) = self.pending.get_mut(&id).and_then(|p| p.tx.take()) else {
+            return false;
+        };
+        // The waiting handler may be gone already; the request still counts as resolved.
+        let _ = tx.send(resolution);
+        true
+    }
+
+    pub fn remove_pending(&mut self, id: RequestId) {
+        if let Some(p) = self.pending.remove(&id) {
+            if let Some(s) = self.sessions.get_mut(&p.session_id) {
+                s.pending.retain(|r| *r != id);
+            }
+        }
+    }
+
+    /// Drops sessions idle for at least the TTL that have no pending request.
+    pub fn expire(&mut self, now: Instant) {
+        let ttl = self.ttl;
+        self.sessions.retain(|_, s| {
+            !s.pending.is_empty() || now.saturating_duration_since(s.last_event_at) < ttl
+        });
+    }
+
+    pub fn snapshot(&self) -> SessionsResponse {
+        let sessions = self
+            .sessions
+            .values()
+            .map(|s| SessionInfo {
+                id: s.id.clone(),
+                name: self.display_name(&s.id),
+                cwd: s.cwd.clone(),
+                last_event: s.last_event.clone(),
+                pending: s
+                    .pending
+                    .iter()
+                    .filter_map(|id| self.pending.get(id))
+                    .map(|p| PendingInfo {
+                        tool: p.tool.clone(),
+                        subject: p.subject.clone(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        SessionsResponse { sessions }
+    }
+
+    pub fn status_notif(&self, session_id: &str) -> Option<u32> {
+        self.sessions.get(session_id)?.status_notif
+    }
+
+    pub fn set_status_notif(&mut self, session_id: &str, notif: Option<u32>) {
+        if let Some(s) = self.sessions.get_mut(session_id) {
+            s.status_notif = notif;
+        }
+    }
+
+    /// Folder name of the session, plus the first 4 chars of its id when another
+    /// active session has the same folder name. Unknown sessions show their id.
+    pub fn display_name(&self, session_id: &str) -> String {
+        let Some(s) = self.sessions.get(session_id) else {
+            return session_id.to_string();
+        };
+        let clash = self
+            .sessions
+            .values()
+            .any(|o| o.id != s.id && o.project == s.project);
+        if clash {
+            let short: String = s.id.chars().take(4).collect();
+            format!("{} ({short})", s.project)
+        } else {
+            s.project.clone()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOUR: Duration = Duration::from_secs(3600);
+
+    #[test]
+    fn sessions_track_id_cwd_project_last_event_pending() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/home/u/alpha", "PermissionRequest", Some(10), t0);
+        st.touch_session("s2", "/home/u/beta", "Stop", None, t0);
+        let (r1, _rx1) = st.add_pending("s1", "Bash", "npm test", t0);
+        let (r2, _rx2) = st.add_pending("s1", "Write", "/tmp/a", t0);
+        assert_ne!(r1, r2);
+
+        let s1 = st.session("s1").unwrap();
+        assert_eq!(s1.id, "s1");
+        assert_eq!(s1.cwd, "/home/u/alpha");
+        assert_eq!(s1.project, "alpha");
+        assert_eq!(s1.last_event, "PermissionRequest");
+        assert_eq!(s1.claude_pid, Some(10));
+        assert_eq!(s1.pending, vec![r1, r2]);
+
+        // A later event updates the last event and keeps the pid.
+        let t1 = t0 + Duration::from_secs(5);
+        st.touch_session("s1", "/home/u/alpha", "Notification", None, t1);
+        let s1 = st.session("s1").unwrap();
+        assert_eq!(s1.last_event, "Notification");
+        assert_eq!(s1.last_event_at, t1);
+        assert_eq!(s1.claude_pid, Some(10));
+
+        let snap = st.snapshot();
+        assert_eq!(
+            snap.sessions,
+            vec![
+                SessionInfo {
+                    id: "s1".into(),
+                    name: "alpha".into(),
+                    cwd: "/home/u/alpha".into(),
+                    last_event: "Notification".into(),
+                    pending: vec![
+                        PendingInfo {
+                            tool: "Bash".into(),
+                            subject: "npm test".into()
+                        },
+                        PendingInfo {
+                            tool: "Write".into(),
+                            subject: "/tmp/a".into()
+                        },
+                    ],
+                },
+                SessionInfo {
+                    id: "s2".into(),
+                    name: "beta".into(),
+                    cwd: "/home/u/beta".into(),
+                    last_event: "Stop".into(),
+                    pending: vec![],
+                },
+            ]
+        );
+
+        // A removed request leaves its session.
+        st.remove_pending(r1);
+        assert_eq!(st.session("s1").unwrap().pending, vec![r2]);
+        assert_eq!(st.snapshot().sessions[0].pending.len(), 1);
+    }
+
+    #[test]
+    fn second_resolution_is_ignored() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
+        assert!(st.resolve(id, Resolution::Deny));
+        assert!(!st.resolve(id, Resolution::Approve));
+        assert!(!st.resolve(id, Resolution::Always));
+        assert_eq!(rx.try_recv().unwrap(), Resolution::Deny);
+
+        // Unknown or removed requests are ignored too.
+        assert!(!st.resolve(999, Resolution::Approve));
+        let (other, _rx) = st.add_pending("s1", "Bash", "pwd", t0);
+        st.remove_pending(other);
+        assert!(!st.resolve(other, Resolution::Approve));
+    }
+
+    #[test]
+    fn duplicate_folder_names_get_session_id_suffix() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("1234abcd", "/a/app", "Stop", None, t0);
+        st.touch_session("9876wxyz", "/b/app", "Stop", None, t0);
+        st.touch_session("5555", "/c/other", "Stop", None, t0);
+        assert_eq!(st.display_name("1234abcd"), "app (1234)");
+        assert_eq!(st.display_name("9876wxyz"), "app (9876)");
+        assert_eq!(st.display_name("5555"), "other");
+        assert_eq!(st.snapshot().sessions[0].name, "app (1234)");
+
+        // Once the other session is gone, the name stands alone again.
+        st.touch_session("1234abcd", "/a/app", "Stop", None, t0 + 2 * HOUR);
+        st.expire(t0 + 2 * HOUR);
+        assert_eq!(st.display_name("1234abcd"), "app");
+        assert_eq!(st.display_name("unknown"), "unknown");
+    }
+
+    #[test]
+    fn expire_drops_idle_sessions_without_pending() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("idle", "/p/idle", "Stop", None, t0);
+        st.touch_session("waiting", "/p/waiting", "PermissionRequest", None, t0);
+        let (req, _rx) = st.add_pending("waiting", "Bash", "ls", t0);
+        st.touch_session(
+            "recent",
+            "/p/recent",
+            "Stop",
+            None,
+            t0 + Duration::from_secs(30 * 60),
+        );
+
+        let now = t0 + Duration::from_secs(61 * 60);
+        st.expire(now);
+        let ids: Vec<String> = st.snapshot().sessions.into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["recent", "waiting"]);
+
+        // Without its pending request, the idle session expires.
+        st.remove_pending(req);
+        st.expire(now);
+        let ids: Vec<String> = st.snapshot().sessions.into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["recent"]);
+    }
+
+    #[test]
+    fn status_notification_id_is_kept_per_session() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "Stop", None, t0);
+        st.touch_session("s2", "/p/b", "Stop", None, t0);
+        assert_eq!(st.status_notif("s1"), None);
+        st.set_status_notif("s1", Some(41));
+        st.set_status_notif("s2", Some(42));
+        assert_eq!(st.status_notif("s1"), Some(41));
+        assert_eq!(st.status_notif("s2"), Some(42));
+        st.set_status_notif("s1", None);
+        assert_eq!(st.status_notif("s1"), None);
+        assert_eq!(st.status_notif("missing"), None);
+    }
+}

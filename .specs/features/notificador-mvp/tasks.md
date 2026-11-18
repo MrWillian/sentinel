@@ -276,8 +276,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes das Checks C36, C40, C59 e `expire_drops_idle_sessions_without_pending`
-- [ ] Gate quick passa
+- [x] Testes das Checks C36, C40, C59 e `expire_drops_idle_sessions_without_pending`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
