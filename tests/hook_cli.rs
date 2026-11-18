@@ -279,6 +279,23 @@ async fn hook_prints_deny_with_reason_after_deny_click() {
         })
     );
     assert_eq!(log.last().unwrap()["decision"], "deny");
+
+    // The hook falls back to the same message, so check the daemon's own answer too.
+    let d = Daemon::start("deny-daemon", config(120)).await;
+    let addr = d.addr;
+    let req = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        let body = permission_json("abc123", "/home/user/demo", "rm -rf build/", false);
+        http(addr, "POST", "/v1/permission", Some(&auth), Some(&body)).await
+    });
+    let shown = d.wait_shown(1, Duration::from_secs(5)).await;
+    d.fake.click(shown[0].0, "deny");
+    let (status, body) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "decision": "deny", "reason": "Negado pelo usuário na notificação" })
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
