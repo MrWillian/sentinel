@@ -45,11 +45,15 @@ pub fn subject(tool: &str, input: &Value) -> String {
 }
 
 /// Permission notification: session name, tool and truncated subject; the
-/// "Sempre permitir" button only when Claude Code sent suggestions.
+/// "Sempre permitir" button only when Claude Code suggested an allow rule.
 pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec {
     let subject = truncate(&subject(&body.tool, &body.input), LIMIT);
     let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
-    if !body.permission_suggestions.is_empty() {
+    let allow_rule = body
+        .permission_suggestions
+        .iter()
+        .any(|s| s["type"] == "addRules" && s["behavior"] == "allow");
+    if allow_rule {
         actions.push(action("always", "Sempre permitir"));
     }
     NotificationSpec {
@@ -194,6 +198,24 @@ mod tests {
     fn permission_without_suggestions_has_only_two_buttons() {
         let n = permission(&perm("Bash", json!({ "command": "ls" }), vec![]), "demo");
         assert_eq!(labels(&n), ["Aprovar", "Negar"]);
+    }
+
+    #[test]
+    fn permission_without_add_rules_suggestion_has_only_two_buttons() {
+        let set_mode =
+            json!({ "type": "setMode", "mode": "acceptEdits", "destination": "session" });
+        let deny_rule = json!({
+            "type": "addRules",
+            "rules": [{ "toolName": "Bash", "ruleContent": "rm:*" }],
+            "behavior": "deny",
+            "destination": "localSettings"
+        });
+        for suggestions in [vec![set_mode.clone()], vec![set_mode, deny_rule]] {
+            let body = perm("Bash", json!({ "command": "ls" }), suggestions.clone());
+            let n = permission(&body, "demo");
+            assert_eq!(labels(&n), ["Aprovar", "Negar"], "{suggestions:?}");
+            assert!(n.actions.iter().all(|(k, _)| k != "always"));
+        }
     }
 
     #[test]
