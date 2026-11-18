@@ -372,8 +372,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] `tests/event_flow.rs` com os testes das Checks C14, C19, C20
-- [ ] Gate full passa
+- [x] `tests/event_flow.rs` com os testes das Checks C14, C19, C20
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full

@@ -1,7 +1,7 @@
 //! HTTP server of the daemon: router, token check, health and sessions (design: daemon::server).
 
 use crate::config::Config;
-use crate::daemon::permission;
+use crate::daemon::{events, permission};
 use crate::daemon::state::State;
 use crate::eventlog::EventLog;
 use crate::notifier::{Notifier, NotifierEvent};
@@ -85,6 +85,7 @@ pub async fn serve(
         .route("/v1/health", get(health))
         .route("/v1/sessions", get(sessions))
         .route("/v1/permission", post(permission::handle))
+        .route("/v1/event", post(events::handle))
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         .with_state(app);
     let result = axum::serve(listener, router)
@@ -102,7 +103,9 @@ async fn dispatch(app: App, mut events: broadcast::Receiver<NotifierEvent>) {
     loop {
         match events.recv().await {
             Ok(event) => {
-                permission::on_event(&app, &event).await;
+                if !permission::on_event(&app, &event).await {
+                    events::on_event(&app, &event).await;
+                }
             }
             Err(broadcast::error::RecvError::Lagged(_)) => continue,
             Err(broadcast::error::RecvError::Closed) => break,

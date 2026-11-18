@@ -1,0 +1,166 @@
+//! `POST /v1/event` end to end with a `FakeNotifier` (P1 Terminou, P2 Log).
+
+mod common;
+
+use common::*;
+use serde_json::{json, Value};
+use std::time::{Duration, Instant};
+
+const WAITING: &str = "Claude is waiting for your input";
+
+fn idle_event_json(session_id: &str, cwd: &str) -> String {
+    json!({
+        "session_id": session_id,
+        "cwd": cwd,
+        "hook_event": "Notification",
+        "notification_type": "idle_prompt",
+        "message": WAITING,
+    })
+    .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn event_responds_202_before_notifying() {
+    let d = Daemon::start("event202", config(30)).await;
+    d.fake.set_delay(Duration::from_secs(1));
+    let t = Instant::now();
+    let (status, _) = d
+        .call(
+            "POST",
+            "/v1/event",
+            Some(&stop_event_json("s1", "/p/beta", "Pronto, testes passando.")),
+        )
+        .await;
+    let answered = t.elapsed();
+    assert_eq!(status, 202);
+    assert!(answered < Duration::from_millis(500), "took {answered:?}");
+    assert!(d.fake.shown().is_empty(), "notified before answering");
+
+    let shown = d.wait_shown(1, Duration::from_secs(3)).await;
+    assert_eq!(shown[0].1.title, "beta");
+    assert_eq!(shown[0].1.body, "Pronto, testes passando.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn second_status_event_replaces_session_notification() {
+    let d = Daemon::start("replace", config(30)).await;
+    let (status, _) = d
+        .call(
+            "POST",
+            "/v1/event",
+            Some(&stop_event_json("s1", "/p/alpha", "Terminei.")),
+        )
+        .await;
+    assert_eq!(status, 202);
+    let first = d.wait_shown(1, Duration::from_secs(2)).await[0].clone();
+    assert_eq!(first.1.replaces_id, None);
+
+    d.call("POST", "/v1/event", Some(&idle_event_json("s1", "/p/alpha")))
+        .await;
+    let second = d.wait_shown(2, Duration::from_secs(2)).await[1].clone();
+    assert_eq!(second.1.replaces_id, Some(first.0));
+    assert_eq!(second.0, first.0);
+    assert_eq!(second.1.body, WAITING);
+    // One status notification on screen for the session.
+    assert_eq!(d.fake.open(), vec![first.0]);
+
+    // Another session gets its own notification.
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s2", "/p/beta", "Ok.")),
+    )
+    .await;
+    let third = d.wait_shown(3, Duration::from_secs(2)).await[2].clone();
+    assert_eq!(third.1.replaces_id, None);
+    assert_ne!(third.0, first.0);
+    assert_eq!(d.fake.open().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dismiss_closes_status_notification() {
+    let d = Daemon::start("dismiss", config(30)).await;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s1", "/p/alpha", "Terminei.")),
+    )
+    .await;
+    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let (_, before) = d.call("GET", "/v1/sessions", None).await;
+    let log_before = d.log_lines();
+
+    d.fake.click(id, "dismiss");
+    let t = Instant::now();
+    while !d.fake.closed().contains(&id) {
+        assert!(t.elapsed() < Duration::from_secs(1), "not closed");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // Nothing else happened: no new notification, same sessions, no new log line.
+    assert!(d.fake.open().is_empty());
+    assert_eq!(d.fake.shown().len(), 1);
+    assert_eq!(d.fake.closed(), vec![id]);
+    let (_, after) = d.call("GET", "/v1/sessions", None).await;
+    assert_eq!(after, before);
+    assert_eq!(d.log_lines(), log_before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_without_message_uses_transcript_tail() {
+    let d = Daemon::start("transcript", config(30)).await;
+    std::fs::create_dir_all(&d.paths.home).unwrap();
+    let path = d.paths.home.join("session.jsonl");
+    let reply = format!("{}FIM", "x".repeat(300));
+    let line = json!({
+        "type": "assistant",
+        "message": { "role": "assistant", "content": [{ "type": "text", "text": reply }] }
+    });
+    std::fs::write(&path, format!("{line}\n")).unwrap();
+    let body = json!({
+        "session_id": "s1",
+        "cwd": "/p/alpha",
+        "hook_event": "Stop",
+        "transcript_path": path,
+    })
+    .to_string();
+    d.call("POST", "/v1/event", Some(&body)).await;
+    let spec = d.wait_shown(1, Duration::from_secs(2)).await[0].1.clone();
+    assert_eq!(spec.body, format!("{}FIM", "x".repeat(197)));
+    let labels: Vec<&str> = spec.actions.iter().map(|(_, l)| l.as_str()).collect();
+    assert_eq!(labels, ["Abrir sessão", "Dispensar"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn event_appends_log_line() {
+    let d = Daemon::start("eventlog", config(30)).await;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s1", "/p/alpha", "Terminei.")),
+    )
+    .await;
+    // A type that shows nothing is still logged.
+    let other = json!({
+        "session_id": "s2", "cwd": "/p/beta", "hook_event": "Notification",
+        "notification_type": "permission_prompt", "message": "m",
+    })
+    .to_string();
+    d.call("POST", "/v1/event", Some(&other)).await;
+    let lines = d.log_lines();
+    assert_eq!(lines.len(), 2);
+    for (l, (session, event)) in lines
+        .iter()
+        .zip([("s1", "Stop"), ("s2", "Notification")])
+    {
+        assert_eq!(l["session_id"], session);
+        assert_eq!(l["event"], event);
+        assert!(!l["ts"].as_str().unwrap().is_empty());
+        for key in ["tool", "decision", "source", "latency_ms"] {
+            assert_eq!(l[key], Value::Null, "{key}");
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(d.fake.shown().len(), 1);
+}

@@ -1,7 +1,7 @@
 //! JSON Lines log of events and decisions (RF-04); never holds file contents.
 
 use crate::config::Paths;
-use crate::protocol::PermissionBody;
+use crate::protocol::{EventBody, PermissionBody};
 use serde::Serialize;
 use serde_json::Value;
 use std::io::Write;
@@ -40,6 +40,20 @@ impl LogEntry {
             decision: decision.map(str::to_string),
             source: source.map(str::to_string),
             latency_ms,
+        }
+    }
+
+    /// Entry for a `Stop`/`Notification` event: no tool, decision or latency.
+    pub fn from_event(body: &EventBody) -> LogEntry {
+        LogEntry {
+            ts: now(),
+            session_id: body.session_id.clone(),
+            event: body.hook_event.clone(),
+            tool: None,
+            subject: None,
+            decision: None,
+            source: None,
+            latency_ms: None,
         }
     }
 }
@@ -203,6 +217,27 @@ mod tests {
             None,
         );
         assert_eq!(other.subject, None);
+    }
+
+    #[test]
+    fn event_entry_has_session_and_event_without_message() {
+        let e = LogEntry::from_event(&EventBody {
+            session_id: "abc123".into(),
+            cwd: "/home/user/demo".into(),
+            hook_event: "Stop".into(),
+            message: None,
+            notification_type: None,
+            last_assistant_message: Some("SECRET-REPLY".into()),
+            transcript_path: None,
+            claude_pid: None,
+        });
+        assert!(!serde_json::to_string(&e).unwrap().contains("SECRET-REPLY"));
+        assert_eq!(e.session_id, "abc123");
+        assert_eq!(e.event, "Stop");
+        assert_eq!(
+            (e.tool, e.subject, e.decision, e.source, e.latency_ms),
+            (None, None, None, None, None)
+        );
     }
 
     #[test]
