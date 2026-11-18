@@ -391,9 +391,9 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Teste `#[ignore]` `dbus_shows_three_actions_and_reports_click` para rodar à mão
-- [ ] Teste `connect_without_session_bus_yields_error_not_panic`
-- [ ] Gate quick passa
+- [x] Teste `#[ignore]` `dbus_shows_three_actions_and_reports_click` para rodar à mão
+- [x] Teste `connect_without_session_bus_yields_error_not_panic`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick

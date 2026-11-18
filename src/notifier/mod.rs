@@ -1,6 +1,8 @@
 //! Showing and closing notifications behind a trait, plus a fake for tests (design: notifier).
 
 use crate::protocol::NotificationSpec;
+
+pub mod dbus;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
@@ -187,7 +189,10 @@ mod tests {
         let a = fake.show(spec("a", None)).await.unwrap();
         let b = fake.show(spec("b", None)).await.unwrap();
         assert_ne!(a, b);
-        assert_eq!(fake.shown(), vec![(a, spec("a", None)), (b, spec("b", None))]);
+        assert_eq!(
+            fake.shown(),
+            vec![(a, spec("a", None)), (b, spec("b", None))]
+        );
         assert_eq!(fake.open(), vec![a, b]);
 
         // Replacing an open notification keeps its id.
