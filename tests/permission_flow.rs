@@ -264,6 +264,64 @@ async fn notification_closed_on_every_resolution_path() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn slow_notify_still_times_out_from_request_arrival() {
+    let d = Daemon::start("slownotify", config(1)).await;
+    let delay = Duration::from_secs(3);
+    d.fake.set_delay(delay);
+    let t = Instant::now();
+    let (status, v) = ask(d.addr, permission_json("s1", "/p/a", "ls", true))
+        .await
+        .unwrap();
+    let took = t.elapsed();
+    assert_eq!(status, 200);
+    assert_eq!(v, null_decision());
+    assert!(took <= Duration::from_secs(2), "answered after {took:?}");
+    assert_eq!(pending_count(&d).await, 0);
+
+    // The notification that lands after the answer is closed, not left on screen.
+    let id = d.wait_shown(1, delay + Duration::from_secs(1)).await[0].0;
+    wait_until(Duration::from_secs(1), "late notification closed", || {
+        d.fake.closed().contains(&id)
+    })
+    .await;
+    assert!(d.fake.open().is_empty(), "still open: {:?}", d.fake.open());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_does_not_wait_for_slow_notify() {
+    let d = Daemon::start("slowstop", config(30)).await;
+    let delay = Duration::from_secs(3);
+    d.fake.set_delay(delay);
+    let req = ask(d.addr, permission_json("s1", "/p/a", "ls", true));
+    wait_until(Duration::from_secs(2), "request pending", || {
+        d.state
+            .try_lock()
+            .map(|st| st.snapshot().sessions.iter().any(|s| !s.pending.is_empty()))
+            .unwrap_or(false)
+    })
+    .await;
+    assert!(d.fake.shown().is_empty(), "Notify should still be pending");
+
+    let fake = d.fake.clone();
+    let t = Instant::now();
+    d.stop().await;
+    let took = t.elapsed();
+    assert!(took <= Duration::from_secs(1), "stop took {took:?}");
+    let (status, v) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(v, null_decision());
+
+    // The notification that lands after shutdown is closed, not left on screen.
+    wait_until(
+        delay + Duration::from_secs(1),
+        "late notification closed",
+        || fake.shown().len() == 1 && fake.closed().contains(&fake.shown()[0].0),
+    )
+    .await;
+    assert!(fake.open().is_empty(), "still open: {:?}", fake.open());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn hook_disconnect_removes_pending_and_closes_notification() {
     let d = Daemon::start("disconnect", config(30)).await;
     let conn = ask_raw(d.addr, &permission_json("s1", "/p/a", "ls", true)).await;

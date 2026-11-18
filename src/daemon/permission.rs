@@ -4,8 +4,8 @@ use crate::daemon::server::App;
 use crate::daemon::state::{RequestId, Resolution};
 use crate::eventlog::LogEntry;
 use crate::hook::translate::DENY_MESSAGE;
-use crate::notifier::{NotifierEvent, CLOSED_BY_CALL};
-use crate::protocol::{Decision, DecisionResponse, PermissionBody};
+use crate::notifier::{Notifier, NotifierEvent, NotifyError, CLOSED_BY_CALL};
+use crate::protocol::{Decision, DecisionResponse, NotificationSpec, PermissionBody};
 use crate::render;
 use axum::extract::State as AxState;
 use axum::Json;
@@ -13,6 +13,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
 
 pub(crate) async fn handle(
     AxState(app): AxState<App>,
@@ -42,18 +43,27 @@ pub(crate) async fn handle(
         started,
         armed: true,
     };
-    let resolution = match app
-        .ctx
-        .notifier
-        .show(render::permission(&body, &name))
-        .await
-    {
-        Err(_) => Resolution::NotifyError,
-        Ok(notif) => {
-            guard.notif = Some(notif);
-            app.ctx.state.lock().await.set_notif_id(id, notif);
-            wait(&app, id, &mut rx).await
-        }
+    // The timeout counts from the request's arrival, so a slow `Notify` uses it up too.
+    let deadline =
+        tokio::time::Instant::from_std(started) + Duration::from_secs(app.ctx.config.timeout_secs);
+    let mut show = ShowTask::spawn(&app, render::permission(&body, &name));
+    let mut shutdown = app.shutdown.clone();
+    // The watch `Ref` is not `Send`; drop it before `wait` below awaits.
+    let stopping = async move {
+        let _ = shutdown.wait_for(|stop| *stop).await;
+    };
+    // If the deadline or shutdown comes first, dropping `show` closes its notification once it lands.
+    let resolution = tokio::select! {
+        r = show.join() => match r {
+            Err(_) => Resolution::NotifyError,
+            Ok(notif) => {
+                guard.notif = Some(notif);
+                app.ctx.state.lock().await.set_notif_id(id, notif);
+                wait(&app, id, &mut rx, deadline).await
+            }
+        },
+        _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
+        _ = stopping => Resolution::Shutdown,
     };
     guard.armed = false;
     // Spawned so the cleanup finishes even if the hook goes away meanwhile.
@@ -69,13 +79,17 @@ pub(crate) async fn handle(
     Json(response(&body, resolution))
 }
 
-/// Waits for a click or a close, the timeout, or shutdown.
-async fn wait(app: &App, id: RequestId, rx: &mut oneshot::Receiver<Resolution>) -> Resolution {
+/// Waits for a click or a close, the deadline, or shutdown.
+async fn wait(
+    app: &App,
+    id: RequestId,
+    rx: &mut oneshot::Receiver<Resolution>,
+    deadline: tokio::time::Instant,
+) -> Resolution {
     let mut shutdown = app.shutdown.clone();
-    let timeout = Duration::from_secs(app.ctx.config.timeout_secs);
     let fallback = tokio::select! {
         r = &mut *rx => return r.unwrap_or(Resolution::NotifyError),
-        _ = tokio::time::sleep(timeout) => Resolution::Timeout,
+        _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
         _ = shutdown.wait_for(|stop| *stop) => Resolution::Shutdown,
     };
     // Claim the request; a click that got there first keeps its resolution.
@@ -83,6 +97,47 @@ async fn wait(app: &App, id: RequestId, rx: &mut oneshot::Receiver<Resolution>) 
         fallback
     } else {
         rx.try_recv().unwrap_or(fallback)
+    }
+}
+
+/// `Notifier::show` running on its own task, so the handler can stop waiting
+/// for it. Dropped before it was joined, it closes the notification once shown.
+struct ShowTask {
+    notifier: Arc<dyn Notifier>,
+    task: Option<JoinHandle<Result<u32, NotifyError>>>,
+}
+
+impl ShowTask {
+    fn spawn(app: &App, spec: NotificationSpec) -> ShowTask {
+        let notifier = app.ctx.notifier.clone();
+        let n = notifier.clone();
+        ShowTask {
+            notifier,
+            task: Some(tokio::spawn(async move { n.show(spec).await })),
+        }
+    }
+
+    /// The notification id; cancel-safe, and only awaited once to completion.
+    async fn join(&mut self) -> Result<u32, NotifyError> {
+        let task = self.task.as_mut().expect("show joined twice");
+        let r = task
+            .await
+            .unwrap_or_else(|e| Err(NotifyError(e.to_string())));
+        self.task = None;
+        r
+    }
+}
+
+impl Drop for ShowTask {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            let notifier = self.notifier.clone();
+            tokio::spawn(async move {
+                if let Ok(Ok(notif)) = task.await {
+                    notifier.close(notif).await;
+                }
+            });
+        }
     }
 }
 

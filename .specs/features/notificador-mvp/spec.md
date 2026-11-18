@@ -165,6 +165,7 @@ Quem delega tarefas a sessões do Claude Code volta à janela do agente várias 
 1. WHEN o usuário clica "Sempre permitir" e o pedido trouxe `permission_suggestions` THEN o hook SHALL imprimir a saída de `PermissionRequest` com comportamento `allow` e as regras sugeridas com destino `userSettings` (RF-15).
 2. WHEN o usuário clica "Sempre permitir" THEN o daemon SHALL responder `{ "decision": "allow", "remember": "<regra>" }` com a regra devolvida (RF-15).
 3. IF o pedido não trouxe `permission_suggestions` THEN a notificação SHALL mostrar só os botões "Aprovar" e "Negar".
+4. IF as `permission_suggestions` não têm nenhuma entrada `type: "addRules"` com `behavior: "allow"` THEN a notificação SHALL mostrar só os botões "Aprovar" e "Negar" (RF-19; achado do Verifier, 2026-11-17).
 
 **Independent Test**: Fixture de `PermissionRequest` com sugestão `Bash(npm run test:*)`; acionar "Sempre permitir" e conferir a saída do hook.
 
@@ -240,6 +241,14 @@ Quem delega tarefas a sessões do Claude Code volta à janela do agente várias 
 - WHEN duas sessões ativas têm o mesmo nome de pasta THEN as notificações SHALL acrescentar os 4 primeiros caracteres do `session_id` ao nome.
 - WHEN o comando contém quebras de linha ou marcação THEN a notificação SHALL mostrá-lo como texto puro, sem interpretar markup.
 
+### Edge cases added after verification (2026-11-17)
+
+**Acceptance Criteria**:
+
+1. IF o `~/.claude/settings.json` tem `hooks` que não é objeto (ex.: `null`) ou um evento cujo valor não é lista THEN `sentinel install` SHALL sair com código diferente de 0, mensagem de erro e sem alterar o `settings.json` (RF-20).
+2. WHEN o servidor de notificações demora ou não responde ao `Notify` THEN o daemon SHALL responder `{ "decision": null }` em até `timeout_secs` + 1 s contados da chegada do pedido (RF-21).
+3. WHEN o daemon recebe SIGTERM enquanto um `Notify` está pendente THEN o daemon SHALL responder `{ "decision": null }` a esse pedido e sair em até 1 s (RF-22).
+
 ### Implicit-requirement dimensions
 
 | Dimension | Cobertura |
@@ -287,8 +296,12 @@ Quem delega tarefas a sessões do Claude Code volta à janela do agente várias 
 | RNF-07 | P1: Instalação reversível | - | Pending |
 | RNF-08 | P1: Instalação reversível | - | Pending |
 | RNF-09 | P1: Instalação reversível | - | Pending |
+| RF-19 | P2: Sempre permitir | - | Pending |
+| RF-20 | Edge cases (pós-verificação) | - | Pending |
+| RF-21 | Edge cases (pós-verificação) | - | Pending |
+| RF-22 | Edge cases (pós-verificação) | - | Pending |
 
-**Coverage:** 27 total, 0 mapped to tasks (Tasks ainda não criadas).
+**Coverage:** 31 total, 0 mapped to tasks (Tasks ainda não criadas).
 
 ---
 
