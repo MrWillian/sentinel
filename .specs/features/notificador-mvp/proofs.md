@@ -1,9 +1,9 @@
 # notificador-mvp proofs
 
-**HEAD**: bb852c8
+**HEAD**: 7181d3e
 **Tree**: dirty - docs/
 **Shell**: /bin/sh
-**Result**: 65 pass, 0 fail
+**Result**: 69 pass, 0 fail
 
 | Check | Proof | Result |
 | --- | --- | --- |
@@ -69,6 +69,10 @@
 | C62 | `walk - numa sessão GNOME Xorg, clicar "Abrir sessão" numa notificação de Stop traz o terminal da sessão para f` | pass (Walked) |
 | C63 | `run unit / test focus::tests::fallback_copies_dir_or_shows_session_path ... ok` | pass |
 | C64 | `walk - sentinel install, claude numa pasta descartável pede rm -rf build/, a notificação mostra Aprovar/Negar/` | pass (Walked) |
+| C65 | `run unit / test render::tests::permission_without_add_rules_suggestion_has_only_two_buttons ... ok` | pass |
+| C66 | `run unit / test install_rejects_non_object_hooks_without_writing ... ok` | pass |
+| C67 | `run unit / test slow_notify_still_times_out_from_request_arrival ... ok` | pass |
+| C68 | `run unit / test shutdown_does_not_wait_for_slow_notify ... ok` | pass |
 | Build | `dev/cargo build --all-targets` | pass |
 | Build | `dev/cargo clippy --all-targets -- -D warnings` | pass |
 | Build | `dev/cargo fmt --check` | pass |
@@ -98,5 +102,6 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 `dev/cargo build --release && ! ldd target/release/sentinel / grep -vE 'linux-vdso/libc\.so/libm\.so/libgcc_s/l` - exit 0
 
 ```
-Finished `release` profile [optimized] target(s) in 0.08s
+Compiling sentinel v0.1.0 (/work)
+    Finished `release` profile [optimized] target(s) in 5.05s
 ```
