@@ -506,8 +506,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] `tests/status_cli.rs` com os testes das Checks C60, C61
-- [ ] Gate full passa
+- [x] `tests/status_cli.rs` com os testes das Checks C60, C61
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full

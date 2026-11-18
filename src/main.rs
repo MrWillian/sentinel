@@ -57,7 +57,15 @@ fn main() {
             installer::uninstall(&Paths::from_env(), &RealSystem),
             "Hooks do Sentinel removidos de",
         ),
-        Command::Status => {}
+        Command::Status => {
+            let paths = Paths::from_env();
+            let cfg = Config::load(&paths);
+            std::process::exit(sentinel::status::run(
+                &paths,
+                &cfg,
+                std::io::stdout().lock(),
+            ))
+        }
     }
 }
 

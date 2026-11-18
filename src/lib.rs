@@ -7,5 +7,6 @@ pub mod installer;
 pub mod notifier;
 pub mod protocol;
 pub mod render;
+pub mod status;
 pub mod token;
 pub mod transcript;
