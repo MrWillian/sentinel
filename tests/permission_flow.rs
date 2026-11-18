@@ -393,8 +393,21 @@ async fn log_line_has_required_fields_per_resolution() {
     let conn = ask_raw(d.addr, &permission_json("disconnect", "/p/x", "ls", true)).await;
     d.wait_shown(6, Duration::from_secs(2)).await;
     drop(conn);
-    wait_until(Duration::from_secs(2), "7 log lines", || {
-        d.log_lines().len() == 7
+    // Events log a line too, with nulls where a decision does not apply.
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("ev-stop", "/p/x", "Terminei.")),
+    )
+    .await;
+    let notification = json!({
+        "session_id": "ev-notification", "cwd": "/p/x", "hook_event": "Notification",
+        "notification_type": "idle_prompt", "message": "Claude está esperando",
+    })
+    .to_string();
+    d.call("POST", "/v1/event", Some(&notification)).await;
+    wait_until(Duration::from_secs(2), "9 log lines", || {
+        d.log_lines().len() == 9
     })
     .await;
 
@@ -433,6 +446,29 @@ async fn log_line_has_required_fields_per_resolution() {
     }
     let timeout = lines.iter().find(|l| l["session_id"] == "timeout").unwrap();
     assert!(timeout["latency_ms"].as_u64().unwrap() >= 1000);
+
+    for (session, event) in [("ev-stop", "Stop"), ("ev-notification", "Notification")] {
+        let l = lines
+            .iter()
+            .find(|l| l["session_id"] == session)
+            .unwrap_or_else(|| panic!("no line for {session}"));
+        for key in [
+            "ts",
+            "session_id",
+            "event",
+            "tool",
+            "decision",
+            "source",
+            "latency_ms",
+        ] {
+            assert!(l.get(key).is_some(), "{session}: missing {key} in {l}");
+        }
+        assert!(!l["ts"].as_str().unwrap().is_empty(), "{session}");
+        assert_eq!(l["event"], event, "{session}");
+        for key in ["tool", "decision", "source", "latency_ms"] {
+            assert_eq!(l[key], Value::Null, "{session}: {key} in {l}");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
