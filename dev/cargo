@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs cargo inside the dev container; no Rust toolchain is installed on the host (AD-005).
+# Files are created as the calling user (-u). CARGO_HOME lives in the repo (/.cargo, gitignored)
+# so the registry cache survives runs and nothing is written to the user's home.
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+IMAGE=sentinel-dev:1.95
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  docker build -q -t "$IMAGE" -f "$ROOT/dev/Dockerfile" "$ROOT/dev" >&2
+fi
+cd "$ROOT"
+exec docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT":/work -w /work \
+  -e CARGO_HOME=/work/.cargo "$IMAGE" cargo "$@"
