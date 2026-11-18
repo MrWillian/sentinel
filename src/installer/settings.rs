@@ -72,7 +72,7 @@ pub fn add_hooks(settings: Value, exe: &Path, timeout_secs: u64) -> Value {
     settings
 }
 
-/// Removes Sentinel handlers; groups, events and `hooks` left empty are removed too.
+/// Removes Sentinel handlers; groups, events and `hooks` they left empty are removed too.
 pub fn remove_hooks(mut settings: Value) -> Value {
     let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
         return settings;
@@ -83,21 +83,15 @@ pub fn remove_hooks(mut settings: Value) -> Value {
             continue;
         };
         let before = list.len();
-        let mut touched = false;
-        for group in list.iter_mut() {
-            if let Some(handlers) = group.get_mut("hooks").and_then(Value::as_array_mut) {
-                let n = handlers.len();
-                handlers.retain(|h| !is_ours(h));
-                touched |= handlers.len() != n;
-            }
-        }
-        if touched {
-            list.retain(|g| {
-                g.get("hooks")
-                    .and_then(Value::as_array)
-                    .is_none_or(|h| !h.is_empty())
-            });
-        }
+        // Only groups emptied by removing our handlers go; ones already empty stay.
+        list.retain_mut(|group| {
+            let Some(handlers) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
+                return true;
+            };
+            let n = handlers.len();
+            handlers.retain(|h| !is_ours(h));
+            !(handlers.is_empty() && n > 0)
+        });
         if before > 0 && list.is_empty() {
             emptied.push(event.clone());
         }

@@ -298,6 +298,10 @@ fn uninstall_restores_pre_install_json_except_allow_rules() {
             "restore-empty",
             json!({ "model": "opus", "hooks": {} }).to_string(),
         ),
+        (
+            "restore-empty-group",
+            json!({ "hooks": { "Stop": [{ "matcher": "", "hooks": [] }] } }).to_string(),
+        ),
     ] {
         let paths = home_with(tag, Some(&original));
         install(&paths, &ok_system());
