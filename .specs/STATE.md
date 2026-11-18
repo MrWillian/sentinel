@@ -46,7 +46,7 @@
 
 - **Feature**: notificador-mvp (`.specs/features/notificador-mvp/`)
 - **Phase / Task**: Execute, validação final - pendentes T2 (spike) e walks C64/C62
-- **Completed**: T1, T3-T23; findings 1-6 do Verifier fechados (2f3371a, c6f83c1, 6759338, a14a01b, 873774d, 7181d3e); proofs round 2 69/69
+- **Completed**: T1, T3-T23; findings 1-6 do Verifier fechados (2f3371a, c6f83c1, 6759338, a14a01b, 873774d, 7181d3e) e finding 7 do round 2 (1ca07b6, clique antes do link); proofs 70/70 em f24eb87
 - **In-progress** (file:line): none
 - **Next step**: Com o usuário no GNOME: (1) T2 - reenviar notificação de teste com `gdbus monitor` ativo e registrar o clique em Negar; rodar `claude` numa pasta descartável com hook `PermissionRequest` de teste em `.claude/settings.json` da própria pasta (nunca no `~/.claude`) e anotar se o diálogo do terminal aparece em paralelo; escrever `spike.md` e atualizar a Assumption da spec. (2) C64 - `sentinel install` real, pedido `rm -rf build/`, clicar Negar; anotar no `**Walked:**`. (3) C62 só se houver login Xorg. Depois: `check_proofs.py notificador-mvp` em HEAD limpo, commit do proofs.md, `validate_verification.py notificador-mvp`, lessons.
 - **Blockers**: walks exigem o usuário na tela GNOME (escolheu "Later")
