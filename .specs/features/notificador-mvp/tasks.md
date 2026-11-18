@@ -238,8 +238,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes `last_assistant_text_reads_last_text_message`, `last_assistant_text_skips_tool_only_and_invalid_lines`, `last_assistant_text_none_for_missing_file`
-- [ ] Gate quick passa
+- [x] Testes `last_assistant_text_reads_last_text_message`, `last_assistant_text_skips_tool_only_and_invalid_lines`, `last_assistant_text_none_for_missing_file`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
