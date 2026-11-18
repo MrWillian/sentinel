@@ -257,8 +257,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes `allow_maps_to_behavior_allow`, `deny_maps_to_behavior_deny_with_message`, `always_maps_suggestions_to_user_settings`, `null_decision_maps_to_no_output`
-- [ ] Gate quick passa
+- [x] Testes `allow_maps_to_behavior_allow`, `deny_maps_to_behavior_deny_with_message`, `always_maps_suggestions_to_user_settings`, `null_decision_maps_to_no_output`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
