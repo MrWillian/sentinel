@@ -219,8 +219,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes das Checks C15, C16, C17, C18
-- [ ] Gate quick passa
+- [x] Testes das Checks C15, C16, C17, C18
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick

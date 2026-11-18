@@ -1,6 +1,6 @@
 //! Pure functions that decide what the user sees (design: render).
 
-use crate::protocol::{NotificationSpec, PermissionBody, Urgency};
+use crate::protocol::{EventBody, NotificationSpec, PermissionBody, Urgency};
 use serde_json::Value;
 
 /// Visible-text limit for commands and excerpts (RF-10).
@@ -14,6 +14,12 @@ pub fn truncate(s: &str, max: usize) -> String {
     let mut out: String = s.chars().take(max - 1).collect();
     out.push('…');
     out
+}
+
+/// The last `max` chars of `s`.
+pub fn tail(s: &str, max: usize) -> String {
+    let skip = s.chars().count().saturating_sub(max);
+    s.chars().skip(skip).collect()
 }
 
 /// Escapes the markup characters of a notification body so it shows as plain text.
@@ -53,6 +59,50 @@ pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec
         urgency: Urgency::Critical,
         replaces_id: None,
     }
+}
+
+/// `Notification` types that tell the user a session waits for them (RF-12).
+const WAITING_TYPES: [&str; 4] = [
+    "idle_prompt",
+    "elicitation_dialog",
+    "elicitation_url_dialog",
+    "agent_needs_input",
+];
+
+/// Status notification for `Stop` and the waiting `Notification` types; `None`
+/// for every other event. `transcript_fallback` is the last assistant text from
+/// the session JSONL, used when the event has no `last_assistant_message`.
+pub fn status(
+    event: &EventBody,
+    display_name: &str,
+    transcript_fallback: Option<&str>,
+) -> Option<NotificationSpec> {
+    let non_blank = |s: &&str| !s.trim().is_empty();
+    let body = match event.hook_event.as_str() {
+        "Stop" => event
+            .last_assistant_message
+            .as_deref()
+            .filter(non_blank)
+            .or(transcript_fallback.filter(non_blank))
+            .map(|text| tail(text, LIMIT))
+            .unwrap_or_else(|| "Turno encerrado.".to_string()),
+        "Notification"
+            if WAITING_TYPES.contains(&event.notification_type.as_deref().unwrap_or("")) =>
+        {
+            event.message.clone().unwrap_or_default()
+        }
+        _ => return None,
+    };
+    Some(NotificationSpec {
+        title: display_name.to_string(),
+        body: escape(&body),
+        actions: vec![
+            action("open", "Abrir sessão"),
+            action("dismiss", "Dispensar"),
+        ],
+        urgency: Urgency::Normal,
+        replaces_id: None,
+    })
 }
 
 fn action(key: &str, label: &str) -> (String, String) {
@@ -156,6 +206,112 @@ mod tests {
         assert!(!n.body.contains("<b>"));
     }
 
+    fn event(
+        hook: &str,
+        ntype: Option<&str>,
+        message: Option<&str>,
+        last: Option<&str>,
+    ) -> EventBody {
+        EventBody {
+            session_id: "abc123".into(),
+            cwd: "/home/user/demo".into(),
+            hook_event: hook.into(),
+            message: message.map(Into::into),
+            notification_type: ntype.map(Into::into),
+            last_assistant_message: last.map(Into::into),
+            transcript_path: None,
+            claude_pid: None,
+        }
+    }
+
+    fn two_buttons(n: &NotificationSpec) {
+        assert_eq!(labels(n), ["Abrir sessão", "Dispensar"]);
+        let keys: Vec<&str> = n.actions.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["open", "dismiss"]);
+        assert_eq!(n.urgency, Urgency::Normal);
+    }
+
+    #[test]
+    fn stop_uses_last_200_chars_and_two_buttons() {
+        let text = format!("{}{}", "x".repeat(50), "y".repeat(200));
+        let n = status(&event("Stop", None, None, Some(&text)), "demo", None).unwrap();
+        assert!(n.title.contains("demo"));
+        assert_eq!(n.body, "y".repeat(200));
+        two_buttons(&n);
+
+        // The field wins over the transcript.
+        let n = status(
+            &event("Stop", None, None, Some("do campo")),
+            "demo",
+            Some("do jsonl"),
+        )
+        .unwrap();
+        assert_eq!(n.body, "do campo");
+
+        // Without the field, the transcript text is used, also cut to its last 200 chars.
+        let jsonl = format!("{}{}", "j".repeat(10), "k".repeat(200));
+        let n = status(&event("Stop", None, None, None), "demo", Some(&jsonl)).unwrap();
+        assert_eq!(n.body, "k".repeat(200));
+
+        // Short text is shown whole and escaped.
+        let n = status(&event("Stop", None, None, Some("a < b")), "demo", None).unwrap();
+        assert_eq!(n.body, "a &lt; b");
+    }
+
+    #[test]
+    fn stop_without_text_uses_turno_encerrado() {
+        for (last, fallback) in [(None, None), (Some(""), None), (Some("  "), Some("\n"))] {
+            let n = status(&event("Stop", None, None, last), "demo", fallback).unwrap();
+            assert_eq!(n.body, "Turno encerrado.");
+            two_buttons(&n);
+        }
+    }
+
+    #[test]
+    fn waiting_notification_types_show_message_and_two_buttons() {
+        for t in [
+            "idle_prompt",
+            "elicitation_dialog",
+            "elicitation_url_dialog",
+            "agent_needs_input",
+        ] {
+            let e = event(
+                "Notification",
+                Some(t),
+                Some("Claude is waiting for your input"),
+                None,
+            );
+            let n = status(&e, "demo", None).unwrap_or_else(|| panic!("{t} must notify"));
+            assert!(n.title.contains("demo"));
+            assert_eq!(n.body, "Claude is waiting for your input");
+            two_buttons(&n);
+        }
+    }
+
+    #[test]
+    fn other_notification_types_produce_nothing() {
+        for t in [
+            Some("permission_prompt"),
+            Some("auth_success"),
+            Some("other"),
+            None,
+        ] {
+            let e = event(
+                "Notification",
+                t,
+                Some("Claude needs your permission to use Bash"),
+                None,
+            );
+            assert!(status(&e, "demo", None).is_none(), "{t:?} must not notify");
+        }
+        assert!(status(
+            &event("PreToolUse", None, Some("m"), Some("t")),
+            "demo",
+            None
+        )
+        .is_none());
+    }
+
     #[test]
     fn subject_picks_command_path_url_pattern_or_json() {
         assert_eq!(subject("Bash", &json!({ "command": "ls -la" })), "ls -la");
@@ -165,7 +321,10 @@ mod tests {
         );
         assert_eq!(subject("Read", &json!({ "file_path": "/y" })), "/y");
         assert_eq!(
-            subject("WebFetch", &json!({ "url": "https://e.com", "prompt": "p" })),
+            subject(
+                "WebFetch",
+                &json!({ "url": "https://e.com", "prompt": "p" })
+            ),
             "https://e.com"
         );
         assert_eq!(subject("Grep", &json!({ "pattern": "fn main" })), "fn main");
