@@ -333,8 +333,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] `tests/server_api.rs` com os testes das Checks C33, C34, C43
-- [ ] Gate full passa
+- [x] `tests/server_api.rs` com os testes das Checks C33, C34, C43
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
