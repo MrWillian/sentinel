@@ -352,9 +352,9 @@ T15 → T23
 
 **Done when**:
 
-- [ ] `tests/permission_flow.rs` com os testes das Checks C8, C9, C10, C11, C37, C38, C39, C46, C48, C50
-- [ ] Se o teste de desconexão (C39) falhar com o hyper, o fallback do design é aplicado na mesma task
-- [ ] Gate full passa
+- [x] `tests/permission_flow.rs` com os testes das Checks C8, C9, C10, C11, C37, C38, C39, C46, C48, C50
+- [x] Se o teste de desconexão (C39) falhar com o hyper, o fallback do design é aplicado na mesma task (não falhou: o hyper descarta a future do handler quando o cliente fecha o socket; fallback não necessário)
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full

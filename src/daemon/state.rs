@@ -183,6 +183,29 @@ impl State {
         SessionsResponse { sessions }
     }
 
+    /// Records the notification shown for a pending request.
+    pub fn set_notif_id(&mut self, id: RequestId, notif: u32) {
+        if let Some(p) = self.pending.get_mut(&id) {
+            p.notif_id = Some(notif);
+        }
+    }
+
+    /// The pending request a notification belongs to.
+    pub fn request_by_notif(&self, notif: u32) -> Option<RequestId> {
+        self.pending
+            .values()
+            .find(|p| p.notif_id == Some(notif))
+            .map(|p| p.id)
+    }
+
+    /// The session whose status notification has this id.
+    pub fn session_by_status_notif(&self, notif: u32) -> Option<String> {
+        self.sessions
+            .values()
+            .find(|s| s.status_notif == Some(notif))
+            .map(|s| s.id.clone())
+    }
+
     pub fn status_notif(&self, session_id: &str) -> Option<u32> {
         self.sessions.get(session_id)?.status_notif
     }
@@ -358,5 +381,24 @@ mod tests {
         st.set_status_notif("s1", None);
         assert_eq!(st.status_notif("s1"), None);
         assert_eq!(st.status_notif("missing"), None);
+    }
+
+    #[test]
+    fn notification_ids_map_to_requests_and_sessions() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        let (r1, _rx1) = st.add_pending("s1", "Bash", "ls", t0);
+        let (r2, _rx2) = st.add_pending("s1", "Bash", "pwd", t0);
+        st.set_notif_id(r1, 7);
+        st.set_notif_id(r2, 8);
+        st.set_status_notif("s1", Some(9));
+        assert_eq!(st.request_by_notif(7), Some(r1));
+        assert_eq!(st.request_by_notif(8), Some(r2));
+        assert_eq!(st.request_by_notif(9), None);
+        assert_eq!(st.session_by_status_notif(9).as_deref(), Some("s1"));
+        assert_eq!(st.session_by_status_notif(7), None);
+        st.remove_pending(r1);
+        assert_eq!(st.request_by_notif(7), None);
     }
 }
