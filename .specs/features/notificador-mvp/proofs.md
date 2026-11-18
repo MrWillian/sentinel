@@ -1,9 +1,9 @@
 # notificador-mvp proofs
 
-**HEAD**: 7181d3e
-**Tree**: dirty - docs/
+**HEAD**: 81b56e5
+**Tree**: clean
 **Shell**: /bin/sh
-**Result**: 69 pass, 0 fail
+**Result**: 63 pass, 7 fail
 
 | Check | Proof | Result |
 | --- | --- | --- |
@@ -39,8 +39,8 @@
 | C30 | `run unit / test uninstall_restores_pre_install_json_except_allow_rules ... ok` | pass |
 | C31 | `run unit / test install_warns_on_old_or_unknown_claude_version ... ok` | pass |
 | C32 | `dev/cargo build --release && ! ldd target/release/sentinel / grep -vE 'linux-vdso/libc\.so/libm\.so/libgcc_s/l` | pass |
-| C33 | `run unit / test bind_uses_loopback_and_configured_port ... ok` | pass |
-| C34 | `run unit / test requests_without_valid_token_get_401_and_no_side_effects ... ok` | pass |
+| C33 | `run unit / test bind_uses_loopback_and_configured_port ... ok` | **fail** |
+| C34 | `run unit / test requests_without_valid_token_get_401_and_no_side_effects ... ok` | **fail** |
 | C35 | `run unit / test daemon_exits_nonzero_naming_busy_port ... ok` | pass |
 | C36 | `run unit / test daemon::state::tests::sessions_track_id_cwd_project_last_event_pending ... ok` | pass |
 | C37 | `run unit / test concurrent_requests_get_separate_notifications_and_own_decisions ... ok` | pass |
@@ -49,9 +49,9 @@
 | C40 | `run unit / test daemon::state::tests::second_resolution_is_ignored ... ok` | pass |
 | C41 | `run unit / test daemon_opens_only_loopback_sockets ... ok` | pass |
 | C42 | `run unit / test idle_daemon_rss_at_most_30_mb ... ok` | pass |
-| C43 | `run unit / test health_returns_200_with_token ... ok` | pass |
+| C43 | `run unit / test health_returns_200_with_token ... ok` | **fail** |
 | C45 | `run unit / test hook_prints_allow_with_user_settings_rules_after_always_click ... ok` | pass |
-| C46 | `run unit / test always_click_returns_allow_with_remember_rule ... ok` | pass |
+| C46 | `run unit / test always_click_returns_allow_with_remember_rule ... ok` | **fail** |
 | C47 | `run unit / test render::tests::permission_without_suggestions_has_only_two_buttons ... ok` | pass |
 | C48 | `run unit / test log_line_has_required_fields_per_resolution ... ok` | pass |
 | C49 | `run unit / test eventlog::tests::write_tool_logs_path_never_content ... ok` | pass |
@@ -64,8 +64,8 @@
 | C57 | `run unit / test daemon_restart_releases_waiting_hook_without_decision ... ok` | pass |
 | C58 | `run unit / test render::tests::subject_is_escaped_plain_text ... ok` | pass |
 | C59 | `run unit / test daemon::state::tests::duplicate_folder_names_get_session_id_suffix ... ok` | pass |
-| C60 | `run unit / test status_lists_sessions_and_pending_requests ... ok` | pass |
-| C61 | `run unit / test status_prints_daemon_parado_and_exits_1 ... ok` | pass |
+| C60 | `run unit / test status_lists_sessions_and_pending_requests ... ok` | **fail** |
+| C61 | `run unit / test status_prints_daemon_parado_and_exits_1 ... ok` | **fail** |
 | C62 | `walk - numa sessão GNOME Xorg, clicar "Abrir sessão" numa notificação de Stop traz o terminal da sessão para f` | pass (Walked) |
 | C63 | `run unit / test focus::tests::fallback_copies_dir_or_shows_session_path ... ok` | pass |
 | C64 | `walk - sentinel install, claude numa pasta descartável pede rm -rf build/, a notificação mostra Aprovar/Negar/` | pass (Walked) |
@@ -73,35 +73,35 @@
 | C66 | `run unit / test install_rejects_non_object_hooks_without_writing ... ok` | pass |
 | C67 | `run unit / test slow_notify_still_times_out_from_request_arrival ... ok` | pass |
 | C68 | `run unit / test shutdown_does_not_wait_for_slow_notify ... ok` | pass |
+| Run unit | `dev/cargo test --all-targets 2>&1` | **fail** - exit 101 |
 | Build | `dev/cargo build --all-targets` | pass |
 | Build | `dev/cargo clippy --all-targets -- -D warnings` | pass |
 | Build | `dev/cargo fmt --check` | pass |
 
 ## Output
 
-`Run unit` - exit 0
+`Run unit` - exit 101
 
 ```
+---- always_click_returns_allow_with_remember_rule stdout ----
 
-running 3 tests
-test bind_uses_loopback_and_configured_port ... ok
-test health_returns_200_with_token ... ok
-test requests_without_valid_token_get_401_and_no_side_effects ... ok
+thread 'always_click_returns_allow_with_remember_rule' (423) panicked at tests/permission_flow.rs:360:5:
+assertion `left == right` failed
+  left: Object {"decision": Null}
+ right: Object {"decision": String("allow"), "remember": String("Bash(npm run test:*)")}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
 
-     Running tests/status_cli.rs (target/debug/deps/status_cli-4c6ab0139b341d69)
+failures:
+    always_click_returns_allow_with_remember_rule
 
-running 2 tests
-test status_prints_daemon_parado_and_exits_1 ... ok
-test status_lists_sessions_and_pending_requests ... ok
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.01s
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+error: test failed, to rerun pass `--test permission_flow`
 ```
 
 `dev/cargo build --release && ! ldd target/release/sentinel / grep -vE 'linux-vdso/libc\.so/libm\.so/libgcc_s/l` - exit 0
 
 ```
-Compiling sentinel v0.1.0 (/work)
-    Finished `release` profile [optimized] target(s) in 5.05s
+Finished `release` profile [optimized] target(s) in 0.08s
 ```
