@@ -3,6 +3,7 @@ pub mod config;
 pub mod daemon;
 pub mod eventlog;
 pub mod hook;
+pub mod installer;
 pub mod notifier;
 pub mod protocol;
 pub mod render;

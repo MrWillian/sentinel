@@ -449,8 +449,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes da Check C24 e `remove_hooks_drops_emptied_groups_and_events`, `is_ours_matches_only_sentinel_hook_commands`
-- [ ] Gate quick passa
+- [x] Testes da Check C24 e `remove_hooks_drops_emptied_groups_and_events`, `is_ours_matches_only_sentinel_hook_commands`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
