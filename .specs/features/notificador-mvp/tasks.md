@@ -162,8 +162,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes `defaults_are_port_7777_timeout_120_ttl_60`, `config_json_overrides_defaults`, `xdg_vars_override_home_defaults`
-- [ ] Gate quick passa
+- [x] Testes `defaults_are_port_7777_timeout_120_ttl_60`, `config_json_overrides_defaults`, `xdg_vars_override_home_defaults`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
