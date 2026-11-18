@@ -47,6 +47,11 @@ Quem delega tarefas a sessões do Claude Code volta à janela do agente várias 
 | Local de config, token e log | Config e token em `$XDG_CONFIG_HOME/sentinel/` (token `0600`); log em `$XDG_STATE_HOME/sentinel/events.jsonl` | Padrão XDG do desktop Linux | n |
 | Rotação do log | Sem rotação no MVP | Uso de um único autor por 2 semanas gera poucos MB | n |
 | Versão mínima do Claude Code (RNF-09) | `install` lê `claude --version`; abaixo de 2.1.326 ou formato não reconhecido, avisa e instala mesmo assim | 2.1.326 é a versão testada; bloquear impediria uso em versões compatíveis | n |
+| Corte do trecho do Stop | Mostra exatamente os últimos 200 caracteres, sem "…" no início | Lacuna de precisão achada na T7; o corte no início é óbvio pelo contexto | n |
+| Formato do sufixo de sessão duplicada | `nome (1234)` com os 4 primeiros caracteres do `session_id` | Lacuna de precisão achada na T10 | n |
+| Quebras de linha no assunto | Mantidas como texto; só `&`, `<`, `>` são escapados | Lacuna de precisão achada na T6; "texto puro" = sem markup | n |
+| Mensagem de `Notification` longa | Não truncada; sem mensagem, corpo vazio | Lacuna de precisão achada na T7; mensagens do Claude Code são curtas | n |
+| Fronteira da expiração | Sessão sai quando ociosa há ≥ 60 min | Lacuna de precisão achada na T10 | n |
 | Ações por notificação | Máximo 3 botões (permissão: 3; Stop/Notification: 2) | Mitigação do risco de GNOME do PRD | n |
 
 **Open questions:** none - todas resolvidas ou registradas acima (as linhas `n` são defaults para o usuário corrigir).
