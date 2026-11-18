@@ -525,8 +525,8 @@ T15 → T23
 
 **Done when**:
 
-- [ ] Testes da Check C63 e `x11_path_skipped_on_wayland`
-- [ ] Gate quick passa
+- [x] Testes da Check C63 e `x11_path_skipped_on_wayland`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick

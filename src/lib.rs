@@ -2,6 +2,7 @@
 pub mod config;
 pub mod daemon;
 pub mod eventlog;
+pub mod focus;
 pub mod hook;
 pub mod installer;
 pub mod notifier;

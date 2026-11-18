@@ -2,6 +2,7 @@
 
 use crate::daemon::server::App;
 use crate::eventlog::LogEntry;
+use crate::focus::{self, FocusEnv, Target};
 use crate::notifier::NotifierEvent;
 use crate::protocol::EventBody;
 use crate::{render, transcript};
@@ -78,7 +79,20 @@ pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
             drop(st);
             app.ctx.notifier.close(id).await;
         }
-        // "Abrir sessão": wired to `focus` by T23.
+        Some("open") => {
+            if let Some(s) = st.session(&session) {
+                let target = Target {
+                    name: st.display_name(&session),
+                    cwd: s.cwd.clone(),
+                    claude_pid: s.claude_pid,
+                };
+                let notifier = app.ctx.notifier.clone();
+                tokio::spawn(async move {
+                    focus::open_session(&target, &FocusEnv::from_process(), notifier.as_ref())
+                        .await;
+                });
+            }
+        }
         Some(_) => {}
     }
     true
