@@ -242,6 +242,53 @@ fn install_rejects_invalid_json_without_writing() {
 }
 
 #[test]
+fn install_rejects_non_object_hooks_without_writing() {
+    for (tag, original, key) in [
+        (
+            "hooks-null",
+            r#"{"model":"opus","hooks":null}"#,
+            "\"hooks\"",
+        ),
+        (
+            "hooks-event-not-list",
+            r#"{"model":"opus","hooks":{"Stop":{"matcher":""}}}"#,
+            "\"hooks.Stop\"",
+        ),
+    ] {
+        let paths = home_with(tag, Some(original));
+        // An empty PATH: neither `claude` nor `systemctl` can run.
+        let empty_bin = paths.home.join("empty-bin");
+        std::fs::create_dir_all(&empty_bin).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_sentinel"))
+            .arg("install")
+            .env_clear()
+            .env("PATH", &empty_bin)
+            .env("HOME", &paths.home)
+            .output()
+            .unwrap();
+
+        assert!(!out.status.success(), "{tag}: {:?}", out.status);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("settings.json"), "{tag}: {stderr}");
+        assert!(stderr.contains(key), "{tag}: {stderr}");
+        assert!(!stderr.contains("panicked"), "{tag}: {stderr}");
+        assert_eq!(
+            std::fs::read(settings_path(&paths)).unwrap(),
+            original.as_bytes(),
+            "{tag}"
+        );
+        let entries: Vec<_> = std::fs::read_dir(paths.home.join(".claude"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(entries, ["settings.json"], "{tag}");
+        assert!(!paths.token_file().exists(), "{tag}");
+        assert!(!paths.state_dir.join("install.json").exists(), "{tag}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
 fn install_creates_settings_when_missing() {
     let paths = home_with("missing", None);
     let report = install(&paths, &ok_system());

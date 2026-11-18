@@ -77,6 +77,9 @@ pub fn install(
 ) -> Result<Report, String> {
     let file = settings_file(paths);
     let existing = read_settings(&file)?;
+    if let Some((value, _)) = &existing {
+        check_hooks_shape(&file, value)?;
+    }
     let mut report = Report {
         settings: file.clone(),
         ..Default::default()
@@ -178,6 +181,27 @@ fn read_settings(file: &Path) -> Result<Option<(Value, Vec<u8>)>, String> {
         ));
     }
     Ok(Some((value, raw)))
+}
+
+/// `hooks`, when present, must be an object whose values are lists; anything
+/// else would be overwritten by install, so it is an error and nothing is written.
+fn check_hooks_shape(file: &Path, settings: &Value) -> Result<(), String> {
+    let Some(hooks) = settings.get("hooks") else {
+        return Ok(());
+    };
+    let Some(events) = hooks.as_object() else {
+        return Err(format!(
+            "{}: \"hooks\" não é um objeto; nada foi alterado",
+            file.display()
+        ));
+    };
+    match events.iter().find(|(_, groups)| !groups.is_array()) {
+        Some((event, _)) => Err(format!(
+            "{}: \"hooks.{event}\" não é uma lista; nada foi alterado",
+            file.display()
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Warning for a Claude Code older than 2.1.326 or a version we cannot read (RNF-09).
