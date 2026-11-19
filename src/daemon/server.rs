@@ -1,0 +1,137 @@
+//! HTTP server of the daemon: router, token check, health and sessions (design: daemon::server).
+
+use crate::config::Config;
+use crate::daemon::state::State;
+use crate::daemon::{events, permission};
+use crate::eventlog::EventLog;
+use crate::notifier::{Notifier, NotifierEvent};
+use crate::token;
+use axum::extract::{Request, State as AxState};
+use axum::http::{header, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use std::future::Future;
+use std::io;
+use std::net::Ipv4Addr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::net::TcpListener;
+use tokio::sync::{broadcast, watch, Mutex};
+
+/// Everything the handlers share.
+#[derive(Clone)]
+pub struct Ctx {
+    pub state: Arc<Mutex<State>>,
+    pub notifier: Arc<dyn Notifier>,
+    pub eventlog: Arc<EventLog>,
+    pub config: Config,
+    pub token: String,
+}
+
+impl Ctx {
+    pub fn new(
+        config: Config,
+        token: String,
+        notifier: Arc<dyn Notifier>,
+        eventlog: EventLog,
+    ) -> Ctx {
+        let ttl = Duration::from_secs(config.session_ttl_mins * 60);
+        Ctx {
+            state: Arc::new(Mutex::new(State::new(ttl))),
+            notifier,
+            eventlog: Arc::new(eventlog),
+            config,
+            token,
+        }
+    }
+}
+
+/// `Ctx` plus the shutdown signal that pending requests wait on.
+#[derive(Clone)]
+pub(crate) struct App {
+    pub ctx: Ctx,
+    pub shutdown: watch::Receiver<bool>,
+}
+
+/// Listens on `127.0.0.1:<port>` only; a busy port yields an error naming it.
+pub async fn bind(cfg: &Config) -> io::Result<TcpListener> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, cfg.port))
+        .await
+        .map_err(|e| {
+            let msg = if e.kind() == io::ErrorKind::AddrInUse {
+                format!("porta {} em uso", cfg.port)
+            } else {
+                format!("não foi possível escutar em 127.0.0.1:{}: {e}", cfg.port)
+            };
+            io::Error::new(e.kind(), msg)
+        })
+}
+
+/// Serves until `shutdown` completes, then answers pending requests and stops.
+pub async fn serve(
+    listener: TcpListener,
+    ctx: Ctx,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let app = App {
+        ctx,
+        shutdown: stop_rx,
+    };
+    let dispatcher = tokio::spawn(dispatch(app.clone(), app.ctx.notifier.subscribe()));
+    let router = Router::new()
+        .route("/v1/health", get(health))
+        .route("/v1/sessions", get(sessions))
+        .route("/v1/permission", post(permission::handle))
+        .route("/v1/event", post(events::handle))
+        .layer(middleware::from_fn_with_state(app.clone(), auth))
+        .with_state(app);
+    let result = axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            shutdown.await;
+            let _ = stop_tx.send(true);
+        })
+        .await;
+    dispatcher.abort();
+    result
+}
+
+/// Routes clicks and closes from the notifier to whoever owns the notification.
+async fn dispatch(app: App, mut events: broadcast::Receiver<NotifierEvent>) {
+    loop {
+        match events.recv().await {
+            Ok(event) => {
+                if !permission::on_event(&app, &event).await {
+                    events::on_event(&app, &event).await;
+                }
+            }
+            Err(broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(broadcast::error::RecvError::Closed) => break,
+        }
+    }
+}
+
+/// Rejects any request without the Bearer token before it reaches a handler.
+async fn auth(AxState(app): AxState<App>, req: Request, next: Next) -> Response {
+    let ok = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| token::matches(v, &app.ctx.token));
+    if !ok {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    next.run(req).await
+}
+
+async fn health() -> &'static str {
+    "ok"
+}
+
+async fn sessions(AxState(app): AxState<App>) -> Response {
+    let mut st = app.ctx.state.lock().await;
+    st.expire(Instant::now());
+    Json(st.snapshot()).into_response()
+}

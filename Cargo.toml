@@ -1,0 +1,25 @@
+[package]
+name = "sentinel"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "sentinel"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+axum = "0.8"
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+ureq = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+clap = { version = "4", features = ["derive"] }
+getrandom = "0.3"
+hex = "0.4"
+time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+x11rb = "0.13"
+futures-util = { version = "0.3", default-features = false }

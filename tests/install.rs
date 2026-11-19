@@ -1,0 +1,534 @@
+//! `sentinel install` / `uninstall` with a temp HOME and a fake `System`
+//! (P1 Instalação reversível; P2 Serviço AC 1, 3).
+
+mod common;
+
+use common::temp_paths;
+use sentinel::config::{Config, Paths};
+use sentinel::installer::{self, settings, System};
+use serde_json::{json, Value};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+
+const EXISTING: &str = include_str!("fixtures/settings_existing.json");
+const EXE: &str = "/opt/sentinel/bin/sentinel";
+const COMMAND: &str = "\"/opt/sentinel/bin/sentinel\" hook";
+
+struct FakeSystem {
+    version: Option<String>,
+    systemctl_fails: bool,
+    /// Unit file whose presence is noted at each `systemctl` call.
+    unit: Option<PathBuf>,
+    /// `systemctl --user` arguments, and whether the unit file existed then.
+    calls: Mutex<Vec<(Vec<String>, bool)>>,
+}
+
+impl FakeSystem {
+    fn new(version: Option<&str>) -> FakeSystem {
+        FakeSystem {
+            version: version.map(String::from),
+            systemctl_fails: false,
+            unit: None,
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn calls(&self) -> Vec<(Vec<String>, bool)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl System for FakeSystem {
+    fn claude_version(&self) -> Option<String> {
+        self.version.clone()
+    }
+
+    fn systemctl(&self, args: &[&str]) -> Result<(), String> {
+        let unit_exists = self.unit.as_ref().is_some_and(|u| u.exists());
+        self.calls
+            .lock()
+            .unwrap()
+            .push((args.iter().map(|a| a.to_string()).collect(), unit_exists));
+        if self.systemctl_fails {
+            Err("systemctl indisponível".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn ok_system() -> FakeSystem {
+    FakeSystem::new(Some("2.1.326 (Claude Code)"))
+}
+
+/// Temp HOME with `~/.claude/settings.json` holding `settings`, when given.
+fn home_with(tag: &str, settings: Option<&str>) -> Paths {
+    let paths = temp_paths(tag);
+    std::fs::create_dir_all(paths.home.join(".claude")).unwrap();
+    if let Some(s) = settings {
+        std::fs::write(settings_path(&paths), s).unwrap();
+    }
+    paths
+}
+
+fn settings_path(paths: &Paths) -> PathBuf {
+    paths.home.join(".claude/settings.json")
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn install(paths: &Paths, sys: &FakeSystem) -> installer::Report {
+    installer::install(paths, &Config::default(), Path::new(EXE), sys).unwrap()
+}
+
+/// Files in `~/.claude` whose name starts with `settings.json.sentinel-bak-`.
+fn backups(paths: &Paths) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(paths.home.join(".claude"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("settings.json.sentinel-bak-")
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// Every hook handler of `event` whose command is `sentinel hook`.
+fn sentinel_handlers(s: &Value, event: &str) -> Vec<Value> {
+    s["hooks"][event]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g["hooks"].as_array())
+        .flatten()
+        .filter(|h| settings::is_ours(h))
+        .cloned()
+        .collect()
+}
+
+/// The three entries install adds, with the default timeout (120 + 10).
+fn sentinel_entries() -> Value {
+    json!({
+        "PermissionRequest": [{
+            "matcher": "*",
+            "hooks": [{ "type": "command", "command": COMMAND, "timeout": 130 }]
+        }],
+        "Notification": [{ "hooks": [{ "type": "command", "command": COMMAND }] }],
+        "Stop": [{ "hooks": [{ "type": "command", "command": COMMAND }] }]
+    })
+}
+
+#[test]
+fn install_writes_timestamped_backup() {
+    let paths = home_with("backup", Some(EXISTING));
+    let report = install(&paths, &ok_system());
+
+    let found = backups(&paths);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let name = found[0].file_name().unwrap().to_string_lossy().to_string();
+    let stamp = name.strip_prefix("settings.json.sentinel-bak-").unwrap();
+    // AAAAMMDD-HHMMSS
+    assert_eq!(stamp.len(), 15, "{name}");
+    assert_eq!(&stamp[8..9], "-");
+    assert!(stamp[..8]
+        .chars()
+        .chain(stamp[9..].chars())
+        .all(|c| c.is_ascii_digit()));
+    // Identical to the settings before install.
+    assert_eq!(std::fs::read(&found[0]).unwrap(), EXISTING.as_bytes());
+    assert_eq!(report.backup.as_deref(), Some(found[0].as_path()));
+    // And settings did change afterwards.
+    assert_ne!(
+        std::fs::read(settings_path(&paths)).unwrap(),
+        EXISTING.as_bytes()
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_adds_three_hooks_and_preserves_existing() {
+    let paths = home_with("adds", Some(EXISTING));
+    install(&paths, &ok_system());
+
+    let mut expected: Value = serde_json::from_str(EXISTING).unwrap();
+    for (event, entry) in sentinel_entries().as_object().unwrap() {
+        expected["hooks"][event] = entry.clone();
+    }
+    assert_eq!(read_json(&settings_path(&paths)), expected);
+    // Written with Claude Code's 2-space indentation.
+    let text = std::fs::read_to_string(settings_path(&paths)).unwrap();
+    assert!(text.starts_with("{\n  \""), "{text}");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_twice_keeps_one_entry_per_event() {
+    let paths = home_with("twice", Some(EXISTING));
+    install(&paths, &ok_system());
+    let first = read_json(&settings_path(&paths));
+    install(&paths, &ok_system());
+    let second = read_json(&settings_path(&paths));
+
+    for event in settings::EVENTS {
+        assert_eq!(sentinel_handlers(&second, event).len(), 1, "{event}");
+    }
+    assert_eq!(second, first);
+    // The first backup (the original) is kept.
+    assert_eq!(
+        std::fs::read(&backups(&paths)[0]).unwrap(),
+        EXISTING.as_bytes()
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_creates_32_byte_token_with_mode_600() {
+    let paths = home_with("token", Some(EXISTING));
+    assert!(!paths.token_file().exists());
+    install(&paths, &ok_system());
+
+    let token = std::fs::read_to_string(paths.token_file()).unwrap();
+    assert_eq!(hex::decode(token.trim()).unwrap().len(), 32);
+    let mode = std::fs::metadata(paths.token_file())
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    // An existing token is kept.
+    install(&paths, &ok_system());
+    assert_eq!(std::fs::read_to_string(paths.token_file()).unwrap(), token);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_rejects_invalid_json_without_writing() {
+    let invalid = "{ \"model\": \"opus\", \"hooks\": { ";
+    let paths = home_with("invalid", Some(invalid));
+    // An empty PATH: neither `claude` nor `systemctl` can run.
+    let empty_bin = paths.home.join("empty-bin");
+    std::fs::create_dir_all(&empty_bin).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_sentinel"))
+        .arg("install")
+        .env_clear()
+        .env("PATH", &empty_bin)
+        .env("HOME", &paths.home)
+        .output()
+        .unwrap();
+
+    assert!(!out.status.success(), "{:?}", out.status);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("settings.json"), "{stderr}");
+    assert!(stderr.contains("JSON"), "{stderr}");
+    assert_eq!(
+        std::fs::read(settings_path(&paths)).unwrap(),
+        invalid.as_bytes()
+    );
+    let entries: Vec<_> = std::fs::read_dir(paths.home.join(".claude"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(entries, ["settings.json"]);
+    assert!(!paths.token_file().exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_rejects_non_object_hooks_without_writing() {
+    for (tag, original, key) in [
+        (
+            "hooks-null",
+            r#"{"model":"opus","hooks":null}"#,
+            "\"hooks\"",
+        ),
+        (
+            "hooks-event-not-list",
+            r#"{"model":"opus","hooks":{"Stop":{"matcher":""}}}"#,
+            "\"hooks.Stop\"",
+        ),
+    ] {
+        let paths = home_with(tag, Some(original));
+        // An empty PATH: neither `claude` nor `systemctl` can run.
+        let empty_bin = paths.home.join("empty-bin");
+        std::fs::create_dir_all(&empty_bin).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_sentinel"))
+            .arg("install")
+            .env_clear()
+            .env("PATH", &empty_bin)
+            .env("HOME", &paths.home)
+            .output()
+            .unwrap();
+
+        assert!(!out.status.success(), "{tag}: {:?}", out.status);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("settings.json"), "{tag}: {stderr}");
+        assert!(stderr.contains(key), "{tag}: {stderr}");
+        assert!(!stderr.contains("panicked"), "{tag}: {stderr}");
+        assert_eq!(
+            std::fs::read(settings_path(&paths)).unwrap(),
+            original.as_bytes(),
+            "{tag}"
+        );
+        let entries: Vec<_> = std::fs::read_dir(paths.home.join(".claude"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(entries, ["settings.json"], "{tag}");
+        assert!(!paths.token_file().exists(), "{tag}");
+        assert!(!paths.state_dir.join("install.json").exists(), "{tag}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
+fn install_creates_settings_when_missing() {
+    let paths = home_with("missing", None);
+    let report = install(&paths, &ok_system());
+    assert_eq!(
+        read_json(&settings_path(&paths)),
+        json!({ "hooks": sentinel_entries() })
+    );
+    assert!(report.backup.is_none());
+    assert!(backups(&paths).is_empty());
+
+    // Uninstall leaves things as before: no settings file.
+    installer::uninstall(&paths, &ok_system()).unwrap();
+    assert!(!settings_path(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_removes_only_sentinel_hooks() {
+    let paths = home_with("only", Some(EXISTING));
+    install(&paths, &ok_system());
+    // The user adds handlers of their own next to ours after install.
+    let mut s = read_json(&settings_path(&paths));
+    let other = json!({ "type": "command", "command": "notify-send stop" });
+    s["hooks"]["Stop"][0]["hooks"]
+        .as_array_mut()
+        .unwrap()
+        .push(other.clone());
+    let daemon_cmd =
+        json!({ "type": "command", "command": "\"/opt/sentinel/bin/sentinel\" daemon" });
+    s["hooks"]["Notification"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "hooks": [daemon_cmd.clone()] }));
+    std::fs::write(settings_path(&paths), s.to_string()).unwrap();
+
+    installer::uninstall(&paths, &ok_system()).unwrap();
+    let after = read_json(&settings_path(&paths));
+    let mut expected: Value = serde_json::from_str(EXISTING).unwrap();
+    expected["hooks"]["Stop"] = json!([{ "hooks": [other] }]);
+    expected["hooks"]["Notification"] = json!([{ "hooks": [daemon_cmd] }]);
+    assert_eq!(after, expected);
+    for event in settings::EVENTS {
+        assert!(sentinel_handlers(&after, event).is_empty(), "{event}");
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_restores_pre_install_json_except_allow_rules() {
+    let rule = "Bash(npm run test:*)";
+    for (tag, original) in [
+        ("restore", EXISTING.to_string()),
+        (
+            "restore-empty",
+            json!({ "model": "opus", "hooks": {} }).to_string(),
+        ),
+        (
+            "restore-empty-group",
+            json!({ "hooks": { "Stop": [{ "matcher": "", "hooks": [] }] } }).to_string(),
+        ),
+    ] {
+        let paths = home_with(tag, Some(&original));
+        install(&paths, &ok_system());
+        // "Sempre permitir": Claude Code adds the rule to userSettings meanwhile.
+        let mut s = read_json(&settings_path(&paths));
+        let allow = s["permissions"]["allow"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let mut allow = allow;
+        allow.push(json!(rule));
+        s["permissions"]["allow"] = Value::Array(allow);
+        std::fs::write(
+            settings_path(&paths),
+            serde_json::to_string_pretty(&s).unwrap(),
+        )
+        .unwrap();
+
+        installer::uninstall(&paths, &ok_system()).unwrap();
+        let mut after = read_json(&settings_path(&paths));
+        let allow = after["permissions"]["allow"].as_array_mut().unwrap();
+        assert_eq!(allow.last().unwrap(), rule, "{tag}");
+        allow.pop();
+        if allow.is_empty() {
+            after["permissions"]
+                .as_object_mut()
+                .unwrap()
+                .remove("allow");
+            if after["permissions"].as_object().unwrap().is_empty() {
+                after.as_object_mut().unwrap().remove("permissions");
+            }
+        }
+        assert_eq!(
+            after,
+            serde_json::from_str::<Value>(&original).unwrap(),
+            "{tag}"
+        );
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
+fn install_warns_on_old_or_unknown_claude_version() {
+    for (version, warns) in [
+        (Some("2.1.325 (Claude Code)"), true),
+        (Some("1.9.999 (Claude Code)"), true),
+        (Some("Claude Code nightly"), true),
+        (None, true),
+        (Some("2.1.326 (Claude Code)"), false),
+        (Some("2.2.0 (Claude Code)"), false),
+    ] {
+        let paths = home_with("version", Some(EXISTING));
+        let report = install(&paths, &FakeSystem::new(version));
+        let version_warnings: Vec<&String> = report
+            .warnings
+            .iter()
+            .filter(|w| w.contains("2.1.326"))
+            .collect();
+        assert_eq!(
+            !version_warnings.is_empty(),
+            warns,
+            "{version:?}: {:?}",
+            report.warnings
+        );
+        // Installs anyway.
+        let s = read_json(&settings_path(&paths));
+        for event in settings::EVENTS {
+            assert_eq!(sentinel_handlers(&s, event).len(), 1, "{version:?} {event}");
+        }
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
+fn install_warns_on_other_permission_request_handler() {
+    let mut s: Value = serde_json::from_str(EXISTING).unwrap();
+    let paths = home_with("other", Some(EXISTING));
+    let report = install(&paths, &ok_system());
+    assert!(!report
+        .warnings
+        .iter()
+        .any(|w| w.contains("PermissionRequest")));
+
+    s["hooks"]["PermissionRequest"] =
+        json!([{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "guard.sh" }] }]);
+    let paths2 = home_with("other2", Some(&s.to_string()));
+    let report = install(&paths2, &ok_system());
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("PermissionRequest")),
+        "{:?}",
+        report.warnings
+    );
+    assert_eq!(
+        sentinel_handlers(&read_json(&settings_path(&paths2)), "PermissionRequest").len(),
+        1
+    );
+    for p in [paths, paths2] {
+        let _ = std::fs::remove_dir_all(&p.home);
+    }
+}
+
+const UNIT_TEXT: &str = "[Unit]
+Description=Sentinel: notificações do Claude Code
+
+[Service]
+ExecStart=/opt/sentinel/bin/sentinel daemon
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+";
+
+fn unit_path(paths: &Paths) -> PathBuf {
+    paths.home.join(".config/systemd/user/sentinel.service")
+}
+
+fn args(call: &[&str]) -> Vec<String> {
+    call.iter().map(|a| a.to_string()).collect()
+}
+
+#[test]
+fn install_writes_and_enables_user_unit() {
+    let paths = home_with("unit", Some(EXISTING));
+    let sys = FakeSystem {
+        unit: Some(unit_path(&paths)),
+        ..ok_system()
+    };
+    let report = install(&paths, &sys);
+    assert_eq!(
+        std::fs::read_to_string(unit_path(&paths)).unwrap(),
+        UNIT_TEXT
+    );
+    // `systemctl --user enable --now sentinel.service` once the unit is on disk.
+    let calls = sys.calls();
+    assert_eq!(
+        calls.last().unwrap(),
+        &(args(&["enable", "--now", "sentinel.service"]), true)
+    );
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+
+    // systemctl failing is a warning; the hooks stay installed.
+    let paths2 = home_with("unit-fail", Some(EXISTING));
+    let failing = FakeSystem {
+        systemctl_fails: true,
+        ..ok_system()
+    };
+    let report = install(&paths2, &failing);
+    assert!(
+        report.warnings.iter().any(|w| w.contains("systemctl")),
+        "{:?}",
+        report.warnings
+    );
+    assert!(unit_path(&paths2).exists());
+    let s = read_json(&settings_path(&paths2));
+    for event in settings::EVENTS {
+        assert_eq!(sentinel_handlers(&s, event).len(), 1, "{event}");
+    }
+    for p in [paths, paths2] {
+        let _ = std::fs::remove_dir_all(&p.home);
+    }
+}
+
+#[test]
+fn uninstall_disables_and_removes_unit() {
+    let paths = home_with("unit-off", Some(EXISTING));
+    install(&paths, &ok_system());
+    assert!(unit_path(&paths).exists());
+
+    let sys = FakeSystem {
+        unit: Some(unit_path(&paths)),
+        ..ok_system()
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    // Disabled (and stopped) while the unit still existed, then removed.
+    assert!(sys
+        .calls()
+        .contains(&(args(&["disable", "--now", "sentinel.service"]), true)));
+    assert!(!unit_path(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}

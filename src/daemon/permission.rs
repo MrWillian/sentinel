@@ -1,0 +1,297 @@
+//! `POST /v1/permission`: one notification per request, first resolution wins (design: daemon::server).
+
+use crate::daemon::server::App;
+use crate::daemon::state::{RequestId, Resolution};
+use crate::eventlog::LogEntry;
+use crate::hook::translate::DENY_MESSAGE;
+use crate::notifier::{Notifier, NotifierEvent, NotifyError, CLOSED_BY_CALL};
+use crate::protocol::{Decision, DecisionResponse, NotificationSpec, PermissionBody};
+use crate::render;
+use axum::extract::State as AxState;
+use axum::Json;
+use serde_json::Value;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+pub(crate) async fn handle(
+    AxState(app): AxState<App>,
+    Json(body): Json<PermissionBody>,
+) -> Json<DecisionResponse> {
+    let started = Instant::now();
+    let (id, mut rx, name) = {
+        let mut st = app.ctx.state.lock().await;
+        st.expire(started);
+        st.touch_session(
+            &body.session_id,
+            &body.cwd,
+            &body.hook_event,
+            body.claude_pid,
+            started,
+        );
+        let subject = render::subject(&body.tool, &body.input);
+        let (id, rx) = st.add_pending(&body.session_id, &body.tool, &subject, started);
+        (id, rx, st.display_name(&body.session_id))
+    };
+    let body = Arc::new(body);
+    let mut guard = PendingGuard {
+        app: app.clone(),
+        id,
+        notif: None,
+        body: body.clone(),
+        started,
+        armed: true,
+    };
+    // The timeout counts from the request's arrival, so a slow `Notify` uses it up too.
+    let deadline =
+        tokio::time::Instant::from_std(started) + Duration::from_secs(app.ctx.config.timeout_secs);
+    let mut show = ShowTask::spawn(&app, render::permission(&body, &name));
+    let mut shutdown = app.shutdown.clone();
+    // The watch `Ref` is not `Send`; drop it before `wait` below awaits.
+    let stopping = async move {
+        let _ = shutdown.wait_for(|stop| *stop).await;
+    };
+    // If the deadline or shutdown comes first, dropping `show` closes its notification once it lands.
+    let resolution = tokio::select! {
+        r = show.join() => match r {
+            Err(_) => Resolution::NotifyError,
+            Ok(notif) => {
+                guard.notif = Some(notif);
+                app.ctx.state.lock().await.set_notif_id(id, notif);
+                wait(&app, id, &mut rx, deadline).await
+            }
+        },
+        _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
+        _ = stopping => Resolution::Shutdown,
+    };
+    guard.armed = false;
+    // Spawned so the cleanup finishes even if the hook goes away meanwhile.
+    let _ = tokio::spawn(finish(
+        app.clone(),
+        id,
+        guard.notif,
+        body.clone(),
+        resolution,
+        started.elapsed(),
+    ))
+    .await;
+    Json(response(&body, resolution))
+}
+
+/// Waits for a click or a close, the deadline, or shutdown.
+async fn wait(
+    app: &App,
+    id: RequestId,
+    rx: &mut oneshot::Receiver<Resolution>,
+    deadline: tokio::time::Instant,
+) -> Resolution {
+    let mut shutdown = app.shutdown.clone();
+    let fallback = tokio::select! {
+        r = &mut *rx => return r.unwrap_or(Resolution::NotifyError),
+        _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
+        _ = shutdown.wait_for(|stop| *stop) => Resolution::Shutdown,
+    };
+    // Claim the request; a click that got there first keeps its resolution.
+    if app.ctx.state.lock().await.resolve(id, fallback) {
+        fallback
+    } else {
+        rx.try_recv().unwrap_or(fallback)
+    }
+}
+
+/// `Notifier::show` running on its own task, so the handler can stop waiting
+/// for it. Dropped before it was joined, it closes the notification once shown.
+struct ShowTask {
+    notifier: Arc<dyn Notifier>,
+    task: Option<JoinHandle<Result<u32, NotifyError>>>,
+}
+
+impl ShowTask {
+    fn spawn(app: &App, spec: NotificationSpec) -> ShowTask {
+        let notifier = app.ctx.notifier.clone();
+        let n = notifier.clone();
+        ShowTask {
+            notifier,
+            task: Some(tokio::spawn(async move { n.show(spec).await })),
+        }
+    }
+
+    /// The notification id; cancel-safe, and only awaited once to completion.
+    async fn join(&mut self) -> Result<u32, NotifyError> {
+        let task = self.task.as_mut().expect("show joined twice");
+        let r = task
+            .await
+            .unwrap_or_else(|e| Err(NotifyError(e.to_string())));
+        self.task = None;
+        r
+    }
+}
+
+impl Drop for ShowTask {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            let notifier = self.notifier.clone();
+            tokio::spawn(async move {
+                if let Ok(Ok(notif)) = task.await {
+                    notifier.close(notif).await;
+                }
+            });
+        }
+    }
+}
+
+/// Drops the request, closes its notification and logs the outcome.
+async fn finish(
+    app: App,
+    id: RequestId,
+    notif: Option<u32>,
+    body: Arc<PermissionBody>,
+    resolution: Resolution,
+    latency: Duration,
+) {
+    app.ctx.state.lock().await.remove_pending(id);
+    if let Some(n) = notif {
+        app.ctx.notifier.close(n).await;
+    }
+    let (decision, source) = log_fields(resolution);
+    app.ctx.eventlog.append(&LogEntry::from_permission(
+        &body,
+        decision,
+        Some(source),
+        Some(latency.as_millis() as u64),
+    ));
+}
+
+/// Cleans up when the handler future is dropped before a decision: the hook
+/// disconnected (Claude Code ended it, e.g. the user answered in the terminal).
+struct PendingGuard {
+    app: App,
+    id: RequestId,
+    notif: Option<u32>,
+    body: Arc<PermissionBody>,
+    started: Instant,
+    armed: bool,
+}
+
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            tokio::spawn(finish(
+                self.app.clone(),
+                self.id,
+                self.notif,
+                self.body.clone(),
+                Resolution::Disconnect,
+                self.started.elapsed(),
+            ));
+        }
+    }
+}
+
+fn response(body: &PermissionBody, resolution: Resolution) -> DecisionResponse {
+    match resolution {
+        Resolution::Approve => DecisionResponse {
+            decision: Some(Decision::Allow),
+            ..Default::default()
+        },
+        Resolution::Deny => DecisionResponse {
+            decision: Some(Decision::Deny),
+            reason: Some(DENY_MESSAGE.to_string()),
+            ..Default::default()
+        },
+        Resolution::Always => DecisionResponse {
+            decision: Some(Decision::Allow),
+            remember: remember_rule(&body.permission_suggestions),
+            ..Default::default()
+        },
+        _ => DecisionResponse::default(),
+    }
+}
+
+/// `Tool(ruleContent)` of the first allow rule Claude Code suggested.
+fn remember_rule(suggestions: &[Value]) -> Option<String> {
+    let rule = suggestions
+        .iter()
+        .filter(|s| s["type"] == "addRules" && s["behavior"] == "allow")
+        .filter_map(|s| s["rules"].as_array())
+        .flatten()
+        .next()?;
+    let tool = rule["toolName"].as_str()?;
+    Some(match rule["ruleContent"].as_str() {
+        Some(content) => format!("{tool}({content})"),
+        None => tool.to_string(),
+    })
+}
+
+fn log_fields(resolution: Resolution) -> (Option<&'static str>, &'static str) {
+    match resolution {
+        Resolution::Approve | Resolution::Always => (Some("allow"), "notification"),
+        Resolution::Deny => (Some("deny"), "notification"),
+        Resolution::Timeout => (None, "timeout"),
+        Resolution::Closed => (None, "closed"),
+        Resolution::Disconnect => (None, "disconnect"),
+        // The spec's sources have no `shutdown`; a stop without a decision counts as `error`.
+        Resolution::NotifyError | Resolution::Shutdown => (None, "error"),
+    }
+}
+
+/// Routes a notifier event to the pending request whose notification it is;
+/// `false` when the notification belongs to no pending request.
+pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
+    let (notif, resolution) = match event {
+        NotifierEvent::Action { id, key } => {
+            let r = match key.as_str() {
+                "approve" => Resolution::Approve,
+                "deny" => Resolution::Deny,
+                "always" => Resolution::Always,
+                _ => return false,
+            };
+            (*id, r)
+        }
+        // Our own `close` also emits `Closed`; only the user's (or expiry) resolves.
+        NotifierEvent::Closed { id, reason } if *reason != CLOSED_BY_CALL => {
+            (*id, Resolution::Closed)
+        }
+        NotifierEvent::Closed { .. } => return false,
+    };
+    let mut st = app.ctx.state.lock().await;
+    match st.request_by_notif(notif) {
+        Some(req) => {
+            st.resolve(req, resolution);
+            true
+        }
+        None => {
+            // Possibly ours, shown but not linked yet; status notifications fall through.
+            st.note_early(notif, resolution);
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn remember_rule_uses_first_allow_add_rules_suggestion() {
+        let s = vec![
+            json!({ "type": "setMode", "mode": "acceptEdits" }),
+            json!({
+                "type": "addRules",
+                "rules": [{ "toolName": "Bash", "ruleContent": "npm run test:*" }],
+                "behavior": "allow",
+                "destination": "localSettings"
+            }),
+        ];
+        assert_eq!(remember_rule(&s).as_deref(), Some("Bash(npm run test:*)"));
+        let bare = vec![json!({
+            "type": "addRules",
+            "rules": [{ "toolName": "WebSearch" }],
+            "behavior": "allow"
+        })];
+        assert_eq!(remember_rule(&bare).as_deref(), Some("WebSearch"));
+        assert_eq!(remember_rule(&[]), None);
+    }
+}

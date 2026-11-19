@@ -1,0 +1,591 @@
+//! The real `sentinel hook` process against the daemon (P1 Aprovar AC 1, 4-7;
+//! P1 Terminou AC 1, 9; P2 Sempre permitir AC 1; Edge Cases 1-3).
+
+mod common;
+
+use common::*;
+use sentinel::config::Paths;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use zbus::zvariant::OwnedValue;
+
+const PERMISSION: &str = include_str!("fixtures/permission_request.json");
+const STOP: &str = include_str!("fixtures/stop.json");
+
+fn idle_notification() -> String {
+    json!({
+        "session_id": "abc123",
+        "cwd": "/home/user/demo",
+        "hook_event_name": "Notification",
+        "message": "Claude is waiting for your input",
+        "notification_type": "idle_prompt"
+    })
+    .to_string()
+}
+
+/// HOME for the hook: `config.json` with the daemon port and timeout, and the token.
+fn hook_home(tag: &str, port: u16, timeout_secs: u64, with_token: bool) -> Paths {
+    let paths = temp_paths(tag);
+    std::fs::create_dir_all(&paths.config_dir).unwrap();
+    std::fs::write(
+        paths.config_file(),
+        json!({ "port": port, "timeout_secs": timeout_secs }).to_string(),
+    )
+    .unwrap();
+    if with_token {
+        std::fs::write(paths.token_file(), TOKEN).unwrap();
+    }
+    paths
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+struct HookRun {
+    status: ExitStatus,
+    stdout: String,
+    /// From spawn to exit.
+    elapsed: Duration,
+}
+
+/// Spawns `sentinel hook` with `stdin` and waits for it on a blocking thread.
+fn spawn_hook(paths: &Paths, stdin: &str) -> tokio::task::JoinHandle<HookRun> {
+    let t = Instant::now();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sentinel"))
+        .arg("hook")
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", &paths.home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(stdin.as_bytes()).unwrap();
+    drop(input);
+    tokio::task::spawn_blocking(move || {
+        let status = child.wait().unwrap();
+        let elapsed = t.elapsed();
+        let mut stdout = String::new();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut stdout)
+            .unwrap();
+        HookRun {
+            status,
+            stdout,
+            elapsed,
+        }
+    })
+}
+
+async fn finish(h: tokio::task::JoinHandle<HookRun>, within: Duration) -> HookRun {
+    tokio::time::timeout(within, h)
+        .await
+        .unwrap_or_else(|_| panic!("hook still running after {within:?}"))
+        .unwrap()
+}
+
+fn stdout_json(run: &HookRun) -> Value {
+    serde_json::from_str(run.stdout.trim()).unwrap_or_else(|e| panic!("{e}: {:?}", run.stdout))
+}
+
+fn assert_silent_success(run: &HookRun) {
+    assert_eq!(run.status.code(), Some(0), "{:?}", run.status);
+    assert_eq!(run.stdout, "", "hook printed a decision");
+}
+
+/// One request seen by `FakeHttp`.
+#[derive(Debug, Clone)]
+struct Seen {
+    path: String,
+    auth: Option<String>,
+    body: String,
+}
+
+/// Minimal HTTP server: answers each path with a fixed status, body and delay.
+struct FakeHttp {
+    port: u16,
+    seen: Arc<Mutex<Vec<Seen>>>,
+}
+
+impl FakeHttp {
+    fn start(routes: Vec<(&'static str, u16, &'static str, Duration)>) -> FakeHttp {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                let routes = routes.clone();
+                let log = log.clone();
+                std::thread::spawn(move || serve_one(stream, &routes, &log));
+            }
+        });
+        FakeHttp { port, seen }
+    }
+
+    fn seen(&self) -> Vec<Seen> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+fn serve_one(
+    stream: std::net::TcpStream,
+    routes: &[(&'static str, u16, &'static str, Duration)],
+    log: &Mutex<Vec<Seen>>,
+) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut first = String::new();
+    if reader.read_line(&mut first).is_err() || first.is_empty() {
+        return;
+    }
+    let path = first.split(' ').nth(1).unwrap_or("").to_string();
+    let mut headers = HashMap::new();
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+        let (k, v) = line.split_once(':').unwrap();
+        headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+    }
+    let len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0; len];
+    reader.read_exact(&mut body).unwrap();
+    log.lock().unwrap().push(Seen {
+        path: path.clone(),
+        auth: headers.get("authorization").cloned(),
+        body: String::from_utf8(body).unwrap(),
+    });
+    let (status, text, delay) = routes
+        .iter()
+        .find(|r| r.0 == path)
+        .map(|r| (r.1, r.2, r.3))
+        .unwrap_or((404, "", Duration::ZERO));
+    std::thread::sleep(delay);
+    let mut stream = stream;
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+        text.len()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_forwards_permission_request_fields() {
+    let delay = Duration::from_millis(500);
+    let server = FakeHttp::start(vec![
+        ("/v1/health", 200, "ok", Duration::ZERO),
+        ("/v1/permission", 200, r#"{"decision":"allow"}"#, delay),
+    ]);
+    let paths = hook_home("fwd", server.port, 120, true);
+    let run = finish(spawn_hook(&paths, PERMISSION), Duration::from_secs(5)).await;
+
+    assert_eq!(run.status.code(), Some(0));
+    // It waited for the daemon's answer and printed it.
+    assert!(run.elapsed >= delay, "{:?}", run.elapsed);
+    assert_eq!(
+        stdout_json(&run)["hookSpecificOutput"]["decision"]["behavior"],
+        "allow"
+    );
+
+    let seen = server.seen();
+    let paths_seen: Vec<&str> = seen.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(paths_seen, ["/v1/health", "/v1/permission"]);
+    let auth = format!("Bearer {TOKEN}");
+    assert!(seen.iter().all(|s| s.auth.as_deref() == Some(&auth)));
+    let body: Value = serde_json::from_str(&seen[1].body).unwrap();
+    assert_eq!(body["session_id"], "abc123");
+    assert_eq!(body["cwd"], "/home/user/demo");
+    assert_eq!(body["hook_event"], "PermissionRequest");
+    assert_eq!(body["tool"], "Bash");
+    assert_eq!(
+        body["input"],
+        json!({
+            "command": "rm -rf node_modules",
+            "description": "Remove node_modules directory"
+        })
+    );
+    // claude_pid is the hook's parent: this test process.
+    assert_eq!(body["claude_pid"], std::process::id());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+/// Runs the permission fixture `stdin` through the hook, clicks `key` on the
+/// notification and returns the hook run and the daemon's log.
+async fn click_through(tag: &str, stdin: &str, key: &str) -> (HookRun, Vec<Value>) {
+    let d = Daemon::start(tag, config(120)).await;
+    let paths = hook_home(tag, d.addr.port(), 120, true);
+    let hook = spawn_hook(&paths, stdin);
+    let shown = d.wait_shown(1, Duration::from_secs(5)).await;
+    d.fake.click(shown[0].0, key);
+    let run = finish(hook, Duration::from_secs(5)).await;
+    let _ = std::fs::remove_dir_all(&paths.home);
+    let log = d.log_lines();
+    (run, log)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_prints_allow_after_approve_click() {
+    let (run, log) = click_through("approve", PERMISSION, "approve").await;
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(
+        stdout_json(&run),
+        json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PermissionRequest",
+                "decision": { "behavior": "allow" }
+            }
+        })
+    );
+    assert_eq!(log.last().unwrap()["decision"], "allow");
+    assert_eq!(log.last().unwrap()["source"], "notification");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_prints_deny_with_reason_after_deny_click() {
+    let (run, log) = click_through("deny", PERMISSION, "deny").await;
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(
+        stdout_json(&run),
+        json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PermissionRequest",
+                "decision": {
+                    "behavior": "deny",
+                    "message": "Negado pelo usuário na notificação"
+                }
+            }
+        })
+    );
+    assert_eq!(log.last().unwrap()["decision"], "deny");
+
+    // The hook falls back to the same message, so check the daemon's own answer too.
+    let d = Daemon::start("deny-daemon", config(120)).await;
+    let addr = d.addr;
+    let req = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        let body = permission_json("abc123", "/home/user/demo", "rm -rf build/", false);
+        http(addr, "POST", "/v1/permission", Some(&auth), Some(&body)).await
+    });
+    let shown = d.wait_shown(1, Duration::from_secs(5)).await;
+    d.fake.click(shown[0].0, "deny");
+    let (status, body) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "decision": "deny", "reason": "Negado pelo usuário na notificação" })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_prints_allow_with_user_settings_rules_after_always_click() {
+    let mut input: Value = serde_json::from_str(PERMISSION).unwrap();
+    input["tool_input"]["command"] = json!("npm run test:unit");
+    input["permission_suggestions"] = json!([{
+        "type": "addRules",
+        "rules": [{ "toolName": "Bash", "ruleContent": "npm run test:*" }],
+        "behavior": "allow",
+        "destination": "localSettings"
+    }]);
+    let (run, log) = click_through("always", &input.to_string(), "always").await;
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(
+        stdout_json(&run),
+        json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PermissionRequest",
+                "decision": {
+                    "behavior": "allow",
+                    "updatedPermissions": [{
+                        "type": "addRules",
+                        "rules": [{ "toolName": "Bash", "ruleContent": "npm run test:*" }],
+                        "behavior": "allow",
+                        "destination": "userSettings"
+                    }]
+                }
+            }
+        })
+    );
+    assert_eq!(log.last().unwrap()["decision"], "allow");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn timeout_yields_no_decision_and_closes_notification() {
+    let d = Daemon::start("timeout", config(1)).await;
+    let paths = hook_home("timeout", d.addr.port(), 1, true);
+    let hook = spawn_hook(&paths, PERMISSION);
+    let shown = d.wait_shown(1, Duration::from_secs(5)).await;
+    let run = finish(hook, Duration::from_secs(6)).await;
+
+    assert_silent_success(&run);
+    assert!(run.elapsed >= Duration::from_secs(1), "{:?}", run.elapsed);
+    assert_eq!(d.fake.closed(), vec![shown[0].0]);
+    assert!(d.fake.open().is_empty());
+    let last = d.log_lines().pop().unwrap();
+    assert_eq!(last["decision"], Value::Null);
+    assert_eq!(last["source"], "timeout");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_exits_zero_silently_when_daemon_down_or_broken() {
+    let limit = Duration::from_secs(1);
+    let down = hook_home("down", free_port(), 120, true);
+    let broken_health = FakeHttp::start(vec![
+        ("/v1/health", 500, "boom", Duration::ZERO),
+        (
+            "/v1/permission",
+            200,
+            r#"{"decision":"allow"}"#,
+            Duration::ZERO,
+        ),
+    ]);
+    let broken_permission = FakeHttp::start(vec![
+        ("/v1/health", 200, "ok", Duration::ZERO),
+        ("/v1/permission", 500, "boom", Duration::ZERO),
+    ]);
+    let bad_json = FakeHttp::start(vec![
+        ("/v1/health", 200, "ok", Duration::ZERO),
+        ("/v1/permission", 200, "{not json", Duration::ZERO),
+    ]);
+    let cases = [
+        ("refused", down),
+        (
+            "health 500",
+            hook_home("h500", broken_health.port, 120, true),
+        ),
+        (
+            "permission 500",
+            hook_home("p500", broken_permission.port, 120, true),
+        ),
+        (
+            "invalid json",
+            hook_home("badjson", bad_json.port, 120, true),
+        ),
+    ];
+    for (name, paths) in &cases {
+        let run = finish(spawn_hook(paths, PERMISSION), Duration::from_secs(5)).await;
+        assert_silent_success(&run);
+        assert!(run.elapsed <= limit, "{name}: {:?}", run.elapsed);
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_event_returns_within_100ms() {
+    let d = Daemon::start("event", config(120)).await;
+    // The notification takes 2 s; the hook must not wait for it.
+    d.fake.set_delay(Duration::from_secs(2));
+    let paths = hook_home("event", d.addr.port(), 120, true);
+    for (stdin, event) in [
+        (STOP.to_string(), "Stop"),
+        (idle_notification(), "Notification"),
+    ] {
+        let run = finish(spawn_hook(&paths, &stdin), Duration::from_secs(5)).await;
+        assert_silent_success(&run);
+        assert!(
+            run.elapsed <= Duration::from_millis(100),
+            "{event}: {:?}",
+            run.elapsed
+        );
+        let st = d.state.lock().await;
+        assert_eq!(st.session("abc123").unwrap().last_event, event);
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_event_exits_zero_silently_when_daemon_down() {
+    let paths = hook_home("eventdown", free_port(), 120, true);
+    for stdin in [STOP.to_string(), idle_notification()] {
+        let run = finish(spawn_hook(&paths, &stdin), Duration::from_secs(5)).await;
+        assert_silent_success(&run);
+        assert!(
+            run.elapsed <= Duration::from_millis(100),
+            "{:?}",
+            run.elapsed
+        );
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+/// No session, no notification: the daemon never heard of the hook.
+async fn assert_daemon_untouched(d: &Daemon) {
+    assert!(d.fake.shown().is_empty());
+    assert!(d.state.lock().await.snapshot().sessions.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_invalid_stdin_exits_zero_silently() {
+    let d = Daemon::start("badstdin", config(120)).await;
+    let paths = hook_home("badstdin", d.addr.port(), 120, true);
+    for stdin in ["{not json", "", "[1, 2]"] {
+        let run = finish(spawn_hook(&paths, stdin), Duration::from_secs(5)).await;
+        assert_silent_success(&run);
+    }
+    assert_daemon_untouched(&d).await;
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_missing_token_exits_zero_silently() {
+    let d = Daemon::start("notoken", config(120)).await;
+    let missing = hook_home("notoken", d.addr.port(), 120, false);
+    // Unreadable: a directory where the token file should be.
+    let unreadable = hook_home("dirtoken", d.addr.port(), 120, false);
+    std::fs::create_dir_all(unreadable.token_file()).unwrap();
+    for paths in [&missing, &unreadable] {
+        for stdin in [PERMISSION, STOP] {
+            let run = finish(spawn_hook(paths, stdin), Duration::from_secs(5)).await;
+            assert_silent_success(&run);
+        }
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+    assert_daemon_untouched(&d).await;
+}
+
+/// A session bus of our own, for the real daemon process.
+struct Bus {
+    child: Child,
+    address: String,
+}
+
+impl Bus {
+    fn start(dir: &std::path::Path) -> Bus {
+        std::fs::create_dir_all(dir).unwrap();
+        let mut child = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address=1"])
+            .arg(format!("--address=unix:path={}", dir.join("bus").display()))
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("dbus-daemon");
+        let mut address = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut address)
+            .unwrap();
+        Bus {
+            child,
+            address: address.trim().to_string(),
+        }
+    }
+}
+
+impl Drop for Bus {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Notification server that records `Notify` calls and never clicks.
+struct SilentServer {
+    notified: Arc<Mutex<u32>>,
+}
+
+#[zbus::interface(name = "org.freedesktop.Notifications")]
+impl SilentServer {
+    #[allow(clippy::too_many_arguments)]
+    fn notify(
+        &self,
+        _app_name: &str,
+        _replaces_id: u32,
+        _app_icon: &str,
+        _summary: &str,
+        _body: &str,
+        _actions: Vec<String>,
+        _hints: HashMap<String, OwnedValue>,
+        _expire_timeout: i32,
+    ) -> u32 {
+        let mut n = self.notified.lock().unwrap();
+        *n += 1;
+        *n
+    }
+
+    fn close_notification(&self, _id: u32) {}
+}
+
+fn spawn_daemon(paths: &Paths, bus: &str) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_sentinel"))
+        .arg("daemon")
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", &paths.home)
+        .env("DBUS_SESSION_BUS_ADDRESS", bus)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn daemon_restart_releases_waiting_hook_without_decision() {
+    let port = free_port();
+    let paths = hook_home("restart", port, 30, false);
+    let bus = Bus::start(&paths.home.join("bus"));
+    let notified = Arc::new(Mutex::new(0));
+    let _conn = zbus::connection::Builder::address(bus.address.as_str())
+        .unwrap()
+        .name("org.freedesktop.Notifications")
+        .unwrap()
+        .serve_at(
+            "/org/freedesktop/Notifications",
+            SilentServer {
+                notified: notified.clone(),
+            },
+        )
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    let mut daemon = spawn_daemon(&paths, &bus.address);
+
+    // Ready: token written and the port answers.
+    let t = Instant::now();
+    while std::fs::read_to_string(paths.token_file()).is_err()
+        || std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
+    {
+        assert!(t.elapsed() < Duration::from_secs(5), "daemon not ready");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let hook = spawn_hook(&paths, PERMISSION);
+    let t = Instant::now();
+    while *notified.lock().unwrap() == 0 {
+        assert!(t.elapsed() < Duration::from_secs(5), "no Notify");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!hook.is_finished(), "hook did not wait for a decision");
+
+    // The daemon dies without answering, and a new one takes its place.
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    let mut restarted = spawn_daemon(&paths, &bus.address);
+    let run = finish(hook, Duration::from_secs(1)).await;
+    assert_silent_success(&run);
+
+    let _ = restarted.kill();
+    let _ = restarted.wait();
+    drop(bus);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
