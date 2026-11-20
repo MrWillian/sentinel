@@ -1,6 +1,6 @@
 # endurecimento-aprovacao proofs
 
-**HEAD**: 1d12200
+**HEAD**: fbb5b90
 **Tree**: clean
 **Shell**: /bin/sh
 **Result**: 29 pass, 0 fail
