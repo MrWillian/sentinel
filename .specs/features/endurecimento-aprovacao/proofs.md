@@ -1,6 +1,6 @@
 # endurecimento-aprovacao proofs
 
-**HEAD**: 48601fb
+**HEAD**: 360123b
 **Tree**: clean
 **Shell**: /bin/sh
 **Result**: 29 pass, 0 fail
@@ -29,7 +29,7 @@
 | C20 | `run unit / test hook::tests::hook_skips_daemon_owned_by_other_uid ... ok` | pass |
 | C21 | `run unit / test hook::tests::hook_skips_daemon_when_proc_net_tcp_unreadable ... ok` | pass |
 | C22 | `run unit / test status::tests::status_reports_port_of_other_user ... ok` | pass |
-| C23 | `run unit / test hook_prints_allow_after_approve_click ... ok` | pass |
+| C23 | `run unit / test status::tests::status_follows_when_listener_is_mine ... ok` | pass |
 | C24 | `run unit / test owner_appearing_after_start_is_followed ... ok` | pass |
 | C25 | `run unit / test render::tests::cut_counts_chars_and_never_splits_escapes ... ok` | pass |
 | C26 | `run unit / test portcheck::tests::only_listen_line_decides ... ok` | pass |
