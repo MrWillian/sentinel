@@ -153,10 +153,10 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Testes `permission_cuts_long_subject_to_120_head_ellipsis_79_tail`, `permission_keeps_subject_of_200_chars_whole`, `cut_counts_chars_and_never_splits_escapes`
-- [ ] O teste `permission_truncates_subject_to_199_chars_plus_ellipsis` é substituído pelos dois primeiros acima (o critério 3 de RF-10 mudou por AD-006); a check C3 de `.specs/features/notificador-mvp/tasks.md` passa a citar `permission_cuts_long_subject_to_120_head_ellipsis_79_tail` com nota "substituída por AD-006"
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores - 1 substituído + 3 novos
+- [x] Testes `permission_cuts_long_subject_to_120_head_ellipsis_79_tail`, `permission_keeps_subject_of_200_chars_whole`, `cut_counts_chars_and_never_splits_escapes`
+- [x] O teste `permission_truncates_subject_to_199_chars_plus_ellipsis` é substituído pelos dois primeiros acima (o critério 3 de RF-10 mudou por AD-006); a check C3 de `.specs/features/notificador-mvp/tasks.md` passa a citar `permission_cuts_long_subject_to_120_head_ellipsis_79_tail` com nota "substituída por AD-006"
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores - 1 substituído + 3 novos
 
 **Tests**: unit
 **Gate**: quick

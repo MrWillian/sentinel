@@ -156,8 +156,8 @@ A auditoria de segurança de 2026-11-18 achou quatro falhas que deixam um pedido
 | SEC-06 | P1: Comando inteiro ou corte marcado | T3 | Done |
 | SEC-07 | P1: Comando inteiro ou corte marcado | T3 | Done |
 | SEC-08 | P1: Comando inteiro ou corte marcado | T3 | Done |
-| SEC-09 | P1: Comando inteiro ou corte marcado | - | Pending |
-| SEC-10 | P1: Comando inteiro ou corte marcado | - | Pending |
+| SEC-09 | P1: Comando inteiro ou corte marcado | T4 | Done |
+| SEC-10 | P1: Comando inteiro ou corte marcado | T4 | Done |
 | SEC-11 | P1: Comando inteiro ou corte marcado | - | Pending |
 | SEC-12 | P1: Comando inteiro ou corte marcado | - | Pending |
 | SEC-13 | P1: Comando inteiro ou corte marcado | - | Pending |
@@ -172,10 +172,10 @@ A auditoria de segurança de 2026-11-18 achou quatro falhas que deixam um pedido
 | SEC-22 | P2: Daemon do mesmo usuário | - | Pending |
 | SEC-23 | P2: Daemon do mesmo usuário | - | Pending |
 | SEC-24 | Edge cases | T2 | Done |
-| SEC-25 | Edge cases | - | Pending |
+| SEC-25 | Edge cases | T4 | Done |
 | SEC-26 | Edge cases | - | Pending |
 
-**Coverage:** 26 total, 9 mapped to tasks (T1–T3).
+**Coverage:** 26 total, 12 mapped to tasks (T1–T4).
 
 ---
 

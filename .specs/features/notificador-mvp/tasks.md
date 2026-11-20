@@ -542,8 +542,8 @@ Proof: run unit | test hook_forwards_permission_request_fields ... ok
 **C2** - A notificação de permissão tem título com o nome da sessão, corpo com ferramenta e comando, e os botões "Aprovar", "Negar", "Sempre permitir" (RF-10, P1 Aprovar AC 2)
 Proof: run unit | test render::tests::permission_has_session_tool_subject_and_three_buttons ... ok
 
-**C3** - Comando com mais de 200 caracteres aparece como os primeiros 199 + "…" (RF-10, P1 Aprovar AC 3)
-Proof: run unit | test render::tests::permission_truncates_subject_to_199_chars_plus_ellipsis ... ok
+**C3** - Comando com mais de 200 caracteres aparece como os 120 primeiros + "…" + os 79 últimos (RF-10, P1 Aprovar AC 3; substituída por AD-006)
+Proof: run unit | test render::tests::permission_cuts_long_subject_to_120_head_ellipsis_79_tail ... ok
 
 **C4** - Clique em "Aprovar" → daemon `{decision: allow}` e hook imprime `behavior: allow` (RF-14, P1 Aprovar AC 4)
 Proof: run unit | test hook_prints_allow_after_approve_click ... ok

@@ -65,10 +65,53 @@ pub fn subject(tool: &str, input: &Value) -> String {
         .unwrap_or_else(|| input.to_string())
 }
 
+/// Visible text after escapes: whole when it fits in `max` chars, otherwise
+/// the units that fill the first 120 chars, "…", then the last 79, never split.
+pub fn shown(s: &str, max: usize) -> String {
+    let units = visible(s);
+    let total: usize = units.iter().map(|u| u.chars().count()).sum();
+    if total <= max {
+        return units.concat();
+    }
+    format!("{}…{}", take_chars(&units, 120), take_end_chars(&units, 79))
+}
+
+fn take_chars(units: &[String], max: usize) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    for u in units {
+        let c = u.chars().count();
+        if n + c > max {
+            break;
+        }
+        out.push_str(u);
+        n += c;
+    }
+    out
+}
+
+fn take_end_chars(units: &[String], max: usize) -> String {
+    let mut n = 0;
+    let mut start = units.len();
+    for (i, u) in units.iter().enumerate().rev() {
+        let c = u.chars().count();
+        if n + c > max {
+            break;
+        }
+        start = i;
+        n += c;
+    }
+    if n == 0 {
+        String::new()
+    } else {
+        units[start..].concat()
+    }
+}
+
 /// Permission notification: session name, tool and truncated subject; the
 /// "Sempre permitir" button only when Claude Code suggested an allow rule.
 pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec {
-    let subject = truncate(&subject(&body.tool, &body.input), LIMIT);
+    let subject = shown(&subject(&body.tool, &body.input), LIMIT);
     let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
     let allow_rule = body
         .permission_suggestions
@@ -239,24 +282,52 @@ mod tests {
     }
 
     #[test]
-    fn permission_truncates_subject_to_199_chars_plus_ellipsis() {
+    fn permission_cuts_long_subject_to_120_head_ellipsis_79_tail() {
         let long = "a".repeat(250);
         let n = permission(&perm("Bash", json!({ "command": long }), vec![]), "demo");
-        assert!(n.body.ends_with(&format!("{}…", "a".repeat(199))));
-        assert!(!n.body.contains(&"a".repeat(200)));
+        let cut = format!("{}…{}", "a".repeat(120), "a".repeat(79));
+        assert!(n.body.ends_with(&cut), "{}", n.body);
+        assert_eq!(cut.chars().count(), 200);
+        assert!(!n.body.contains(&"a".repeat(121)));
+    }
 
-        // Exactly 200 chars is shown whole.
+    #[test]
+    fn permission_keeps_subject_of_200_chars_whole() {
         let exact = "b".repeat(200);
         let n = permission(&perm("Bash", json!({ "command": exact }), vec![]), "demo");
         assert!(n.body.ends_with(&"b".repeat(200)));
         assert!(!n.body.contains('…'));
+    }
 
-        // The limit counts visible chars, before escaping.
-        let amp = format!("{}&&&", "c".repeat(198));
-        let n = permission(&perm("Bash", json!({ "command": amp }), vec![]), "demo");
-        assert!(n.body.ends_with(&format!("{}&amp;…", "c".repeat(198))));
+    #[test]
+    fn cut_counts_chars_and_never_splits_escapes() {
+        let s = format!("{}é{}", "x".repeat(119), "y".repeat(100));
+        let out = shown(&s, LIMIT);
+        assert!(out.starts_with(&format!("{}é…", "x".repeat(119))), "{out}");
+        assert!(out.ends_with(&"y".repeat(79)), "{out}");
+        assert_eq!(out.chars().count(), 200);
 
-        assert_eq!(truncate(&"é".repeat(201), 200).chars().count(), 200);
+        let s = format!("{}{}{}", "x".repeat(119), "\n", "y".repeat(100));
+        let out = shown(&s, LIMIT);
+        assert!(
+            out.starts_with(&"x".repeat(119)),
+            "head must keep whole units: {out}"
+        );
+        assert!(
+            !out.starts_with(&format!("{}\\n", "x".repeat(119))),
+            "must not split or force-fit \\n: {out}"
+        );
+        assert!(!out.contains('\\'), "{out}");
+        assert!(out.contains('…'), "{out}");
+        assert!(out.ends_with(&"y".repeat(79)), "{out}");
+
+        let s = format!("{}{}{}", "x".repeat(112), "\u{202e}", "y".repeat(100));
+        let out = shown(&s, LIMIT);
+        assert!(
+            out.starts_with(&format!("{}\\u{{202e}}…", "x".repeat(112))),
+            "{out}"
+        );
+        assert!(out.ends_with(&"y".repeat(79)), "{out}");
     }
 
     #[test]
@@ -289,7 +360,7 @@ mod tests {
         let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
         assert!(n
             .body
-            .contains("echo &lt;b&gt;x&lt;/b&gt; &amp;&amp; cat a &gt; b\nnext line"));
+            .contains("echo &lt;b&gt;x&lt;/b&gt; &amp;&amp; cat a &gt; b\\nnext line"));
         assert!(!n.body.contains("<b>"));
     }
 
