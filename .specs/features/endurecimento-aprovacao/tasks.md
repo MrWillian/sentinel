@@ -132,9 +132,9 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Testes `visible_escapes_newline_cr_tab`, `visible_escapes_other_controls_as_hex`, `visible_escapes_invisible_and_bidi_chars`; o último cobre um caractere de cada faixa e as duas pontas de cada faixa
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores + 3 novos
+- [x] Testes `visible_escapes_newline_cr_tab`, `visible_escapes_other_controls_as_hex`, `visible_escapes_invisible_and_bidi_chars`; o último cobre um caractere de cada faixa e as duas pontas de cada faixa
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores + 3 novos
 
 **Tests**: unit
 **Gate**: quick

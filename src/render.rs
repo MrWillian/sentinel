@@ -22,6 +22,27 @@ pub fn tail(s: &str, max: usize) -> String {
     s.chars().skip(skip).collect()
 }
 
+/// One visible unit per character of `s`: `\n`/`\r`/`\t` as two-char sequences,
+/// other controls as `\u{xx}`, listed invisible/bidi characters as `\u{xxxx}`.
+pub fn visible(s: &str) -> Vec<String> {
+    s.chars().map(visible_unit).collect()
+}
+
+fn visible_unit(c: char) -> String {
+    match c {
+        '\n' => "\\n".into(),
+        '\r' => "\\r".into(),
+        '\t' => "\\t".into(),
+        c if c.is_control() => format!("\\u{{{:02x}}}", u32::from(c)),
+        '\u{200b}'..='\u{200f}'
+        | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{2069}'
+        | '\u{feff}' => format!("\\u{{{:04x}}}", u32::from(c)),
+        c => c.to_string(),
+    }
+}
+
 /// Escapes the markup characters of a notification body so it shows as plain text.
 pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -142,6 +163,50 @@ mod tests {
 
     fn labels(n: &NotificationSpec) -> Vec<&str> {
         n.actions.iter().map(|(_, l)| l.as_str()).collect()
+    }
+
+    #[test]
+    fn visible_escapes_newline_cr_tab() {
+        assert_eq!(
+            visible("a\nb\rc\td"),
+            ["a", "\\n", "b", "\\r", "c", "\\t", "d"]
+        );
+    }
+
+    #[test]
+    fn visible_escapes_other_controls_as_hex() {
+        assert_eq!(
+            visible("\u{0001}\u{0007}\u{007f}\u{009f}"),
+            ["\\u{01}", "\\u{07}", "\\u{7f}", "\\u{9f}"]
+        );
+    }
+
+    #[test]
+    fn visible_escapes_invisible_and_bidi_chars() {
+        let chars = [
+            '\u{200b}', '\u{200c}', '\u{200f}', '\u{202a}', '\u{202c}', '\u{202e}', '\u{2060}',
+            '\u{2062}', '\u{2064}', '\u{2066}', '\u{2067}', '\u{2069}', '\u{feff}',
+        ];
+        let s: String = chars.iter().collect();
+        let expected: Vec<String> = [
+            "\\u{200b}",
+            "\\u{200c}",
+            "\\u{200f}",
+            "\\u{202a}",
+            "\\u{202c}",
+            "\\u{202e}",
+            "\\u{2060}",
+            "\\u{2062}",
+            "\\u{2064}",
+            "\\u{2066}",
+            "\\u{2067}",
+            "\\u{2069}",
+            "\\u{feff}",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        assert_eq!(visible(&s), expected);
     }
 
     #[test]
