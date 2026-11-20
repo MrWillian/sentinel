@@ -306,10 +306,10 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Testes `hook_skips_daemon_owned_by_other_uid` e `hook_skips_daemon_when_proc_net_tcp_unreadable` em `src/hook.rs`: um `TcpListener` local conta conexões; com `Other`/`Absent` ou erro de leitura, nenhuma conexão chega, stdout fica vazio e o retorno é 0
-- [ ] Testes de `tests/hook_cli.rs` continuam passando com a checagem real
-- [ ] Gate check passes: `dev/cargo test --all-targets`
-- [ ] Test count: anteriores + 2 novos
+- [x] Testes `hook_skips_daemon_owned_by_other_uid` e `hook_skips_daemon_when_proc_net_tcp_unreadable` em `src/hook.rs`: um `TcpListener` local conta conexões; com `Other`/`Absent` ou erro de leitura, nenhuma conexão chega, stdout fica vazio e o retorno é 0
+- [x] Testes de `tests/hook_cli.rs` continuam passando com a checagem real
+- [x] Gate check passes: `dev/cargo test --all-targets`
+- [x] Test count: anteriores + 2 novos
 
 **Tests**: unit
 **Gate**: full
