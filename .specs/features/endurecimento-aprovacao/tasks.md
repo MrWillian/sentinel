@@ -241,10 +241,10 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Testes `permission_shows_always_rule_line`, `rule_over_120_chars_drops_always_button` (121 caracteres: sem botão e sem linha; 120: com os dois) e `always_rule_line_is_escaped`
-- [ ] `permission_has_session_tool_subject_and_three_buttons` e `permission_without_add_rules_suggestion_has_only_two_buttons` continuam passando
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores + 3 novos
+- [x] Testes `permission_shows_always_rule_line`, `rule_over_120_chars_drops_always_button` (121 caracteres: sem botão e sem linha; 120: com os dois) e `always_rule_line_is_escaped`
+- [x] `permission_has_session_tool_subject_and_three_buttons` e `permission_without_add_rules_suggestion_has_only_two_buttons` continuam passando
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores + 3 novos
 
 **Tests**: unit
 **Gate**: quick

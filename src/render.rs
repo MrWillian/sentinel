@@ -1,6 +1,6 @@
 //! Pure functions that decide what the user sees (design: render).
 
-use crate::protocol::{EventBody, NotificationSpec, PermissionBody, Urgency};
+use crate::protocol::{first_allow_rule, EventBody, NotificationSpec, PermissionBody, Urgency};
 use serde_json::Value;
 
 /// Visible-text limit for commands and excerpts (RF-10).
@@ -109,20 +109,24 @@ fn take_end_chars(units: &[String], max: usize) -> String {
 }
 
 /// Permission notification: session name, tool and truncated subject; the
-/// "Sempre permitir" button only when Claude Code suggested an allow rule.
+/// "Sempre permitir" line and button only when the first allow rule fits
+/// in 120 visible characters (SEC-15, SEC-17, SEC-18).
 pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec {
     let subject = shown(&subject(&body.tool, &body.input), LIMIT);
     let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
-    let allow_rule = body
-        .permission_suggestions
-        .iter()
-        .any(|s| s["type"] == "addRules" && s["behavior"] == "allow");
-    if allow_rule {
-        actions.push(action("always", "Sempre permitir"));
+    let mut text = format!("{}: {}", body.tool, subject);
+    if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
+        let vis = visible(&rule).concat();
+        if vis.chars().count() <= 120 {
+            text.push('\n');
+            text.push_str("Sempre permitir: ");
+            text.push_str(&vis);
+            actions.push(action("always", "Sempre permitir"));
+        }
     }
     NotificationSpec {
         title: visible(display_name).concat(),
-        body: escape(&format!("{}: {}", body.tool, subject)),
+        body: escape(&text),
         actions,
         urgency: Urgency::Critical,
         replaces_id: None,
@@ -351,6 +355,92 @@ mod tests {
             "{out}"
         );
         assert!(out.ends_with(&"y".repeat(79)), "{out}");
+    }
+
+    #[test]
+    fn permission_shows_always_rule_line() {
+        let suggestions = vec![
+            json!({
+                "type": "addRules",
+                "rules": [
+                    { "toolName": "Bash", "ruleContent": "npm run test:*" },
+                    { "toolName": "Bash", "ruleContent": "npm run lint" }
+                ],
+                "behavior": "allow",
+                "destination": "localSettings"
+            }),
+            json!({
+                "type": "addRules",
+                "rules": [{ "toolName": "WebSearch" }],
+                "behavior": "allow"
+            }),
+        ];
+        let n = permission(
+            &perm("Bash", json!({ "command": "npm run test" }), suggestions),
+            "demo",
+        );
+        assert!(
+            n.body.contains("Sempre permitir: Bash(npm run test:*)"),
+            "{}",
+            n.body
+        );
+        assert!(!n.body.contains("npm run lint"), "{}", n.body);
+        assert!(!n.body.contains("WebSearch"), "{}", n.body);
+        assert_eq!(labels(&n), ["Aprovar", "Negar", "Sempre permitir"]);
+    }
+
+    #[test]
+    fn rule_over_120_chars_drops_always_button() {
+        let allow = |content: &str| {
+            json!({
+                "type": "addRules",
+                "rules": [{ "toolName": "Bash", "ruleContent": content }],
+                "behavior": "allow"
+            })
+        };
+        let over = "x".repeat(115);
+        assert_eq!(format!("Bash({over})").chars().count(), 121);
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![allow(&over)]),
+            "demo",
+        );
+        assert_eq!(labels(&n), ["Aprovar", "Negar"]);
+        assert!(!n.body.contains("Sempre permitir:"), "{}", n.body);
+        assert!(n.actions.iter().all(|(k, _)| k != "always"));
+
+        let exact = "x".repeat(114);
+        assert_eq!(format!("Bash({exact})").chars().count(), 120);
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![allow(&exact)]),
+            "demo",
+        );
+        assert_eq!(labels(&n), ["Aprovar", "Negar", "Sempre permitir"]);
+        assert!(
+            n.body.contains(&format!("Sempre permitir: Bash({exact})")),
+            "{}",
+            n.body
+        );
+    }
+
+    #[test]
+    fn always_rule_line_is_escaped() {
+        let suggestion = json!({
+            "type": "addRules",
+            "rules": [{ "toolName": "Bash", "ruleContent": "echo \n<a> & \u{202e}" }],
+            "behavior": "allow"
+        });
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![suggestion]),
+            "demo",
+        );
+        assert!(
+            n.body
+                .contains("Sempre permitir: Bash(echo \\n&lt;a&gt; &amp; \\u{202e})"),
+            "{}",
+            n.body
+        );
+        assert!(!n.body.contains('\u{202e}'), "{}", n.body);
+        assert!(!n.body.contains("<a>"), "{}", n.body);
     }
 
     #[test]
