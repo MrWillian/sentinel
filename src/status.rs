@@ -1,14 +1,35 @@
 //! `sentinel status`: sessions and pending requests from the daemon (RF-18).
 
 use crate::config::{Config, Paths};
+use crate::portcheck::{self, Ownership};
 use crate::protocol::SessionsResponse;
 use crate::render::{truncate, LIMIT};
 use crate::token;
-use std::io::Write;
+use std::io::{self, Write};
 use std::time::Duration;
 
 /// Prints the daemon's sessions to `out`; "daemon parado" and 1 when it cannot be reached.
-pub fn run(paths: &Paths, cfg: &Config, mut out: impl Write) -> i32 {
+pub fn run(paths: &Paths, cfg: &Config, out: impl Write) -> i32 {
+    run_with(paths, cfg, out, portcheck::check)
+}
+
+fn run_with(
+    paths: &Paths,
+    cfg: &Config,
+    mut out: impl Write,
+    check: impl FnOnce(u16) -> io::Result<Ownership>,
+) -> i32 {
+    match check(cfg.port) {
+        Ok(Ownership::Mine) => {}
+        Ok(Ownership::Other) => {
+            let _ = writeln!(out, "porta {} pertence a outro usuário", cfg.port);
+            return 1;
+        }
+        Ok(Ownership::Absent) | Err(_) => {
+            let _ = writeln!(out, "daemon parado");
+            return 1;
+        }
+    }
     let Some(resp) = fetch(paths, cfg) else {
         let _ = writeln!(out, "daemon parado");
         return 1;
@@ -53,4 +74,47 @@ fn format(resp: &SessionsResponse) -> String {
         }
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Paths;
+    use std::net::TcpListener;
+
+    fn temp_paths(tag: &str) -> Paths {
+        let root =
+            std::env::temp_dir().join(format!("sentinel-status-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        Paths::from_vars(Some(root.to_str().unwrap()), None, None)
+    }
+
+    #[test]
+    fn status_reports_port_of_other_user() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let paths = temp_paths("other-uid");
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(paths.token_file(), "test-token").unwrap();
+        let cfg = Config {
+            port,
+            timeout_secs: 1,
+            session_ttl_mins: 60,
+        };
+        let mut out = Vec::new();
+        let code = run_with(&paths, &cfg, &mut out, |_| Ok(Ownership::Other));
+        assert_eq!(code, 1);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!("porta {port} pertence a outro usuário\n")
+        );
+        let hits = match listener.accept() {
+            Ok(_) => 1,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => 0,
+            Err(e) => panic!("{e}"),
+        };
+        assert_eq!(hits, 0);
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
 }

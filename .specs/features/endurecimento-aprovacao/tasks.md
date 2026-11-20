@@ -328,10 +328,10 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Teste `status_reports_port_of_other_user` em `src/status.rs`: com `Other`, a saída é a frase exata, o retorno é 1 e um `TcpListener` local não recebe conexão
-- [ ] `status_lists_sessions_and_pending_requests` continua passando
-- [ ] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
-- [ ] Test count: anteriores + 1 novo
+- [x] Teste `status_reports_port_of_other_user` em `src/status.rs`: com `Other`, a saída é a frase exata, o retorno é 1 e um `TcpListener` local não recebe conexão
+- [x] `status_lists_sessions_and_pending_requests` continua passando
+- [x] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
+- [x] Test count: anteriores + 1 novo
 
 **Tests**: unit
 **Gate**: build
