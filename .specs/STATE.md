@@ -74,5 +74,5 @@
 - **In-progress** (file:line): none
 - **Next step**: none for this feature. Push only if the user asks.
 - **Blockers**: none
-- **Uncommitted files**: verification.md, proofs.md, lessons, STATE.md handoff
+- **Uncommitted files**: none
 - **Branch**: MrWillian/audit
