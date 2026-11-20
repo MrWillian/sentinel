@@ -561,11 +561,18 @@ async fn owner_appearing_after_start_is_followed() {
     let p = Proc::spawn(paths, free_port(), Some(&bus.address));
     let auth = p.ready().await;
 
+    let attacker = bus_connection(&bus.address).await;
+    emit_action(&attacker, 1, "approve").await;
+    emit_closed(&attacker, 1, 2).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
     let (server, calls) = notification_server(&bus.address).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
 
     let req = pending_permission(&p, &auth, &calls).await;
     let id = calls.lock().unwrap().notified[0].0;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(pending_count(p.addr(), &auth).await, 1);
     emit_action(&server, id, "approve").await;
     let (status, body) = tokio::time::timeout(Duration::from_secs(5), req)
         .await
