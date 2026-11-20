@@ -5,7 +5,9 @@ use crate::daemon::state::{RequestId, Resolution};
 use crate::eventlog::LogEntry;
 use crate::hook::translate::DENY_MESSAGE;
 use crate::notifier::{Notifier, NotifierEvent, NotifyError, CLOSED_BY_CALL};
-use crate::protocol::{Decision, DecisionResponse, NotificationSpec, PermissionBody};
+use crate::protocol::{
+    first_allow_rule, Decision, DecisionResponse, NotificationSpec, PermissionBody,
+};
 use crate::render;
 use axum::extract::State as AxState;
 use axum::Json;
@@ -211,17 +213,7 @@ fn response(body: &PermissionBody, resolution: Resolution) -> DecisionResponse {
 
 /// `Tool(ruleContent)` of the first allow rule Claude Code suggested.
 fn remember_rule(suggestions: &[Value]) -> Option<String> {
-    let rule = suggestions
-        .iter()
-        .filter(|s| s["type"] == "addRules" && s["behavior"] == "allow")
-        .filter_map(|s| s["rules"].as_array())
-        .flatten()
-        .next()?;
-    let tool = rule["toolName"].as_str()?;
-    Some(match rule["ruleContent"].as_str() {
-        Some(content) => format!("{tool}({content})"),
-        None => tool.to_string(),
-    })
+    first_allow_rule(suggestions).map(|(_, text)| text)
 }
 
 fn log_fields(resolution: Resolution) -> (Option<&'static str>, &'static str) {

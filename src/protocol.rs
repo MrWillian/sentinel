@@ -110,6 +110,21 @@ pub enum Urgency {
     Critical,
 }
 
+/// First rule of the first `addRules`/`allow` suggestion: the rule JSON and
+/// its display text `Tool(content)` or `Tool` (SEC-15, SEC-16).
+pub fn first_allow_rule(suggestions: &[Value]) -> Option<(Value, String)> {
+    let suggestion = suggestions
+        .iter()
+        .find(|s| s["type"] == "addRules" && s["behavior"] == "allow")?;
+    let rule = suggestion["rules"].as_array()?.first()?.clone();
+    let tool = rule["toolName"].as_str()?;
+    let text = match rule["ruleContent"].as_str() {
+        Some(content) => format!("{tool}({content})"),
+        None => tool.to_string(),
+    };
+    Some((rule, text))
+}
+
 /// What the notifier shows; built by `render`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NotificationSpec {
@@ -124,6 +139,7 @@ pub struct NotificationSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     const PERMISSION: &str = include_str!("../tests/fixtures/permission_request.json");
     const STOP: &str = include_str!("../tests/fixtures/stop.json");
@@ -165,6 +181,49 @@ mod tests {
     fn decision_response_serializes_null_without_decision() {
         let json = serde_json::to_string(&DecisionResponse::default()).unwrap();
         assert_eq!(json, r#"{"decision":null}"#);
+    }
+
+    #[test]
+    fn first_allow_rule_takes_first_rule_of_first_allow_suggestion() {
+        let suggestions = vec![
+            json!({ "type": "setMode", "mode": "acceptEdits" }),
+            json!({
+                "type": "addRules",
+                "rules": [{ "toolName": "Bash", "ruleContent": "rm:*" }],
+                "behavior": "deny"
+            }),
+            json!({
+                "type": "addRules",
+                "rules": [
+                    { "toolName": "Bash", "ruleContent": "npm run test:*" },
+                    { "toolName": "Bash", "ruleContent": "npm run lint" }
+                ],
+                "behavior": "allow",
+                "destination": "localSettings"
+            }),
+            json!({
+                "type": "addRules",
+                "rules": [{ "toolName": "WebSearch" }],
+                "behavior": "allow"
+            }),
+        ];
+        let (rule, text) = first_allow_rule(&suggestions).unwrap();
+        assert_eq!(
+            rule,
+            json!({ "toolName": "Bash", "ruleContent": "npm run test:*" })
+        );
+        assert_eq!(text, "Bash(npm run test:*)");
+
+        let no_allow = vec![
+            json!({ "type": "setMode", "mode": "acceptEdits" }),
+            json!({
+                "type": "addRules",
+                "rules": [{ "toolName": "Bash", "ruleContent": "rm:*" }],
+                "behavior": "deny"
+            }),
+        ];
+        assert_eq!(first_allow_rule(&no_allow), None);
+        assert_eq!(first_allow_rule(&[]), None);
     }
 
     #[test]

@@ -162,8 +162,8 @@ A auditoria de segurança de 2026-11-18 achou quatro falhas que deixam um pedido
 | SEC-12 | P1: Comando inteiro ou corte marcado | T5 | Done |
 | SEC-13 | P1: Comando inteiro ou corte marcado | T6 | Done |
 | SEC-14 | P1: Comando inteiro ou corte marcado | T6 | Done |
-| SEC-15 | P2: Sempre permitir mostra o que grava | - | Pending |
-| SEC-16 | P2: Sempre permitir mostra o que grava | - | Pending |
+| SEC-15 | P2: Sempre permitir mostra o que grava | T7 | Done |
+| SEC-16 | P2: Sempre permitir mostra o que grava | T7 | Done |
 | SEC-17 | P2: Sempre permitir mostra o que grava | - | Pending |
 | SEC-18 | P2: Sempre permitir mostra o que grava | - | Pending |
 | SEC-19 | P2: Daemon do mesmo usuário | - | Pending |
@@ -175,7 +175,7 @@ A auditoria de segurança de 2026-11-18 achou quatro falhas que deixam um pedido
 | SEC-25 | Edge cases | T4 | Done |
 | SEC-26 | Edge cases | - | Pending |
 
-**Coverage:** 26 total, 16 mapped to tasks (T1–T6).
+**Coverage:** 26 total, 18 mapped to tasks (T1–T7).
 
 ---
 

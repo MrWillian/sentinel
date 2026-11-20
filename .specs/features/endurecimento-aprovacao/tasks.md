@@ -219,10 +219,10 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Teste `first_allow_rule_takes_first_rule_of_first_allow_suggestion`: ignora `setMode` e `addRules`/`deny`, pega só a primeira regra quando a sugestão tem duas, e devolve `None` sem sugestão allow
-- [ ] `remember_rule` passa a chamar `first_allow_rule` e `remember_rule_uses_first_allow_add_rules_suggestion` continua passando
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores + 1 novo
+- [x] Teste `first_allow_rule_takes_first_rule_of_first_allow_suggestion`: ignora `setMode` e `addRules`/`deny`, pega só a primeira regra quando a sugestão tem duas, e devolve `None` sem sugestão allow
+- [x] `remember_rule` passa a chamar `first_allow_rule` e `remember_rule_uses_first_allow_add_rules_suggestion` continua passando
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores + 1 novo
 
 **Tests**: unit
 **Gate**: quick
@@ -425,7 +425,7 @@ Proof: run unit | test portcheck::tests::only_listen_line_decides ... ok
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** batch-1 (phases 1-2, T1–T6) at d957dcd — running
+**Dispatched:** batch-1 (phases 1-2, T1–T6) at d957dcd — returned 27f2dc2; batch-2 (phases 3-4, T7–T12) at 27f2dc2 — running
 **Walked:** none
 
 ---
