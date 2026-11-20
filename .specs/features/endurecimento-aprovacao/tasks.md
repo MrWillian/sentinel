@@ -409,7 +409,7 @@ Proof: run unit | test hook::tests::hook_skips_daemon_when_proc_net_tcp_unreadab
 Proof: run unit | test status::tests::status_reports_port_of_other_user ... ok
 
 **C23** - Com o listener do próprio usuário, o fluxo de aprovação segue igual (SEC-23, P2 Porta AC 5)
-Proof: run unit | test hook_prints_allow_after_approve_click ... ok
+Proof: run unit | test status::tests::status_follows_when_listener_is_mine ... ok
 
 **C24** - Daemon iniciado sem servidor de notificações passa a aceitar o servidor que aparece depois (SEC-24, Edge cases 1)
 Proof: run unit | test owner_appearing_after_start_is_followed ... ok
@@ -425,7 +425,7 @@ Proof: run unit | test portcheck::tests::only_listen_line_decides ... ok
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** batch-1 (phases 1-2, T1–T6) at d957dcd — returned 27f2dc2; batch-2 (phases 3-4, T7–T12) at 27f2dc2 — returned 48601fb
+**Dispatched:** batch-1 (phases 1-2, T1–T6) at d957dcd — returned 27f2dc2; batch-2 (phases 3-4, T7–T12) at 27f2dc2 — returned 48601fb; Verifier (90239fed-6b2d-4adc-9229-d049155161e3) at 83eccba — returned
 **Walked:** none
 
 ---

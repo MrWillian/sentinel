@@ -117,4 +117,30 @@ mod tests {
         assert_eq!(hits, 0);
         let _ = std::fs::remove_dir_all(&paths.home);
     }
+
+    #[test]
+    fn status_follows_when_listener_is_mine() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let paths = temp_paths("mine-uid");
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(paths.token_file(), "test-token").unwrap();
+        let cfg = Config {
+            port,
+            timeout_secs: 1,
+            session_ttl_mins: 60,
+        };
+        let mut out = Vec::new();
+        let code = run_with(&paths, &cfg, &mut out, |_| Ok(Ownership::Mine));
+        assert_eq!(code, 1);
+        assert_eq!(String::from_utf8(out).unwrap(), "daemon parado\n");
+        let hits = match listener.accept() {
+            Ok(_) => 1,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => 0,
+            Err(e) => panic!("{e}"),
+        };
+        assert!(hits >= 1, "Mine must open a connection to the daemon port");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
 }

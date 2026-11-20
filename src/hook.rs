@@ -144,6 +144,13 @@ mod tests {
     }
 
     #[test]
+    fn hook_follows_when_listener_is_mine() {
+        let (code, _stdout, hits) = run_stubbed("mine", |_| Ok(Ownership::Mine));
+        assert_eq!(code, 0);
+        assert!(hits >= 1, "Mine must open a connection to the daemon port");
+    }
+
+    #[test]
     fn hook_skips_daemon_when_proc_net_tcp_unreadable() {
         let (code, stdout, hits) = run_stubbed("unreadable", |_| {
             Err(io::Error::new(
