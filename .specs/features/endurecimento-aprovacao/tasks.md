@@ -263,10 +263,10 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Teste `always_click_saves_only_the_shown_rule` em `tests/hook_cli.rs`: pedido com duas sugestões `addRules`/`allow`, a primeira com duas regras; após "always", a saída tem exatamente uma entrada com a primeira regra e `destination: userSettings`
-- [ ] `always_maps_suggestions_to_user_settings` e `hook_prints_allow_with_user_settings_rules_after_always_click` continuam passando
-- [ ] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
-- [ ] Test count: anteriores + 1 novo
+- [x] Teste `always_click_saves_only_the_shown_rule` em `tests/hook_cli.rs`: pedido com duas sugestões `addRules`/`allow`, a primeira com duas regras; após "always", a saída tem exatamente uma entrada com a primeira regra e `destination: userSettings`
+- [x] `always_maps_suggestions_to_user_settings` e `hook_prints_allow_with_user_settings_rules_after_always_click` continuam passando
+- [x] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
+- [x] Test count: anteriores + 1 novo
 
 **Tests**: integration
 **Gate**: build
