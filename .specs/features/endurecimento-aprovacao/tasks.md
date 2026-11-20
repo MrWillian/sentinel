@@ -175,10 +175,10 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Testes `subject_of_other_tools_is_whole_input_json` (uma ferramenta MCP com `url` e outro campo mostra o JSON inteiro) e `subject_uses_url_only_for_webfetch_and_pattern_for_grep_glob`
-- [ ] `subject_picks_command_path_url_pattern_or_json` continua passando sem mudança
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores + 2 novos
+- [x] Testes `subject_of_other_tools_is_whole_input_json` (uma ferramenta MCP com `url` e outro campo mostra o JSON inteiro) e `subject_uses_url_only_for_webfetch_and_pattern_for_grep_glob`
+- [x] `subject_picks_command_path_url_pattern_or_json` continua passando sem mudança
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores + 2 novos
 
 **Tests**: unit
 **Gate**: quick

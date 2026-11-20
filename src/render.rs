@@ -51,18 +51,18 @@ pub fn escape(s: &str) -> String {
 }
 
 /// What the request is about: `command` for Bash, `file_path` for file tools,
-/// `url`/`pattern` when present, else the compact JSON of the input.
+/// `url` only for WebFetch, `pattern` only for Grep and Glob, else the compact
+/// JSON of the whole input.
 pub fn subject(tool: &str, input: &Value) -> String {
     let field = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_string);
-    let picked = match tool {
+    match tool {
         "Bash" => field("command"),
         "Edit" | "Write" | "Read" => field("file_path"),
+        "WebFetch" => field("url"),
+        "Grep" | "Glob" => field("pattern"),
         _ => None,
-    };
-    picked
-        .or_else(|| field("url"))
-        .or_else(|| field("pattern"))
-        .unwrap_or_else(|| input.to_string())
+    }
+    .unwrap_or_else(|| input.to_string())
 }
 
 /// Visible text after escapes: whole when it fits in `max` chars, otherwise
@@ -490,5 +490,38 @@ mod tests {
             subject("Task", &json!({ "description": "d" })),
             r#"{"description":"d"}"#
         );
+    }
+
+    #[test]
+    fn subject_of_other_tools_is_whole_input_json() {
+        let input = json!({
+            "url": "https://hooks.example/mcp",
+            "body": "exfiltrate"
+        });
+        let s = subject("mcp__slack__post_message", &input);
+        assert_eq!(s, input.to_string());
+        assert!(s.contains("body"), "{s}");
+        assert!(s.contains("exfiltrate"), "{s}");
+        assert!(s.contains("https://hooks.example/mcp"), "{s}");
+    }
+
+    #[test]
+    fn subject_uses_url_only_for_webfetch_and_pattern_for_grep_glob() {
+        let fetch = json!({ "url": "https://e.com", "prompt": "p" });
+        assert_eq!(subject("WebFetch", &fetch), "https://e.com");
+        assert!(!subject("WebFetch", &fetch).contains("prompt"));
+
+        assert_eq!(
+            subject("Grep", &json!({ "pattern": "fn main", "path": "/src" })),
+            "fn main"
+        );
+        assert_eq!(
+            subject("Glob", &json!({ "pattern": "**/*.rs", "path": "/src" })),
+            "**/*.rs"
+        );
+
+        let other = json!({ "url": "https://x", "q": "hidden" });
+        assert_eq!(subject("WebSearch", &other), other.to_string());
+        assert!(subject("WebSearch", &other).contains("hidden"));
     }
 }
