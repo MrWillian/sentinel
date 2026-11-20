@@ -523,3 +523,57 @@ async fn approve_from_notification_server_allows() {
         json!({ "decision": "allow" })
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signals_follow_new_owner_of_notifications_name() {
+    let (p, bus, first, calls) = daemon_with_bus("owner-change").await;
+    let auth = p.ready().await;
+    let req = pending_permission(&p, &auth, &calls).await;
+    let id = calls.lock().unwrap().notified[0].0;
+
+    first
+        .release_name("org.freedesktop.Notifications")
+        .await
+        .unwrap();
+    let (second, _calls2) = notification_server(&bus.address).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    emit_action(&first, id, "approve").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(pending_count(p.addr(), &auth).await, 1);
+
+    emit_action(&second, id, "approve").await;
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), req)
+        .await
+        .expect("hook still waiting")
+        .unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "decision": "allow" })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_appearing_after_start_is_followed() {
+    let paths = temp_paths("late-owner");
+    let bus = Bus::start(&paths.home.join("bus"));
+    let p = Proc::spawn(paths, free_port(), Some(&bus.address));
+    let auth = p.ready().await;
+
+    let (server, calls) = notification_server(&bus.address).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    let req = pending_permission(&p, &auth, &calls).await;
+    let id = calls.lock().unwrap().notified[0].0;
+    emit_action(&server, id, "approve").await;
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), req)
+        .await
+        .expect("hook still waiting")
+        .unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "decision": "allow" })
+    );
+}

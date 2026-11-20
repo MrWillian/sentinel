@@ -4,6 +4,7 @@ use super::{BoxFuture, Notifier, NotifierEvent, NotifyError};
 use crate::protocol::{NotificationSpec, Urgency};
 use futures_util::StreamExt;
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 use zbus::zvariant::Value;
 use zbus::{Connection, MatchRule, MessageStream};
@@ -47,38 +48,68 @@ impl DbusNotifier {
             .path(PATH)?
             .build();
         let mut stream = MessageStream::for_match_rule(rule, &conn, None).await?;
-        let owner = zbus::fdo::DBusProxy::new(&conn)
-            .await?
-            .get_name_owner(DEST.try_into()?)
-            .await
-            .ok();
+        let names_rule = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender("org.freedesktop.DBus")?
+            .interface("org.freedesktop.DBus")?
+            .member("NameOwnerChanged")?
+            .add_arg(DEST)?
+            .build();
+        let mut names = MessageStream::for_match_rule(names_rule, &conn, None).await?;
+        let owner = Arc::new(Mutex::new(
+            zbus::fdo::DBusProxy::new(&conn)
+                .await?
+                .get_name_owner(DEST.try_into()?)
+                .await
+                .ok()
+                .map(|n| n.as_str().to_string()),
+        ));
         let (events, _) = broadcast::channel(64);
         let tx = events.clone();
         tokio::spawn(async move {
-            while let Some(Ok(msg)) = stream.next().await {
-                let header = msg.header();
-                let from_owner = match (owner.as_ref(), header.sender()) {
-                    (Some(o), Some(s)) => o.as_str() == s.as_str(),
-                    _ => false,
-                };
-                if !from_owner {
-                    continue;
-                }
-                let event = match header.member().map(|m| m.as_str()) {
-                    Some("ActionInvoked") => msg
-                        .body()
-                        .deserialize::<(u32, String)>()
-                        .ok()
-                        .map(|(id, key)| NotifierEvent::Action { id, key }),
-                    Some("NotificationClosed") => msg
-                        .body()
-                        .deserialize::<(u32, u32)>()
-                        .ok()
-                        .map(|(id, reason)| NotifierEvent::Closed { id, reason }),
-                    _ => None,
-                };
-                if let Some(e) = event {
-                    let _ = tx.send(e);
+            loop {
+                tokio::select! {
+                    Some(Ok(msg)) = stream.next() => {
+                        let header = msg.header();
+                        let from_owner = {
+                            let owner = owner.lock().unwrap();
+                            match (owner.as_deref(), header.sender()) {
+                                (Some(o), Some(s)) => o == s.as_str(),
+                                _ => false,
+                            }
+                        };
+                        if !from_owner {
+                            continue;
+                        }
+                        let event = match header.member().map(|m| m.as_str()) {
+                            Some("ActionInvoked") => msg
+                                .body()
+                                .deserialize::<(u32, String)>()
+                                .ok()
+                                .map(|(id, key)| NotifierEvent::Action { id, key }),
+                            Some("NotificationClosed") => msg
+                                .body()
+                                .deserialize::<(u32, u32)>()
+                                .ok()
+                                .map(|(id, reason)| NotifierEvent::Closed { id, reason }),
+                            _ => None,
+                        };
+                        if let Some(e) = event {
+                            let _ = tx.send(e);
+                        }
+                    }
+                    Some(Ok(msg)) = names.next() => {
+                        if let Ok((_name, _old, new)) =
+                            msg.body().deserialize::<(String, String, String)>()
+                        {
+                            *owner.lock().unwrap() = if new.is_empty() {
+                                None
+                            } else {
+                                Some(new)
+                            };
+                        }
+                    }
+                    else => break,
                 }
             }
         });

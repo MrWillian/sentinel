@@ -110,10 +110,10 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Teste `signals_follow_new_owner_of_notifications_name`: o primeiro servidor libera o nome e continua conectado, um segundo assume; `approve` do primeiro é ignorado e `approve` do segundo produz `{ "decision": "allow" }`
-- [ ] Teste `owner_appearing_after_start_is_followed`: daemon inicia sem servidor de notificações; o servidor aparece depois; um pedido feito então é mostrado e o clique do servidor decide
-- [ ] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
-- [ ] Test count: anteriores + 2 novos
+- [x] Teste `signals_follow_new_owner_of_notifications_name`: o primeiro servidor libera o nome e continua conectado, um segundo assume; `approve` do primeiro é ignorado e `approve` do segundo produz `{ "decision": "allow" }`
+- [x] Teste `owner_appearing_after_start_is_followed`: daemon inicia sem servidor de notificações; o servidor aparece depois; um pedido feito então é mostrado e o clique do servidor decide
+- [x] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
+- [x] Test count: anteriores + 2 novos
 
 **Tests**: integration
 **Gate**: build

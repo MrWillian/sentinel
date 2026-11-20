@@ -152,7 +152,7 @@ A auditoria de segurança de 2026-11-18 achou quatro falhas que deixam um pedido
 | SEC-02 | P1: Clique forjado não decide | T1 | Done |
 | SEC-03 | P1: Clique forjado não decide | T1 | Done |
 | SEC-04 | P1: Clique forjado não decide | T1 | Done |
-| SEC-05 | P1: Clique forjado não decide | - | Pending |
+| SEC-05 | P1: Clique forjado não decide | T2 | Done |
 | SEC-06 | P1: Comando inteiro ou corte marcado | - | Pending |
 | SEC-07 | P1: Comando inteiro ou corte marcado | - | Pending |
 | SEC-08 | P1: Comando inteiro ou corte marcado | - | Pending |
@@ -171,11 +171,11 @@ A auditoria de segurança de 2026-11-18 achou quatro falhas que deixam um pedido
 | SEC-21 | P2: Daemon do mesmo usuário | - | Pending |
 | SEC-22 | P2: Daemon do mesmo usuário | - | Pending |
 | SEC-23 | P2: Daemon do mesmo usuário | - | Pending |
-| SEC-24 | Edge cases | - | Pending |
+| SEC-24 | Edge cases | T2 | Done |
 | SEC-25 | Edge cases | - | Pending |
 | SEC-26 | Edge cases | - | Pending |
 
-**Coverage:** 26 total, 4 mapped to tasks (T1).
+**Coverage:** 26 total, 6 mapped to tasks (T1–T2).
 
 ---
 
