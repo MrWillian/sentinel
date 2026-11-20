@@ -6,6 +6,7 @@ pub mod focus;
 pub mod hook;
 pub mod installer;
 pub mod notifier;
+pub mod portcheck;
 pub mod protocol;
 pub mod render;
 pub mod status;

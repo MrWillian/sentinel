@@ -285,9 +285,9 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Testes `listener_matches_loopback_port_listen_and_uid` (aceita o uid certo; `Other` com outro uid; `Absent` com outra porta, com `00000000` e sem linha) e `only_listen_line_decides` (linha TIME_WAIT de outro uid antes da LISTEN do usuário)
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores + 2 novos
+- [x] Testes `listener_matches_loopback_port_listen_and_uid` (aceita o uid certo; `Other` com outro uid; `Absent` com outra porta, com `00000000` e sem linha) e `only_listen_line_decides` (linha TIME_WAIT de outro uid antes da LISTEN do usuário)
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores + 2 novos
 
 **Tests**: unit
 **Gate**: quick

@@ -166,16 +166,16 @@ A auditoria de segurança de 2026-11-18 achou quatro falhas que deixam um pedido
 | SEC-16 | P2: Sempre permitir mostra o que grava | T9 | Done |
 | SEC-17 | P2: Sempre permitir mostra o que grava | T8 | Done |
 | SEC-18 | P2: Sempre permitir mostra o que grava | T8 | Done |
-| SEC-19 | P2: Daemon do mesmo usuário | - | Pending |
+| SEC-19 | P2: Daemon do mesmo usuário | T10 | Done |
 | SEC-20 | P2: Daemon do mesmo usuário | - | Pending |
 | SEC-21 | P2: Daemon do mesmo usuário | - | Pending |
 | SEC-22 | P2: Daemon do mesmo usuário | - | Pending |
 | SEC-23 | P2: Daemon do mesmo usuário | - | Pending |
 | SEC-24 | Edge cases | T2 | Done |
 | SEC-25 | Edge cases | T4 | Done |
-| SEC-26 | Edge cases | - | Pending |
+| SEC-26 | Edge cases | T10 | Done |
 
-**Coverage:** 26 total, 20 mapped to tasks (T1–T9).
+**Coverage:** 26 total, 22 mapped to tasks (T1–T10).
 
 ---
 
