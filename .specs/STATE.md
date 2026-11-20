@@ -42,6 +42,30 @@
 - **Date**: 2026-11-17
 - **Status**: active
 
+### AD-006
+- **Decision**: Na notificação de permissão, quebras de linha, caracteres de controle e caracteres invisíveis/bidi viram escapes visíveis; texto com mais de 200 caracteres (depois dos escapes) mostra os 120 primeiros, "…" e os 79 últimos. Os botões continuam.
+- **Reason**: Pergunta (2026-11-20): "Audit item #3: the approval notification shows only the first 199 characters of a command (MVP criterion RF-10). What should it show when the command doesn't fit or spans several lines?" — opção escolhida: "Start + end, keep buttons (Recommended)".
+- **Trade-off**: O meio de um comando longo continua oculto; o usuário vê onde o corte está e o fim do comando.
+- **Scope**: endurecimento-aprovacao — substitui o critério 3 de RF-10 da notificador-mvp.
+- **Date**: 2026-11-20
+- **Status**: active
+
+### AD-007
+- **Decision**: "Sempre permitir" mostra no corpo da notificação a regra que vai gravar e grava só ela (a primeira regra da primeira sugestão `addRules`/`allow`); o destino continua `userSettings`.
+- **Reason**: Pergunta (2026-11-20): "Audit item #4: \"Sempre permitir\" saves every suggested rule to ~/.claude/settings.json (all projects, decided in AD-001), and the button doesn't say which rule it saves. What should change?" — opção escolhida: "Show rule, keep global (Recommended)".
+- **Trade-off**: Sugestões além da primeira não são gravadas; a regra vale para todos os projetos.
+- **Scope**: endurecimento-aprovacao — refina AD-001 e o critério 1 de RF-15.
+- **Date**: 2026-11-20
+- **Status**: active
+
+### AD-008
+- **Decision**: Antes de enviar o token, o hook e o `sentinel status` checam em `/proc/net/tcp` que o socket em LISTEN em `127.0.0.1:<porta>` pertence ao uid do usuário. O transporte continua TCP + HTTP.
+- **Reason**: Pergunta (2026-11-20): "Audit item #2: the hook sends its token and the command to whatever program is listening on 127.0.0.1:7777. How should the hook make sure it's talking to your own daemon?" — opção escolhida: "Check port owner (Recommended)".
+- **Trade-off**: Só Linux (já é o único alvo); resta uma janela entre a checagem e a conexão se o daemon morrer nesse intervalo.
+- **Scope**: endurecimento-aprovacao — hook e status; RF-01 sem mudança de contrato.
+- **Date**: 2026-11-20
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: notificador-mvp (`.specs/features/notificador-mvp/`)

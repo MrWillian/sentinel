@@ -425,7 +425,7 @@ Proof: run unit | test portcheck::tests::only_listen_line_decides ... ok
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** batch-1 (phases 1-2, T1–T6) at d957dcd — returned 27f2dc2; batch-2 (phases 3-4, T7–T12) at 27f2dc2 — running
+**Dispatched:** batch-1 (phases 1-2, T1–T6) at d957dcd — returned 27f2dc2; batch-2 (phases 3-4, T7–T12) at 27f2dc2 — returned 48601fb
 **Walked:** none
 
 ---
