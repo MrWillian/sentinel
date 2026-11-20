@@ -47,11 +47,23 @@ impl DbusNotifier {
             .path(PATH)?
             .build();
         let mut stream = MessageStream::for_match_rule(rule, &conn, None).await?;
+        let owner = zbus::fdo::DBusProxy::new(&conn)
+            .await?
+            .get_name_owner(DEST.try_into()?)
+            .await
+            .ok();
         let (events, _) = broadcast::channel(64);
         let tx = events.clone();
         tokio::spawn(async move {
             while let Some(Ok(msg)) = stream.next().await {
                 let header = msg.header();
+                let from_owner = match (owner.as_ref(), header.sender()) {
+                    (Some(o), Some(s)) => o.as_str() == s.as_str(),
+                    _ => false,
+                };
+                if !from_owner {
+                    continue;
+                }
                 let event = match header.member().map(|m| m.as_str()) {
                     Some("ActionInvoked") => msg
                         .body()
