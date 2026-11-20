@@ -121,7 +121,7 @@ pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec
         actions.push(action("always", "Sempre permitir"));
     }
     NotificationSpec {
-        title: display_name.to_string(),
+        title: visible(display_name).concat(),
         body: escape(&format!("{}: {}", body.tool, subject)),
         actions,
         urgency: Urgency::Critical,
@@ -297,6 +297,29 @@ mod tests {
         let n = permission(&perm("Bash", json!({ "command": exact }), vec![]), "demo");
         assert!(n.body.ends_with(&"b".repeat(200)));
         assert!(!n.body.contains('…'));
+    }
+
+    #[test]
+    fn permission_title_escapes_session_name() {
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![]),
+            "demo\n\u{202e}x",
+        );
+        assert_eq!(n.title, "demo\\n\\u{202e}x");
+        assert!(!n.title.contains('\n'));
+        assert!(!n.title.contains('\u{202e}'));
+    }
+
+    #[test]
+    fn permission_body_escapes_markup_after_cut() {
+        let cmd = format!("{}&{}", "c".repeat(119), "d".repeat(100));
+        let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
+        assert_eq!(
+            n.body,
+            format!("Bash: {}&amp;…{}", "c".repeat(119), "d".repeat(79))
+        );
+        assert!(n.body.contains("&amp;…"));
+        assert!(!n.body.contains("c&…") && !n.body.contains("&…"));
     }
 
     #[test]

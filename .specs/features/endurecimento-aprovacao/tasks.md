@@ -197,10 +197,10 @@ T10 → T12
 
 **Done when**:
 
-- [ ] Testes `permission_title_escapes_session_name` e `permission_body_escapes_markup_after_cut` (um `&` na fronteira do corte vira `&amp;` inteiro, e o limite conta o texto antes do escape de markup)
-- [ ] Testes de render anteriores continuam passando
-- [ ] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
-- [ ] Test count: anteriores + 2 novos
+- [x] Testes `permission_title_escapes_session_name` e `permission_body_escapes_markup_after_cut` (um `&` na fronteira do corte vira `&amp;` inteiro, e o limite conta o texto antes do escape de markup)
+- [x] Testes de render anteriores continuam passando
+- [x] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
+- [x] Test count: anteriores + 2 novos
 
 **Tests**: unit
 **Gate**: build
