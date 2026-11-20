@@ -287,12 +287,13 @@ mod tests {
 
     #[test]
     fn permission_cuts_long_subject_to_120_head_ellipsis_79_tail() {
-        let long = "a".repeat(250);
-        let n = permission(&perm("Bash", json!({ "command": long }), vec![]), "demo");
-        let cut = format!("{}…{}", "a".repeat(120), "a".repeat(79));
+        let cmd = format!("{}MN{}", "a".repeat(120), "z".repeat(79));
+        assert_eq!(cmd.chars().count(), 201);
+        let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
+        let cut = format!("{}…{}", "a".repeat(120), "z".repeat(79));
         assert!(n.body.ends_with(&cut), "{}", n.body);
         assert_eq!(cut.chars().count(), 200);
-        assert!(!n.body.contains(&"a".repeat(121)));
+        assert!(!n.body.contains('M') && !n.body.contains('N'), "{}", n.body);
     }
 
     #[test]
@@ -316,14 +317,25 @@ mod tests {
 
     #[test]
     fn permission_body_escapes_markup_after_cut() {
-        let cmd = format!("{}&{}", "c".repeat(119), "d".repeat(100));
-        let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
-        assert_eq!(
-            n.body,
-            format!("Bash: {}&amp;…{}", "c".repeat(119), "d".repeat(79))
-        );
-        assert!(n.body.contains("&amp;…"));
-        assert!(!n.body.contains("c&…") && !n.body.contains("&…"));
+        let after_cut = |ch: char, escaped: &str| {
+            let cmd = format!("{}{ch}{}", "c".repeat(119), "d".repeat(100));
+            let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
+            assert_eq!(
+                n.body,
+                format!("Bash: {}{escaped}…{}", "c".repeat(119), "d".repeat(79)),
+                "{}",
+                n.body
+            );
+            assert!(n.body.contains(&format!("{escaped}…")), "{}", n.body);
+            assert!(
+                !n.body.contains(&format!("c{ch}…")) && !n.body.contains(&format!("{ch}…")),
+                "{}",
+                n.body
+            );
+        };
+        after_cut('&', "&amp;");
+        after_cut('<', "&lt;");
+        after_cut('>', "&gt;");
     }
 
     #[test]
@@ -386,6 +398,16 @@ mod tests {
         );
         assert!(!n.body.contains("npm run lint"), "{}", n.body);
         assert!(!n.body.contains("WebSearch"), "{}", n.body);
+        assert_eq!(labels(&n), ["Aprovar", "Negar", "Sempre permitir"]);
+
+        let bare = vec![json!({
+            "type": "addRules",
+            "rules": [{ "toolName": "WebSearch" }],
+            "behavior": "allow"
+        })];
+        let n = permission(&perm("WebSearch", json!({ "query": "x" }), bare), "demo");
+        assert!(n.body.contains("Sempre permitir: WebSearch"), "{}", n.body);
+        assert!(!n.body.contains("WebSearch()"), "{}", n.body);
         assert_eq!(labels(&n), ["Aprovar", "Negar", "Sempre permitir"]);
     }
 
