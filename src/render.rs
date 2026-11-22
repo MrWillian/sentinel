@@ -5,6 +5,10 @@ use serde_json::Value;
 
 /// Visible-text limit for commands and excerpts (RF-10).
 pub const LIMIT: usize = 200;
+/// AD-006 split of a cut subject: 120 + "…" + 79 = [`LIMIT`].
+const HEAD: usize = 120;
+const TAIL: usize = 79;
+const _: () = assert!(HEAD + TAIL + 1 == LIMIT);
 
 /// Keeps `s` when it has at most `max` chars; otherwise the first `max - 1` chars + "…".
 pub fn truncate(s: &str, max: usize) -> String {
@@ -66,14 +70,18 @@ pub fn subject(tool: &str, input: &Value) -> String {
 }
 
 /// Visible text after escapes: whole when it fits in `max` chars, otherwise
-/// the units that fill the first 120 chars, "…", then the last 79, never split.
+/// the AD-006 split (first `HEAD` chars, "…", last `TAIL`), never split.
 pub fn shown(s: &str, max: usize) -> String {
     let units = visible(s);
     let total: usize = units.iter().map(|u| u.chars().count()).sum();
     if total <= max {
         return units.concat();
     }
-    format!("{}…{}", take_chars(&units, 120), take_end_chars(&units, 79))
+    format!(
+        "{}…{}",
+        take_chars(&units, HEAD),
+        take_end_chars(&units, TAIL)
+    )
 }
 
 fn take_chars(units: &[String], max: usize) -> String {

@@ -19,6 +19,7 @@ fn run_with(
     mut out: impl Write,
     check: impl FnOnce(u16) -> io::Result<Ownership>,
 ) -> i32 {
+    // Same AD-008 window as the hook: uid check, then HTTP.
     match check(cfg.port) {
         Ok(Ownership::Mine) => {}
         Ok(Ownership::Other) => {

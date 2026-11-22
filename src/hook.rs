@@ -41,6 +41,8 @@ fn forward(
     cfg: &Config,
     check: impl FnOnce(u16) -> io::Result<Ownership>,
 ) -> Option<()> {
+    // AD-008: uid of the LISTEN socket, then connect. If the daemon dies in
+    // that window another uid can bind the port; Unix sockets were out of scope.
     match check(cfg.port) {
         Ok(Ownership::Mine) => {}
         _ => return None,
