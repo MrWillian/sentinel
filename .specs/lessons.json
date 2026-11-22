@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "promote_threshold": 2,
+  "window_days": 45,
+  "quarantine_threshold": 2,
+  "next_id": 6,
+  "lessons": [
+    {
+      "id": "L-001",
+      "key": "weak_test::when a rule is ignore until x emit the forbidden input in the window before x proving x later works is not the same test",
+      "text": "When a rule is ignore-until-X, emit the forbidden input in the window before X; proving X later works is not the same test",
+      "signal": "weak_test",
+      "scope": "notifier/dbus",
+      "status": "candidate",
+      "features": [
+        "endurecimento-aprovacao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C24 (notifier/dbus)"
+      ],
+      "created": "2026-11-20T20:38:52Z",
+      "last_seen": "2026-11-20T20:38:52Z"
+    },
+    {
+      "id": "L-002",
+      "key": "weak_test::prove a bound of n with an n 1 distinctive payload not a much larger uniform string that would still cut under n 1",
+      "text": "Prove a bound of N with an N+1 distinctive payload, not a much larger uniform string that would still cut under N+1",
+      "signal": "weak_test",
+      "scope": "render",
+      "status": "candidate",
+      "features": [
+        "endurecimento-aprovacao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C9 (render)"
+      ],
+      "created": "2026-11-20T20:38:52Z",
+      "last_seen": "2026-11-20T20:38:52Z"
+    },
+    {
+      "id": "L-003",
+      "key": "weak_test::when a criterion names several characters at a boundary put each one on that boundary in the selected test",
+      "text": "When a criterion names several characters at a boundary, put each one on that boundary in the selected test",
+      "signal": "weak_test",
+      "scope": "render",
+      "status": "candidate",
+      "features": [
+        "endurecimento-aprovacao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C14 (render)"
+      ],
+      "created": "2026-11-20T20:38:52Z",
+      "last_seen": "2026-11-20T20:38:52Z"
+    },
+    {
+      "id": "L-004",
+      "key": "weak_test::when a criterion names two display forms assert both on the surface the user sees",
+      "text": "When a criterion names two display forms, assert both on the surface the user sees",
+      "signal": "weak_test",
+      "scope": "render",
+      "status": "candidate",
+      "features": [
+        "endurecimento-aprovacao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C15 (render)"
+      ],
+      "created": "2026-11-20T20:38:52Z",
+      "last_seen": "2026-11-20T20:38:52Z"
+    },
+    {
+      "id": "L-005",
+      "key": "weak_test::when a criterion names two entry points the selected proof must cover both or each needs its own check",
+      "text": "When a criterion names two entry points, the selected proof must cover both, or each needs its own check",
+      "signal": "weak_test",
+      "scope": "hook,status",
+      "status": "candidate",
+      "features": [
+        "endurecimento-aprovacao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C23 (hook,status)"
+      ],
+      "created": "2026-11-20T20:38:52Z",
+      "last_seen": "2026-11-20T20:38:52Z"
+    }
+  ]
+}

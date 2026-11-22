@@ -120,10 +120,15 @@ struct Proc {
 impl Proc {
     /// Starts `sentinel daemon` with HOME in a temp dir and the given bus.
     fn spawn(paths: Paths, port: u16, bus: Option<&str>) -> Proc {
+        Proc::spawn_with_timeout(paths, port, bus, 30)
+    }
+
+    /// Like [`Self::spawn`], with a configurable request timeout.
+    fn spawn_with_timeout(paths: Paths, port: u16, bus: Option<&str>, timeout_secs: u64) -> Proc {
         std::fs::create_dir_all(&paths.config_dir).unwrap();
         std::fs::write(
             paths.config_file(),
-            json!({ "port": port, "timeout_secs": 30 }).to_string(),
+            json!({ "port": port, "timeout_secs": timeout_secs }).to_string(),
         )
         .unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_sentinel"))
@@ -204,6 +209,75 @@ async fn daemon_with_bus(tag: &str) -> (Proc, Bus, zbus::Connection, Arc<Mutex<C
     let (conn, calls) = notification_server(&bus.address).await;
     let p = Proc::spawn(paths, free_port(), Some(&bus.address));
     (p, bus, conn, calls)
+}
+
+/// Like [`daemon_with_bus`], with a configurable request timeout.
+async fn daemon_with_bus_timeout(
+    tag: &str,
+    timeout_secs: u64,
+) -> (Proc, Bus, zbus::Connection, Arc<Mutex<Calls>>) {
+    let paths = temp_paths(tag);
+    let bus = Bus::start(&paths.home.join("bus"));
+    let (conn, calls) = notification_server(&bus.address).await;
+    let p = Proc::spawn_with_timeout(paths, free_port(), Some(&bus.address), timeout_secs);
+    (p, bus, conn, calls)
+}
+
+async fn bus_connection(address: &str) -> zbus::Connection {
+    zbus::connection::Builder::address(address)
+        .unwrap()
+        .build()
+        .await
+        .unwrap()
+}
+
+async fn emit_action(conn: &zbus::Connection, id: u32, key: &str) {
+    conn.emit_signal(
+        None::<&str>,
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        "ActionInvoked",
+        &(id, key),
+    )
+    .await
+    .unwrap();
+}
+
+async fn emit_closed(conn: &zbus::Connection, id: u32, reason: u32) {
+    conn.emit_signal(
+        None::<&str>,
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        "NotificationClosed",
+        &(id, reason),
+    )
+    .await
+    .unwrap();
+}
+
+async fn wait_notified(calls: &Arc<Mutex<Calls>>, n: usize) {
+    let t = Instant::now();
+    loop {
+        if calls.lock().unwrap().notified.len() >= n {
+            return;
+        }
+        assert!(t.elapsed() < Duration::from_secs(5), "no Notify");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+async fn pending_count(addr: std::net::SocketAddr, auth: &str) -> usize {
+    let (_, sessions) = http(addr, "GET", "/v1/sessions", Some(auth), None).await;
+    let v: Value = serde_json::from_str(&sessions).unwrap();
+    v["sessions"]
+        .as_array()
+        .map(|sessions| {
+            sessions
+                .iter()
+                .map(|s| s["pending"].as_array().map_or(0, Vec::len))
+                .sum()
+        })
+        .unwrap_or(0)
 }
 
 #[tokio::test]
@@ -349,4 +423,164 @@ async fn sigterm_answers_pending_with_null_and_exits() {
     assert!(exit.success(), "{exit:?}");
     let notified = calls.lock().unwrap().notified[0].0;
     assert_eq!(calls.lock().unwrap().closed, vec![notified]);
+}
+
+const FORGED_TIMEOUT_SECS: u64 = 2;
+
+/// Posts a permission request and waits until the fake server recorded Notify.
+async fn pending_permission(
+    p: &Proc,
+    auth: &str,
+    calls: &Arc<Mutex<Calls>>,
+) -> tokio::task::JoinHandle<(u16, String)> {
+    let body = permission_json("s1", "/p/alpha", "ls", true);
+    let addr = p.addr();
+    let hook_auth = auth.to_string();
+    let req = tokio::spawn(async move {
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&hook_auth),
+            Some(&body),
+        )
+        .await
+    });
+    wait_notified(calls, 1).await;
+    req
+}
+
+async fn assert_still_pending_then_timeout(
+    addr: std::net::SocketAddr,
+    auth: &str,
+    req: tokio::task::JoinHandle<(u16, String)>,
+) {
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(pending_count(addr, auth).await, 1);
+    let (status, body) = tokio::time::timeout(Duration::from_secs(FORGED_TIMEOUT_SECS + 3), req)
+        .await
+        .expect("hook still waiting")
+        .unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "decision": null })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forged_approve_from_other_connection_is_ignored() {
+    let (p, bus, _server, calls) =
+        daemon_with_bus_timeout("forged-approve", FORGED_TIMEOUT_SECS).await;
+    let auth = p.ready().await;
+    let req = pending_permission(&p, &auth, &calls).await;
+    let id = calls.lock().unwrap().notified[0].0;
+    let attacker = bus_connection(&bus.address).await;
+    for key in ["approve", "deny", "always"] {
+        emit_action(&attacker, id, key).await;
+    }
+    assert_still_pending_then_timeout(p.addr(), &auth, req).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forged_click_before_link_is_dropped() {
+    let (p, bus, _server, calls) =
+        daemon_with_bus_timeout("forged-early", FORGED_TIMEOUT_SECS).await;
+    let auth = p.ready().await;
+    let attacker = bus_connection(&bus.address).await;
+    emit_action(&attacker, 1, "approve").await;
+    let req = pending_permission(&p, &auth, &calls).await;
+    assert_eq!(calls.lock().unwrap().notified[0].0, 1);
+    assert_still_pending_then_timeout(p.addr(), &auth, req).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forged_close_from_other_connection_is_ignored() {
+    let (p, bus, _server, calls) =
+        daemon_with_bus_timeout("forged-close", FORGED_TIMEOUT_SECS).await;
+    let auth = p.ready().await;
+    let req = pending_permission(&p, &auth, &calls).await;
+    let id = calls.lock().unwrap().notified[0].0;
+    let attacker = bus_connection(&bus.address).await;
+    emit_closed(&attacker, id, 2).await;
+    assert_still_pending_then_timeout(p.addr(), &auth, req).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn approve_from_notification_server_allows() {
+    let (p, _bus, server, calls) = daemon_with_bus("real-approve").await;
+    let auth = p.ready().await;
+    let req = pending_permission(&p, &auth, &calls).await;
+    let id = calls.lock().unwrap().notified[0].0;
+    emit_action(&server, id, "approve").await;
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), req)
+        .await
+        .expect("hook still waiting")
+        .unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "decision": "allow" })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signals_follow_new_owner_of_notifications_name() {
+    let (p, bus, first, calls) = daemon_with_bus("owner-change").await;
+    let auth = p.ready().await;
+    let req = pending_permission(&p, &auth, &calls).await;
+    let id = calls.lock().unwrap().notified[0].0;
+
+    first
+        .release_name("org.freedesktop.Notifications")
+        .await
+        .unwrap();
+    let (second, _calls2) = notification_server(&bus.address).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    emit_action(&first, id, "approve").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(pending_count(p.addr(), &auth).await, 1);
+
+    emit_action(&second, id, "approve").await;
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), req)
+        .await
+        .expect("hook still waiting")
+        .unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "decision": "allow" })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_appearing_after_start_is_followed() {
+    let paths = temp_paths("late-owner");
+    let bus = Bus::start(&paths.home.join("bus"));
+    let p = Proc::spawn(paths, free_port(), Some(&bus.address));
+    let auth = p.ready().await;
+
+    let attacker = bus_connection(&bus.address).await;
+    emit_action(&attacker, 1, "approve").await;
+    emit_closed(&attacker, 1, 2).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let (server, calls) = notification_server(&bus.address).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    let req = pending_permission(&p, &auth, &calls).await;
+    let id = calls.lock().unwrap().notified[0].0;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(pending_count(p.addr(), &auth).await, 1);
+    emit_action(&server, id, "approve").await;
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), req)
+        .await
+        .expect("hook still waiting")
+        .unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "decision": "allow" })
+    );
 }

@@ -331,6 +331,46 @@ async fn hook_prints_allow_with_user_settings_rules_after_always_click() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn always_click_saves_only_the_shown_rule() {
+    let mut input: Value = serde_json::from_str(PERMISSION).unwrap();
+    input["tool_input"]["command"] = json!("npm run test:unit");
+    input["permission_suggestions"] = json!([
+        {
+            "type": "addRules",
+            "rules": [
+                { "toolName": "Bash", "ruleContent": "npm run test:*" },
+                { "toolName": "Bash", "ruleContent": "npm run lint" }
+            ],
+            "behavior": "allow",
+            "destination": "localSettings"
+        },
+        {
+            "type": "addRules",
+            "rules": [{ "toolName": "WebSearch" }],
+            "behavior": "allow",
+            "destination": "session"
+        }
+    ]);
+    let (run, log) = click_through("always-shown", &input.to_string(), "always").await;
+    assert_eq!(run.status.code(), Some(0));
+    let perms = &stdout_json(&run)["hookSpecificOutput"]["decision"]["updatedPermissions"];
+    assert_eq!(
+        perms,
+        &json!([{
+            "type": "addRules",
+            "rules": [{ "toolName": "Bash", "ruleContent": "npm run test:*" }],
+            "behavior": "allow",
+            "destination": "userSettings"
+        }])
+    );
+    assert_eq!(perms.as_array().map(|a| a.len()), Some(1));
+    assert_eq!(perms[0]["rules"].as_array().map(|a| a.len()), Some(1));
+    assert!(!run.stdout.contains("npm run lint"));
+    assert!(!run.stdout.contains("WebSearch"));
+    assert_eq!(log.last().unwrap()["decision"], "allow");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn timeout_yields_no_decision_and_closes_notification() {
     let d = Daemon::start("timeout", config(1)).await;
     let paths = hook_home("timeout", d.addr.port(), 1, true);

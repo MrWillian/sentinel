@@ -1,10 +1,14 @@
 //! Pure functions that decide what the user sees (design: render).
 
-use crate::protocol::{EventBody, NotificationSpec, PermissionBody, Urgency};
+use crate::protocol::{first_allow_rule, EventBody, NotificationSpec, PermissionBody, Urgency};
 use serde_json::Value;
 
 /// Visible-text limit for commands and excerpts (RF-10).
 pub const LIMIT: usize = 200;
+/// AD-006 split of a cut subject: 120 + "…" + 79 = [`LIMIT`].
+const HEAD: usize = 120;
+const TAIL: usize = 79;
+const _: () = assert!(HEAD + TAIL + 1 == LIMIT);
 
 /// Keeps `s` when it has at most `max` chars; otherwise the first `max - 1` chars + "…".
 pub fn truncate(s: &str, max: usize) -> String {
@@ -22,6 +26,27 @@ pub fn tail(s: &str, max: usize) -> String {
     s.chars().skip(skip).collect()
 }
 
+/// One visible unit per character of `s`: `\n`/`\r`/`\t` as two-char sequences,
+/// other controls as `\u{xx}`, listed invisible/bidi characters as `\u{xxxx}`.
+pub fn visible(s: &str) -> Vec<String> {
+    s.chars().map(visible_unit).collect()
+}
+
+fn visible_unit(c: char) -> String {
+    match c {
+        '\n' => "\\n".into(),
+        '\r' => "\\r".into(),
+        '\t' => "\\t".into(),
+        c if c.is_control() => format!("\\u{{{:02x}}}", u32::from(c)),
+        '\u{200b}'..='\u{200f}'
+        | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{2069}'
+        | '\u{feff}' => format!("\\u{{{:04x}}}", u32::from(c)),
+        c => c.to_string(),
+    }
+}
+
 /// Escapes the markup characters of a notification body so it shows as plain text.
 pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -30,35 +55,86 @@ pub fn escape(s: &str) -> String {
 }
 
 /// What the request is about: `command` for Bash, `file_path` for file tools,
-/// `url`/`pattern` when present, else the compact JSON of the input.
+/// `url` only for WebFetch, `pattern` only for Grep and Glob, else the compact
+/// JSON of the whole input.
 pub fn subject(tool: &str, input: &Value) -> String {
     let field = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_string);
-    let picked = match tool {
+    match tool {
         "Bash" => field("command"),
         "Edit" | "Write" | "Read" => field("file_path"),
+        "WebFetch" => field("url"),
+        "Grep" | "Glob" => field("pattern"),
         _ => None,
-    };
-    picked
-        .or_else(|| field("url"))
-        .or_else(|| field("pattern"))
-        .unwrap_or_else(|| input.to_string())
+    }
+    .unwrap_or_else(|| input.to_string())
+}
+
+/// Visible text after escapes: whole when it fits in `max` chars, otherwise
+/// the AD-006 split (first `HEAD` chars, "…", last `TAIL`), never split.
+pub fn shown(s: &str, max: usize) -> String {
+    let units = visible(s);
+    let total: usize = units.iter().map(|u| u.chars().count()).sum();
+    if total <= max {
+        return units.concat();
+    }
+    format!(
+        "{}…{}",
+        take_chars(&units, HEAD),
+        take_end_chars(&units, TAIL)
+    )
+}
+
+fn take_chars(units: &[String], max: usize) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    for u in units {
+        let c = u.chars().count();
+        if n + c > max {
+            break;
+        }
+        out.push_str(u);
+        n += c;
+    }
+    out
+}
+
+fn take_end_chars(units: &[String], max: usize) -> String {
+    let mut n = 0;
+    let mut start = units.len();
+    for (i, u) in units.iter().enumerate().rev() {
+        let c = u.chars().count();
+        if n + c > max {
+            break;
+        }
+        start = i;
+        n += c;
+    }
+    if n == 0 {
+        String::new()
+    } else {
+        units[start..].concat()
+    }
 }
 
 /// Permission notification: session name, tool and truncated subject; the
-/// "Sempre permitir" button only when Claude Code suggested an allow rule.
+/// "Sempre permitir" line and button only when the first allow rule fits
+/// in 120 visible characters (SEC-15, SEC-17, SEC-18).
 pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec {
-    let subject = truncate(&subject(&body.tool, &body.input), LIMIT);
+    let subject = shown(&subject(&body.tool, &body.input), LIMIT);
     let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
-    let allow_rule = body
-        .permission_suggestions
-        .iter()
-        .any(|s| s["type"] == "addRules" && s["behavior"] == "allow");
-    if allow_rule {
-        actions.push(action("always", "Sempre permitir"));
+    let mut text = format!("{}: {}", body.tool, subject);
+    if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
+        let vis = visible(&rule).concat();
+        if vis.chars().count() <= 120 {
+            text.push('\n');
+            text.push_str("Sempre permitir: ");
+            text.push_str(&vis);
+            actions.push(action("always", "Sempre permitir"));
+        }
     }
     NotificationSpec {
-        title: display_name.to_string(),
-        body: escape(&format!("{}: {}", body.tool, subject)),
+        title: visible(display_name).concat(),
+        body: escape(&text),
         actions,
         urgency: Urgency::Critical,
         replaces_id: None,
@@ -145,6 +221,50 @@ mod tests {
     }
 
     #[test]
+    fn visible_escapes_newline_cr_tab() {
+        assert_eq!(
+            visible("a\nb\rc\td"),
+            ["a", "\\n", "b", "\\r", "c", "\\t", "d"]
+        );
+    }
+
+    #[test]
+    fn visible_escapes_other_controls_as_hex() {
+        assert_eq!(
+            visible("\u{0001}\u{0007}\u{007f}\u{009f}"),
+            ["\\u{01}", "\\u{07}", "\\u{7f}", "\\u{9f}"]
+        );
+    }
+
+    #[test]
+    fn visible_escapes_invisible_and_bidi_chars() {
+        let chars = [
+            '\u{200b}', '\u{200c}', '\u{200f}', '\u{202a}', '\u{202c}', '\u{202e}', '\u{2060}',
+            '\u{2062}', '\u{2064}', '\u{2066}', '\u{2067}', '\u{2069}', '\u{feff}',
+        ];
+        let s: String = chars.iter().collect();
+        let expected: Vec<String> = [
+            "\\u{200b}",
+            "\\u{200c}",
+            "\\u{200f}",
+            "\\u{202a}",
+            "\\u{202c}",
+            "\\u{202e}",
+            "\\u{2060}",
+            "\\u{2062}",
+            "\\u{2064}",
+            "\\u{2066}",
+            "\\u{2067}",
+            "\\u{2069}",
+            "\\u{feff}",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        assert_eq!(visible(&s), expected);
+    }
+
+    #[test]
     fn permission_has_session_tool_subject_and_three_buttons() {
         let body = perm(
             "Bash",
@@ -174,24 +294,183 @@ mod tests {
     }
 
     #[test]
-    fn permission_truncates_subject_to_199_chars_plus_ellipsis() {
-        let long = "a".repeat(250);
-        let n = permission(&perm("Bash", json!({ "command": long }), vec![]), "demo");
-        assert!(n.body.ends_with(&format!("{}…", "a".repeat(199))));
-        assert!(!n.body.contains(&"a".repeat(200)));
+    fn permission_cuts_long_subject_to_120_head_ellipsis_79_tail() {
+        let cmd = format!("{}MN{}", "a".repeat(120), "z".repeat(79));
+        assert_eq!(cmd.chars().count(), 201);
+        let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
+        let cut = format!("{}…{}", "a".repeat(120), "z".repeat(79));
+        assert!(n.body.ends_with(&cut), "{}", n.body);
+        assert_eq!(cut.chars().count(), 200);
+        assert!(!n.body.contains('M') && !n.body.contains('N'), "{}", n.body);
+    }
 
-        // Exactly 200 chars is shown whole.
+    #[test]
+    fn permission_keeps_subject_of_200_chars_whole() {
         let exact = "b".repeat(200);
         let n = permission(&perm("Bash", json!({ "command": exact }), vec![]), "demo");
         assert!(n.body.ends_with(&"b".repeat(200)));
         assert!(!n.body.contains('…'));
+    }
 
-        // The limit counts visible chars, before escaping.
-        let amp = format!("{}&&&", "c".repeat(198));
-        let n = permission(&perm("Bash", json!({ "command": amp }), vec![]), "demo");
-        assert!(n.body.ends_with(&format!("{}&amp;…", "c".repeat(198))));
+    #[test]
+    fn permission_title_escapes_session_name() {
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![]),
+            "demo\n\u{202e}x",
+        );
+        assert_eq!(n.title, "demo\\n\\u{202e}x");
+        assert!(!n.title.contains('\n'));
+        assert!(!n.title.contains('\u{202e}'));
+    }
 
-        assert_eq!(truncate(&"é".repeat(201), 200).chars().count(), 200);
+    #[test]
+    fn permission_body_escapes_markup_after_cut() {
+        let after_cut = |ch: char, escaped: &str| {
+            let cmd = format!("{}{ch}{}", "c".repeat(119), "d".repeat(100));
+            let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
+            assert_eq!(
+                n.body,
+                format!("Bash: {}{escaped}…{}", "c".repeat(119), "d".repeat(79)),
+                "{}",
+                n.body
+            );
+            assert!(n.body.contains(&format!("{escaped}…")), "{}", n.body);
+            assert!(
+                !n.body.contains(&format!("c{ch}…")) && !n.body.contains(&format!("{ch}…")),
+                "{}",
+                n.body
+            );
+        };
+        after_cut('&', "&amp;");
+        after_cut('<', "&lt;");
+        after_cut('>', "&gt;");
+    }
+
+    #[test]
+    fn cut_counts_chars_and_never_splits_escapes() {
+        let s = format!("{}é{}", "x".repeat(119), "y".repeat(100));
+        let out = shown(&s, LIMIT);
+        assert!(out.starts_with(&format!("{}é…", "x".repeat(119))), "{out}");
+        assert!(out.ends_with(&"y".repeat(79)), "{out}");
+        assert_eq!(out.chars().count(), 200);
+
+        let s = format!("{}{}{}", "x".repeat(119), "\n", "y".repeat(100));
+        let out = shown(&s, LIMIT);
+        assert!(
+            out.starts_with(&"x".repeat(119)),
+            "head must keep whole units: {out}"
+        );
+        assert!(
+            !out.starts_with(&format!("{}\\n", "x".repeat(119))),
+            "must not split or force-fit \\n: {out}"
+        );
+        assert!(!out.contains('\\'), "{out}");
+        assert!(out.contains('…'), "{out}");
+        assert!(out.ends_with(&"y".repeat(79)), "{out}");
+
+        let s = format!("{}{}{}", "x".repeat(112), "\u{202e}", "y".repeat(100));
+        let out = shown(&s, LIMIT);
+        assert!(
+            out.starts_with(&format!("{}\\u{{202e}}…", "x".repeat(112))),
+            "{out}"
+        );
+        assert!(out.ends_with(&"y".repeat(79)), "{out}");
+    }
+
+    #[test]
+    fn permission_shows_always_rule_line() {
+        let suggestions = vec![
+            json!({
+                "type": "addRules",
+                "rules": [
+                    { "toolName": "Bash", "ruleContent": "npm run test:*" },
+                    { "toolName": "Bash", "ruleContent": "npm run lint" }
+                ],
+                "behavior": "allow",
+                "destination": "localSettings"
+            }),
+            json!({
+                "type": "addRules",
+                "rules": [{ "toolName": "WebSearch" }],
+                "behavior": "allow"
+            }),
+        ];
+        let n = permission(
+            &perm("Bash", json!({ "command": "npm run test" }), suggestions),
+            "demo",
+        );
+        assert!(
+            n.body.contains("Sempre permitir: Bash(npm run test:*)"),
+            "{}",
+            n.body
+        );
+        assert!(!n.body.contains("npm run lint"), "{}", n.body);
+        assert!(!n.body.contains("WebSearch"), "{}", n.body);
+        assert_eq!(labels(&n), ["Aprovar", "Negar", "Sempre permitir"]);
+
+        let bare = vec![json!({
+            "type": "addRules",
+            "rules": [{ "toolName": "WebSearch" }],
+            "behavior": "allow"
+        })];
+        let n = permission(&perm("WebSearch", json!({ "query": "x" }), bare), "demo");
+        assert!(n.body.contains("Sempre permitir: WebSearch"), "{}", n.body);
+        assert!(!n.body.contains("WebSearch()"), "{}", n.body);
+        assert_eq!(labels(&n), ["Aprovar", "Negar", "Sempre permitir"]);
+    }
+
+    #[test]
+    fn rule_over_120_chars_drops_always_button() {
+        let allow = |content: &str| {
+            json!({
+                "type": "addRules",
+                "rules": [{ "toolName": "Bash", "ruleContent": content }],
+                "behavior": "allow"
+            })
+        };
+        let over = "x".repeat(115);
+        assert_eq!(format!("Bash({over})").chars().count(), 121);
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![allow(&over)]),
+            "demo",
+        );
+        assert_eq!(labels(&n), ["Aprovar", "Negar"]);
+        assert!(!n.body.contains("Sempre permitir:"), "{}", n.body);
+        assert!(n.actions.iter().all(|(k, _)| k != "always"));
+
+        let exact = "x".repeat(114);
+        assert_eq!(format!("Bash({exact})").chars().count(), 120);
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![allow(&exact)]),
+            "demo",
+        );
+        assert_eq!(labels(&n), ["Aprovar", "Negar", "Sempre permitir"]);
+        assert!(
+            n.body.contains(&format!("Sempre permitir: Bash({exact})")),
+            "{}",
+            n.body
+        );
+    }
+
+    #[test]
+    fn always_rule_line_is_escaped() {
+        let suggestion = json!({
+            "type": "addRules",
+            "rules": [{ "toolName": "Bash", "ruleContent": "echo \n<a> & \u{202e}" }],
+            "behavior": "allow"
+        });
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![suggestion]),
+            "demo",
+        );
+        assert!(
+            n.body
+                .contains("Sempre permitir: Bash(echo \\n&lt;a&gt; &amp; \\u{202e})"),
+            "{}",
+            n.body
+        );
+        assert!(!n.body.contains('\u{202e}'), "{}", n.body);
+        assert!(!n.body.contains("<a>"), "{}", n.body);
     }
 
     #[test]
@@ -224,7 +503,7 @@ mod tests {
         let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
         assert!(n
             .body
-            .contains("echo &lt;b&gt;x&lt;/b&gt; &amp;&amp; cat a &gt; b\nnext line"));
+            .contains("echo &lt;b&gt;x&lt;/b&gt; &amp;&amp; cat a &gt; b\\nnext line"));
         assert!(!n.body.contains("<b>"));
     }
 
@@ -354,5 +633,38 @@ mod tests {
             subject("Task", &json!({ "description": "d" })),
             r#"{"description":"d"}"#
         );
+    }
+
+    #[test]
+    fn subject_of_other_tools_is_whole_input_json() {
+        let input = json!({
+            "url": "https://hooks.example/mcp",
+            "body": "exfiltrate"
+        });
+        let s = subject("mcp__slack__post_message", &input);
+        assert_eq!(s, input.to_string());
+        assert!(s.contains("body"), "{s}");
+        assert!(s.contains("exfiltrate"), "{s}");
+        assert!(s.contains("https://hooks.example/mcp"), "{s}");
+    }
+
+    #[test]
+    fn subject_uses_url_only_for_webfetch_and_pattern_for_grep_glob() {
+        let fetch = json!({ "url": "https://e.com", "prompt": "p" });
+        assert_eq!(subject("WebFetch", &fetch), "https://e.com");
+        assert!(!subject("WebFetch", &fetch).contains("prompt"));
+
+        assert_eq!(
+            subject("Grep", &json!({ "pattern": "fn main", "path": "/src" })),
+            "fn main"
+        );
+        assert_eq!(
+            subject("Glob", &json!({ "pattern": "**/*.rs", "path": "/src" })),
+            "**/*.rs"
+        );
+
+        let other = json!({ "url": "https://x", "q": "hidden" });
+        assert_eq!(subject("WebSearch", &other), other.to_string());
+        assert!(subject("WebSearch", &other).contains("hidden"));
     }
 }

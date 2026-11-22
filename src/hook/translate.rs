@@ -1,6 +1,8 @@
 //! Maps hook stdin to daemon bodies and daemon decisions to hook stdout.
 
-use crate::protocol::{Decision, DecisionResponse, EventBody, HookInput, PermissionBody};
+use crate::protocol::{
+    first_allow_rule, Decision, DecisionResponse, EventBody, HookInput, PermissionBody,
+};
 use serde_json::{json, Value};
 
 /// Deny message when the daemon sends none (RF-14).
@@ -34,8 +36,8 @@ pub fn event_body(input: &HookInput, claude_pid: Option<u32>) -> EventBody {
 
 /// `PermissionRequest` hook stdout for a daemon decision; `None` when there is
 /// no decision, so Claude Code shows its own dialog. "Sempre permitir" (allow
-/// with `remember`) carries the `addRules`/`allow` suggestions of the request,
-/// stored in `userSettings`.
+/// with `remember`) carries only the first shown `addRules`/`allow` rule,
+/// stored in `userSettings` (SEC-16).
 pub fn permission_output(resp: &DecisionResponse, input: &HookInput) -> Option<Value> {
     let decision = match resp.decision? {
         Decision::Deny => json!({
@@ -60,15 +62,15 @@ pub fn permission_output(resp: &DecisionResponse, input: &HookInput) -> Option<V
 }
 
 fn user_settings_rules(suggestions: &[Value]) -> Vec<Value> {
-    suggestions
-        .iter()
-        .filter(|s| s["type"] == "addRules" && s["behavior"] == "allow")
-        .map(|s| {
-            let mut s = s.clone();
-            s["destination"] = json!("userSettings");
-            s
-        })
-        .collect()
+    match first_allow_rule(suggestions) {
+        Some((rule, _)) => vec![json!({
+            "type": "addRules",
+            "rules": [rule],
+            "behavior": "allow",
+            "destination": "userSettings"
+        })],
+        None => vec![],
+    }
 }
 
 #[cfg(test)]
