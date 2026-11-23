@@ -146,12 +146,12 @@ T5 → T6 → T7 → T8
 
 **Done when**:
 
-- [ ] Teste `sandbox_off_shows_warning_line`: `true`, `"true"` e `1` produzem a linha `⚠ fora do sandbox` logo depois da linha do comando
-- [ ] Teste `sandbox_off_drops_always_button`: com uma sugestão `allow` e o aviso, os botões são só "Aprovar" e "Negar" e não há linha `Sempre permitir:`
-- [ ] Teste `sandbox_absent_null_or_false_keeps_buttons`: sem o campo, com `null` e com `false`, corpo e botões são iguais aos de hoje (três botões com sugestão `allow`)
-- [ ] Teste `content_and_sandbox_lines_escape_markup`: `<`, `>` e `&` no `content` de um Write aparecem como `&lt;`, `&gt;`, `&amp;`; a linha do aviso sai como `⚠ fora do sandbox` sem escape extra
-- [ ] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
-- [ ] Test count: anteriores + 4 novos
+- [x] Teste `sandbox_off_shows_warning_line`: `true`, `"true"` e `1` produzem a linha `⚠ fora do sandbox` logo depois da linha do comando
+- [x] Teste `sandbox_off_drops_always_button`: com uma sugestão `allow` e o aviso, os botões são só "Aprovar" e "Negar" e não há linha `Sempre permitir:`
+- [x] Teste `sandbox_absent_null_or_false_keeps_buttons`: sem o campo, com `null` e com `false`, corpo e botões são iguais aos de hoje (três botões com sugestão `allow`)
+- [x] Teste `content_and_sandbox_lines_escape_markup`: `<`, `>` e `&` no `content` de um Write aparecem como `&lt;`, `&gt;`, `&amp;`; a linha do aviso sai como `⚠ fora do sandbox` sem escape extra
+- [x] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
+- [x] Test count: anteriores + 4 novos
 
 **Tests**: unit
 **Gate**: build

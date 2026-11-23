@@ -147,10 +147,10 @@ A auditoria de segurança de 2026-11-22 achou três caminhos em que um pedido é
 | VIS-09 | P1: Mostra o que muda o risco | T3 | Done |
 | VIS-10 | P1: Mostra o que muda o risco | T3 | Done |
 | VIS-11 | P1: Mostra o que muda o risco | T3 | Done |
-| VIS-12 | P1: Mostra o que muda o risco | T4 | In Tasks |
-| VIS-13 | P1: Mostra o que muda o risco | T4 | In Tasks |
-| VIS-14 | P1: Mostra o que muda o risco | T4 | In Tasks |
-| VIS-15 | P1: Mostra o que muda o risco | T4 | In Tasks |
+| VIS-12 | P1: Mostra o que muda o risco | T4 | Done |
+| VIS-13 | P1: Mostra o que muda o risco | T4 | Done |
+| VIS-14 | P1: Mostra o que muda o risco | T4 | Done |
+| VIS-15 | P1: Mostra o que muda o risco | T4 | Done |
 | VIS-16 | P2: Clique antigo não aprova | T8 | In Tasks |
 | VIS-17 | P2: Clique antigo não aprova | T7 | In Tasks |
 | VIS-18 | P2: Clique antigo não aprova | T7 | In Tasks |

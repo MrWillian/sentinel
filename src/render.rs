@@ -146,6 +146,13 @@ fn new_content_line(tool: &str, input: &Value) -> Option<String> {
     }
 }
 
+fn sandbox_disabled(input: &Value) -> bool {
+    match input.get("dangerouslyDisableSandbox") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(_) => true,
+    }
+}
+
 /// Visible text after escapes: whole when it fits in `max` chars, otherwise
 /// the AD-006 split (first `HEAD` chars, "…", last `TAIL`), never split.
 pub fn shown(s: &str, max: usize) -> String {
@@ -200,17 +207,24 @@ pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec
     let subject = shown(&subject(&body.tool, &body.input), LIMIT);
     let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
     let mut text = format!("{}: {}", body.tool, subject);
+    let sandbox_off = body.tool == "Bash" && sandbox_disabled(&body.input);
+    if sandbox_off {
+        text.push('\n');
+        text.push_str("\u{26a0} fora do sandbox");
+    }
     if let Some(content) = new_content_line(&body.tool, &body.input) {
         text.push('\n');
         text.push_str(&content);
     }
-    if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
-        let vis = visible(&rule).concat();
-        if vis.chars().count() <= 120 {
-            text.push('\n');
-            text.push_str("Sempre permitir: ");
-            text.push_str(&vis);
-            actions.push(action("always", "Sempre permitir"));
+    if !sandbox_off {
+        if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
+            let vis = visible(&rule).concat();
+            if vis.chars().count() <= 120 {
+                text.push('\n');
+                text.push_str("Sempre permitir: ");
+                text.push_str(&vis);
+                actions.push(action("always", "Sempre permitir"));
+            }
         }
     }
     NotificationSpec {
@@ -898,6 +912,95 @@ mod tests {
             "{}",
             with_flag.body
         );
+    }
+
+    #[test]
+    fn sandbox_off_shows_warning_line() {
+        for value in [json!(true), json!("true"), json!(1)] {
+            let n = permission(
+                &perm(
+                    "Bash",
+                    json!({ "command": "ls", "dangerouslyDisableSandbox": value }),
+                    vec![],
+                ),
+                "demo",
+            );
+            let after = n.body.split_once("Bash: ls").unwrap().1;
+            assert!(
+                after.starts_with("\n\u{26a0} fora do sandbox"),
+                "{value:?}: {}",
+                n.body
+            );
+        }
+    }
+
+    #[test]
+    fn sandbox_off_drops_always_button() {
+        let n = permission(
+            &perm(
+                "Bash",
+                json!({ "command": "ls", "dangerouslyDisableSandbox": true }),
+                vec![suggestion()],
+            ),
+            "demo",
+        );
+        assert_eq!(labels(&n), ["Aprovar", "Negar"]);
+        assert!(n.actions.iter().all(|(k, _)| k != "always"));
+        assert!(!n.body.contains("Sempre permitir:"), "{}", n.body);
+        assert!(n.body.contains("\u{26a0} fora do sandbox"), "{}", n.body);
+    }
+
+    #[test]
+    fn sandbox_absent_null_or_false_keeps_buttons() {
+        let inputs = [
+            json!({ "command": "ls" }),
+            json!({ "command": "ls", "dangerouslyDisableSandbox": null }),
+            json!({ "command": "ls", "dangerouslyDisableSandbox": false }),
+        ];
+        let expected = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![suggestion()]),
+            "demo",
+        );
+        for input in inputs {
+            let n = permission(&perm("Bash", input.clone(), vec![suggestion()]), "demo");
+            assert_eq!(
+                labels(&n),
+                ["Aprovar", "Negar", "Sempre permitir"],
+                "{input}"
+            );
+            assert_eq!(n.body, expected.body, "{input}");
+            assert!(!n.body.contains("\u{26a0}"), "{input}: {}", n.body);
+        }
+    }
+
+    #[test]
+    fn content_and_sandbox_lines_escape_markup() {
+        let n = permission(
+            &perm(
+                "Write",
+                json!({ "file_path": "/tmp/a.txt", "content": "a < b > c & d" }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(
+            n.body.contains("Novo conteúdo: a &lt; b &gt; c &amp; d"),
+            "{}",
+            n.body
+        );
+        assert!(!n.body.contains("a < b"), "{}", n.body);
+
+        let n = permission(
+            &perm(
+                "Bash",
+                json!({ "command": "ls", "dangerouslyDisableSandbox": true }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(n.body.contains("\u{26a0} fora do sandbox"), "{}", n.body);
+        assert!(!n.body.contains("&amp;"), "{}", n.body);
+        assert!(!n.body.contains("\\u{26a0}"), "{}", n.body);
     }
 
     #[test]
