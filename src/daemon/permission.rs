@@ -245,7 +245,7 @@ pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
         NotifierEvent::Closed { id, reason } if *reason != CLOSED_BY_CALL => {
             (*id, Resolution::Closed)
         }
-        NotifierEvent::Closed { .. } => return false,
+        NotifierEvent::Closed { .. } | NotifierEvent::OwnerChanged => return false,
     };
     let mut st = app.ctx.state.lock().await;
     match st.request_by_notif(notif) {

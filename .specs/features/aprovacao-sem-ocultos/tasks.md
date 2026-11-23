@@ -215,11 +215,11 @@ T5 → T6 → T7 → T8
 
 **Done when**:
 
-- [ ] Teste `owner_change_answers_shown_requests_null_and_logs_closed` em `tests/permission_flow.rs`: pedido mostrado, `change_owner()`; o hook recebe `{ "decision": null }` em menos de 1 s e o log tem `source` `closed`
-- [ ] Teste `owner_change_skips_request_waiting_for_notify` em `tests/permission_flow.rs`: `FakeNotifier` com `set_delay(500 ms)`, `change_owner()` antes do `Notify` responder; depois de mostrado, `click(id, "approve")` responde `{ "decision": "allow" }`
-- [ ] Teste `owner_change_forgets_status_notification` em `tests/event_flow.rs`: status mostrado, `change_owner()`, segundo evento da mesma sessão mostra notificação com `replaces_id` `None`
-- [ ] Gate check passes: `dev/cargo test --all-targets`
-- [ ] Test count: anteriores + 3 novos
+- [x] Teste `owner_change_answers_shown_requests_null_and_logs_closed` em `tests/permission_flow.rs`: pedido mostrado, `change_owner()`; o hook recebe `{ "decision": null }` em menos de 1 s e o log tem `source` `closed`
+- [x] Teste `owner_change_skips_request_waiting_for_notify` em `tests/permission_flow.rs`: `FakeNotifier` com `set_delay(500 ms)`, `change_owner()` antes do `Notify` responder; depois de mostrado, `click(id, "approve")` responde `{ "decision": "allow" }`
+- [x] Teste `owner_change_forgets_status_notification` em `tests/event_flow.rs`: status mostrado, `change_owner()`, segundo evento da mesma sessão mostra notificação com `replaces_id` `None`
+- [x] Gate check passes: `dev/cargo test --all-targets`
+- [x] Test count: anteriores + 3 novos
 
 **Tests**: integration
 **Gate**: full

@@ -515,3 +515,51 @@ async fn log_write_failure_does_not_affect_decisions() {
     );
     assert!(!d.paths.events_file().exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_change_answers_shown_requests_null_and_logs_closed() {
+    let d = Daemon::start("ownerclosed", config(30)).await;
+    let req = ask(d.addr, permission_json("s1", "/p/a", "ls", true));
+    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let t = Instant::now();
+    while d.state.lock().await.request_by_notif(id).is_none() {
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "notification not linked"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let t = Instant::now();
+    d.fake.change_owner();
+    let (status, v) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(v, null_decision());
+    assert!(
+        t.elapsed() < Duration::from_secs(1),
+        "took {:?}",
+        t.elapsed()
+    );
+    let lines = d.log_lines();
+    let last = lines.last().expect("log line");
+    assert_eq!(last["source"], "closed");
+    assert_eq!(last["session_id"], "s1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_change_skips_request_waiting_for_notify() {
+    let d = Daemon::start("ownerwait", config(30)).await;
+    d.fake.set_delay(Duration::from_millis(500));
+    let req = ask(d.addr, permission_json("s1", "/p/a", "ls", true));
+    let t = Instant::now();
+    while pending_count(&d).await == 0 {
+        assert!(t.elapsed() < Duration::from_secs(1), "request not pending");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(d.fake.shown().is_empty());
+    d.fake.change_owner();
+    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    d.fake.click(id, "approve");
+    let (status, v) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(v["decision"], "allow");
+}

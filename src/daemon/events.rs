@@ -66,6 +66,7 @@ pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
     let (id, key) = match event {
         NotifierEvent::Action { id, key } => (*id, Some(key.as_str())),
         NotifierEvent::Closed { id, .. } => (*id, None),
+        NotifierEvent::OwnerChanged => return false,
     };
     let mut st = app.ctx.state.lock().await;
     let Some(session) = st.session_by_status_notif(id) else {

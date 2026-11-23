@@ -20,8 +20,16 @@ pub const CLOSED_BY_CALL: u32 = 3;
 /// What the notification server reports back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotifierEvent {
-    Action { id: u32, key: String },
-    Closed { id: u32, reason: u32 },
+    Action {
+        id: u32,
+        key: String,
+    },
+    Closed {
+        id: u32,
+        reason: u32,
+    },
+    /// The notifications name on the bus changed owner (or vanished).
+    OwnerChanged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +124,11 @@ impl FakeNotifier {
             id,
             reason: CLOSED_BY_USER,
         });
+    }
+
+    /// The notification server's bus name changed owner.
+    pub fn change_owner(&self) {
+        let _ = self.events.send(NotifierEvent::OwnerChanged);
     }
 }
 

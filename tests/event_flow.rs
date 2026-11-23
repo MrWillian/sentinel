@@ -169,3 +169,41 @@ async fn event_appends_log_line() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(d.fake.shown().len(), 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_change_forgets_status_notification() {
+    let d = Daemon::start("ownerstatus", config(30)).await;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s1", "/p/alpha", "Terminei.")),
+    )
+    .await;
+    let first = d.wait_shown(1, Duration::from_secs(2)).await[0].clone();
+    assert_eq!(first.1.replaces_id, None);
+    let t = Instant::now();
+    while d.state.lock().await.status_notif("s1").is_none() {
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "status notification not stored"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    d.fake.change_owner();
+    let t = Instant::now();
+    while d.state.lock().await.status_notif("s1").is_some() {
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "status notification not forgotten"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&idle_event_json("s1", "/p/alpha")),
+    )
+    .await;
+    let second = d.wait_shown(2, Duration::from_secs(2)).await[1].clone();
+    assert_eq!(second.1.replaces_id, None);
+}
