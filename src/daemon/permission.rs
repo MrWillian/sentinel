@@ -37,10 +37,12 @@ pub(crate) async fn handle(
         (id, rx, st.display_name(&body.session_id))
     };
     let body = Arc::new(body);
+    let notif_gen = app.ctx.state.lock().await.notif_generation();
     let mut guard = PendingGuard {
         app: app.clone(),
         id,
         notif: None,
+        notif_gen,
         body: body.clone(),
         started,
         armed: true,
@@ -73,6 +75,7 @@ pub(crate) async fn handle(
         app.clone(),
         id,
         guard.notif,
+        guard.notif_gen,
         body.clone(),
         resolution,
         started.elapsed(),
@@ -148,13 +151,22 @@ async fn finish(
     app: App,
     id: RequestId,
     notif: Option<u32>,
+    notif_gen: u64,
     body: Arc<PermissionBody>,
     resolution: Resolution,
     latency: Duration,
 ) {
-    app.ctx.state.lock().await.remove_pending(id);
+    let gen_now = {
+        let mut st = app.ctx.state.lock().await;
+        st.remove_pending(id);
+        st.notif_generation()
+    };
+    // After an owner change, this id belongs to a previous server. Closing it
+    // would hit whatever the new server numbered the same way (often 1 again).
     if let Some(n) = notif {
-        app.ctx.notifier.close(n).await;
+        if gen_now == notif_gen {
+            app.ctx.notifier.close(n).await;
+        }
     }
     let (decision, source) = log_fields(resolution);
     app.ctx.eventlog.append(&LogEntry::from_permission(
@@ -171,6 +183,7 @@ struct PendingGuard {
     app: App,
     id: RequestId,
     notif: Option<u32>,
+    notif_gen: u64,
     body: Arc<PermissionBody>,
     started: Instant,
     armed: bool,
@@ -183,6 +196,7 @@ impl Drop for PendingGuard {
                 self.app.clone(),
                 self.id,
                 self.notif,
+                self.notif_gen,
                 self.body.clone(),
                 Resolution::Disconnect,
                 self.started.elapsed(),

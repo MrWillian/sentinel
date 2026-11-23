@@ -563,3 +563,40 @@ async fn owner_change_skips_request_waiting_for_notify() {
     assert_eq!(status, 200);
     assert_eq!(v["decision"], "allow");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_change_close_does_not_dismiss_new_request() {
+    let d = Daemon::start("ownercollide", config(30)).await;
+    let first = ask(d.addr, permission_json("s1", "/p/a", "ls", true));
+    let old_id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let t = Instant::now();
+    while d.state.lock().await.request_by_notif(old_id).is_none() {
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "notification not linked"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    d.fake.change_owner();
+    let second = ask(d.addr, permission_json("s2", "/p/b", "pwd", true));
+    let shown = d.wait_shown(2, Duration::from_secs(2)).await;
+    let new_id = shown[1].0;
+    assert_eq!(
+        new_id, old_id,
+        "a new notification server numbers from 1 again"
+    );
+    wait_until(
+        Duration::from_secs(1),
+        "first request answered after owner change",
+        || first.is_finished(),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        d.fake.open().contains(&new_id),
+        "CloseNotification of the old id must not dismiss the new server's notification"
+    );
+    d.fake.click(new_id, "approve");
+    assert_eq!(second.await.unwrap().1["decision"], "allow");
+    assert_eq!(first.await.unwrap().1, null_decision());
+}

@@ -57,6 +57,9 @@ pub struct State {
     /// report a click before `set_notif_id` runs. Bounded to the newest few.
     /// Each entry is `(notif_id, resolution, received_at)`.
     early: VecDeque<(u32, Resolution, Instant)>,
+    /// Bumped on each notifications-name owner change so ids from a
+    /// previous server are not closed or used as `replaces_id`.
+    notif_gen: u64,
 }
 
 const EARLY_MAX: usize = 32;
@@ -70,6 +73,7 @@ impl State {
             pending: HashMap::new(),
             next_id: 1,
             early: VecDeque::new(),
+            notif_gen: 0,
         }
     }
 
@@ -239,10 +243,15 @@ impl State {
         }
     }
 
+    pub fn notif_generation(&self) -> u64 {
+        self.notif_gen
+    }
+
     /// Drops early clicks and status notification ids, and closes every pending
     /// request whose notification was already shown. Requests still waiting for
     /// `Notify` stay pending. Returns the ids that were closed.
     pub fn forget_notifications(&mut self) -> Vec<RequestId> {
+        self.notif_gen = self.notif_gen.wrapping_add(1);
         self.early.clear();
         for s in self.sessions.values_mut() {
             s.status_notif = None;
@@ -513,6 +522,7 @@ mod tests {
 
         let resolved = st.forget_notifications();
         assert_eq!(resolved, vec![shown]);
+        assert_eq!(st.notif_generation(), 1);
         assert_eq!(shown_rx.try_recv().unwrap(), Resolution::Closed);
         assert!(
             waiting_rx.try_recv().is_err(),

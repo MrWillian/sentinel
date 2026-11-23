@@ -207,3 +207,61 @@ async fn owner_change_forgets_status_notification() {
     let second = d.wait_shown(2, Duration::from_secs(2)).await[1].clone();
     assert_eq!(second.1.replaces_id, None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn delayed_status_does_not_replace_after_owner_change() {
+    let d = Daemon::start("ownerreplace", config(30)).await;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s1", "/p/alpha", "Terminei.")),
+    )
+    .await;
+    let first = d.wait_shown(1, Duration::from_secs(2)).await[0].clone();
+    assert_eq!(first.0, 1);
+    let t = Instant::now();
+    while d.state.lock().await.status_notif("s1").is_none() {
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "status notification not stored"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    d.fake.set_delay(Duration::from_millis(200));
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&idle_event_json("s1", "/p/alpha")),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(d.fake.shown().len(), 1, "second show still in flight");
+    d.fake.change_owner();
+    let t = Instant::now();
+    while d.state.lock().await.status_notif("s1").is_some() {
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "status notification not forgotten"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    d.fake.set_delay(Duration::ZERO);
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s1", "/p/alpha", "Depois.")),
+    )
+    .await;
+    let third = d.wait_shown(2, Duration::from_secs(2)).await[1].clone();
+    assert_eq!(third.0, 1, "new server numbers from 1 again");
+    let shown = d.wait_shown(3, Duration::from_secs(2)).await;
+    let delayed = shown[2].clone();
+    assert_ne!(
+        delayed.0, third.0,
+        "in-flight Notify must not reuse the new server's id"
+    );
+    assert!(
+        d.fake.open().contains(&third.0),
+        "stale replaces_id must not overwrite the post-restart status notification"
+    );
+}
