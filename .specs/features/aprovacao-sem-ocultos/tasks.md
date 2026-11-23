@@ -194,9 +194,9 @@ T5 → T6 → T7 → T8
 
 **Done when**:
 
-- [ ] Teste `forget_notifications_clears_early_status_and_shown_requests` em `src/daemon/state.rs`: depois da chamada, um clique `early` guardado antes não resolve um pedido ligado ao mesmo id; `status_notif` é `None`; o pedido mostrado recebe `Closed`; o pedido sem `notif_id` continua pendente
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores + 1 novo
+- [x] Teste `forget_notifications_clears_early_status_and_shown_requests` em `src/daemon/state.rs`: depois da chamada, um clique `early` guardado antes não resolve um pedido ligado ao mesmo id; `status_notif` é `None`; o pedido mostrado recebe `Closed`; o pedido sem `notif_id` continua pendente
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores + 1 novo
 
 **Tests**: unit
 **Gate**: quick

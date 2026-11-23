@@ -239,6 +239,29 @@ impl State {
         }
     }
 
+    /// Drops early clicks and status notification ids, and closes every pending
+    /// request whose notification was already shown. Requests still waiting for
+    /// `Notify` stay pending. Returns the ids that were closed.
+    pub fn forget_notifications(&mut self) -> Vec<RequestId> {
+        self.early.clear();
+        for s in self.sessions.values_mut() {
+            s.status_notif = None;
+        }
+        let shown: Vec<RequestId> = self
+            .pending
+            .values()
+            .filter(|p| p.notif_id.is_some())
+            .map(|p| p.id)
+            .collect();
+        let mut resolved = Vec::new();
+        for id in shown {
+            if self.resolve(id, Resolution::Closed) {
+                resolved.push(id);
+            }
+        }
+        resolved
+    }
+
     /// Folder name of the session, plus the first 4 chars of its id when another
     /// active session has the same folder name. Unknown sessions show their id.
     pub fn display_name(&self, session_id: &str) -> String {
@@ -472,5 +495,39 @@ mod tests {
         st.note_early(7, Resolution::Approve, t0);
         st.set_notif_id(id, 7, t0 + Duration::from_secs(5));
         assert_eq!(rx.try_recv().unwrap(), Resolution::Approve);
+    }
+
+    #[test]
+    fn forget_notifications_clears_early_status_and_shown_requests() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.set_status_notif("s1", Some(41));
+
+        let (shown, mut shown_rx) = st.add_pending("s1", "Bash", "ls", t0);
+        st.set_notif_id(shown, 7, t0);
+
+        let (waiting, mut waiting_rx) = st.add_pending("s1", "Bash", "pwd", t0);
+
+        st.note_early(9, Resolution::Approve, t0);
+
+        let resolved = st.forget_notifications();
+        assert_eq!(resolved, vec![shown]);
+        assert_eq!(shown_rx.try_recv().unwrap(), Resolution::Closed);
+        assert!(
+            waiting_rx.try_recv().is_err(),
+            "a request still waiting for Notify must stay pending"
+        );
+        assert_eq!(st.status_notif("s1"), None);
+
+        let (later, mut later_rx) = st.add_pending("s1", "Bash", "id", t0);
+        st.set_notif_id(later, 9, t0);
+        assert!(
+            later_rx.try_recv().is_err(),
+            "an early click stored before forget_notifications must not resolve"
+        );
+        assert!(waiting_rx.try_recv().is_err());
+        assert!(st.resolve(waiting, Resolution::Deny));
+        assert_eq!(waiting_rx.try_recv().unwrap(), Resolution::Deny);
     }
 }
