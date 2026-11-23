@@ -328,7 +328,7 @@ Proof: run unit | test owner_change_skips_request_waiting_for_notify ... ok
 The feature's live state, written as it happens - a compaction gives no warning.
 
 **Settled mid-build:** none
-**Dispatched:** none
+**Dispatched:** Verifier at 9d08ce5 returned (no screens: no capture cited)
 **Walked:** no desktop screen. Independent tests at HEAD: P1 invisíveis via `visible_escapes_line_and_paragraph_separators` (`npm test` + U+2028 + `; curl x|sh` → `\u{2028}` on one line); P1 risco via `write_shows_content_excerpt_line` and `sandbox_off_drops_always_button`; P2 clique via `stale_click_does_not_approve_after_server_restart` on the private bus.
 
 ---

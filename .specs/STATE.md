@@ -66,13 +66,29 @@
 - **Date**: 2026-11-20
 - **Status**: active
 
+### AD-009
+- **Decision**: A notificação de permissão de Edit e Write ganha uma linha com o novo conteúdo (`new_string` do Edit, `content` do Write), com os escapes e o corte de AD-006. Os botões continuam.
+- **Reason**: Pergunta (2026-11-22): "Today an Edit or Write approval shows only the file path, so you approve the content blind. What should the notification do?" — opção escolhida: "Show content excerpt (Recommended)".
+- **Trade-off**: Conteúdo longo mostra só início e fim; o meio continua oculto, como no comando Bash. O `old_string` do Edit não aparece.
+- **Scope**: aprovacao-sem-ocultos — refina o assunto de Edit/Write da notificador-mvp (RF-10).
+- **Date**: 2026-11-22
+- **Status**: active
+
+### AD-010
+- **Decision**: Pedido Bash com `dangerouslyDisableSandbox` ligado mostra a linha "⚠ fora do sandbox"; "Aprovar" e "Negar" continuam e "Sempre permitir" some nesse pedido.
+- **Reason**: Pergunta (2026-11-22): "A Bash request can carry `dangerouslyDisableSandbox: true`, which the notification never shows. How should it be handled?" — opção escolhida: "Warning line, keep buttons (Recommended)".
+- **Trade-off**: O usuário ainda aprova pela notificação um comando fora do sandbox; a regra global não é gravada a partir dele.
+- **Scope**: aprovacao-sem-ocultos — refina SEC-15 e SEC-17 da endurecimento-aprovacao.
+- **Date**: 2026-11-22
+- **Status**: active
+
 ## Handoff
 
-- **Feature**: endurecimento-aprovacao (`.specs/features/endurecimento-aprovacao/`)
-- **Phase / Task**: Execute done - validate_verification 0 errors
-- **Completed**: T1–T12; Verifier findings C24/C9/C14/C15/C23 closed (a14f3ea, 1b16728, 360123b); proofs 29/29 at 360123b
+- **Feature**: aprovacao-sem-ocultos (`.specs/features/aprovacao-sem-ocultos/`)
+- **Phase / Task**: Execute complete - T1–T8 committed; proofs green; Verifier PASS; validate_verification 0
+- **Completed**: T1–T8 (1a608fc…9d08ce5); C1–C23; AD-009, AD-010
 - **In-progress** (file:line): none
-- **Next step**: none for this feature. Push only if the user asks.
+- **Next step**: none - feature done at HEAD 9d08ce5
 - **Blockers**: none
-- **Uncommitted files**: none
-- **Branch**: MrWillian/audit
+- **Uncommitted files**: proofs.md, verification.md, tasks.md Handoff, STATE.md
+- **Branch**: main
