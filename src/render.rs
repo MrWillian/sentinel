@@ -566,6 +566,77 @@ mod tests {
     }
 
     #[test]
+    fn permission_counts_new_escapes_in_cut() {
+        let cmd = "\u{2028}".repeat(60);
+        assert_eq!("\\u{2028}".chars().count(), 8);
+        assert_eq!(
+            visible(&cmd)
+                .iter()
+                .map(|u| u.chars().count())
+                .sum::<usize>(),
+            480
+        );
+        let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
+        let unit = "\\u{2028}";
+        let head = unit.repeat(15); // 15 * 8 = 120
+        let tail = unit.repeat(9); // 9 * 8 = 72; a 10th unit would be 80 > 79
+        let cut = format!("{head}…{tail}");
+        assert_eq!(head.chars().count(), 120);
+        assert!(tail.chars().count() <= 79);
+        assert!(n.body.ends_with(&cut), "{}", n.body);
+        assert!(!n.body.contains('\u{2028}'), "{}", n.body);
+        assert_eq!(
+            n.body.matches("\\u{").count(),
+            n.body.matches("\\u{2028}").count(),
+            "every escape in the body must be a whole \\u{{2028}}: {}",
+            n.body
+        );
+    }
+
+    #[test]
+    fn permission_cut_never_splits_new_escape() {
+        let cmd = format!("{}{}{}", "x".repeat(113), "\u{e0041}", "y".repeat(100));
+        let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
+        let head = n
+            .body
+            .strip_prefix("Bash: ")
+            .unwrap()
+            .split('…')
+            .next()
+            .unwrap();
+        assert!(
+            head.chars().count() < 120,
+            "escape that would cross 120 must stay out of the head: {}",
+            n.body
+        );
+        assert_eq!(head, "x".repeat(113), "{}", n.body);
+        assert!(!head.contains("\\u{"), "{}", n.body);
+        assert!(!n.body.contains("\\u{e00"), "{}", n.body);
+        assert!(n.body.ends_with(&"y".repeat(79)), "{}", n.body);
+    }
+
+    #[test]
+    fn rule_and_title_get_new_escapes() {
+        let suggestion = json!({
+            "type": "addRules",
+            "rules": [{ "toolName": "Bash", "ruleContent": "echo \u{2028}x" }],
+            "behavior": "allow"
+        });
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![suggestion]),
+            "demo\u{00a0}x",
+        );
+        assert!(
+            n.body.contains("Sempre permitir: Bash(echo \\u{2028}x)"),
+            "{}",
+            n.body
+        );
+        assert!(!n.body.contains('\u{2028}'), "{}", n.body);
+        assert_eq!(n.title, "demo\\u{00a0}x");
+        assert!(!n.title.contains('\u{00a0}'));
+    }
+
+    #[test]
     fn permission_shows_always_rule_line() {
         let suggestions = vec![
             json!({

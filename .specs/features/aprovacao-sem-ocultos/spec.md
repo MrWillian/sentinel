@@ -140,8 +140,8 @@ A auditoria de segurança de 2026-11-22 achou três caminhos em que um pedido é
 | VIS-02 | P1: Todo caractere invisível aparece | T1 | Done |
 | VIS-03 | P1: Todo caractere invisível aparece | T1 | Done |
 | VIS-04 | P1: Todo caractere invisível aparece | T1 | Done |
-| VIS-05 | P1: Todo caractere invisível aparece | T2 | In Tasks |
-| VIS-06 | P1: Todo caractere invisível aparece | T2 | In Tasks |
+| VIS-05 | P1: Todo caractere invisível aparece | T2 | Done |
+| VIS-06 | P1: Todo caractere invisível aparece | T2 | Done |
 | VIS-07 | P1: Todo caractere invisível aparece | T1 | Done |
 | VIS-08 | P1: Mostra o que muda o risco | T3 | In Tasks |
 | VIS-09 | P1: Mostra o que muda o risco | T3 | In Tasks |
@@ -156,7 +156,7 @@ A auditoria de segurança de 2026-11-22 achou três caminhos em que um pedido é
 | VIS-18 | P2: Clique antigo não aprova | T7 | In Tasks |
 | VIS-19 | P2: Clique antigo não aprova | T5 | In Tasks |
 | VIS-20 | P2: Clique antigo não aprova | T5 | In Tasks |
-| VIS-21 | Edge cases | T2 | In Tasks |
+| VIS-21 | Edge cases | T2 | Done |
 | VIS-22 | Edge cases | T3 | In Tasks |
 | VIS-23 | Edge cases | T7 | In Tasks |
 

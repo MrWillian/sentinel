@@ -97,11 +97,11 @@ T5 → T6 → T7 → T8
 
 **Done when**:
 
-- [ ] Teste `permission_counts_new_escapes_in_cut`: assunto com 60 × U+2028 (360 caracteres depois do escape) mostra 120 + "…" + 79 caracteres, contando `\u{2028}` como 8
-- [ ] Teste `permission_cut_never_splits_new_escape`: um `\u{e0041}` que cruzaria a posição 120 fica inteiro fora do início, e o início tem menos de 120 caracteres
-- [ ] Teste `rule_and_title_get_new_escapes`: regra com U+2028 aparece como `\u{2028}` na linha `Sempre permitir:`; nome de sessão com U+00A0 aparece como `\u{00a0}` no título
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores + 3 novos
+- [x] Teste `permission_counts_new_escapes_in_cut`: assunto com 60 × U+2028 (360 caracteres depois do escape) mostra 120 + "…" + 79 caracteres, contando `\u{2028}` como 8
+- [x] Teste `permission_cut_never_splits_new_escape`: um `\u{e0041}` que cruzaria a posição 120 fica inteiro fora do início, e o início tem menos de 120 caracteres
+- [x] Teste `rule_and_title_get_new_escapes`: regra com U+2028 aparece como `\u{2028}` na linha `Sempre permitir:`; nome de sessão com U+00A0 aparece como `\u{00a0}` no título
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores + 3 novos
 
 **Tests**: unit
 **Gate**: quick
