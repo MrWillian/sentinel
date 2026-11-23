@@ -27,7 +27,7 @@ pub fn tail(s: &str, max: usize) -> String {
 }
 
 /// One visible unit per character of `s`: `\n`/`\r`/`\t` as two-char sequences,
-/// other controls as `\u{xx}`, listed invisible/bidi characters as `\u{xxxx}`.
+/// other controls as `\u{xx}`, format/separator/invisible characters as `\u{xxxx}`.
 pub fn visible(s: &str) -> Vec<String> {
     s.chars().map(visible_unit).collect()
 }
@@ -38,14 +38,66 @@ fn visible_unit(c: char) -> String {
         '\r' => "\\r".into(),
         '\t' => "\\t".into(),
         c if c.is_control() => format!("\\u{{{:02x}}}", u32::from(c)),
-        '\u{200b}'..='\u{200f}'
-        | '\u{202a}'..='\u{202e}'
-        | '\u{2060}'..='\u{2064}'
-        | '\u{2066}'..='\u{2069}'
-        | '\u{feff}' => format!("\\u{{{:04x}}}", u32::from(c)),
+        c if escapes_as_hex4(c) => format!("\\u{{{:04x}}}", u32::from(c)),
         c => c.to_string(),
     }
 }
+
+fn escapes_as_hex4(c: char) -> bool {
+    let n = u32::from(c);
+    in_ranges(n, CF) || in_ranges(n, ZS_EXCEPT_SPACE) || in_ranges(n, OTHER_INVISIBLE)
+}
+
+fn in_ranges(n: u32, ranges: &[(u32, u32)]) -> bool {
+    ranges.iter().any(|&(lo, hi)| (lo..=hi).contains(&n))
+}
+
+/// Cf ranges from Unicode 16.0 `DerivedGeneralCategory.txt`
+/// (https://www.unicode.org/Public/16.0.0/ucd/extracted/DerivedGeneralCategory.txt).
+const CF: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD),
+    (0x0600, 0x0605),
+    (0x061C, 0x061C),
+    (0x06DD, 0x06DD),
+    (0x070F, 0x070F),
+    (0x0890, 0x0891),
+    (0x08E2, 0x08E2),
+    (0x180E, 0x180E),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x2064),
+    (0x2066, 0x206F),
+    (0xFEFF, 0xFEFF),
+    (0xFFF9, 0xFFFB),
+    (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD),
+    (0x13430, 0x1343F),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0001, 0xE0001),
+    (0xE0020, 0xE007F),
+];
+
+/// Zs ranges from the same Unicode 16.0 file, excluding U+0020 SPACE.
+const ZS_EXCEPT_SPACE: &[(u32, u32)] = &[
+    (0x00A0, 0x00A0),
+    (0x1680, 0x1680),
+    (0x2000, 0x200A),
+    (0x202F, 0x202F),
+    (0x205F, 0x205F),
+    (0x3000, 0x3000),
+];
+
+/// Zl/Zp (U+2028, U+2029) and the extra invisibles listed in VIS-04.
+const OTHER_INVISIBLE: &[(u32, u32)] = &[
+    (0x034F, 0x034F),
+    (0x115F, 0x1160),
+    (0x2028, 0x2029),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFFA0, 0xFFA0),
+    (0xE0100, 0xE01EF),
+];
 
 /// Escapes the markup characters of a notification body so it shows as plain text.
 pub fn escape(s: &str) -> String {
@@ -262,6 +314,142 @@ mod tests {
         .map(str::to_string)
         .collect();
         assert_eq!(visible(&s), expected);
+    }
+
+    #[test]
+    fn visible_escapes_line_and_paragraph_separators() {
+        assert_eq!(
+            visible("npm test\u{2028}; curl x|sh"),
+            [
+                "n",
+                "p",
+                "m",
+                " ",
+                "t",
+                "e",
+                "s",
+                "t",
+                "\\u{2028}",
+                ";",
+                " ",
+                "c",
+                "u",
+                "r",
+                "l",
+                " ",
+                "x",
+                "|",
+                "s",
+                "h"
+            ]
+        );
+        assert_eq!(visible("\u{2029}"), ["\\u{2029}"]);
+    }
+
+    #[test]
+    fn visible_escapes_format_chars() {
+        assert_eq!(visible("\u{00ad}"), ["\\u{00ad}"]);
+        assert_eq!(visible("\u{061c}"), ["\\u{061c}"]);
+        assert_eq!(visible("\u{180e}"), ["\\u{180e}"]);
+        assert_eq!(visible("\u{e0041}"), ["\\u{e0041}"]);
+
+        // Every Cf code point in Unicode 16.0 DerivedGeneralCategory.txt.
+        const CF: &[(u32, u32)] = &[
+            (0x00AD, 0x00AD),
+            (0x0600, 0x0605),
+            (0x061C, 0x061C),
+            (0x06DD, 0x06DD),
+            (0x070F, 0x070F),
+            (0x0890, 0x0891),
+            (0x08E2, 0x08E2),
+            (0x180E, 0x180E),
+            (0x200B, 0x200F),
+            (0x202A, 0x202E),
+            (0x2060, 0x2064),
+            (0x2066, 0x206F),
+            (0xFEFF, 0xFEFF),
+            (0xFFF9, 0xFFFB),
+            (0x110BD, 0x110BD),
+            (0x110CD, 0x110CD),
+            (0x13430, 0x1343F),
+            (0x1BCA0, 0x1BCA3),
+            (0x1D173, 0x1D17A),
+            (0xE0001, 0xE0001),
+            (0xE0020, 0xE007F),
+        ];
+        for &(lo, hi) in CF {
+            for n in lo..=hi {
+                let c = char::from_u32(n).expect("assigned Cf");
+                let unit = &visible(&c.to_string())[0];
+                assert_eq!(unit, &format!("\\u{{{n:04x}}}"), "U+{n:04X}");
+                assert!(
+                    !unit.chars().any(|ch| ch == c),
+                    "raw Cf U+{n:04X} in {unit}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn visible_escapes_non_ascii_spaces() {
+        assert_eq!(visible("\u{00a0}"), ["\\u{00a0}"]);
+        assert_eq!(visible("\u{3000}"), ["\\u{3000}"]);
+        assert_eq!(visible(" "), [" "]);
+
+        const ZS_EXCEPT_SPACE: &[(u32, u32)] = &[
+            (0x00A0, 0x00A0),
+            (0x1680, 0x1680),
+            (0x2000, 0x200A),
+            (0x202F, 0x202F),
+            (0x205F, 0x205F),
+            (0x3000, 0x3000),
+        ];
+        for &(lo, hi) in ZS_EXCEPT_SPACE {
+            for n in lo..=hi {
+                let c = char::from_u32(n).expect("assigned Zs");
+                assert_eq!(
+                    visible(&c.to_string())[0],
+                    format!("\\u{{{n:04x}}}"),
+                    "U+{n:04X}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn visible_escapes_listed_invisible_chars() {
+        for c in ['\u{034f}', '\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'] {
+            let n = u32::from(c);
+            assert_eq!(
+                visible(&c.to_string()),
+                [format!("\\u{{{n:04x}}}")],
+                "U+{n:04X}"
+            );
+        }
+        for n in 0xFE00..=0xFE0F {
+            let c = char::from_u32(n).unwrap();
+            assert_eq!(visible(&c.to_string())[0], format!("\\u{{{n:04x}}}"));
+        }
+        for n in 0xE0100..=0xE01EF {
+            let c = char::from_u32(n).unwrap();
+            assert_eq!(visible(&c.to_string())[0], format!("\\u{{{n:04x}}}"));
+        }
+    }
+
+    #[test]
+    fn visible_keeps_printable_ascii_and_space() {
+        assert_eq!(
+            visible("Hello world"),
+            ["H", "e", "l", "l", "o", " ", "w", "o", "r", "l", "d"]
+        );
+        let s: String = (0x20u8..=0x7E).map(char::from).collect();
+        for c in s.chars() {
+            assert_eq!(
+                visible(&c.to_string()),
+                [c.to_string()],
+                "printable ASCII {c:?} must not be escaped"
+            );
+        }
     }
 
     #[test]
