@@ -120,14 +120,14 @@ T5 → T6 → T7 → T8
 
 **Done when**:
 
-- [ ] Teste `write_shows_content_excerpt_line`: Write com `content` de 300 caracteres em várias linhas mostra `Write: <caminho>` e `Novo conteúdo: ` + 120 caracteres + "…" + 79, com `\n` visível
-- [ ] Teste `edit_shows_new_string_excerpt_line`: Edit com `new_string` curto mostra `Novo conteúdo: <new_string>` inteiro; `old_string` não aparece
-- [ ] Teste `empty_content_shows_vazio`: Write com `content: ""` e Edit com `new_string: ""` mostram `Novo conteúdo: (vazio)`
-- [ ] Teste `write_or_edit_without_text_shows_whole_input`: Write sem `content`, e Edit com `new_string` número, mostram o JSON compacto do `tool_input` e nenhuma linha `Novo conteúdo:`
-- [ ] Teste `edit_replace_all_not_shown`: Edit com `replace_all: true` mostra o mesmo corpo que sem ele
-- [ ] O log (`eventlog::log_subject`) continua sem o conteúdo: o teste existente `write_tool_logs_path_never_content` passa sem mudança
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores + 5 novos
+- [x] Teste `write_shows_content_excerpt_line`: Write com `content` de 300 caracteres em várias linhas mostra `Write: <caminho>` e `Novo conteúdo: ` + 120 caracteres + "…" + 79, com `\n` visível
+- [x] Teste `edit_shows_new_string_excerpt_line`: Edit com `new_string` curto mostra `Novo conteúdo: <new_string>` inteiro; `old_string` não aparece
+- [x] Teste `empty_content_shows_vazio`: Write com `content: ""` e Edit com `new_string: ""` mostram `Novo conteúdo: (vazio)`
+- [x] Teste `write_or_edit_without_text_shows_whole_input`: Write sem `content`, e Edit com `new_string` número, mostram o JSON compacto do `tool_input` e nenhuma linha `Novo conteúdo:`
+- [x] Teste `edit_replace_all_not_shown`: Edit com `replace_all: true` mostra o mesmo corpo que sem ele
+- [x] O log (`eventlog::log_subject`) continua sem o conteúdo: o teste existente `write_tool_logs_path_never_content` passa sem mudança
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores + 5 novos
 
 **Tests**: unit
 **Gate**: quick

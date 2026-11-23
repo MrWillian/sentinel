@@ -106,19 +106,44 @@ pub fn escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// What the request is about: `command` for Bash, `file_path` for file tools,
-/// `url` only for WebFetch, `pattern` only for Grep and Glob, else the compact
-/// JSON of the whole input.
+/// What the request is about: `command` for Bash, `file_path` for file tools
+/// (Edit/Write only when the new text is a string), `url` only for WebFetch,
+/// `pattern` only for Grep and Glob, else the compact JSON of the whole input.
 pub fn subject(tool: &str, input: &Value) -> String {
     let field = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_string);
     match tool {
         "Bash" => field("command"),
-        "Edit" | "Write" | "Read" => field("file_path"),
+        "Write" if input.get("content").map(Value::is_string).unwrap_or(false) => {
+            field("file_path")
+        }
+        "Edit"
+            if input
+                .get("new_string")
+                .map(Value::is_string)
+                .unwrap_or(false) =>
+        {
+            field("file_path")
+        }
+        "Read" => field("file_path"),
         "WebFetch" => field("url"),
         "Grep" | "Glob" => field("pattern"),
         _ => None,
     }
     .unwrap_or_else(|| input.to_string())
+}
+
+/// `Novo conteúdo:` line for Write/Edit when the new text is a string.
+fn new_content_line(tool: &str, input: &Value) -> Option<String> {
+    let key = match tool {
+        "Write" => "content",
+        "Edit" => "new_string",
+        _ => return None,
+    };
+    match input.get(key) {
+        Some(Value::String(s)) if s.is_empty() => Some("Novo conteúdo: (vazio)".into()),
+        Some(Value::String(s)) => Some(format!("Novo conteúdo: {}", shown(s, LIMIT))),
+        _ => None,
+    }
 }
 
 /// Visible text after escapes: whole when it fits in `max` chars, otherwise
@@ -175,6 +200,10 @@ pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec
     let subject = shown(&subject(&body.tool, &body.input), LIMIT);
     let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
     let mut text = format!("{}: {}", body.tool, subject);
+    if let Some(content) = new_content_line(&body.tool, &body.input) {
+        text.push('\n');
+        text.push_str(&content);
+    }
     if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
         let vis = visible(&rule).concat();
         if vis.chars().count() <= 120 {
@@ -478,7 +507,7 @@ mod tests {
         let n = permission(&write, "demo");
         assert!(n.body.contains("Write"));
         assert!(n.body.contains("/tmp/a.txt"));
-        assert!(!n.body.contains("secret"));
+        assert!(n.body.contains("Novo conteúdo: secret"));
     }
 
     #[test]
@@ -757,6 +786,121 @@ mod tests {
     }
 
     #[test]
+    fn write_shows_content_excerpt_line() {
+        let content = format!("{}{}{}", "a".repeat(100), "\n", "b".repeat(199));
+        assert_eq!(content.chars().count(), 300);
+        let n = permission(
+            &perm(
+                "Write",
+                json!({ "file_path": "/tmp/a.txt", "content": content }),
+                vec![],
+            ),
+            "demo",
+        );
+        // 100 a + `\n` (2) + 18 b = 120; tail 79 b. `\n` is visible.
+        let excerpt = format!(
+            "{}\\n{}…{}",
+            "a".repeat(100),
+            "b".repeat(18),
+            "b".repeat(79)
+        );
+        assert_eq!(excerpt.chars().count(), 200);
+        assert!(n.body.contains("Write: /tmp/a.txt"), "{}", n.body);
+        let after_path = n.body.split_once("Write: /tmp/a.txt").unwrap().1;
+        assert!(
+            after_path.starts_with(&format!("\nNovo conteúdo: {excerpt}")),
+            "{}",
+            n.body
+        );
+        assert!(n.body.contains("\\n"), "{}", n.body);
+    }
+
+    #[test]
+    fn edit_shows_new_string_excerpt_line() {
+        let n = permission(
+            &perm(
+                "Edit",
+                json!({
+                    "file_path": "/x.rs",
+                    "old_string": "OLD",
+                    "new_string": "NEW"
+                }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(n.body.contains("Edit: /x.rs"), "{}", n.body);
+        let after = n.body.split_once("Edit: /x.rs").unwrap().1;
+        assert!(after.starts_with("\nNovo conteúdo: NEW"), "{}", n.body);
+        assert!(!n.body.contains("OLD"), "{}", n.body);
+    }
+
+    #[test]
+    fn empty_content_shows_vazio() {
+        let write = permission(
+            &perm(
+                "Write",
+                json!({ "file_path": "/tmp/a.txt", "content": "" }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(
+            write.body.contains("Novo conteúdo: (vazio)"),
+            "{}",
+            write.body
+        );
+        let edit = permission(
+            &perm(
+                "Edit",
+                json!({ "file_path": "/x.rs", "new_string": "" }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(
+            edit.body.contains("Novo conteúdo: (vazio)"),
+            "{}",
+            edit.body
+        );
+    }
+
+    #[test]
+    fn write_or_edit_without_text_shows_whole_input() {
+        let write_input = json!({ "file_path": "/tmp/a.txt" });
+        let n = permission(&perm("Write", write_input.clone(), vec![]), "demo");
+        assert!(n.body.contains(&write_input.to_string()), "{}", n.body);
+        assert!(!n.body.contains("Novo conteúdo:"), "{}", n.body);
+
+        let edit_input = json!({ "file_path": "/x.rs", "new_string": 1 });
+        let n = permission(&perm("Edit", edit_input.clone(), vec![]), "demo");
+        assert!(n.body.contains(&edit_input.to_string()), "{}", n.body);
+        assert!(!n.body.contains("Novo conteúdo:"), "{}", n.body);
+    }
+
+    #[test]
+    fn edit_replace_all_not_shown() {
+        let base = json!({
+            "file_path": "/x.rs",
+            "old_string": "a",
+            "new_string": "b"
+        });
+        let with = {
+            let mut v = base.clone();
+            v["replace_all"] = json!(true);
+            v
+        };
+        let without = permission(&perm("Edit", base, vec![]), "demo");
+        let with_flag = permission(&perm("Edit", with, vec![]), "demo");
+        assert_eq!(without.body, with_flag.body);
+        assert!(
+            !with_flag.body.contains("replace_all"),
+            "{}",
+            with_flag.body
+        );
+    }
+
+    #[test]
     fn subject_is_escaped_plain_text() {
         let cmd = "echo <b>x</b> && cat a > b\nnext line";
         let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
@@ -876,7 +1020,10 @@ mod tests {
     fn subject_picks_command_path_url_pattern_or_json() {
         assert_eq!(subject("Bash", &json!({ "command": "ls -la" })), "ls -la");
         assert_eq!(
-            subject("Edit", &json!({ "file_path": "/x.rs", "old_string": "a" })),
+            subject(
+                "Edit",
+                &json!({ "file_path": "/x.rs", "old_string": "a", "new_string": "b" })
+            ),
             "/x.rs"
         );
         assert_eq!(subject("Read", &json!({ "file_path": "/y" })), "/y");
