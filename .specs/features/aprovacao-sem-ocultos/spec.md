@@ -8,9 +8,9 @@ A auditoria de segurança de 2026-11-22 achou três caminhos em que um pedido é
 
 ## Goals
 
-- [ ] Nenhum caractere invisível, de formato ou de quebra de linha chega cru ao texto que decide a aprovação.
-- [ ] Todo campo de Bash, Edit e Write que muda o risco do pedido aparece na notificação.
-- [ ] Nenhum pedido é resolvido por um clique feito antes de a sua notificação existir.
+- [x] Nenhum caractere invisível, de formato ou de quebra de linha chega cru ao texto que decide a aprovação.
+- [x] Todo campo de Bash, Edit e Write que muda o risco do pedido aparece na notificação.
+- [x] Nenhum pedido é resolvido por um clique feito antes de a sua notificação existir.
 
 ## Out of Scope
 
@@ -151,7 +151,7 @@ A auditoria de segurança de 2026-11-22 achou três caminhos em que um pedido é
 | VIS-13 | P1: Mostra o que muda o risco | T4 | Done |
 | VIS-14 | P1: Mostra o que muda o risco | T4 | Done |
 | VIS-15 | P1: Mostra o que muda o risco | T4 | Done |
-| VIS-16 | P2: Clique antigo não aprova | T8 | In Tasks |
+| VIS-16 | P2: Clique antigo não aprova | T8 | Done |
 | VIS-17 | P2: Clique antigo não aprova | T7 | Done |
 | VIS-18 | P2: Clique antigo não aprova | T7 | Done |
 | VIS-19 | P2: Clique antigo não aprova | T5 | Done |
@@ -183,6 +183,6 @@ A fonte é a spec aprovada `endurecimento-aprovacao`. Desvios aprovados:
 
 ## Success Criteria
 
-- [ ] Nenhum caractere de categoria Cc, Cf, Zl ou Zp chega cru ao corpo, à regra ou ao título de uma notificação de permissão.
-- [ ] Toda aprovação de Write/Edit pela notificação mostra o novo conteúdo; toda aprovação de Bash fora do sandbox mostra o aviso.
-- [ ] Num servidor de notificações que reinicia e reusa ids, nenhum pedido é resolvido sem um clique na própria notificação.
+- [x] Nenhum caractere de categoria Cc, Cf, Zl ou Zp chega cru ao corpo, à regra ou ao título de uma notificação de permissão.
+- [x] Toda aprovação de Write/Edit pela notificação mostra o novo conteúdo; toda aprovação de Bash fora do sandbox mostra o aviso.
+- [x] Num servidor de notificações que reinicia e reusa ids, nenhum pedido é resolvido sem um clique na própria notificação.

@@ -529,21 +529,32 @@ async fn signals_follow_new_owner_of_notifications_name() {
     let (p, bus, first, calls) = daemon_with_bus("owner-change").await;
     let auth = p.ready().await;
     let req = pending_permission(&p, &auth, &calls).await;
-    let id = calls.lock().unwrap().notified[0].0;
 
     first
         .release_name("org.freedesktop.Notifications")
         .await
         .unwrap();
-    let (second, _calls2) = notification_server(&bus.address).await;
+    let (second, calls2) = notification_server(&bus.address).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
 
-    emit_action(&first, id, "approve").await;
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), req)
+        .await
+        .expect("old request should be answered on owner change")
+        .unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "decision": null })
+    );
+
+    let req2 = pending_permission(&p, &auth, &calls2).await;
+    let id2 = calls2.lock().unwrap().notified[0].0;
+    emit_action(&first, id2, "approve").await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(pending_count(p.addr(), &auth).await, 1);
 
-    emit_action(&second, id, "approve").await;
-    let (status, body) = tokio::time::timeout(Duration::from_secs(5), req)
+    emit_action(&second, id2, "approve").await;
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), req2)
         .await
         .expect("hook still waiting")
         .unwrap();
@@ -552,6 +563,28 @@ async fn signals_follow_new_owner_of_notifications_name() {
         serde_json::from_str::<Value>(&body).unwrap(),
         json!({ "decision": "allow" })
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stale_click_does_not_approve_after_server_restart() {
+    let (p, bus, first, _calls) = daemon_with_bus("stale-click").await;
+    let auth = p.ready().await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    emit_action(&first, 1, "approve").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    first
+        .release_name("org.freedesktop.Notifications")
+        .await
+        .unwrap();
+    let (_second, calls2) = notification_server(&bus.address).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    let _req = pending_permission(&p, &auth, &calls2).await;
+    assert_eq!(calls2.lock().unwrap().notified[0].0, 1);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(pending_count(p.addr(), &auth).await, 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -107,6 +107,7 @@ impl DbusNotifier {
                             } else {
                                 Some(new)
                             };
+                            let _ = tx.send(NotifierEvent::OwnerChanged);
                         }
                     }
                     else => break,

@@ -238,10 +238,10 @@ T5 → T6 → T7 → T8
 
 **Done when**:
 
-- [ ] Teste `stale_click_does_not_approve_after_server_restart` em `tests/daemon_bin.rs`: o servidor falso emite `approve` para um id que nenhum pedido usa ainda; o servidor solta o nome e um segundo servidor assume, entregando ids a partir do mesmo número; o pedido seguinte recebe esse id e continua pendente (`pending_count` 1 depois de 400 ms)
-- [ ] `signals_follow_new_owner_of_notifications_name` reescrito como descrito no topo deste arquivo; o nome continua o mesmo
-- [ ] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
-- [ ] Test count: anteriores + 1 novo
+- [x] Teste `stale_click_does_not_approve_after_server_restart` em `tests/daemon_bin.rs`: o servidor falso emite `approve` para um id que nenhum pedido usa ainda; o servidor solta o nome e um segundo servidor assume, entregando ids a partir do mesmo número; o pedido seguinte recebe esse id e continua pendente (`pending_count` 1 depois de 400 ms)
+- [x] `signals_follow_new_owner_of_notifications_name` reescrito como descrito no topo deste arquivo; o nome continua o mesmo
+- [x] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
+- [x] Test count: anteriores + 1 novo
 
 **Tests**: integration
 **Gate**: build
@@ -329,7 +329,7 @@ The feature's live state, written as it happens - a compaction gives no warning.
 
 **Settled mid-build:** none
 **Dispatched:** none
-**Walked:** none
+**Walked:** no desktop screen. Independent tests at HEAD: P1 invisíveis via `visible_escapes_line_and_paragraph_separators` (`npm test` + U+2028 + `; curl x|sh` → `\u{2028}` on one line); P1 risco via `write_shows_content_excerpt_line` and `sandbox_off_drops_always_button`; P2 clique via `stale_click_does_not_approve_after_server_restart` on the private bus.
 
 ---
 
