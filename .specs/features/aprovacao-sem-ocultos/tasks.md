@@ -170,12 +170,12 @@ T5 → T6 → T7 → T8
 
 **Done when**:
 
-- [ ] Teste `early_click_older_than_5s_is_dropped`: clique guardado em `t`, ligação em `t + 5,001 s`; o pedido continua sem resolução
-- [ ] Teste `early_click_within_5s_still_resolves`: clique em `t`, ligação em `t + 5 s`; o pedido é resolvido pelo clique
-- [ ] O teste existente `click_before_notif_id_is_linked_still_resolves` passa (só a assinatura das chamadas muda, sem mudar o que ele afirma)
-- [ ] Chamadas em `src/daemon/permission.rs` passam `Instant::now()`
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: anteriores + 2 novos
+- [x] Teste `early_click_older_than_5s_is_dropped`: clique guardado em `t`, ligação em `t + 5,001 s`; o pedido continua sem resolução
+- [x] Teste `early_click_within_5s_still_resolves`: clique em `t`, ligação em `t + 5 s`; o pedido é resolvido pelo clique
+- [x] O teste existente `click_before_notif_id_is_linked_still_resolves` passa (só a assinatura das chamadas muda, sem mudar o que ele afirma)
+- [x] Chamadas em `src/daemon/permission.rs` passam `Instant::now()`
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: anteriores + 2 novos
 
 **Tests**: unit
 **Gate**: quick

@@ -60,7 +60,7 @@ pub(crate) async fn handle(
             Err(_) => Resolution::NotifyError,
             Ok(notif) => {
                 guard.notif = Some(notif);
-                app.ctx.state.lock().await.set_notif_id(id, notif);
+                app.ctx.state.lock().await.set_notif_id(id, notif, Instant::now());
                 wait(&app, id, &mut rx, deadline).await
             }
         },
@@ -255,7 +255,7 @@ pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
         }
         None => {
             // Possibly ours, shown but not linked yet; status notifications fall through.
-            st.note_early(notif, resolution);
+            st.note_early(notif, resolution, Instant::now());
             false
         }
     }

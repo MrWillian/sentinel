@@ -154,8 +154,8 @@ A auditoria de segurança de 2026-11-22 achou três caminhos em que um pedido é
 | VIS-16 | P2: Clique antigo não aprova | T8 | In Tasks |
 | VIS-17 | P2: Clique antigo não aprova | T7 | In Tasks |
 | VIS-18 | P2: Clique antigo não aprova | T7 | In Tasks |
-| VIS-19 | P2: Clique antigo não aprova | T5 | In Tasks |
-| VIS-20 | P2: Clique antigo não aprova | T5 | In Tasks |
+| VIS-19 | P2: Clique antigo não aprova | T5 | Done |
+| VIS-20 | P2: Clique antigo não aprova | T5 | Done |
 | VIS-21 | Edge cases | T2 | Done |
 | VIS-22 | Edge cases | T3 | Done |
 | VIS-23 | Edge cases | T7 | In Tasks |
