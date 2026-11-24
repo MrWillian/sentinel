@@ -4,6 +4,7 @@ use super::{BoxFuture, Notifier, NotifierEvent, NotifyError};
 use crate::protocol::{NotificationSpec, Urgency};
 use futures_util::StreamExt;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 use zbus::zvariant::Value;
@@ -18,6 +19,11 @@ pub struct DbusNotifier {
     /// `None`: no session bus; every `show` fails so requests fall back at once.
     conn: Option<Connection>,
     events: broadcast::Sender<NotifierEvent>,
+    /// Bumped when `org.freedesktop.Notifications` changes owner.
+    epoch: Arc<AtomicU64>,
+    /// Ids we showed in the current epoch; `replaces_id` from a previous
+    /// server is dropped so Notify does not overwrite a new-server notification.
+    issued: Arc<Mutex<HashMap<u32, u64>>>,
 }
 
 impl DbusNotifier {
@@ -37,6 +43,8 @@ impl DbusNotifier {
         DbusNotifier {
             conn: None,
             events: broadcast::channel(64).0,
+            epoch: Arc::new(AtomicU64::new(0)),
+            issued: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -66,6 +74,10 @@ impl DbusNotifier {
         ));
         let (events, _) = broadcast::channel(64);
         let tx = events.clone();
+        let epoch = Arc::new(AtomicU64::new(0));
+        let issued: Arc<Mutex<HashMap<u32, u64>>> = Arc::new(Mutex::new(HashMap::new()));
+        let epoch_task = epoch.clone();
+        let issued_task = issued.clone();
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -107,6 +119,9 @@ impl DbusNotifier {
                             } else {
                                 Some(new)
                             };
+                            epoch_task.fetch_add(1, Ordering::SeqCst);
+                            issued_task.lock().unwrap().clear();
+                            let _ = tx.send(NotifierEvent::OwnerChanged);
                         }
                     }
                     else => break,
@@ -116,6 +131,8 @@ impl DbusNotifier {
         Ok(DbusNotifier {
             conn: Some(conn),
             events,
+            epoch,
+            issued,
         })
     }
 }
@@ -142,9 +159,26 @@ impl Notifier for DbusNotifier {
                 .collect();
             let hints: HashMap<&str, Value> =
                 HashMap::from([("urgency", Value::from(urgency_byte(spec.urgency)))]);
+            let epoch = self.epoch.load(Ordering::SeqCst);
+            let replaces = match spec.replaces_id {
+                Some(r) => {
+                    let issued = self.issued.lock().unwrap();
+                    if issued.get(&r) == Some(&epoch) {
+                        r
+                    } else {
+                        0
+                    }
+                }
+                None => 0,
+            };
+            let replaces = if self.epoch.load(Ordering::SeqCst) != epoch {
+                0
+            } else {
+                replaces
+            };
             let body = (
                 APP_NAME,
-                spec.replaces_id.unwrap_or(0),
+                replaces,
                 "",
                 spec.title.as_str(),
                 spec.body.as_str(),
@@ -156,10 +190,15 @@ impl Notifier for DbusNotifier {
                 .call_method(Some(DEST), PATH, Some(IFACE), "Notify", &body)
                 .await
                 .map_err(|e| NotifyError(e.to_string()))?;
-            reply
+            let id = reply
                 .body()
                 .deserialize::<u32>()
-                .map_err(|e| NotifyError(e.to_string()))
+                .map_err(|e| NotifyError(e.to_string()))?;
+            self.issued
+                .lock()
+                .unwrap()
+                .insert(id, self.epoch.load(Ordering::SeqCst));
+            Ok(id)
         })
     }
 

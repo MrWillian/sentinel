@@ -40,11 +40,12 @@ async fn notify(app: App, body: EventBody) {
         ("Stop", false, Some(path)) => transcript::last_assistant_text(Path::new(path)),
         _ => None,
     };
-    let (name, replaces) = {
+    let (name, replaces, gen) = {
         let st = app.ctx.state.lock().await;
         (
             st.display_name(&body.session_id),
             st.status_notif(&body.session_id),
+            st.notif_generation(),
         )
     };
     let Some(mut spec) = render::status(&body, &name, fallback.as_deref()) else {
@@ -52,11 +53,12 @@ async fn notify(app: App, body: EventBody) {
     };
     spec.replaces_id = replaces;
     if let Ok(id) = app.ctx.notifier.show(spec).await {
-        app.ctx
-            .state
-            .lock()
-            .await
-            .set_status_notif(&body.session_id, Some(id));
+        let mut st = app.ctx.state.lock().await;
+        // A later generation already put a new-server notification on screen;
+        // do not point the session at this in-flight show's id.
+        if st.notif_generation() == gen || st.status_notif(&body.session_id).is_none() {
+            st.set_status_notif(&body.session_id, Some(id));
+        }
     }
 }
 
@@ -66,6 +68,7 @@ pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
     let (id, key) = match event {
         NotifierEvent::Action { id, key } => (*id, Some(key.as_str())),
         NotifierEvent::Closed { id, .. } => (*id, None),
+        NotifierEvent::OwnerChanged => return false,
     };
     let mut st = app.ctx.state.lock().await;
     let Some(session) = st.session_by_status_notif(id) else {

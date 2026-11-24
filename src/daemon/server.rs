@@ -102,6 +102,9 @@ pub async fn serve(
 async fn dispatch(app: App, mut events: broadcast::Receiver<NotifierEvent>) {
     loop {
         match events.recv().await {
+            Ok(NotifierEvent::OwnerChanged) => {
+                let _ = app.ctx.state.lock().await.forget_notifications();
+            }
             Ok(event) => {
                 if !permission::on_event(&app, &event).await {
                     events::on_event(&app, &event).await;

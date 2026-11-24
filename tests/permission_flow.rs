@@ -515,3 +515,88 @@ async fn log_write_failure_does_not_affect_decisions() {
     );
     assert!(!d.paths.events_file().exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_change_answers_shown_requests_null_and_logs_closed() {
+    let d = Daemon::start("ownerclosed", config(30)).await;
+    let req = ask(d.addr, permission_json("s1", "/p/a", "ls", true));
+    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let t = Instant::now();
+    while d.state.lock().await.request_by_notif(id).is_none() {
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "notification not linked"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let t = Instant::now();
+    d.fake.change_owner();
+    let (status, v) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(v, null_decision());
+    assert!(
+        t.elapsed() < Duration::from_secs(1),
+        "took {:?}",
+        t.elapsed()
+    );
+    let lines = d.log_lines();
+    let last = lines.last().expect("log line");
+    assert_eq!(last["source"], "closed");
+    assert_eq!(last["session_id"], "s1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_change_skips_request_waiting_for_notify() {
+    let d = Daemon::start("ownerwait", config(30)).await;
+    d.fake.set_delay(Duration::from_millis(500));
+    let req = ask(d.addr, permission_json("s1", "/p/a", "ls", true));
+    let t = Instant::now();
+    while pending_count(&d).await == 0 {
+        assert!(t.elapsed() < Duration::from_secs(1), "request not pending");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(d.fake.shown().is_empty());
+    d.fake.change_owner();
+    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    d.fake.click(id, "approve");
+    let (status, v) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(v["decision"], "allow");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_change_close_does_not_dismiss_new_request() {
+    let d = Daemon::start("ownercollide", config(30)).await;
+    let first = ask(d.addr, permission_json("s1", "/p/a", "ls", true));
+    let old_id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let t = Instant::now();
+    while d.state.lock().await.request_by_notif(old_id).is_none() {
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "notification not linked"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    d.fake.change_owner();
+    let second = ask(d.addr, permission_json("s2", "/p/b", "pwd", true));
+    let shown = d.wait_shown(2, Duration::from_secs(2)).await;
+    let new_id = shown[1].0;
+    assert_eq!(
+        new_id, old_id,
+        "a new notification server numbers from 1 again"
+    );
+    wait_until(
+        Duration::from_secs(1),
+        "first request answered after owner change",
+        || first.is_finished(),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        d.fake.open().contains(&new_id),
+        "CloseNotification of the old id must not dismiss the new server's notification"
+    );
+    d.fake.click(new_id, "approve");
+    assert_eq!(second.await.unwrap().1["decision"], "allow");
+    assert_eq!(first.await.unwrap().1, null_decision());
+}

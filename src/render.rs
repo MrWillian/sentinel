@@ -27,7 +27,7 @@ pub fn tail(s: &str, max: usize) -> String {
 }
 
 /// One visible unit per character of `s`: `\n`/`\r`/`\t` as two-char sequences,
-/// other controls as `\u{xx}`, listed invisible/bidi characters as `\u{xxxx}`.
+/// other controls as `\u{xx}`, format/separator/invisible characters as `\u{xxxx}`.
 pub fn visible(s: &str) -> Vec<String> {
     s.chars().map(visible_unit).collect()
 }
@@ -38,14 +38,66 @@ fn visible_unit(c: char) -> String {
         '\r' => "\\r".into(),
         '\t' => "\\t".into(),
         c if c.is_control() => format!("\\u{{{:02x}}}", u32::from(c)),
-        '\u{200b}'..='\u{200f}'
-        | '\u{202a}'..='\u{202e}'
-        | '\u{2060}'..='\u{2064}'
-        | '\u{2066}'..='\u{2069}'
-        | '\u{feff}' => format!("\\u{{{:04x}}}", u32::from(c)),
+        c if escapes_as_hex4(c) => format!("\\u{{{:04x}}}", u32::from(c)),
         c => c.to_string(),
     }
 }
+
+fn escapes_as_hex4(c: char) -> bool {
+    let n = u32::from(c);
+    in_ranges(n, CF) || in_ranges(n, ZS_EXCEPT_SPACE) || in_ranges(n, OTHER_INVISIBLE)
+}
+
+fn in_ranges(n: u32, ranges: &[(u32, u32)]) -> bool {
+    ranges.iter().any(|&(lo, hi)| (lo..=hi).contains(&n))
+}
+
+/// Cf ranges from Unicode 16.0 `DerivedGeneralCategory.txt`
+/// (https://www.unicode.org/Public/16.0.0/ucd/extracted/DerivedGeneralCategory.txt).
+const CF: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD),
+    (0x0600, 0x0605),
+    (0x061C, 0x061C),
+    (0x06DD, 0x06DD),
+    (0x070F, 0x070F),
+    (0x0890, 0x0891),
+    (0x08E2, 0x08E2),
+    (0x180E, 0x180E),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x2064),
+    (0x2066, 0x206F),
+    (0xFEFF, 0xFEFF),
+    (0xFFF9, 0xFFFB),
+    (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD),
+    (0x13430, 0x1343F),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0001, 0xE0001),
+    (0xE0020, 0xE007F),
+];
+
+/// Zs ranges from the same Unicode 16.0 file, excluding U+0020 SPACE.
+const ZS_EXCEPT_SPACE: &[(u32, u32)] = &[
+    (0x00A0, 0x00A0),
+    (0x1680, 0x1680),
+    (0x2000, 0x200A),
+    (0x202F, 0x202F),
+    (0x205F, 0x205F),
+    (0x3000, 0x3000),
+];
+
+/// Zl/Zp (U+2028, U+2029) and the extra invisibles listed in VIS-04.
+const OTHER_INVISIBLE: &[(u32, u32)] = &[
+    (0x034F, 0x034F),
+    (0x115F, 0x1160),
+    (0x2028, 0x2029),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFFA0, 0xFFA0),
+    (0xE0100, 0xE01EF),
+];
 
 /// Escapes the markup characters of a notification body so it shows as plain text.
 pub fn escape(s: &str) -> String {
@@ -54,19 +106,51 @@ pub fn escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// What the request is about: `command` for Bash, `file_path` for file tools,
-/// `url` only for WebFetch, `pattern` only for Grep and Glob, else the compact
-/// JSON of the whole input.
+/// What the request is about: `command` for Bash, `file_path` for file tools
+/// (Edit/Write only when the new text is a string), `url` only for WebFetch,
+/// `pattern` only for Grep and Glob, else the compact JSON of the whole input.
 pub fn subject(tool: &str, input: &Value) -> String {
     let field = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_string);
     match tool {
         "Bash" => field("command"),
-        "Edit" | "Write" | "Read" => field("file_path"),
+        "Write" if input.get("content").map(Value::is_string).unwrap_or(false) => {
+            field("file_path")
+        }
+        "Edit"
+            if input
+                .get("new_string")
+                .map(Value::is_string)
+                .unwrap_or(false) =>
+        {
+            field("file_path")
+        }
+        "Read" => field("file_path"),
         "WebFetch" => field("url"),
         "Grep" | "Glob" => field("pattern"),
         _ => None,
     }
     .unwrap_or_else(|| input.to_string())
+}
+
+/// `Novo conteúdo:` line for Write/Edit when the new text is a string.
+fn new_content_line(tool: &str, input: &Value) -> Option<String> {
+    let key = match tool {
+        "Write" => "content",
+        "Edit" => "new_string",
+        _ => return None,
+    };
+    match input.get(key) {
+        Some(Value::String(s)) if s.is_empty() => Some("Novo conteúdo: (vazio)".into()),
+        Some(Value::String(s)) => Some(format!("Novo conteúdo: {}", shown(s, LIMIT))),
+        _ => None,
+    }
+}
+
+fn sandbox_disabled(input: &Value) -> bool {
+    match input.get("dangerouslyDisableSandbox") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(_) => true,
+    }
 }
 
 /// Visible text after escapes: whole when it fits in `max` chars, otherwise
@@ -123,13 +207,24 @@ pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec
     let subject = shown(&subject(&body.tool, &body.input), LIMIT);
     let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
     let mut text = format!("{}: {}", body.tool, subject);
-    if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
-        let vis = visible(&rule).concat();
-        if vis.chars().count() <= 120 {
-            text.push('\n');
-            text.push_str("Sempre permitir: ");
-            text.push_str(&vis);
-            actions.push(action("always", "Sempre permitir"));
+    let sandbox_off = body.tool == "Bash" && sandbox_disabled(&body.input);
+    if sandbox_off {
+        text.push('\n');
+        text.push_str("\u{26a0} fora do sandbox");
+    }
+    if let Some(content) = new_content_line(&body.tool, &body.input) {
+        text.push('\n');
+        text.push_str(&content);
+    }
+    if !sandbox_off {
+        if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
+            let vis = visible(&rule).concat();
+            if vis.chars().count() <= 120 {
+                text.push('\n');
+                text.push_str("Sempre permitir: ");
+                text.push_str(&vis);
+                actions.push(action("always", "Sempre permitir"));
+            }
         }
     }
     NotificationSpec {
@@ -265,6 +360,142 @@ mod tests {
     }
 
     #[test]
+    fn visible_escapes_line_and_paragraph_separators() {
+        assert_eq!(
+            visible("npm test\u{2028}; curl x|sh"),
+            [
+                "n",
+                "p",
+                "m",
+                " ",
+                "t",
+                "e",
+                "s",
+                "t",
+                "\\u{2028}",
+                ";",
+                " ",
+                "c",
+                "u",
+                "r",
+                "l",
+                " ",
+                "x",
+                "|",
+                "s",
+                "h"
+            ]
+        );
+        assert_eq!(visible("\u{2029}"), ["\\u{2029}"]);
+    }
+
+    #[test]
+    fn visible_escapes_format_chars() {
+        assert_eq!(visible("\u{00ad}"), ["\\u{00ad}"]);
+        assert_eq!(visible("\u{061c}"), ["\\u{061c}"]);
+        assert_eq!(visible("\u{180e}"), ["\\u{180e}"]);
+        assert_eq!(visible("\u{e0041}"), ["\\u{e0041}"]);
+
+        // Every Cf code point in Unicode 16.0 DerivedGeneralCategory.txt.
+        const CF: &[(u32, u32)] = &[
+            (0x00AD, 0x00AD),
+            (0x0600, 0x0605),
+            (0x061C, 0x061C),
+            (0x06DD, 0x06DD),
+            (0x070F, 0x070F),
+            (0x0890, 0x0891),
+            (0x08E2, 0x08E2),
+            (0x180E, 0x180E),
+            (0x200B, 0x200F),
+            (0x202A, 0x202E),
+            (0x2060, 0x2064),
+            (0x2066, 0x206F),
+            (0xFEFF, 0xFEFF),
+            (0xFFF9, 0xFFFB),
+            (0x110BD, 0x110BD),
+            (0x110CD, 0x110CD),
+            (0x13430, 0x1343F),
+            (0x1BCA0, 0x1BCA3),
+            (0x1D173, 0x1D17A),
+            (0xE0001, 0xE0001),
+            (0xE0020, 0xE007F),
+        ];
+        for &(lo, hi) in CF {
+            for n in lo..=hi {
+                let c = char::from_u32(n).expect("assigned Cf");
+                let unit = &visible(&c.to_string())[0];
+                assert_eq!(unit, &format!("\\u{{{n:04x}}}"), "U+{n:04X}");
+                assert!(
+                    !unit.chars().any(|ch| ch == c),
+                    "raw Cf U+{n:04X} in {unit}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn visible_escapes_non_ascii_spaces() {
+        assert_eq!(visible("\u{00a0}"), ["\\u{00a0}"]);
+        assert_eq!(visible("\u{3000}"), ["\\u{3000}"]);
+        assert_eq!(visible(" "), [" "]);
+
+        const ZS_EXCEPT_SPACE: &[(u32, u32)] = &[
+            (0x00A0, 0x00A0),
+            (0x1680, 0x1680),
+            (0x2000, 0x200A),
+            (0x202F, 0x202F),
+            (0x205F, 0x205F),
+            (0x3000, 0x3000),
+        ];
+        for &(lo, hi) in ZS_EXCEPT_SPACE {
+            for n in lo..=hi {
+                let c = char::from_u32(n).expect("assigned Zs");
+                assert_eq!(
+                    visible(&c.to_string())[0],
+                    format!("\\u{{{n:04x}}}"),
+                    "U+{n:04X}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn visible_escapes_listed_invisible_chars() {
+        for c in ['\u{034f}', '\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'] {
+            let n = u32::from(c);
+            assert_eq!(
+                visible(&c.to_string()),
+                [format!("\\u{{{n:04x}}}")],
+                "U+{n:04X}"
+            );
+        }
+        for n in 0xFE00..=0xFE0F {
+            let c = char::from_u32(n).unwrap();
+            assert_eq!(visible(&c.to_string())[0], format!("\\u{{{n:04x}}}"));
+        }
+        for n in 0xE0100..=0xE01EF {
+            let c = char::from_u32(n).unwrap();
+            assert_eq!(visible(&c.to_string())[0], format!("\\u{{{n:04x}}}"));
+        }
+    }
+
+    #[test]
+    fn visible_keeps_printable_ascii_and_space() {
+        assert_eq!(
+            visible("Hello world"),
+            ["H", "e", "l", "l", "o", " ", "w", "o", "r", "l", "d"]
+        );
+        let s: String = (0x20u8..=0x7E).map(char::from).collect();
+        for c in s.chars() {
+            assert_eq!(
+                visible(&c.to_string()),
+                [c.to_string()],
+                "printable ASCII {c:?} must not be escaped"
+            );
+        }
+    }
+
+    #[test]
     fn permission_has_session_tool_subject_and_three_buttons() {
         let body = perm(
             "Bash",
@@ -290,7 +521,7 @@ mod tests {
         let n = permission(&write, "demo");
         assert!(n.body.contains("Write"));
         assert!(n.body.contains("/tmp/a.txt"));
-        assert!(!n.body.contains("secret"));
+        assert!(n.body.contains("Novo conteúdo: secret"));
     }
 
     #[test]
@@ -375,6 +606,77 @@ mod tests {
             "{out}"
         );
         assert!(out.ends_with(&"y".repeat(79)), "{out}");
+    }
+
+    #[test]
+    fn permission_counts_new_escapes_in_cut() {
+        let cmd = "\u{2028}".repeat(60);
+        assert_eq!("\\u{2028}".chars().count(), 8);
+        assert_eq!(
+            visible(&cmd)
+                .iter()
+                .map(|u| u.chars().count())
+                .sum::<usize>(),
+            480
+        );
+        let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
+        let unit = "\\u{2028}";
+        let head = unit.repeat(15); // 15 * 8 = 120
+        let tail = unit.repeat(9); // 9 * 8 = 72; a 10th unit would be 80 > 79
+        let cut = format!("{head}…{tail}");
+        assert_eq!(head.chars().count(), 120);
+        assert!(tail.chars().count() <= 79);
+        assert!(n.body.ends_with(&cut), "{}", n.body);
+        assert!(!n.body.contains('\u{2028}'), "{}", n.body);
+        assert_eq!(
+            n.body.matches("\\u{").count(),
+            n.body.matches("\\u{2028}").count(),
+            "every escape in the body must be a whole \\u{{2028}}: {}",
+            n.body
+        );
+    }
+
+    #[test]
+    fn permission_cut_never_splits_new_escape() {
+        let cmd = format!("{}{}{}", "x".repeat(113), "\u{e0041}", "y".repeat(100));
+        let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
+        let head = n
+            .body
+            .strip_prefix("Bash: ")
+            .unwrap()
+            .split('…')
+            .next()
+            .unwrap();
+        assert!(
+            head.chars().count() < 120,
+            "escape that would cross 120 must stay out of the head: {}",
+            n.body
+        );
+        assert_eq!(head, "x".repeat(113), "{}", n.body);
+        assert!(!head.contains("\\u{"), "{}", n.body);
+        assert!(!n.body.contains("\\u{e00"), "{}", n.body);
+        assert!(n.body.ends_with(&"y".repeat(79)), "{}", n.body);
+    }
+
+    #[test]
+    fn rule_and_title_get_new_escapes() {
+        let suggestion = json!({
+            "type": "addRules",
+            "rules": [{ "toolName": "Bash", "ruleContent": "echo \u{2028}x" }],
+            "behavior": "allow"
+        });
+        let n = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![suggestion]),
+            "demo\u{00a0}x",
+        );
+        assert!(
+            n.body.contains("Sempre permitir: Bash(echo \\u{2028}x)"),
+            "{}",
+            n.body
+        );
+        assert!(!n.body.contains('\u{2028}'), "{}", n.body);
+        assert_eq!(n.title, "demo\\u{00a0}x");
+        assert!(!n.title.contains('\u{00a0}'));
     }
 
     #[test]
@@ -498,6 +800,210 @@ mod tests {
     }
 
     #[test]
+    fn write_shows_content_excerpt_line() {
+        let content = format!("{}{}{}", "a".repeat(100), "\n", "b".repeat(199));
+        assert_eq!(content.chars().count(), 300);
+        let n = permission(
+            &perm(
+                "Write",
+                json!({ "file_path": "/tmp/a.txt", "content": content }),
+                vec![],
+            ),
+            "demo",
+        );
+        // 100 a + `\n` (2) + 18 b = 120; tail 79 b. `\n` is visible.
+        let excerpt = format!(
+            "{}\\n{}…{}",
+            "a".repeat(100),
+            "b".repeat(18),
+            "b".repeat(79)
+        );
+        assert_eq!(excerpt.chars().count(), 200);
+        assert!(n.body.contains("Write: /tmp/a.txt"), "{}", n.body);
+        let after_path = n.body.split_once("Write: /tmp/a.txt").unwrap().1;
+        assert!(
+            after_path.starts_with(&format!("\nNovo conteúdo: {excerpt}")),
+            "{}",
+            n.body
+        );
+        assert!(n.body.contains("\\n"), "{}", n.body);
+    }
+
+    #[test]
+    fn edit_shows_new_string_excerpt_line() {
+        let n = permission(
+            &perm(
+                "Edit",
+                json!({
+                    "file_path": "/x.rs",
+                    "old_string": "OLD",
+                    "new_string": "NEW"
+                }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(n.body.contains("Edit: /x.rs"), "{}", n.body);
+        let after = n.body.split_once("Edit: /x.rs").unwrap().1;
+        assert!(after.starts_with("\nNovo conteúdo: NEW"), "{}", n.body);
+        assert!(!n.body.contains("OLD"), "{}", n.body);
+    }
+
+    #[test]
+    fn empty_content_shows_vazio() {
+        let write = permission(
+            &perm(
+                "Write",
+                json!({ "file_path": "/tmp/a.txt", "content": "" }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(
+            write.body.contains("Novo conteúdo: (vazio)"),
+            "{}",
+            write.body
+        );
+        let edit = permission(
+            &perm(
+                "Edit",
+                json!({ "file_path": "/x.rs", "new_string": "" }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(
+            edit.body.contains("Novo conteúdo: (vazio)"),
+            "{}",
+            edit.body
+        );
+    }
+
+    #[test]
+    fn write_or_edit_without_text_shows_whole_input() {
+        let write_input = json!({ "file_path": "/tmp/a.txt" });
+        let n = permission(&perm("Write", write_input.clone(), vec![]), "demo");
+        assert!(n.body.contains(&write_input.to_string()), "{}", n.body);
+        assert!(!n.body.contains("Novo conteúdo:"), "{}", n.body);
+
+        let edit_input = json!({ "file_path": "/x.rs", "new_string": 1 });
+        let n = permission(&perm("Edit", edit_input.clone(), vec![]), "demo");
+        assert!(n.body.contains(&edit_input.to_string()), "{}", n.body);
+        assert!(!n.body.contains("Novo conteúdo:"), "{}", n.body);
+    }
+
+    #[test]
+    fn edit_replace_all_not_shown() {
+        let base = json!({
+            "file_path": "/x.rs",
+            "old_string": "a",
+            "new_string": "b"
+        });
+        let with = {
+            let mut v = base.clone();
+            v["replace_all"] = json!(true);
+            v
+        };
+        let without = permission(&perm("Edit", base, vec![]), "demo");
+        let with_flag = permission(&perm("Edit", with, vec![]), "demo");
+        assert_eq!(without.body, with_flag.body);
+        assert!(
+            !with_flag.body.contains("replace_all"),
+            "{}",
+            with_flag.body
+        );
+    }
+
+    #[test]
+    fn sandbox_off_shows_warning_line() {
+        for value in [json!(true), json!("true"), json!(1)] {
+            let n = permission(
+                &perm(
+                    "Bash",
+                    json!({ "command": "ls", "dangerouslyDisableSandbox": value }),
+                    vec![],
+                ),
+                "demo",
+            );
+            let after = n.body.split_once("Bash: ls").unwrap().1;
+            assert!(
+                after.starts_with("\n\u{26a0} fora do sandbox"),
+                "{value:?}: {}",
+                n.body
+            );
+        }
+    }
+
+    #[test]
+    fn sandbox_off_drops_always_button() {
+        let n = permission(
+            &perm(
+                "Bash",
+                json!({ "command": "ls", "dangerouslyDisableSandbox": true }),
+                vec![suggestion()],
+            ),
+            "demo",
+        );
+        assert_eq!(labels(&n), ["Aprovar", "Negar"]);
+        assert!(n.actions.iter().all(|(k, _)| k != "always"));
+        assert!(!n.body.contains("Sempre permitir:"), "{}", n.body);
+        assert!(n.body.contains("\u{26a0} fora do sandbox"), "{}", n.body);
+    }
+
+    #[test]
+    fn sandbox_absent_null_or_false_keeps_buttons() {
+        let inputs = [
+            json!({ "command": "ls" }),
+            json!({ "command": "ls", "dangerouslyDisableSandbox": null }),
+            json!({ "command": "ls", "dangerouslyDisableSandbox": false }),
+        ];
+        let expected = permission(
+            &perm("Bash", json!({ "command": "ls" }), vec![suggestion()]),
+            "demo",
+        );
+        for input in inputs {
+            let n = permission(&perm("Bash", input.clone(), vec![suggestion()]), "demo");
+            assert_eq!(
+                labels(&n),
+                ["Aprovar", "Negar", "Sempre permitir"],
+                "{input}"
+            );
+            assert_eq!(n.body, expected.body, "{input}");
+            assert!(!n.body.contains("\u{26a0}"), "{input}: {}", n.body);
+        }
+    }
+
+    #[test]
+    fn content_and_sandbox_lines_escape_markup() {
+        let n = permission(
+            &perm(
+                "Write",
+                json!({ "file_path": "/tmp/a.txt", "content": "a < b > c & d" }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(
+            n.body.contains("Novo conteúdo: a &lt; b &gt; c &amp; d"),
+            "{}",
+            n.body
+        );
+        assert!(!n.body.contains("a < b"), "{}", n.body);
+
+        let n = permission(
+            &perm(
+                "Bash",
+                json!({ "command": "ls", "dangerouslyDisableSandbox": true }),
+                vec![],
+            ),
+            "demo",
+        );
+        assert!(n.body.contains("\u{26a0} fora do sandbox"), "{}", n.body);
+        assert!(!n.body.contains("&amp;"), "{}", n.body);
+        assert!(!n.body.contains("\\u{26a0}"), "{}", n.body);
+    }
+
+    #[test]
     fn subject_is_escaped_plain_text() {
         let cmd = "echo <b>x</b> && cat a > b\nnext line";
         let n = permission(&perm("Bash", json!({ "command": cmd }), vec![]), "demo");
@@ -617,7 +1123,10 @@ mod tests {
     fn subject_picks_command_path_url_pattern_or_json() {
         assert_eq!(subject("Bash", &json!({ "command": "ls -la" })), "ls -la");
         assert_eq!(
-            subject("Edit", &json!({ "file_path": "/x.rs", "old_string": "a" })),
+            subject(
+                "Edit",
+                &json!({ "file_path": "/x.rs", "old_string": "a", "new_string": "b" })
+            ),
             "/x.rs"
         );
         assert_eq!(subject("Read", &json!({ "file_path": "/y" })), "/y");

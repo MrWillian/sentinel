@@ -20,8 +20,16 @@ pub const CLOSED_BY_CALL: u32 = 3;
 /// What the notification server reports back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotifierEvent {
-    Action { id: u32, key: String },
-    Closed { id: u32, reason: u32 },
+    Action {
+        id: u32,
+        key: String,
+    },
+    Closed {
+        id: u32,
+        reason: u32,
+    },
+    /// The notifications name on the bus changed owner (or vanished).
+    OwnerChanged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +58,8 @@ struct FakeInner {
     open: BTreeSet<u32>,
     fail: bool,
     delay: Duration,
+    /// Bumped on `change_owner`; a new server starts ids at 1 again.
+    epoch: u64,
 }
 
 /// In-memory notifier for tests: records what was shown and closed, and lets
@@ -117,23 +127,39 @@ impl FakeNotifier {
             reason: CLOSED_BY_USER,
         });
     }
+
+    /// The notification server's bus name changed owner.
+    ///
+    /// Models a new server: open notifications vanish and ids start at 1 again.
+    pub fn change_owner(&self) {
+        {
+            let mut i = self.inner.lock().unwrap();
+            i.epoch = i.epoch.wrapping_add(1);
+            i.open.clear();
+            i.next_id = 1;
+        }
+        let _ = self.events.send(NotifierEvent::OwnerChanged);
+    }
 }
 
 impl Notifier for FakeNotifier {
     fn show(&self, spec: NotificationSpec) -> BoxFuture<'_, Result<u32, NotifyError>> {
         Box::pin(async move {
-            let (fail, delay) = {
+            let (fail, delay, epoch) = {
                 let i = self.inner.lock().unwrap();
-                (i.fail, i.delay)
+                (i.fail, i.delay, i.epoch)
             };
             if fail {
                 return Err(NotifyError("fake failure".into()));
             }
             tokio::time::sleep(delay).await;
             let mut i = self.inner.lock().unwrap();
-            let id = match spec.replaces_id {
-                Some(r) if i.open.contains(&r) => r,
-                _ => {
+            let replace = spec
+                .replaces_id
+                .filter(|&r| i.epoch == epoch && i.open.contains(&r));
+            let id = match replace {
+                Some(r) => r,
+                None => {
                     let id = i.next_id;
                     i.next_id += 1;
                     id
@@ -253,5 +279,26 @@ mod tests {
                 reason: CLOSED_BY_CALL
             }
         );
+    }
+
+    #[tokio::test]
+    async fn fake_ignores_replaces_id_after_owner_change() {
+        let fake = FakeNotifier::new();
+        let a = fake.show(spec("a", None)).await.unwrap();
+        fake.set_delay(Duration::from_millis(200));
+        let b_fut = fake.show(spec("b", Some(a)));
+        tokio::pin!(b_fut);
+        tokio::select! {
+            _ = &mut b_fut => panic!("delayed show finished before owner change"),
+            _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+        }
+        fake.change_owner();
+        fake.set_delay(Duration::ZERO);
+        let c = fake.show(spec("c", None)).await.unwrap();
+        assert_eq!(c, 1);
+        let b = b_fut.await.unwrap();
+        assert_ne!(b, c);
+        assert!(fake.open().contains(&c), "new-server notification stays");
+        assert!(fake.open().contains(&b));
     }
 }

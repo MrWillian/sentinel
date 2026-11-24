@@ -55,7 +55,11 @@ pub struct State {
     next_id: RequestId,
     /// Clicks on notifications not yet linked to a request: the notifier can
     /// report a click before `set_notif_id` runs. Bounded to the newest few.
-    early: VecDeque<(u32, Resolution)>,
+    /// Each entry is `(notif_id, resolution, received_at)`.
+    early: VecDeque<(u32, Resolution, Instant)>,
+    /// Bumped on each notifications-name owner change so ids from a
+    /// previous server are not closed or used as `replaces_id`.
+    notif_gen: u64,
 }
 
 const EARLY_MAX: usize = 32;
@@ -69,6 +73,7 @@ impl State {
             pending: HashMap::new(),
             next_id: 1,
             early: VecDeque::new(),
+            notif_gen: 0,
         }
     }
 
@@ -190,23 +195,26 @@ impl State {
     }
 
     /// Records the notification shown for a pending request.
-    /// A click that arrived before the link resolves the request now.
-    pub fn set_notif_id(&mut self, id: RequestId, notif: u32) {
+    /// A click that arrived before the link resolves the request now, unless
+    /// it is older than 5 seconds.
+    pub fn set_notif_id(&mut self, id: RequestId, notif: u32, now: Instant) {
         if let Some(p) = self.pending.get_mut(&id) {
             p.notif_id = Some(notif);
         }
-        if let Some(i) = self.early.iter().position(|(n, _)| *n == notif) {
-            let (_, r) = self.early.remove(i).expect("index from position");
-            self.resolve(id, r);
+        if let Some(i) = self.early.iter().position(|(n, _, _)| *n == notif) {
+            let (_, r, at) = self.early.remove(i).expect("index from position");
+            if now.saturating_duration_since(at) <= Duration::from_secs(5) {
+                self.resolve(id, r);
+            }
         }
     }
 
     /// Keeps a click on a notification no pending request owns yet.
-    pub fn note_early(&mut self, notif: u32, r: Resolution) {
+    pub fn note_early(&mut self, notif: u32, r: Resolution, now: Instant) {
         if self.early.len() == EARLY_MAX {
             self.early.pop_front();
         }
-        self.early.push_back((notif, r));
+        self.early.push_back((notif, r, now));
     }
 
     /// The pending request a notification belongs to.
@@ -233,6 +241,34 @@ impl State {
         if let Some(s) = self.sessions.get_mut(session_id) {
             s.status_notif = notif;
         }
+    }
+
+    pub fn notif_generation(&self) -> u64 {
+        self.notif_gen
+    }
+
+    /// Drops early clicks and status notification ids, and closes every pending
+    /// request whose notification was already shown. Requests still waiting for
+    /// `Notify` stay pending. Returns the ids that were closed.
+    pub fn forget_notifications(&mut self) -> Vec<RequestId> {
+        self.notif_gen = self.notif_gen.wrapping_add(1);
+        self.early.clear();
+        for s in self.sessions.values_mut() {
+            s.status_notif = None;
+        }
+        let shown: Vec<RequestId> = self
+            .pending
+            .values()
+            .filter(|p| p.notif_id.is_some())
+            .map(|p| p.id)
+            .collect();
+        let mut resolved = Vec::new();
+        for id in shown {
+            if self.resolve(id, Resolution::Closed) {
+                resolved.push(id);
+            }
+        }
+        resolved
     }
 
     /// Folder name of the session, plus the first 4 chars of its id when another
@@ -409,8 +445,8 @@ mod tests {
         st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
         let (r1, _rx1) = st.add_pending("s1", "Bash", "ls", t0);
         let (r2, _rx2) = st.add_pending("s1", "Bash", "pwd", t0);
-        st.set_notif_id(r1, 7);
-        st.set_notif_id(r2, 8);
+        st.set_notif_id(r1, 7, t0);
+        st.set_notif_id(r2, 8, t0);
         st.set_status_notif("s1", Some(9));
         assert_eq!(st.request_by_notif(7), Some(r1));
         assert_eq!(st.request_by_notif(8), Some(r2));
@@ -429,17 +465,79 @@ mod tests {
         let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
         let (other, mut other_rx) = st.add_pending("s1", "Bash", "pwd", t0);
         // The click on notification 7 arrives before 7 is linked to `id`.
-        st.note_early(7, Resolution::Always);
-        st.set_notif_id(other, 8);
+        st.note_early(7, Resolution::Always, t0);
+        st.set_notif_id(other, 8, t0);
         assert!(
             other_rx.try_recv().is_err(),
             "a click on 7 must not resolve 8"
         );
-        st.set_notif_id(id, 7);
+        st.set_notif_id(id, 7, t0);
         assert_eq!(rx.try_recv().unwrap(), Resolution::Always);
         // Used once: a later link to the same id resolves nothing.
         let (again, mut again_rx) = st.add_pending("s1", "Bash", "id", t0);
-        st.set_notif_id(again, 7);
+        st.set_notif_id(again, 7, t0);
         assert!(again_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn early_click_older_than_5s_is_dropped() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
+        st.note_early(7, Resolution::Approve, t0);
+        st.set_notif_id(id, 7, t0 + Duration::from_millis(5001));
+        assert!(
+            rx.try_recv().is_err(),
+            "a click older than 5s must not resolve the request"
+        );
+        assert!(st.resolve(id, Resolution::Deny));
+        assert_eq!(rx.try_recv().unwrap(), Resolution::Deny);
+    }
+
+    #[test]
+    fn early_click_within_5s_still_resolves() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
+        st.note_early(7, Resolution::Approve, t0);
+        st.set_notif_id(id, 7, t0 + Duration::from_secs(5));
+        assert_eq!(rx.try_recv().unwrap(), Resolution::Approve);
+    }
+
+    #[test]
+    fn forget_notifications_clears_early_status_and_shown_requests() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.set_status_notif("s1", Some(41));
+
+        let (shown, mut shown_rx) = st.add_pending("s1", "Bash", "ls", t0);
+        st.set_notif_id(shown, 7, t0);
+
+        let (waiting, mut waiting_rx) = st.add_pending("s1", "Bash", "pwd", t0);
+
+        st.note_early(9, Resolution::Approve, t0);
+
+        let resolved = st.forget_notifications();
+        assert_eq!(resolved, vec![shown]);
+        assert_eq!(st.notif_generation(), 1);
+        assert_eq!(shown_rx.try_recv().unwrap(), Resolution::Closed);
+        assert!(
+            waiting_rx.try_recv().is_err(),
+            "a request still waiting for Notify must stay pending"
+        );
+        assert_eq!(st.status_notif("s1"), None);
+
+        let (later, mut later_rx) = st.add_pending("s1", "Bash", "id", t0);
+        st.set_notif_id(later, 9, t0);
+        assert!(
+            later_rx.try_recv().is_err(),
+            "an early click stored before forget_notifications must not resolve"
+        );
+        assert!(waiting_rx.try_recv().is_err());
+        assert!(st.resolve(waiting, Resolution::Deny));
+        assert_eq!(waiting_rx.try_recv().unwrap(), Resolution::Deny);
     }
 }
