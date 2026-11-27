@@ -1,6 +1,6 @@
 # instalador-binario proofs
 
-**HEAD**: c66fa69
+**HEAD**: 11f5cc4
 **Tree**: clean
 **Shell**: /bin/sh
 **Result**: 23 pass, 0 fail
