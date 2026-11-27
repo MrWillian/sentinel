@@ -141,9 +141,9 @@ O `sentinel install` grava nos hooks e na unit systemd o caminho do binário que
 | INST-04 | P1: Install copia o binário | T3 | Done |
 | INST-05 | P1: Install copia o binário | T3 | Done |
 | INST-06 | P1: Install copia o binário | T3 | Done |
-| INST-07 | P1: Atualizar reinicia o daemon | - | Pending |
-| INST-08 | P1: Atualizar reinicia o daemon | - | Pending |
-| INST-09 | P1: Atualizar reinicia o daemon | - | Pending |
+| INST-07 | P1: Atualizar reinicia o daemon | T4 | Done |
+| INST-08 | P1: Atualizar reinicia o daemon | T4 | Done |
+| INST-09 | P1: Atualizar reinicia o daemon | T4 | Done |
 | INST-10 | P1: Uninstall remove o binário | - | Pending |
 | INST-11 | P1: Uninstall remove o binário | - | Pending |
 | INST-12 | P1: Uninstall remove o binário | - | Pending |
@@ -151,7 +151,7 @@ O `sentinel install` grava nos hooks e na unit systemd o caminho do binário que
 | INST-14 | P1: Um comando compila e instala | - | Pending |
 | INST-15 | P1: Um comando compila e instala | - | Pending |
 
-**Coverage:** 15 total, 6 Done, 9 Pending
+**Coverage:** 15 total, 9 Done, 6 Pending
 
 ---
 

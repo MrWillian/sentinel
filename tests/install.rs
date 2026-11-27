@@ -19,6 +19,8 @@ const EXISTING: &str = include_str!("fixtures/settings_existing.json");
 struct FakeSystem {
     version: Option<String>,
     systemctl_fails: bool,
+    /// 0-based index of the `systemctl` call that should fail.
+    systemctl_fail_at: Option<usize>,
     /// Unit file whose presence is noted at each `systemctl` call.
     unit: Option<PathBuf>,
     /// `systemctl --user` arguments, and whether the unit file existed then.
@@ -31,6 +33,7 @@ impl FakeSystem {
         FakeSystem {
             version: version.map(String::from),
             systemctl_fails: false,
+            systemctl_fail_at: None,
             unit: None,
             calls: Mutex::new(Vec::new()),
             path: None,
@@ -49,11 +52,12 @@ impl System for FakeSystem {
 
     fn systemctl(&self, args: &[&str]) -> Result<(), String> {
         let unit_exists = self.unit.as_ref().is_some_and(|u| u.exists());
-        self.calls
-            .lock()
-            .unwrap()
-            .push((args.iter().map(|a| a.to_string()).collect(), unit_exists));
-        if self.systemctl_fails {
+        let n = {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push((args.iter().map(|a| a.to_string()).collect(), unit_exists));
+            calls.len() - 1
+        };
+        if self.systemctl_fails || self.systemctl_fail_at == Some(n) {
             Err("systemctl indisponível".into())
         } else {
             Ok(())
@@ -496,11 +500,11 @@ fn install_writes_and_enables_user_unit() {
         std::fs::read_to_string(unit_path(&paths)).unwrap(),
         systemd::unit_text(&paths.bin_file())
     );
-    // `systemctl --user enable --now sentinel.service` once the unit is on disk.
+    // `systemctl --user restart sentinel.service` once the unit is on disk.
     let calls = sys.calls();
     assert_eq!(
         calls.last().unwrap(),
-        &(args(&["enable", "--now", "sentinel.service"]), true)
+        &(args(&["restart", "sentinel.service"]), true)
     );
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 
@@ -709,5 +713,75 @@ fn install_prints_installed_binary_path() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let line = format!("Binário: {}", paths.bin_file().display());
     assert!(stdout.contains(&line), "{stdout}");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_restarts_unit_after_enable() {
+    let paths = home_with("restart", Some(EXISTING));
+    let sys = FakeSystem {
+        unit: Some(unit_path(&paths)),
+        ..ok_system()
+    };
+    install(&paths, &sys);
+    assert_eq!(
+        sys.calls(),
+        vec![
+            (args(&["daemon-reload"]), true),
+            (args(&["enable", "sentinel.service"]), true),
+            (args(&["restart", "sentinel.service"]), true),
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_stops_systemctl_calls_after_first_failure() {
+    let paths = home_with("ctl-fail", Some(EXISTING));
+    let sys = FakeSystem {
+        systemctl_fail_at: Some(1),
+        unit: Some(unit_path(&paths)),
+        ..ok_system()
+    };
+    let report = install(&paths, &sys);
+    assert_eq!(
+        sys.calls(),
+        vec![
+            (args(&["daemon-reload"]), true),
+            (args(&["enable", "sentinel.service"]), true),
+        ]
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("enable sentinel.service")),
+        "{:?}",
+        report.warnings
+    );
+    assert!(unit_path(&paths).exists());
+    assert!(paths.bin_file().exists());
+    let s = read_json(&settings_path(&paths));
+    for event in settings::EVENTS {
+        assert_eq!(sentinel_handlers(&s, event).len(), 1, "{event}");
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_twice_leaves_only_sentinel_in_local_bin() {
+    let paths = home_with("twice-bin", Some(EXISTING));
+    install(&paths, &ok_system());
+    install(&paths, &ok_system());
+    let s = read_json(&settings_path(&paths));
+    for event in settings::EVENTS {
+        assert_eq!(sentinel_handlers(&s, event).len(), 1, "{event}");
+    }
+    let mut names: Vec<_> = std::fs::read_dir(paths.home.join(".local/bin"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["sentinel"]);
     let _ = std::fs::remove_dir_all(&paths.home);
 }

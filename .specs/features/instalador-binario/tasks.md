@@ -153,11 +153,11 @@ T3 → T6
 
 **Done when**:
 
-- [ ] `install_writes_and_enables_user_unit` atualizado para a nova sequência
-- [ ] `FakeSystem` ganha falha na N-ésima chamada
-- [ ] Novos testes: `install_restarts_unit_after_enable`, `install_stops_systemctl_calls_after_first_failure`, `install_twice_leaves_only_sentinel_in_local_bin`
-- [ ] Gate check passes: `dev/cargo test --all-targets`
-- [ ] Test count: 119 tests pass (no silent deletions)
+- [x] `install_writes_and_enables_user_unit` atualizado para a nova sequência
+- [x] `FakeSystem` ganha falha na N-ésima chamada
+- [x] Novos testes: `install_restarts_unit_after_enable`, `install_stops_systemctl_calls_after_first_failure`, `install_twice_leaves_only_sentinel_in_local_bin`
+- [x] Gate check passes: `dev/cargo test --all-targets`
+- [x] Test count: 119 tests pass (no silent deletions)
 
 **Tests**: integration
 **Gate**: full

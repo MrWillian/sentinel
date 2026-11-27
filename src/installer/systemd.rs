@@ -32,14 +32,18 @@ pub fn unit_text(exe: &Path) -> String {
     )
 }
 
-/// Writes the unit and enables it now; returns warnings (systemctl failures do not stop install).
+/// Writes the unit, enables it and restarts it; returns warnings (systemctl failures do not stop install).
 pub fn install(paths: &Paths, exe: &Path, sys: &dyn System) -> Result<Vec<String>, String> {
     let file = unit_file(paths);
     let err = |e: std::io::Error| format!("não foi possível gravar {}: {e}", file.display());
     std::fs::create_dir_all(file.parent().expect("unit dir")).map_err(err)?;
     std::fs::write(&file, unit_text(exe)).map_err(err)?;
     let mut warnings = Vec::new();
-    for args in [&["daemon-reload"][..], &["enable", "--now", UNIT]] {
+    for args in [
+        &["daemon-reload"][..],
+        &["enable", UNIT],
+        &["restart", UNIT],
+    ] {
         if let Err(e) = sys.systemctl(args) {
             warnings.push(format!(
                 "systemctl --user {} falhou ({e}); rode `sentinel daemon` manualmente",
