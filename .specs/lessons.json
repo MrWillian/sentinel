@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 6,
+  "next_id": 8,
   "lessons": [
     {
       "id": "L-001",
@@ -94,6 +94,42 @@
       ],
       "created": "2026-11-20T20:38:52Z",
       "last_seen": "2026-11-20T20:38:52Z"
+    },
+    {
+      "id": "L-006",
+      "key": "weak_test::assert the installed unit execstart line against the destination path not against the function that writes the file",
+      "text": "Assert the installed unit ExecStart line against the destination path, not against the function that writes the file",
+      "signal": "weak_test",
+      "scope": "installer",
+      "status": "candidate",
+      "features": [
+        "instalador-binario"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C3 (installer)"
+      ],
+      "created": "2026-11-27T01:32:14Z",
+      "last_seen": "2026-11-27T01:32:14Z"
+    },
+    {
+      "id": "L-007",
+      "key": "ac_gap::use a stable temp name in the destination directory so a later process rename replaces an interrupted copy",
+      "text": "Use a stable temp name in the destination directory so a later process rename replaces an interrupted copy",
+      "signal": "ac_gap",
+      "scope": "installer",
+      "status": "candidate",
+      "features": [
+        "instalador-binario"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C11 (installer)"
+      ],
+      "created": "2026-11-27T01:32:14Z",
+      "last_seen": "2026-11-27T01:32:14Z"
     }
   ]
 }
