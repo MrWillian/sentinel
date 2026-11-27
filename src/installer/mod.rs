@@ -180,6 +180,9 @@ pub fn uninstall(paths: &Paths, sys: &dyn System) -> Result<Report, String> {
     }
     let _ = std::fs::remove_file(install_record(paths));
     report.warnings.extend(systemd::uninstall(paths, sys));
+    if let Some(w) = binary::remove(&paths.bin_file()) {
+        report.warnings.push(w);
+    }
     Ok(report)
 }
 

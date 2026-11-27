@@ -175,10 +175,10 @@ T3 → T6
 
 **Done when**:
 
-- [ ] `FakeSystem` anota se `~/.local/bin/sentinel` existia em cada chamada `systemctl`
-- [ ] Novos testes: `uninstall_removes_binary_after_unit`, `uninstall_never_removes_binary_outside_local_bin`, `uninstall_without_binary_succeeds`, `uninstall_from_local_bin_removes_itself`, `uninstall_warns_when_binary_removal_fails`
-- [ ] Gate check passes: `dev/cargo test --all-targets`
-- [ ] Test count: 124 tests pass (no silent deletions)
+- [x] `FakeSystem` anota se `~/.local/bin/sentinel` existia em cada chamada `systemctl`
+- [x] Novos testes: `uninstall_removes_binary_after_unit`, `uninstall_never_removes_binary_outside_local_bin`, `uninstall_without_binary_succeeds`, `uninstall_from_local_bin_removes_itself`, `uninstall_warns_when_binary_removal_fails`
+- [x] Gate check passes: `dev/cargo test --all-targets`
+- [x] Test count: 124 tests pass (no silent deletions)
 
 **Tests**: integration
 **Gate**: full

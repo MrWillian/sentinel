@@ -23,8 +23,11 @@ struct FakeSystem {
     systemctl_fail_at: Option<usize>,
     /// Unit file whose presence is noted at each `systemctl` call.
     unit: Option<PathBuf>,
+    /// Installed binary whose presence is noted at each `systemctl` call.
+    bin: Option<PathBuf>,
     /// `systemctl --user` arguments, and whether the unit file existed then.
     calls: Mutex<Vec<(Vec<String>, bool)>>,
+    bin_at_calls: Mutex<Vec<bool>>,
     path: Option<OsString>,
 }
 
@@ -35,13 +38,19 @@ impl FakeSystem {
             systemctl_fails: false,
             systemctl_fail_at: None,
             unit: None,
+            bin: None,
             calls: Mutex::new(Vec::new()),
+            bin_at_calls: Mutex::new(Vec::new()),
             path: None,
         }
     }
 
     fn calls(&self) -> Vec<(Vec<String>, bool)> {
         self.calls.lock().unwrap().clone()
+    }
+
+    fn bin_at_calls(&self) -> Vec<bool> {
+        self.bin_at_calls.lock().unwrap().clone()
     }
 }
 
@@ -52,9 +61,11 @@ impl System for FakeSystem {
 
     fn systemctl(&self, args: &[&str]) -> Result<(), String> {
         let unit_exists = self.unit.as_ref().is_some_and(|u| u.exists());
+        let bin_exists = self.bin.as_ref().is_some_and(|b| b.exists());
         let n = {
             let mut calls = self.calls.lock().unwrap();
             calls.push((args.iter().map(|a| a.to_string()).collect(), unit_exists));
+            self.bin_at_calls.lock().unwrap().push(bin_exists);
             calls.len() - 1
         };
         if self.systemctl_fails || self.systemctl_fail_at == Some(n) {
@@ -783,5 +794,104 @@ fn install_twice_leaves_only_sentinel_in_local_bin() {
         .collect();
     names.sort();
     assert_eq!(names, ["sentinel"]);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_removes_binary_after_unit() {
+    let paths = home_with("un-bin", Some(EXISTING));
+    install(&paths, &ok_system());
+    let sys = FakeSystem {
+        unit: Some(unit_path(&paths)),
+        bin: Some(paths.bin_file()),
+        ..ok_system()
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    assert_eq!(
+        sys.calls()[0],
+        (args(&["disable", "--now", "sentinel.service"]), true)
+    );
+    assert!(sys.bin_at_calls()[0], "{:?}", sys.bin_at_calls());
+    assert!(!paths.bin_file().exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_never_removes_binary_outside_local_bin() {
+    let paths = home_with("un-keep", Some(EXISTING));
+    let src = source_bin(&paths);
+    let other = paths.home.join("other/sentinel");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    std::fs::write(&other, b"keep-me").unwrap();
+    install(&paths, &ok_system());
+    installer::uninstall(&paths, &ok_system()).unwrap();
+    assert!(src.exists(), "{}", src.display());
+    assert_eq!(std::fs::read(&other).unwrap(), b"keep-me");
+    assert!(!paths.bin_file().exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_without_binary_succeeds() {
+    let paths = home_with("un-none", Some(EXISTING));
+    install(&paths, &ok_system());
+    std::fs::remove_file(paths.bin_file()).unwrap();
+    installer::uninstall(&paths, &ok_system()).unwrap();
+    assert!(
+        !settings_path(&paths).exists() || {
+            let after = read_json(&settings_path(&paths));
+            settings::EVENTS
+                .iter()
+                .all(|e| sentinel_handlers(&after, e).is_empty())
+        }
+    );
+    assert!(!unit_path(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_from_local_bin_removes_itself() {
+    let paths = home_with("un-self", Some(EXISTING));
+    install(&paths, &ok_system());
+    let dest = paths.bin_file();
+    std::fs::copy(env!("CARGO_BIN_EXE_sentinel"), &dest).unwrap();
+    let empty_bin = paths.home.join("empty-bin");
+    std::fs::create_dir_all(&empty_bin).unwrap();
+    let out = Command::new(&dest)
+        .arg("uninstall")
+        .env_clear()
+        .env("PATH", &empty_bin)
+        .env("HOME", &paths.home)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{:?}", out.status);
+    assert!(!dest.exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_warns_when_binary_removal_fails() {
+    let paths = home_with("un-nowrite", Some(EXISTING));
+    install(&paths, &ok_system());
+    let dir = paths.home.join(".local/bin");
+    let mut perms = std::fs::metadata(&dir).unwrap().permissions();
+    perms.set_mode(0o555);
+    std::fs::set_permissions(&dir, perms.clone()).unwrap();
+    let report = installer::uninstall(&paths, &ok_system()).unwrap();
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains(&paths.bin_file().display().to_string())),
+        "{:?}",
+        report.warnings
+    );
+    assert!(!unit_path(&paths).exists());
+    let s = read_json(&settings_path(&paths));
+    for event in settings::EVENTS {
+        assert!(sentinel_handlers(&s, event).is_empty(), "{event}");
+    }
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&dir, perms).unwrap();
     let _ = std::fs::remove_dir_all(&paths.home);
 }
