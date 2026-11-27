@@ -196,10 +196,10 @@ T3 → T6
 
 **Done when**:
 
-- [ ] `tests/install_sh.rs` copia `install.sh` para uma raiz temporária com `dev/cargo` e `target/release/sentinel` substitutos que registram argumentos, pasta e código de saída
-- [ ] Novos testes: `install_sh_builds_then_installs`, `install_sh_stops_when_build_fails`, `install_sh_propagates_install_failure`, `install_sh_runs_under_posix_sh`
-- [ ] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
-- [ ] Test count: 128 tests pass (no silent deletions)
+- [x] `tests/install_sh.rs` copia `install.sh` para uma raiz temporária com `dev/cargo` e `target/release/sentinel` substitutos que registram argumentos, pasta e código de saída
+- [x] Novos testes: `install_sh_builds_then_installs`, `install_sh_stops_when_build_fails`, `install_sh_propagates_install_failure`, `install_sh_runs_under_posix_sh`
+- [x] Gate check passes: `dev/cargo build --all-targets && dev/cargo clippy --all-targets -- -D warnings && dev/cargo fmt --check && dev/cargo test --all-targets`
+- [x] Test count: 128 tests pass (no silent deletions)
 
 **Tests**: integration
 **Gate**: build

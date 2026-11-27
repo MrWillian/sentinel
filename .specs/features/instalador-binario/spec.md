@@ -8,10 +8,10 @@ O `sentinel install` grava nos hooks e na unit systemd o caminho do binário que
 
 ## Goals
 
-- [ ] Depois de `sentinel install`, hooks e unit apontam para `~/.local/bin/sentinel`, e apagar a pasta de build não afeta o Sentinel instalado.
-- [ ] Rodar `install` com um binário novo deixa o daemon rodando a versão nova, sem passo manual.
-- [ ] `./install.sh` na raiz do repositório compila e instala com um comando, usando só o Docker.
-- [ ] `sentinel uninstall` não deixa nada do Sentinel em `~/.local/bin`.
+- [x] Depois de `sentinel install`, hooks e unit apontam para `~/.local/bin/sentinel`, e apagar a pasta de build não afeta o Sentinel instalado.
+- [x] Rodar `install` com um binário novo deixa o daemon rodando a versão nova, sem passo manual.
+- [x] `./install.sh` na raiz do repositório compila e instala com um comando, usando só o Docker.
+- [x] `sentinel uninstall` não deixa nada do Sentinel em `~/.local/bin`.
 
 ## Out of Scope
 
@@ -147,11 +147,11 @@ O `sentinel install` grava nos hooks e na unit systemd o caminho do binário que
 | INST-10 | P1: Uninstall remove o binário | T5 | Done |
 | INST-11 | P1: Uninstall remove o binário | T5 | Done |
 | INST-12 | P1: Uninstall remove o binário | T5 | Done |
-| INST-13 | P1: Um comando compila e instala | - | Pending |
-| INST-14 | P1: Um comando compila e instala | - | Pending |
-| INST-15 | P1: Um comando compila e instala | - | Pending |
+| INST-13 | P1: Um comando compila e instala | T6 | Done |
+| INST-14 | P1: Um comando compila e instala | T6 | Done |
+| INST-15 | P1: Um comando compila e instala | T6 | Done |
 
-**Coverage:** 15 total, 12 Done, 3 Pending
+**Coverage:** 15 total, 15 Done, 0 Pending
 
 ---
 
