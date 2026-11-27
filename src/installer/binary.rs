@@ -16,7 +16,7 @@ pub fn place(src: &Path, dest: &Path) -> Result<(), String> {
         .parent()
         .ok_or_else(|| err(io::Error::other("sem pasta")))?;
     fs::create_dir_all(parent).map_err(err)?;
-    let tmp = parent.join(format!(".sentinel.tmp-{}", std::process::id()));
+    let tmp = parent.join(".sentinel.tmp");
     fs::copy(src, &tmp).map_err(err)?;
     let mut perms = fs::metadata(&tmp).map_err(err)?.permissions();
     perms.set_mode(0o755);
@@ -113,7 +113,7 @@ mod tests {
         let temps: Vec<_> = fs::read_dir(&root)
             .unwrap()
             .map(|e| e.unwrap().file_name())
-            .filter(|n| n.to_string_lossy().starts_with(".sentinel.tmp-"))
+            .filter(|n| n.to_string_lossy().starts_with(".sentinel.tmp"))
             .collect();
         assert!(temps.is_empty(), "leftover temps: {temps:?}");
         let _ = fs::remove_dir_all(&root);

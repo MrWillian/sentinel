@@ -789,6 +789,7 @@ fn install_stops_systemctl_calls_after_first_failure() {
 fn install_twice_leaves_only_sentinel_in_local_bin() {
     let paths = home_with("twice-bin", Some(EXISTING));
     install(&paths, &ok_system());
+    std::fs::write(paths.home.join(".local/bin/.sentinel.tmp"), b"stale-temp").unwrap();
     install(&paths, &ok_system());
     let s = read_json(&settings_path(&paths));
     for event in settings::EVENTS {
