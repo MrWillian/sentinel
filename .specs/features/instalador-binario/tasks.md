@@ -111,9 +111,9 @@ T3 → T6
 
 **Done when**:
 
-- [ ] Testes unitários: cópia com mesmo conteúdo, modo `0755` e pasta criada; mesmo arquivo → conteúdo e inode intactos; destino existente → inode novo e sem temporário restante; pasta-destino é arquivo → `Err` com o caminho; `remove` ausente → `None`; `remove` em pasta sem escrita → `Some(aviso)` com o caminho
-- [ ] Gate check passes: `dev/cargo test --lib`
-- [ ] Test count: 108 tests pass (no silent deletions)
+- [x] Testes unitários: cópia com mesmo conteúdo, modo `0755` e pasta criada; mesmo arquivo → conteúdo e inode intactos; destino existente → inode novo e sem temporário restante; pasta-destino é arquivo → `Err` com o caminho; `remove` ausente → `None`; `remove` em pasta sem escrita → `Some(aviso)` com o caminho
+- [x] Gate check passes: `dev/cargo test --lib`
+- [x] Test count: 108 tests pass (no silent deletions)
 
 **Tests**: unit
 **Gate**: quick
