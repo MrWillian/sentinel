@@ -277,7 +277,7 @@ The feature's live state, written as it happens - a compaction gives no warning.
 
 **Settled mid-build:** none
 **Dispatched:** none
-**Walked:** none
+**Walked:** none — no screen; Independent Tests ran as `dev/cargo test --all-targets` (temp HOME, FakeSystem, install.sh stubs).
 
 ---
 
