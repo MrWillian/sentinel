@@ -276,7 +276,7 @@ Proof: run unit | test install_sh_runs_under_posix_sh ... ok
 The feature's live state, written as it happens - a compaction gives no warning.
 
 **Settled mid-build:** none
-**Dispatched:** Verifier at c66fa69 (in flight)
+**Dispatched:** Verifier at c66fa69 returned (FAIL, 2 findings)
 **Walked:** none — no screen; Independent Tests ran as `dev/cargo test --all-targets` (temp HOME, FakeSystem, install.sh stubs).
 
 ---

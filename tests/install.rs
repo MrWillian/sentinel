@@ -600,13 +600,19 @@ fn install_hooks_point_to_local_bin() {
 
 #[test]
 fn install_unit_execs_local_bin() {
-    let paths = home_with("unit-bin", Some(EXISTING));
-    install(&paths, &ok_system());
-    assert_eq!(
-        std::fs::read_to_string(unit_path(&paths)).unwrap(),
-        systemd::unit_text(&paths.bin_file())
-    );
-    let _ = std::fs::remove_dir_all(&paths.home);
+    for tag in ["unit-bin", "unit with space"] {
+        let paths = home_with(tag, Some(EXISTING));
+        install(&paths, &ok_system());
+        let bin = paths.bin_file();
+        let exec = if bin.to_string_lossy().contains(char::is_whitespace) {
+            format!("ExecStart=\"{}\" daemon", bin.display())
+        } else {
+            format!("ExecStart={} daemon", bin.display())
+        };
+        let text = std::fs::read_to_string(unit_path(&paths)).unwrap();
+        assert!(text.contains(&exec), "missing {exec:?} in {text}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
 }
 
 #[test]
