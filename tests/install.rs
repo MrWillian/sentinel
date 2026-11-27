@@ -5,16 +5,16 @@ mod common;
 
 use common::temp_paths;
 use sentinel::config::{Config, Paths};
-use sentinel::installer::{self, settings, System};
+use sentinel::installer::{self, settings, systemd, System};
 use serde_json::{json, Value};
-use std::os::unix::fs::PermissionsExt;
+use std::ffi::OsString;
+use std::io::Read;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
 const EXISTING: &str = include_str!("fixtures/settings_existing.json");
-const EXE: &str = "/opt/sentinel/bin/sentinel";
-const COMMAND: &str = "\"/opt/sentinel/bin/sentinel\" hook";
 
 struct FakeSystem {
     version: Option<String>,
@@ -23,6 +23,7 @@ struct FakeSystem {
     unit: Option<PathBuf>,
     /// `systemctl --user` arguments, and whether the unit file existed then.
     calls: Mutex<Vec<(Vec<String>, bool)>>,
+    path: Option<OsString>,
 }
 
 impl FakeSystem {
@@ -32,6 +33,7 @@ impl FakeSystem {
             systemctl_fails: false,
             unit: None,
             calls: Mutex::new(Vec::new()),
+            path: None,
         }
     }
 
@@ -57,6 +59,10 @@ impl System for FakeSystem {
             Ok(())
         }
     }
+
+    fn path_var(&self) -> Option<OsString> {
+        self.path.clone()
+    }
 }
 
 fn ok_system() -> FakeSystem {
@@ -81,8 +87,18 @@ fn read_json(path: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// A real file to copy; `place` cannot source a path that does not exist.
+fn source_bin(paths: &Paths) -> PathBuf {
+    let src = paths.home.join("build/sentinel");
+    if !src.exists() {
+        std::fs::create_dir_all(src.parent().unwrap()).unwrap();
+        std::fs::write(&src, b"sentinel-src-bin").unwrap();
+    }
+    src
+}
+
 fn install(paths: &Paths, sys: &FakeSystem) -> installer::Report {
-    installer::install(paths, &Config::default(), Path::new(EXE), sys).unwrap()
+    installer::install(paths, &Config::default(), &source_bin(paths), sys).unwrap()
 }
 
 /// Files in `~/.claude` whose name starts with `settings.json.sentinel-bak-`.
@@ -114,15 +130,20 @@ fn sentinel_handlers(s: &Value, event: &str) -> Vec<Value> {
         .collect()
 }
 
+fn hook_command(paths: &Paths) -> String {
+    format!("\"{}\" hook", paths.bin_file().display())
+}
+
 /// The three entries install adds, with the default timeout (120 + 10).
-fn sentinel_entries() -> Value {
+fn sentinel_entries(paths: &Paths) -> Value {
+    let command = hook_command(paths);
     json!({
         "PermissionRequest": [{
             "matcher": "*",
-            "hooks": [{ "type": "command", "command": COMMAND, "timeout": 130 }]
+            "hooks": [{ "type": "command", "command": command.as_str(), "timeout": 130 }]
         }],
-        "Notification": [{ "hooks": [{ "type": "command", "command": COMMAND }] }],
-        "Stop": [{ "hooks": [{ "type": "command", "command": COMMAND }] }]
+        "Notification": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }],
+        "Stop": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }]
     })
 }
 
@@ -159,7 +180,7 @@ fn install_adds_three_hooks_and_preserves_existing() {
     install(&paths, &ok_system());
 
     let mut expected: Value = serde_json::from_str(EXISTING).unwrap();
-    for (event, entry) in sentinel_entries().as_object().unwrap() {
+    for (event, entry) in sentinel_entries(&paths).as_object().unwrap() {
         expected["hooks"][event] = entry.clone();
     }
     assert_eq!(read_json(&settings_path(&paths)), expected);
@@ -238,6 +259,7 @@ fn install_rejects_invalid_json_without_writing() {
         .collect();
     assert_eq!(entries, ["settings.json"]);
     assert!(!paths.token_file().exists());
+    assert!(!paths.home.join(".local/bin").exists());
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
@@ -294,7 +316,7 @@ fn install_creates_settings_when_missing() {
     let report = install(&paths, &ok_system());
     assert_eq!(
         read_json(&settings_path(&paths)),
-        json!({ "hooks": sentinel_entries() })
+        json!({ "hooks": sentinel_entries(&paths) })
     );
     assert!(report.backup.is_none());
     assert!(backups(&paths).is_empty());
@@ -453,17 +475,6 @@ fn install_warns_on_other_permission_request_handler() {
     }
 }
 
-const UNIT_TEXT: &str = "[Unit]
-Description=Sentinel: notificações do Claude Code
-
-[Service]
-ExecStart=/opt/sentinel/bin/sentinel daemon
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-";
-
 fn unit_path(paths: &Paths) -> PathBuf {
     paths.home.join(".config/systemd/user/sentinel.service")
 }
@@ -477,12 +488,13 @@ fn install_writes_and_enables_user_unit() {
     let paths = home_with("unit", Some(EXISTING));
     let sys = FakeSystem {
         unit: Some(unit_path(&paths)),
+        path: Some(paths.home.join(".local/bin").into_os_string()),
         ..ok_system()
     };
     let report = install(&paths, &sys);
     assert_eq!(
         std::fs::read_to_string(unit_path(&paths)).unwrap(),
-        UNIT_TEXT
+        systemd::unit_text(&paths.bin_file())
     );
     // `systemctl --user enable --now sentinel.service` once the unit is on disk.
     let calls = sys.calls();
@@ -530,5 +542,172 @@ fn uninstall_disables_and_removes_unit() {
         .calls()
         .contains(&(args(&["disable", "--now", "sentinel.service"]), true)));
     assert!(!unit_path(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+fn file_mode(path: &Path) -> u32 {
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+fn file_ino(path: &Path) -> u64 {
+    std::fs::metadata(path).unwrap().ino()
+}
+
+#[test]
+fn install_copies_binary_to_local_bin() {
+    let paths = home_with("copy-bin", Some(EXISTING));
+    let src = source_bin(&paths);
+    install(&paths, &ok_system());
+    let dest = paths.bin_file();
+    assert_eq!(std::fs::read(&dest).unwrap(), std::fs::read(&src).unwrap());
+    assert_eq!(file_mode(&dest), 0o755);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_hooks_point_to_local_bin() {
+    let paths = home_with("home with space", Some(EXISTING));
+    install(&paths, &ok_system());
+    let expected = hook_command(&paths);
+    assert!(
+        paths.home.to_string_lossy().contains(' '),
+        "HOME must contain a space: {}",
+        paths.home.display()
+    );
+    let s = read_json(&settings_path(&paths));
+    for event in settings::EVENTS {
+        let handlers = sentinel_handlers(&s, event);
+        assert_eq!(handlers.len(), 1, "{event}");
+        assert_eq!(handlers[0]["command"], expected, "{event}");
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_unit_execs_local_bin() {
+    let paths = home_with("unit-bin", Some(EXISTING));
+    install(&paths, &ok_system());
+    assert_eq!(
+        std::fs::read_to_string(unit_path(&paths)).unwrap(),
+        systemd::unit_text(&paths.bin_file())
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_from_local_bin_keeps_file() {
+    let paths = home_with("from-local", Some(EXISTING));
+    let dest = paths.bin_file();
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    std::fs::copy(source_bin(&paths), &dest).unwrap();
+    let before = std::fs::read(&dest).unwrap();
+    let ino = file_ino(&dest);
+    installer::install(&paths, &Config::default(), &dest, &ok_system()).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), before);
+    assert_eq!(file_ino(&dest), ino);
+    let s = read_json(&settings_path(&paths));
+    for event in settings::EVENTS {
+        assert_eq!(sentinel_handlers(&s, event).len(), 1, "{event}");
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_replaces_existing_binary_by_rename() {
+    let paths = home_with("replace-bin", Some(EXISTING));
+    let dest = paths.bin_file();
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    std::fs::write(&dest, b"old-bytes").unwrap();
+    let old_ino = file_ino(&dest);
+    let mut old = std::fs::File::open(&dest).unwrap();
+    let src = source_bin(&paths);
+    install(&paths, &ok_system());
+    assert_ne!(file_ino(&dest), old_ino);
+    assert_eq!(std::fs::read(&dest).unwrap(), std::fs::read(&src).unwrap());
+    let mut leftover = Vec::new();
+    old.read_to_end(&mut leftover).unwrap();
+    assert_eq!(leftover, b"old-bytes");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_copy_failure_exits_nonzero_without_changes() {
+    let paths = home_with("copy-fail", Some(EXISTING));
+    std::fs::create_dir_all(paths.home.join(".local")).unwrap();
+    std::fs::write(paths.home.join(".local/bin"), b"not-a-dir").unwrap();
+    let empty_bin = paths.home.join("empty-bin");
+    std::fs::create_dir_all(&empty_bin).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_sentinel"))
+        .arg("install")
+        .env_clear()
+        .env("PATH", &empty_bin)
+        .env("HOME", &paths.home)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{:?}", out.status);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(&paths.bin_file().display().to_string()),
+        "{stderr}"
+    );
+    assert_eq!(
+        std::fs::read(settings_path(&paths)).unwrap(),
+        EXISTING.as_bytes()
+    );
+    assert!(!unit_path(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_warns_when_local_bin_not_in_path() {
+    let paths = home_with("nopath", Some(EXISTING));
+    let mut missing = ok_system();
+    missing.path = Some("/usr/bin".into());
+    let report = install(&paths, &missing);
+    let folder = paths.home.join(".local/bin");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains(&folder.display().to_string())),
+        "{:?}",
+        report.warnings
+    );
+    assert!(paths.bin_file().exists());
+
+    let paths2 = home_with("withpath", Some(EXISTING));
+    let mut present = ok_system();
+    present.path = Some(paths2.home.join(".local/bin").into_os_string());
+    let report = install(&paths2, &present);
+    let folder2 = paths2.home.join(".local/bin");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .all(|w| !w.contains(&folder2.display().to_string())),
+        "{:?}",
+        report.warnings
+    );
+    for p in [paths, paths2] {
+        let _ = std::fs::remove_dir_all(&p.home);
+    }
+}
+
+#[test]
+fn install_prints_installed_binary_path() {
+    let paths = home_with("print-bin", Some(EXISTING));
+    let empty_bin = paths.home.join("empty-bin");
+    std::fs::create_dir_all(&empty_bin).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_sentinel"))
+        .arg("install")
+        .env_clear()
+        .env("PATH", &empty_bin)
+        .env("HOME", &paths.home)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{:?}", out.status);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let line = format!("Binário: {}", paths.bin_file().display());
+    assert!(stdout.contains(&line), "{stdout}");
     let _ = std::fs::remove_dir_all(&paths.home);
 }

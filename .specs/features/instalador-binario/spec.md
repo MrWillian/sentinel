@@ -135,12 +135,12 @@ O `sentinel install` grava nos hooks e na unit systemd o caminho do binário que
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
-| INST-01 | P1: Install copia o binário | T1 | Pending |
-| INST-02 | P1: Install copia o binário | - | Pending |
-| INST-03 | P1: Install copia o binário | - | Pending |
-| INST-04 | P1: Install copia o binário | - | Pending |
-| INST-05 | P1: Install copia o binário | - | Pending |
-| INST-06 | P1: Install copia o binário | - | Pending |
+| INST-01 | P1: Install copia o binário | T1, T3 | Done |
+| INST-02 | P1: Install copia o binário | T3 | Done |
+| INST-03 | P1: Install copia o binário | T3 | Done |
+| INST-04 | P1: Install copia o binário | T3 | Done |
+| INST-05 | P1: Install copia o binário | T3 | Done |
+| INST-06 | P1: Install copia o binário | T3 | Done |
 | INST-07 | P1: Atualizar reinicia o daemon | - | Pending |
 | INST-08 | P1: Atualizar reinicia o daemon | - | Pending |
 | INST-09 | P1: Atualizar reinicia o daemon | - | Pending |
@@ -151,7 +151,7 @@ O `sentinel install` grava nos hooks e na unit systemd o caminho do binário que
 | INST-14 | P1: Um comando compila e instala | - | Pending |
 | INST-15 | P1: Um comando compila e instala | - | Pending |
 
-**Coverage:** 15 total, 0 mapped to tasks, 15 unmapped ⚠️
+**Coverage:** 15 total, 6 Done, 9 Pending
 
 ---
 

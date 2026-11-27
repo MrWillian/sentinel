@@ -131,11 +131,11 @@ T3 → T6
 
 **Done when**:
 
-- [ ] `tests/install.rs`: os testes que usam `EXE`/`COMMAND`/`UNIT_TEXT` passam a usar um binário de origem real numa pasta temporária e o comando `"<HOME>/.local/bin/sentinel" hook`; nenhuma asserção removida
-- [ ] Novos testes: `install_copies_binary_to_local_bin`, `install_hooks_point_to_local_bin` (com `HOME` contendo espaço), `install_unit_execs_local_bin`, `install_from_local_bin_keeps_file`, `install_replaces_existing_binary_by_rename`, `install_copy_failure_exits_nonzero_without_changes`, `install_warns_when_local_bin_not_in_path`, `install_prints_installed_binary_path`
-- [ ] `install_rejects_invalid_json_without_writing` continua passando e `~/.local/bin` não é criado nele
-- [ ] Gate check passes: `dev/cargo test --all-targets`
-- [ ] Test count: 116 tests pass (no silent deletions)
+- [x] `tests/install.rs`: os testes que usam `EXE`/`COMMAND`/`UNIT_TEXT` passam a usar um binário de origem real numa pasta temporária e o comando `"<HOME>/.local/bin/sentinel" hook`; nenhuma asserção removida
+- [x] Novos testes: `install_copies_binary_to_local_bin`, `install_hooks_point_to_local_bin` (com `HOME` contendo espaço), `install_unit_execs_local_bin`, `install_from_local_bin_keeps_file`, `install_replaces_existing_binary_by_rename`, `install_copy_failure_exits_nonzero_without_changes`, `install_warns_when_local_bin_not_in_path`, `install_prints_installed_binary_path`
+- [x] `install_rejects_invalid_json_without_writing` continua passando e `~/.local/bin` não é criado nele
+- [x] Gate check passes: `dev/cargo test --all-targets`
+- [x] Test count: 116 tests pass (no silent deletions)
 
 **Tests**: integration
 **Gate**: full

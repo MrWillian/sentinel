@@ -7,6 +7,7 @@ pub mod systemd;
 use crate::config::{Config, Paths};
 use crate::token;
 use serde_json::{json, Value};
+use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ pub trait System {
     fn claude_version(&self) -> Option<String>;
     /// Runs `systemctl --user <args>`.
     fn systemctl(&self, args: &[&str]) -> Result<(), String>;
+    /// The process `PATH`, used to warn when `~/.local/bin` is missing from it.
+    fn path_var(&self) -> Option<OsString>;
 }
 
 /// The real machine: runs `claude` and `systemctl` from `PATH`.
@@ -49,6 +52,10 @@ impl System for RealSystem {
             ))
         }
     }
+
+    fn path_var(&self) -> Option<OsString> {
+        std::env::var_os("PATH")
+    }
 }
 
 /// What install/uninstall did, for the terminal.
@@ -57,6 +64,7 @@ pub struct Report {
     pub settings: PathBuf,
     pub backup: Option<PathBuf>,
     pub warnings: Vec<String>,
+    pub binary: Option<PathBuf>,
 }
 
 pub fn settings_file(paths: &Paths) -> PathBuf {
@@ -81,12 +89,21 @@ pub fn install(
     if let Some((value, _)) = &existing {
         check_hooks_shape(&file, value)?;
     }
+    let dest = paths.bin_file();
+    binary::place(exe, &dest)?;
     let mut report = Report {
         settings: file.clone(),
+        binary: Some(dest.clone()),
         ..Default::default()
     };
     if let Some(w) = version_warning(sys.claude_version().as_deref()) {
         report.warnings.push(w);
+    }
+    let local_bin = paths.home.join(".local/bin");
+    if !path_has_dir(sys.path_var().as_deref(), &local_bin) {
+        report
+            .warnings
+            .push(format!("{} não está no PATH", local_bin.display()));
     }
     let current = existing
         .as_ref()
@@ -119,10 +136,14 @@ pub fn install(
     if let Some((_, raw)) = &existing {
         report.backup = Some(write_backup(&file, raw)?);
     }
-    let updated = settings::add_hooks(current, exe, cfg.timeout_secs);
+    let updated = settings::add_hooks(current, &dest, cfg.timeout_secs);
     write_atomic(&file, &updated)?;
-    report.warnings.extend(systemd::install(paths, exe, sys)?);
+    report.warnings.extend(systemd::install(paths, &dest, sys)?);
     Ok(report)
+}
+
+fn path_has_dir(path: Option<&OsStr>, dir: &Path) -> bool {
+    path.is_some_and(|p| std::env::split_paths(p).any(|e| e == dir))
 }
 
 /// Removes the Sentinel hooks and puts back what install recorded (RF-09, RNF-08).
