@@ -16,7 +16,8 @@ pub fn place(src: &Path, dest: &Path) -> Result<(), String> {
         .parent()
         .ok_or_else(|| err(io::Error::other("sem pasta")))?;
     fs::create_dir_all(parent).map_err(err)?;
-    let tmp = parent.join(".sentinel.tmp");
+    let tmp = parent.join(format!(".sentinel.tmp-{}", std::process::id()));
+    remove_stale_temps(parent, &tmp);
     fs::copy(src, &tmp).map_err(err)?;
     let mut perms = fs::metadata(&tmp).map_err(err)?.permissions();
     perms.set_mode(0o755);
@@ -31,6 +32,26 @@ pub fn remove(dest: &Path) -> Option<String> {
         Ok(()) => None,
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => Some(format!("não foi possível remover {}: {e}", dest.display())),
+    }
+}
+
+fn is_tmp_name(name: &str) -> bool {
+    name == ".sentinel.tmp" || name.starts_with(".sentinel.tmp-")
+}
+
+/// Drops leftover temps from a crashed install (other PIDs, or the old shared name).
+fn remove_stale_temps(dir: &Path, keep: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let p = e.path();
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if is_tmp_name(name) && p != keep {
+            let _ = fs::remove_file(&p);
+        }
     }
 }
 
@@ -116,6 +137,25 @@ mod tests {
             .filter(|n| n.to_string_lossy().starts_with(".sentinel.tmp"))
             .collect();
         assert!(temps.is_empty(), "leftover temps: {temps:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn place_removes_stale_temps_from_other_names() {
+        let root = temp_root("stale");
+        let src = root.join("src");
+        fs::write(&src, b"new").unwrap();
+        let dest = root.join("sentinel");
+        fs::write(root.join(".sentinel.tmp"), b"old-shared").unwrap();
+        fs::write(root.join(".sentinel.tmp-0"), b"other-pid").unwrap();
+        place(&src, &dest).unwrap();
+        let temps: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .filter(|n| is_tmp_name(&n.to_string_lossy()))
+            .collect();
+        assert!(temps.is_empty(), "leftover temps: {temps:?}");
+        assert_eq!(fs::read(&dest).unwrap(), b"new");
         let _ = fs::remove_dir_all(&root);
     }
 

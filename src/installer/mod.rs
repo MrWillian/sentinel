@@ -90,10 +90,48 @@ pub fn install(
         check_hooks_shape(&file, value)?;
     }
     let dest = paths.bin_file();
-    binary::place(exe, &dest)?;
+    let prev = dest.parent().map(|p| p.join(".sentinel.prev"));
+    if dest.exists() {
+        if let Some(p) = &prev {
+            std::fs::copy(&dest, p)
+                .map_err(|e| format!("não foi possível gravar {}: {e}", dest.display()))?;
+        }
+    }
+    if let Err(e) = binary::place(exe, &dest) {
+        if let Some(p) = &prev {
+            let _ = std::fs::remove_file(p);
+        }
+        return Err(e);
+    }
+
+    let written = write_hooks(paths, cfg, sys, &file, &dest, existing);
+    match written {
+        Ok(mut report) => {
+            if let Some(p) = &prev {
+                let _ = std::fs::remove_file(p);
+            }
+            report.warnings.extend(systemd::install(paths, &dest, sys)?);
+            Ok(report)
+        }
+        Err(e) => {
+            restore_placed(&dest, prev.as_deref());
+            Err(e)
+        }
+    }
+}
+
+/// Settings, backup and install record. Runs after `place`; the caller restores the binary on `Err`.
+fn write_hooks(
+    paths: &Paths,
+    cfg: &Config,
+    sys: &dyn System,
+    file: &Path,
+    dest: &Path,
+    existing: Option<(Value, Vec<u8>)>,
+) -> Result<Report, String> {
     let mut report = Report {
-        settings: file.clone(),
-        binary: Some(dest.clone()),
+        settings: file.to_path_buf(),
+        binary: Some(dest.to_path_buf()),
         ..Default::default()
     };
     if let Some(w) = version_warning(sys.claude_version().as_deref()) {
@@ -134,16 +172,25 @@ pub fn install(
     }
 
     if let Some((_, raw)) = &existing {
-        report.backup = Some(write_backup(&file, raw)?);
+        report.backup = Some(write_backup(file, raw)?);
     }
-    let updated = settings::add_hooks(current, &dest, cfg.timeout_secs);
-    write_atomic(&file, &updated)?;
-    report.warnings.extend(systemd::install(paths, &dest, sys)?);
+    let updated = settings::add_hooks(current, dest, cfg.timeout_secs);
+    write_atomic(file, &updated)?;
     Ok(report)
 }
 
 fn path_has_dir(path: Option<&OsStr>, dir: &Path) -> bool {
     path.is_some_and(|p| std::env::split_paths(p).any(|e| e == dir))
+}
+
+fn restore_placed(dest: &Path, prev: Option<&Path>) {
+    if let Some(p) = prev {
+        if p.exists() {
+            let _ = std::fs::rename(p, dest);
+            return;
+        }
+    }
+    let _ = std::fs::remove_file(dest);
 }
 
 /// Removes the Sentinel hooks and puts back what install recorded (RF-09, RNF-08).

@@ -789,7 +789,9 @@ fn install_stops_systemctl_calls_after_first_failure() {
 fn install_twice_leaves_only_sentinel_in_local_bin() {
     let paths = home_with("twice-bin", Some(EXISTING));
     install(&paths, &ok_system());
-    std::fs::write(paths.home.join(".local/bin/.sentinel.tmp"), b"stale-temp").unwrap();
+    let bin_dir = paths.home.join(".local/bin");
+    std::fs::write(bin_dir.join(".sentinel.tmp"), b"stale-temp").unwrap();
+    std::fs::write(bin_dir.join(".sentinel.tmp-0"), b"other-pid").unwrap();
     install(&paths, &ok_system());
     let s = read_json(&settings_path(&paths));
     for event in settings::EVENTS {
@@ -900,5 +902,50 @@ fn uninstall_warns_when_binary_removal_fails() {
     }
     perms.set_mode(0o755);
     std::fs::set_permissions(&dir, perms).unwrap();
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_failure_after_place_does_not_leave_new_binary() {
+    let paths = home_with("restore-none", Some(EXISTING));
+    std::fs::create_dir_all(paths.home.join(".local")).unwrap();
+    std::fs::write(paths.home.join(".local/state"), b"not-a-dir").unwrap();
+    let err = installer::install(
+        &paths,
+        &Config::default(),
+        &source_bin(&paths),
+        &ok_system(),
+    )
+    .unwrap_err();
+    assert!(err.contains("state"), "{err}");
+    assert!(!paths.bin_file().exists());
+    assert_eq!(
+        std::fs::read(settings_path(&paths)).unwrap(),
+        EXISTING.as_bytes()
+    );
+    assert!(!unit_path(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_failure_after_place_restores_previous_binary() {
+    let paths = home_with("restore-old", Some(EXISTING));
+    let dest = paths.bin_file();
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    std::fs::write(&dest, b"old-bin").unwrap();
+    std::fs::write(paths.home.join(".local/state"), b"not-a-dir").unwrap();
+    installer::install(
+        &paths,
+        &Config::default(),
+        &source_bin(&paths),
+        &ok_system(),
+    )
+    .unwrap_err();
+    assert_eq!(std::fs::read(&dest).unwrap(), b"old-bin");
+    assert_eq!(
+        std::fs::read(settings_path(&paths)).unwrap(),
+        EXISTING.as_bytes()
+    );
+    assert!(!unit_path(&paths).exists());
     let _ = std::fs::remove_dir_all(&paths.home);
 }
