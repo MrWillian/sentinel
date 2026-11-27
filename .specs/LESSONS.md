@@ -44,6 +44,18 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: C23 (hook,status)
 - last seen: 2026-11-20T20:38:52Z
 
+### L-006 - Assert the installed unit ExecStart line against the destination path, not against the function that writes the file
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `installer` · harmful: 0
+- features: instalador-binario
+- evidence: C3 (installer)
+- last seen: 2026-11-27T01:32:14Z
+
+### L-007 - Use a stable temp name in the destination directory so a later process rename replaces an interrupted copy
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `installer` · harmful: 0
+- features: instalador-binario
+- evidence: C11 (installer)
+- last seen: 2026-11-27T01:32:14Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.

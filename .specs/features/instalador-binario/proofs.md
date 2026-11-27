@@ -1,6 +1,6 @@
 # instalador-binario proofs
 
-**HEAD**: 11f5cc4
+**HEAD**: 9103651
 **Tree**: clean
 **Shell**: /bin/sh
 **Result**: 23 pass, 0 fail
@@ -50,5 +50,5 @@ running 2 tests
 test status_prints_daemon_parado_and_exits_1 ... ok
 test status_lists_sessions_and_pending_requests ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 ```
