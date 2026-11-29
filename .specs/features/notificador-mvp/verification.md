@@ -69,7 +69,7 @@
 | C61 | `tests/status_cli.rs` `status_prints_daemon_parado_and_exits_1` | yes |
 | C62 | walk | pending - walk not yet performed |
 | C63 | `src/focus.rs` `focus::tests::fallback_copies_dir_or_shows_session_path` | yes |
-| C64 | walk | pending - walk not yet performed |
+| C64 | walk | fail - GNOME 46 banner for `Bash: rm -rf build/` showed Aprovar and Negar only; Sempre permitir was absent. An accessibility activate on Negar did not reach the daemon (events.jsonl `source: disconnect`) |
 | C65 | `src/render.rs` `render::tests::permission_without_add_rules_suggestion_has_only_two_buttons` | added in the fix pass (7181d3e); red on the pre-fix code; not judged by the Verifier (round 2 is script-only) |
 | C66 | `tests/install.rs` `install_rejects_non_object_hooks_without_writing` | added in the fix pass (6759338); red on the pre-fix code; not judged by the Verifier |
 | C67 | `tests/permission_flow.rs` `slow_notify_still_times_out_from_request_arrival` | added in the fix pass (2f3371a); 4.0 s on the pre-fix code; not judged by the Verifier |

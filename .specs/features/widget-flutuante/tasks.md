@@ -116,8 +116,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Linha C64 de `verification.md` diz `pass` ou `fail` com o que a tela mostrou
-- [ ] Gate check passes: build
+- [x] Linha C64 de `verification.md` diz `pass` ou `fail` com o que a tela mostrou
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
