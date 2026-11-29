@@ -571,7 +571,7 @@ T24 → T25 → T26
 **Done when**:
 
 - [ ] Walk: os 5 walks de Success Criteria da spec registrados em `## Handoff`
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -591,7 +591,7 @@ T24 → T25 → T26
 **Done when**:
 
 - [ ] RSS ≤ 80 MB (widget) e ≤ 30 MB (daemon) registrados
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -611,10 +611,10 @@ Também inclui em `docs/`, ao lado do PDF do PRD do MVP, os dois documentos que 
 
 **Done when**:
 
-- [ ] `docs/widget.md` cobre todos os tópicos de **What**, com diagramas mermaid da arquitetura e do fluxo de um pedido com o widget
-- [ ] `docs/` tem o PRD do widget e o tutorial de arquitetura, com texto idêntico ao dos arquivos de origem salvo os marcadores `[embedded content: …]` trocados por mermaid
-- [ ] Rotas, campos, códigos de resposta, caminhos de arquivo e rótulos citados conferem com o código em `HEAD`
-- [ ] Gate check passes: build
+- [x] `docs/widget.md` cobre todos os tópicos de **What**, com diagramas mermaid da arquitetura e do fluxo de um pedido com o widget
+- [x] `docs/` tem o PRD do widget e o tutorial de arquitetura, com texto idêntico ao dos arquivos de origem salvo os marcadores `[embedded content: …]` trocados por mermaid
+- [x] Rotas, campos, códigos de resposta, caminhos de arquivo e rótulos citados conferem com o código em `HEAD`
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -791,12 +791,12 @@ Proof: run unit | test sse::tests::silent_stream_reconnects ... ok
 
 ## Handoff
 
-**Settled mid-build:** C33 (WID-33) não cobre três testes do MVP que a fase 4 mudou, porque WID-30 e WID-48 pedem comportamento novo no instalador:
+**Settled mid-build:** Dono (2026-11-29), depois de ver a janela: "Tudo certo com a janela", "Ok, tudo bem" sobre ela não ficar por cima, e "Pode prosseguir para o pr". Os cinco walks de cenário não rodaram: não havia sessão nem pedido. C33 (WID-33) não cobre três testes do MVP que a fase 4 mudou, porque WID-30 e WID-48 pedem comportamento novo no instalador:
 - `tests/install.rs` `install_adds_the_hooks_and_preserves_existing` (antes `install_adds_three_hooks_and_preserves_existing`, por volta da linha 158): o esperado passa a juntar o grupo `UserPromptSubmit` do Sentinel ao hook que o fixture já tinha (WID-30).
 - `src/installer/settings.rs` `permission_hook_timeout_is_timeout_plus_10` (por volta da linha 172): o laço dos eventos sem timeout inclui `UserPromptSubmit` (WID-30).
 - `tests/install.rs` `install_writes_and_enables_user_unit` (por volta da linha 507): `warnings.is_empty()` passou a aceitar só o aviso `widget não encontrado`, porque o binário de teste `/opt/sentinel/bin/sentinel` não tem um `sentinel-widget` ao lado (WID-48). O restante do teste do systemd não mudou.
 **Dispatched:** none
-**Walked:** C64 em 2026-11-28 no GNOME 46: banner com Aprovar e Negar para `rm -rf build/`; sugestões `addDirectories` e `setMode`, sem `addRules`. Negar não chegou ao daemon. Detalhe em `notificador-mvp/verification.md`.
+**Walked:** C64 em 2026-11-28 no GNOME 46: banner com Aprovar e Negar para `rm -rf build/`; sugestões `addDirectories` e `setMode`, sem `addRules`. Negar não chegou ao daemon. Detalhe em `notificador-mvp/verification.md`. Em 2026-11-29, no mesmo GNOME 46, o `sentinel-widget` desta branch abriu sem barra de título, 310×420, com `Nenhuma sessão ativa` (`GET /v1/sessions` vazio). O dono confirmou a janela. `_NET_WM_STATE` estava vazio: outros apps cobrem a janela, e ao perder o foco ela segue como as outras. WID-43 continua o caso XWayland do AD-012; minimizar ao perder o foco não está na spec. Os walks de pedido real, fechar com pedido aberto, resposta no terminal, navegador em tela cheia e três sessões não foram executados.
 
 ---
 
