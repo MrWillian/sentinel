@@ -268,4 +268,4 @@ pub enum Origin { Notification, Widget }         // State; entra no log como sou
 | `Notification` de tipo fora de `WAITING_TYPES` | Não muda a fase | Mantém "`permission_prompt` continua ignorado" do PRD |
 | Workspace | Pacote raiz continua `sentinel`; `widget/` é membro | Não move arquivos do MVP; `dev/cargo test --workspace` |
 
-> **Project-level decisions:** AD-011 (stack e workspace: supersede o "um crate" de AD-004 e o "Tauri" de AD-002) e AD-012 (resultado do spike D-4) entram em `.specs/STATE.md` nas tarefas T4 e T3.
+> **Project-level decisions:** AD-011 (stack e workspace: supersede o "um crate" de AD-004 e o "Tauri" de AD-002) entra em `.specs/STATE.md` na T3. AD-012 (resultado do spike D-4) entra na T5. A T4 é só a janela vazia.

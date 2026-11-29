@@ -10,6 +10,8 @@ Servidor `org.freedesktop.Notifications`: gnome-shell 46.0, especificação 1.2.
 
 Urgência crítica (byte 2): o banner abre em y=36, altura 138, com as três ações visíveis sem um clique de expandir. Aprovar 152×42, Negar 137×42, Sempre permitir 208×42. Continua assim e some por volta de 20 s. A urgência crítica não prende o banner na tela.
 
+O timeout do daemon é 120 s, maior que esses 20 s. Quando o banner sai, o pedido segue no terminal (o diálogo aparece em paralelo) ou na bandeja, não na tela. Isso é um motivo do widget. Não vira AD: é o que o GNOME fez, não uma escolha de implementação.
+
 Urgência normal (byte 1), o mesmo `Notify`: o banner abre recolhido (altura 96) e as três ações não estão visíveis. O título sai da tela por volta de 6,6 s.
 
 ## O diálogo do terminal aparece enquanto o hook espera?

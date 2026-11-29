@@ -69,7 +69,7 @@
 | C61 | `tests/status_cli.rs` `status_prints_daemon_parado_and_exits_1` | yes |
 | C62 | walk | pending - walk not yet performed |
 | C63 | `src/focus.rs` `focus::tests::fallback_copies_dir_or_shows_session_path` | yes |
-| C64 | walk | fail - GNOME 46 banner for `Bash: rm -rf build/` showed Aprovar and Negar only; Sempre permitir was absent. An accessibility activate on Negar did not reach the daemon (events.jsonl `source: disconnect`) |
+| C64 | walk | fail. Banner do `rm -rf build/` mostrou só Aprovar e Negar. `permission_suggestions`: `addDirectories` de `.../build` (destination `session`) e `setMode` `acceptEdits`; sem `addRules`/`allow`, então Sempre permitir fica de fora (`render.rs` só o põe quando há regra de allow). Negar não chegou: activate da acessibilidade em 02:18:42Z foi `source: disconnect` (processo encerrado, 9,5 s). Ponteiro da acessibilidade em 23:30:46 e 23:32:09 devolveu true e não gerou decisão; o disconnect de 02:32:13Z (5,0 s) é o processo encerrado. Às 02:30:59Z o log tem `allow`/`notification` (15,2 s), que não é um Negar. |
 | C65 | `src/render.rs` `render::tests::permission_without_add_rules_suggestion_has_only_two_buttons` | added in the fix pass (7181d3e); red on the pre-fix code; not judged by the Verifier (round 2 is script-only) |
 | C66 | `tests/install.rs` `install_rejects_non_object_hooks_without_writing` | added in the fix pass (6759338); red on the pre-fix code; not judged by the Verifier |
 | C67 | `tests/permission_flow.rs` `slow_notify_still_times_out_from_request_arrival` | added in the fix pass (2f3371a); 4.0 s on the pre-fix code; not judged by the Verifier |

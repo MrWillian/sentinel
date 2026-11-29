@@ -793,7 +793,7 @@ Proof: run unit | test sse::tests::silent_stream_reconnects ... ok
 
 **Settled mid-build:** none
 **Dispatched:** none
-**Walked:** none
+**Walked:** C64 em 2026-11-28 no GNOME 46: banner com Aprovar e Negar para `rm -rf build/`; sugestões `addDirectories` e `setMode`, sem `addRules`. Negar não chegou ao daemon. Detalhe em `notificador-mvp/verification.md`.
 
 ---
 
