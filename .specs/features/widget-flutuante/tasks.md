@@ -179,9 +179,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] `spike.md` diz qual opção manteve a janela no topo e em que condições
-- [ ] AD-012 registra a abordagem escolhida
-- [ ] Gate check passes: build
+- [x] `spike.md` diz qual opção manteve a janela no topo e em que condições
+- [x] AD-012 registra a abordagem escolhida
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
