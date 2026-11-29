@@ -1,7 +1,7 @@
 //! `POST /v1/permission`: one notification per request, first resolution wins (design: daemon::server).
 
 use crate::daemon::server::App;
-use crate::daemon::state::{RequestId, Resolution};
+use crate::daemon::state::{PendingRender, RequestId, Resolution};
 use crate::eventlog::LogEntry;
 use crate::hook::translate::DENY_MESSAGE;
 use crate::notifier::{Notifier, NotifierEvent, NotifyError, CLOSED_BY_CALL};
@@ -22,7 +22,7 @@ pub(crate) async fn handle(
     Json(body): Json<PermissionBody>,
 ) -> Json<DecisionResponse> {
     let started = Instant::now();
-    let (id, mut rx, name) = {
+    let (id, mut rx, spec) = {
         let mut st = app.ctx.state.lock().await;
         st.expire(started);
         st.touch_session(
@@ -32,12 +32,26 @@ pub(crate) async fn handle(
             body.claude_pid,
             started,
         );
+        let name = st.display_name(&body.session_id);
+        let spec = render::permission(&body, &name);
         let subject = render::subject(&body.tool, &body.input);
-        let (id, rx) = st.add_pending(&body.session_id, &body.tool, &subject, started);
-        (id, rx, st.display_name(&body.session_id))
+        let (id, rx) = st.add_pending_rendered(
+            &body.session_id,
+            &body.tool,
+            &subject,
+            started,
+            PendingRender {
+                title: spec.title.clone(),
+                body: spec.body.clone(),
+                can_always: render::can_always(&body),
+                created_at: std::time::SystemTime::now(),
+            },
+        );
+        (id, rx, spec)
     };
     let body = Arc::new(body);
     let notif_gen = app.ctx.state.lock().await.notif_generation();
+    let mut show = ShowTask::spawn(&app, spec);
     let mut guard = PendingGuard {
         app: app.clone(),
         id,
@@ -50,7 +64,6 @@ pub(crate) async fn handle(
     // The timeout counts from the request's arrival, so a slow `Notify` uses it up too.
     let deadline =
         tokio::time::Instant::from_std(started) + Duration::from_secs(app.ctx.config.timeout_secs);
-    let mut show = ShowTask::spawn(&app, render::permission(&body, &name));
     let mut shutdown = app.shutdown.clone();
     // The watch `Ref` is not `Send`; drop it before `wait` below awaits.
     let stopping = async move {

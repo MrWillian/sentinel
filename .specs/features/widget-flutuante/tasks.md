@@ -262,9 +262,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste de integração: `GET /v1/sessions` traz `title`/`body` iguais aos de `Notifier::show` do mesmo pedido
-- [ ] `can_always` falso sem sugestão e com `dangerouslyDisableSandbox`
-- [ ] Gate check passes: full
+- [x] Teste de integração: `GET /v1/sessions` traz `title`/`body` iguais aos de `Notifier::show` do mesmo pedido
+- [x] `can_always` falso sem sugestão e com `dangerouslyDisableSandbox`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
