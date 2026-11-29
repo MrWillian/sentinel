@@ -16,7 +16,7 @@
 - **Trade-off**: Se o GNOME não mostrar os botões direito, o caminho é antecipar o widget num ciclo próprio.
 - **Scope**: notificador-mvp.
 - **Date**: 2026-11-16
-- **Status**: active
+- **Status**: superseded by AD-011
 
 ### AD-003
 - **Decision**: "Abrir sessão" (RF-17) é best-effort: foca a janela do terminal/IDE quando a sessão de desktop é X11 e a janela é identificável; caso contrário entrega o diretório da sessão ao usuário (clipboard quando disponível, senão no texto de uma notificação).
@@ -32,7 +32,7 @@
 - **Trade-off**: Toolchain Rust (rustup/cargo) precisa ser instalada na máquina do autor antes do Execute.
 - **Scope**: projeto inteiro.
 - **Date**: 2026-11-16
-- **Status**: active
+- **Status**: superseded by AD-011
 
 ### AD-005
 - **Decision**: Build, lint e testes rodam num container Docker (`dev/Dockerfile`, wrapper `dev/cargo`); nenhuma toolchain Rust é instalada no home do usuário. O binário gerado roda no host.
@@ -80,6 +80,14 @@
 - **Trade-off**: O usuário ainda aprova pela notificação um comando fora do sandbox; a regra global não é gravada a partir dele.
 - **Scope**: aprovacao-sem-ocultos — refina SEC-15 e SEC-17 da endurecimento-aprovacao.
 - **Date**: 2026-11-22
+- **Status**: active
+
+### AD-011
+- **Decision**: A interface é um segundo binário, `sentinel-widget`, num workspace Cargo (`sentinel` e `widget`), com GTK4 e libadwaita. Não é Tauri. O binário `sentinel` continua com os subcomandos atuais e D-Bus em Rust puro, sem GTK.
+- **Reason**: Dono (2026-11-28): "GTK4, binário separado (Recommended)". O hook não pode carregar GTK (WID-34).
+- **Trade-off**: Dois binários para compilar e instalar. O widget liga GTK; o daemon não.
+- **Scope**: projeto inteiro. Substitui o "um crate" de AD-004 e o "widget Tauri" de AD-002. O D-Bus em Rust puro e os subcomandos de `sentinel` continuam.
+- **Date**: 2026-11-28
 - **Status**: active
 
 ## Handoff

@@ -136,10 +136,10 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] `dev/cargo build --workspace` gera `target/debug/sentinel` e `target/debug/sentinel-widget`
-- [ ] AD-011 escrita (supersede o "um crate" de AD-004 e o "Tauri" de AD-002)
-- [ ] Todos os testes do MVP passam sem mudança
-- [ ] Gate check passes: build
+- [x] `dev/cargo build --workspace` gera `target/debug/sentinel` e `target/debug/sentinel-widget`
+- [x] AD-011 escrita (supersede o "um crate" de AD-004 e o "Tauri" de AD-002)
+- [x] Todos os testes do MVP passam sem mudança
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
