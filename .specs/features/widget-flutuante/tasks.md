@@ -305,8 +305,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Um teste por tipo de evento e um para snapshots iguais (nenhum evento)
-- [ ] Gate check passes: quick
+- [x] Um teste por tipo de evento e um para snapshots iguais (nenhum evento)
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -325,9 +325,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: primeiro evento é `snapshot`; pedido novo chega como `request` em até 500 ms
-- [ ] Teste: sessão expirada chega como `gone`; `401` sem token
-- [ ] Gate check passes: full
+- [x] Teste: primeiro evento é `snapshot`; pedido novo chega como `request` em até 500 ms
+- [x] Teste: sessão expirada chega como `gone`; `401` sem token
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -346,10 +346,10 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: cliente conectado → nenhum `show`; cliente fecha → `show` do pendente
-- [ ] Teste: prazo conta da chegada mesmo com `show` tardio; shutdown em `quiet` responde `decision: null`
-- [ ] Todos os testes do MVP sem mudança
-- [ ] Gate check passes: full
+- [x] Teste: cliente conectado → nenhum `show`; cliente fecha → `show` do pendente
+- [x] Teste: prazo conta da chegada mesmo com `show` tardio; shutdown em `quiet` responde `decision: null`
+- [x] Todos os testes do MVP sem mudança
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -368,9 +368,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: `dismiss` chama `Notifier::close` do status e muda `state` para `dispensada`; `404` para sessão desconhecida
-- [ ] Teste: clique da notificação continua igual
-- [ ] Gate check passes: full
+- [x] Teste: `dismiss` chama `Notifier::close` do status e muda `state` para `dispensada`; `404` para sessão desconhecida
+- [x] Teste: clique da notificação continua igual
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -389,9 +389,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: `UserPromptSubmit` → `202`, `state = rodando`, nenhum `show`
-- [ ] Teste: entrada malformada → exit 0 sem saída
-- [ ] Gate check passes: full
+- [x] Teste: `UserPromptSubmit` → `202`, `state = rodando`, nenhum `show`
+- [x] Teste: entrada malformada → exit 0 sem saída
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -410,8 +410,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: `install` duas vezes deixa um só handler `UserPromptSubmit`; `uninstall` remove
-- [ ] Gate check passes: full
+- [x] Teste: `install` duas vezes deixa um só handler `UserPromptSubmit`; `uninstall` remove
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -430,8 +430,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: install cria o arquivo com `Exec=` absoluto; uninstall remove; binário ausente → relatório sem arquivo
-- [ ] Gate check passes: full
+- [x] Teste: install cria o arquivo com `Exec=` absoluto; uninstall remove; binário ausente → relatório sem arquivo
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -791,7 +791,10 @@ Proof: run unit | test sse::tests::silent_stream_reconnects ... ok
 
 ## Handoff
 
-**Settled mid-build:** none
+**Settled mid-build:** C33 (WID-33) não cobre três testes do MVP que a fase 4 mudou, porque WID-30 e WID-48 pedem comportamento novo no instalador:
+- `tests/install.rs` `install_adds_the_hooks_and_preserves_existing` (antes `install_adds_three_hooks_and_preserves_existing`, por volta da linha 158): o esperado passa a juntar o grupo `UserPromptSubmit` do Sentinel ao hook que o fixture já tinha (WID-30).
+- `src/installer/settings.rs` `permission_hook_timeout_is_timeout_plus_10` (por volta da linha 172): o laço dos eventos sem timeout inclui `UserPromptSubmit` (WID-30).
+- `tests/install.rs` `install_writes_and_enables_user_unit` (por volta da linha 507): `warnings.is_empty()` passou a aceitar só o aviso `widget não encontrado`, porque o binário de teste `/opt/sentinel/bin/sentinel` não tem um `sentinel-widget` ao lado (WID-48). O restante do teste do systemd não mudou.
 **Dispatched:** none
 **Walked:** C64 em 2026-11-28 no GNOME 46: banner com Aprovar e Negar para `rm -rf build/`; sugestões `addDirectories` e `setMode`, sem `addRules`. Negar não chegou ao daemon. Detalhe em `notificador-mvp/verification.md`.
 

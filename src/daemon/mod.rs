@@ -4,7 +4,9 @@ pub mod decision;
 pub mod events;
 pub mod permission;
 pub mod server;
+pub mod session_actions;
 pub mod state;
+pub mod stream;
 
 use crate::config::{Config, Paths};
 use crate::eventlog::EventLog;

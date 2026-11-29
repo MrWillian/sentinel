@@ -1,5 +1,6 @@
 //! `sentinel install` / `uninstall` (design: installer).
 
+pub mod autostart;
 pub mod binary;
 pub mod settings;
 pub mod systemd;
@@ -111,6 +112,7 @@ pub fn install(
                 let _ = std::fs::remove_file(p);
             }
             report.warnings.extend(systemd::install(paths, &dest, sys)?);
+            report.warnings.extend(autostart::install(paths, &dest)?);
             Ok(report)
         }
         Err(e) => {
@@ -227,6 +229,7 @@ pub fn uninstall(paths: &Paths, sys: &dyn System) -> Result<Report, String> {
     }
     let _ = std::fs::remove_file(install_record(paths));
     report.warnings.extend(systemd::uninstall(paths, sys));
+    report.warnings.extend(autostart::uninstall(paths));
     if let Some(w) = binary::remove(&paths.bin_file()) {
         report.warnings.push(w);
     }

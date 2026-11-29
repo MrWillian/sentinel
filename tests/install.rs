@@ -158,7 +158,8 @@ fn sentinel_entries(paths: &Paths) -> Value {
             "hooks": [{ "type": "command", "command": command.as_str(), "timeout": 130 }]
         }],
         "Notification": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }],
-        "Stop": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }]
+        "Stop": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }],
+        "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }]
     })
 }
 
@@ -190,13 +191,21 @@ fn install_writes_timestamped_backup() {
 }
 
 #[test]
-fn install_adds_three_hooks_and_preserves_existing() {
+fn install_adds_the_hooks_and_preserves_existing() {
     let paths = home_with("adds", Some(EXISTING));
     install(&paths, &ok_system());
 
     let mut expected: Value = serde_json::from_str(EXISTING).unwrap();
     for (event, entry) in sentinel_entries(&paths).as_object().unwrap() {
-        expected["hooks"][event] = entry.clone();
+        // The fixture already has a UserPromptSubmit handler. Install keeps it.
+        if expected["hooks"].get(event).is_some() {
+            expected["hooks"][event]
+                .as_array_mut()
+                .unwrap()
+                .extend(entry.as_array().unwrap().iter().cloned());
+        } else {
+            expected["hooks"][event] = entry.clone();
+        }
     }
     assert_eq!(read_json(&settings_path(&paths)), expected);
     // Written with Claude Code's 2-space indentation.
@@ -517,7 +526,15 @@ fn install_writes_and_enables_user_unit() {
         calls.last().unwrap(),
         &(args(&["restart", "sentinel.service"]), true)
     );
-    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    // The test binary has no sibling sentinel-widget, so autostart warns and skips.
+    assert!(
+        report
+            .warnings
+            .iter()
+            .all(|w| w.contains("widget não encontrado")),
+        "{:?}",
+        report.warnings
+    );
 
     // systemctl failing is a warning; the hooks stay installed.
     let paths2 = home_with("unit-fail", Some(EXISTING));
@@ -542,6 +559,23 @@ fn install_writes_and_enables_user_unit() {
 }
 
 #[test]
+fn install_registers_user_prompt_submit_once() {
+    let paths = home_with("prompt-hook", Some(EXISTING));
+    install(&paths, &ok_system());
+    install(&paths, &ok_system());
+    let settings = read_json(&settings_path(&paths));
+    assert_eq!(sentinel_handlers(&settings, "UserPromptSubmit").len(), 1);
+    let sys = ok_system();
+    installer::uninstall(&paths, &sys).unwrap();
+    let after = read_json(&settings_path(&paths));
+    assert!(
+        sentinel_handlers(&after, "UserPromptSubmit").is_empty(),
+        "{after}"
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
 fn uninstall_disables_and_removes_unit() {
     let paths = home_with("unit-off", Some(EXISTING));
     install(&paths, &ok_system());
@@ -557,6 +591,60 @@ fn uninstall_disables_and_removes_unit() {
         .calls()
         .contains(&(args(&["disable", "--now", "sentinel.service"]), true)));
     assert!(!unit_path(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_creates_and_uninstall_removes_autostart() {
+    let paths = home_with("autostart", Some(EXISTING));
+    let bin = paths.home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let sentinel = bin.join("sentinel");
+    std::fs::write(&sentinel, b"").unwrap();
+    let sys = ok_system();
+
+    let missing = installer::install(&paths, &Config::default(), &sentinel, &sys).unwrap();
+    assert!(
+        missing
+            .warnings
+            .iter()
+            .any(|w| w.contains("widget não encontrado")),
+        "{:?}",
+        missing.warnings
+    );
+    let desktop = installer::autostart::desktop_file(&paths);
+    assert!(!desktop.exists());
+
+    let widget = paths.bin_file().parent().unwrap().join("sentinel-widget");
+    std::fs::create_dir_all(widget.parent().unwrap()).unwrap();
+    std::fs::write(&widget, b"").unwrap();
+    let created = installer::install(&paths, &Config::default(), &sentinel, &sys).unwrap();
+    assert!(
+        created.warnings.iter().all(|w| !w.contains("widget")),
+        "{:?}",
+        created.warnings
+    );
+    let text = std::fs::read_to_string(&desktop).unwrap();
+    assert!(text.contains(&format!("Exec={}", widget.display())));
+    assert!(widget.is_absolute());
+
+    std::fs::remove_file(&widget).unwrap();
+    let stale = installer::install(&paths, &Config::default(), &sentinel, &sys).unwrap();
+    assert!(
+        stale
+            .warnings
+            .iter()
+            .any(|w| w.contains("widget não encontrado")),
+        "{:?}",
+        stale.warnings
+    );
+    assert!(
+        !desktop.exists(),
+        "reinstall left a desktop entry for a missing widget"
+    );
+
+    installer::uninstall(&paths, &sys).unwrap();
+    assert!(!desktop.exists());
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 

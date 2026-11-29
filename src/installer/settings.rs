@@ -4,7 +4,12 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 
 /// Hook events Sentinel listens to.
-pub const EVENTS: [&str; 3] = ["PermissionRequest", "Notification", "Stop"];
+pub const EVENTS: [&str; 4] = [
+    "PermissionRequest",
+    "Notification",
+    "Stop",
+    "UserPromptSubmit",
+];
 
 /// Claude Code's own timeout for the `PermissionRequest` hook: the daemon's
 /// timeout plus 10 s, so the daemon always decides first (RF-16).
@@ -164,7 +169,7 @@ mod tests {
                 "\"/opt/my tools/sentinel\" hook"
             );
             assert_eq!(pr[0]["hooks"][0]["timeout"], expected);
-            for event in ["Notification", "Stop"] {
+            for event in ["Notification", "Stop", "UserPromptSubmit"] {
                 assert_eq!(
                     s["hooks"][event],
                     json!([{ "hooks": [{

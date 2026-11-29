@@ -79,7 +79,7 @@ fn forward(
             writeln!(stdout, "{out}").ok()?;
             stdout.flush().ok()
         }
-        "Stop" | "Notification" => {
+        "Stop" | "Notification" | "UserPromptSubmit" => {
             let body = serde_json::to_string(&translate::event_body(&input, claude_pid)).ok()?;
             ureq::AgentBuilder::new()
                 .timeout(EVENT_TIMEOUT)

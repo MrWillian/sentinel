@@ -51,7 +51,6 @@ pub(crate) async fn handle(
     };
     let body = Arc::new(body);
     let notif_gen = app.ctx.state.lock().await.notif_generation();
-    let mut show = ShowTask::spawn(&app, spec);
     let mut guard = PendingGuard {
         app: app.clone(),
         id,
@@ -61,30 +60,18 @@ pub(crate) async fn handle(
         started,
         armed: true,
     };
-    // The timeout counts from the request's arrival, so a slow `Notify` uses it up too.
+    // The timeout counts from the request's arrival, so a late `Notify`
+    // (the widget disconnected) uses up the same deadline.
     let deadline =
         tokio::time::Instant::from_std(started) + Duration::from_secs(app.ctx.config.timeout_secs);
-    let mut shutdown = app.shutdown.clone();
-    // The watch `Ref` is not `Send`; drop it before `wait` below awaits.
-    let stopping = async move {
-        let _ = shutdown.wait_for(|stop| *stop).await;
-    };
-    // A widget decision can arrive before `show` returns. Listen for it here,
-    // and make every other arm claim the request so the first decision sticks.
-    let resolution = tokio::select! {
-        r = show.join() => match r {
-            Err(_) => claim(&app, id, &mut rx, Resolution::NotifyError).await,
-            Ok(notif) => {
-                guard.notif = Some(notif);
-                app.ctx.state.lock().await.set_notif_id(id, notif, Instant::now());
-                wait(&app, id, &mut rx, deadline).await
-            }
-        },
-        r = &mut rx => r.unwrap_or(Resolution::NotifyError),
-        _ = tokio::time::sleep_until(deadline) => {
-            claim(&app, id, &mut rx, Resolution::Timeout).await
+    let connected = clients_connected(&app);
+    let resolution = if !connected {
+        show_and_wait(&app, &mut guard, spec, id, &mut rx, deadline).await
+    } else {
+        match quiet(&app, id, &mut rx, deadline).await {
+            Quiet::Done(resolution) => resolution,
+            Quiet::Show => show_and_wait(&app, &mut guard, spec, id, &mut rx, deadline).await,
         }
-        _ = stopping => claim(&app, id, &mut rx, Resolution::Shutdown).await,
     };
     guard.armed = false;
     // Spawned so the cleanup finishes even if the hook goes away meanwhile.
@@ -99,6 +86,73 @@ pub(crate) async fn handle(
     ))
     .await;
     Json(response(&body, resolution))
+}
+
+fn clients_connected(app: &App) -> bool {
+    *app.ctx.clients.borrow() > 0
+}
+
+enum Quiet {
+    Done(Resolution),
+    Show,
+}
+
+/// No notification while a stream client is connected. The deadline is the
+/// one from arrival. `Show` means the last client left and the request is open.
+async fn quiet(
+    app: &App,
+    id: RequestId,
+    rx: &mut oneshot::Receiver<Resolution>,
+    deadline: tokio::time::Instant,
+) -> Quiet {
+    let mut clients = app.ctx.clients.subscribe();
+    let mut shutdown = app.shutdown.clone();
+    // `wait_for` yields a `Ref` that is not `Send`. Drop it inside the branch
+    // so this future stays `Send`.
+    let left = async move {
+        let _ = clients.wait_for(|n| *n == 0).await;
+    };
+    let stopping = async move {
+        let _ = shutdown.wait_for(|stop| *stop).await;
+    };
+    tokio::select! {
+        r = &mut *rx => Quiet::Done(r.unwrap_or(Resolution::NotifyError)),
+        _ = tokio::time::sleep_until(deadline) => {
+            Quiet::Done(claim(app, id, rx, Resolution::Timeout).await)
+        }
+        _ = stopping => Quiet::Done(claim(app, id, rx, Resolution::Shutdown).await),
+        _ = left => Quiet::Show,
+    }
+}
+
+/// Shows the notification and waits. A decision that won before `show` returns
+/// is kept.
+async fn show_and_wait(
+    app: &App,
+    guard: &mut PendingGuard,
+    spec: NotificationSpec,
+    id: RequestId,
+    rx: &mut oneshot::Receiver<Resolution>,
+    deadline: tokio::time::Instant,
+) -> Resolution {
+    let mut show = ShowTask::spawn(app, spec);
+    let mut shutdown = app.shutdown.clone();
+    let stopping = async move {
+        let _ = shutdown.wait_for(|stop| *stop).await;
+    };
+    tokio::select! {
+        r = show.join() => match r {
+            Err(_) => claim(app, id, rx, Resolution::NotifyError).await,
+            Ok(notif) => {
+                guard.notif = Some(notif);
+                app.ctx.state.lock().await.set_notif_id(id, notif, Instant::now());
+                wait(app, id, rx, deadline).await
+            }
+        },
+        r = &mut *rx => r.unwrap_or(Resolution::NotifyError),
+        _ = tokio::time::sleep_until(deadline) => claim(app, id, rx, Resolution::Timeout).await,
+        _ = stopping => claim(app, id, rx, Resolution::Shutdown).await,
+    }
 }
 
 /// Waits for a click or a close, the deadline, or shutdown.

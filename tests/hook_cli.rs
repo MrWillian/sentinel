@@ -629,3 +629,41 @@ async fn daemon_restart_releases_waiting_hook_without_decision() {
     drop(bus);
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn user_prompt_submit_marks_rodando() {
+    let d = Daemon::start("prompt", config(30)).await;
+    let paths = hook_home("prompt", d.addr.port(), 30, true);
+    let body = json!({
+        "session_id": "s1",
+        "cwd": "/home/u/alpha",
+        "hook_event_name": "UserPromptSubmit"
+    })
+    .to_string();
+    let run = finish(spawn_hook(&paths, &body), Duration::from_secs(2)).await;
+    assert_silent_success(&run);
+    let (status, raw) = d.call("GET", "/v1/sessions", None).await;
+    assert_eq!(status, 200);
+    let sessions: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(sessions["sessions"][0]["id"], "s1");
+    assert_eq!(sessions["sessions"][0]["state"], "rodando");
+    assert!(
+        d.fake.shown().is_empty(),
+        "UserPromptSubmit showed a notification"
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hook_malformed_user_prompt_submit_is_silent() {
+    let d = Daemon::start("prompt-bad", config(30)).await;
+    let paths = hook_home("prompt-bad", d.addr.port(), 30, true);
+    let run = finish(spawn_hook(&paths, "{"), Duration::from_secs(2)).await;
+    assert_silent_success(&run);
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    let sessions: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(sessions["sessions"].as_array().unwrap().len(), 0);
+    let _ = std::fs::remove_dir_all(&paths.home);
+    d.stop().await;
+}

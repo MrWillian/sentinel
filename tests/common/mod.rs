@@ -187,6 +187,150 @@ pub fn permission_json(session_id: &str, cwd: &str, command: &str, suggestions: 
     .to_string()
 }
 
+/// One named SSE event. Comments (`: ping`) are skipped.
+#[derive(Debug)]
+pub struct SseEvent {
+    pub event: String,
+    pub data: String,
+}
+
+/// Keeps `GET /v1/stream` open and yields events as they arrive.
+pub struct SseClient {
+    sock: TcpStream,
+    raw: Vec<u8>,
+    body: String,
+    chunked: bool,
+    headers_done: bool,
+    status: u16,
+}
+
+impl SseClient {
+    pub async fn open(addr: SocketAddr) -> SseClient {
+        let mut sock = TcpStream::connect(addr).await.unwrap();
+        let req = format!(
+            "GET /v1/stream HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\nAuthorization: Bearer {TOKEN}\r\n\r\n"
+        );
+        sock.write_all(req.as_bytes()).await.unwrap();
+        let mut client = SseClient {
+            sock,
+            raw: Vec::new(),
+            body: String::new(),
+            chunked: false,
+            headers_done: false,
+            status: 0,
+        };
+        client.read_headers().await;
+        assert_eq!(client.status, 200, "stream status");
+        client
+    }
+
+    /// Next `event`/`data` pair, or panic when `within` elapses.
+    pub async fn next_event(&mut self, within: Duration) -> SseEvent {
+        let deadline = Instant::now() + within;
+        loop {
+            if let Some(event) = self.pop_event() {
+                return event;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no sse event within {within:?}; body {:?}",
+                self.body
+            );
+            let left = deadline.saturating_duration_since(Instant::now());
+            self.read_some(left).await;
+        }
+    }
+
+    async fn read_headers(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(split) = find_subsequence(&self.raw, b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&self.raw[..split]).into_owned();
+                self.status = head
+                    .split(' ')
+                    .nth(1)
+                    .and_then(|c| c.parse().ok())
+                    .unwrap_or(0);
+                self.chunked = head
+                    .to_ascii_lowercase()
+                    .contains("transfer-encoding: chunked");
+                let rest = self.raw[split + 4..].to_vec();
+                self.raw = rest;
+                self.headers_done = true;
+                self.drain_body();
+                return;
+            }
+            assert!(Instant::now() < deadline, "no http headers");
+            self.read_some(deadline.saturating_duration_since(Instant::now()))
+                .await;
+        }
+    }
+
+    async fn read_some(&mut self, within: Duration) {
+        let mut buf = [0u8; 4096];
+        let n = tokio::time::timeout(within, self.sock.read(&mut buf))
+            .await
+            .unwrap_or_else(|_| panic!("sse read timed out"))
+            .unwrap();
+        assert!(n > 0, "sse connection closed");
+        self.raw.extend_from_slice(&buf[..n]);
+        if self.headers_done {
+            self.drain_body();
+        }
+    }
+
+    fn drain_body(&mut self) {
+        if !self.chunked {
+            self.body
+                .push_str(&String::from_utf8_lossy(&std::mem::take(&mut self.raw)));
+            return;
+        }
+        loop {
+            let Some(line_end) = find_subsequence(&self.raw, b"\r\n") else {
+                return;
+            };
+            let line = std::str::from_utf8(&self.raw[..line_end]).unwrap();
+            let size = usize::from_str_radix(line.split(';').next().unwrap().trim(), 16).unwrap();
+            let start = line_end + 2;
+            if self.raw.len() < start + size + 2 {
+                return;
+            }
+            let data = self.raw[start..start + size].to_vec();
+            self.raw.drain(..start + size + 2);
+            self.body.push_str(&String::from_utf8_lossy(&data));
+            if size == 0 {
+                return;
+            }
+        }
+    }
+
+    fn pop_event(&mut self) -> Option<SseEvent> {
+        let split = self.body.find("\n\n")?;
+        let block = self.body[..split].to_string();
+        self.body = self.body[split + 2..].to_string();
+        let mut event = String::new();
+        let mut data = String::new();
+        for line in block.lines() {
+            if let Some(rest) = line.strip_prefix("event:") {
+                event = rest.trim().to_string();
+            } else if let Some(rest) = line.strip_prefix("data:") {
+                if !data.is_empty() {
+                    data.push('\n');
+                }
+                data.push_str(rest.trim_start());
+            }
+        }
+        if event.is_empty() && data.is_empty() {
+            return self.pop_event();
+        }
+        Some(SseEvent { event, data })
+    }
+}
+
+fn find_subsequence(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
 pub fn stop_event_json(session_id: &str, cwd: &str, last: &str) -> String {
     serde_json::json!({
         "session_id": session_id,
