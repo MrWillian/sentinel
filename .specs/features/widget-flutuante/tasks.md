@@ -550,8 +550,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Testes: ida e volta, arquivo ausente, JSON inválido, e o arquivo só tem as 3 chaves
-- [ ] Gate check passes: quick
+- [x] Testes: ida e volta, arquivo ausente, JSON inválido, e o arquivo só tem as 3 chaves
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick

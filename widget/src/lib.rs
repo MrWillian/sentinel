@@ -2,4 +2,5 @@
 
 pub mod api;
 pub mod model;
+pub mod persist;
 pub mod sse;

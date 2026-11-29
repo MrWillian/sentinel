@@ -87,11 +87,11 @@ fn split_line(buf: &str) -> Option<(String, String)> {
     let bytes = buf.as_bytes();
     let pos = bytes.iter().position(|b| *b == b'\n' || *b == b'\r')?;
     let (line, rest) = buf.split_at(pos);
-    let rest = if rest.starts_with("\r\n") {
-        &rest[2..]
-    } else {
-        &rest[1..]
-    };
+    let rest = rest
+        .strip_prefix("\r\n")
+        .or_else(|| rest.strip_prefix('\n'))
+        .or_else(|| rest.strip_prefix('\r'))
+        .unwrap_or(rest);
     Some((line.to_string(), rest.to_string()))
 }
 
@@ -250,10 +250,7 @@ mod tests {
         let events = parser.feed("event: request\ndata: {\"a\":1}\ndata: {\"b\":2}\n\n");
         assert_eq!(
             events,
-            vec![(
-                "request".to_string(),
-                "{\"a\":1}\n{\"b\":2}".to_string()
-            )]
+            vec![("request".to_string(), "{\"a\":1}\n{\"b\":2}".to_string())]
         );
     }
 
@@ -275,7 +272,6 @@ mod tests {
         assert_eq!(events, vec![("snapshot".to_string(), "{}".to_string())]);
     }
 
-    use super::*;
     use sentinel::config::{Config, Paths};
     use sentinel::portcheck::Ownership;
     use std::io::{Read, Write};
@@ -284,10 +280,8 @@ mod tests {
     use std::time::Instant;
 
     fn temp_paths(tag: &str) -> Paths {
-        let home = std::env::temp_dir().join(format!(
-            "sentinel-widget-{tag}-{}",
-            std::process::id()
-        ));
+        let home =
+            std::env::temp_dir().join(format!("sentinel-widget-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join(".config/sentinel")).unwrap();
         Paths::from_vars(Some(home.to_str().unwrap()), None, None)
@@ -329,7 +323,10 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let _conn = connect_for(
             paths.clone(),
-            Config { port, ..Config::default() },
+            Config {
+                port,
+                ..Config::default()
+            },
             tx,
             |_| Ownership::Mine,
             Duration::from_secs(2),
@@ -358,7 +355,10 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let _conn = connect_for(
             paths.clone(),
-            Config { port, ..Config::default() },
+            Config {
+                port,
+                ..Config::default()
+            },
             tx,
             |_| Ownership::Other,
             SILENCE,
@@ -381,7 +381,10 @@ mod tests {
         let (tx, _rx) = mpsc::channel();
         let _conn = connect_for(
             temp_paths("retry"),
-            Config { port: 1, ..Config::default() },
+            Config {
+                port: 1,
+                ..Config::default()
+            },
             tx,
             move |_| {
                 record.lock().unwrap().push(Instant::now());
@@ -397,7 +400,10 @@ mod tests {
                 break hits[1].saturating_duration_since(hits[0]);
             }
             drop(hits);
-            assert!(started.elapsed() < Duration::from_secs(5), "no second attempt");
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "no second attempt"
+            );
             thread::sleep(Duration::from_millis(20));
         };
         assert!(
@@ -421,7 +427,9 @@ mod tests {
             let (mut second, _) = listener.accept().unwrap();
             let headers = read_headers(&mut second);
             second
-                .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
                 .unwrap();
             headers
         });
@@ -430,7 +438,10 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let _conn = connect_for(
             paths.clone(),
-            Config { port, ..Config::default() },
+            Config {
+                port,
+                ..Config::default()
+            },
             tx,
             |_| Ownership::Mine,
             Duration::from_millis(200),
@@ -441,7 +452,10 @@ mod tests {
             Update::Down
         ));
         let headers = server.join().unwrap();
-        assert!(headers.contains("Authorization: Bearer sekret"), "{headers}");
+        assert!(
+            headers.contains("Authorization: Bearer sekret"),
+            "{headers}"
+        );
         let _ = std::fs::remove_dir_all(&paths.home);
     }
 }

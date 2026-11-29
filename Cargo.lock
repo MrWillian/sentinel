@@ -1373,6 +1373,7 @@ dependencies = [
  "gtk4",
  "libadwaita",
  "sentinel",
+ "serde",
  "serde_json",
  "time",
  "ureq",
