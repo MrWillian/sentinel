@@ -69,18 +69,22 @@ pub(crate) async fn handle(
     let stopping = async move {
         let _ = shutdown.wait_for(|stop| *stop).await;
     };
-    // If the deadline or shutdown comes first, dropping `show` closes its notification once it lands.
+    // A widget decision can arrive before `show` returns. Listen for it here,
+    // and make every other arm claim the request so the first decision sticks.
     let resolution = tokio::select! {
         r = show.join() => match r {
-            Err(_) => Resolution::NotifyError,
+            Err(_) => claim(&app, id, &mut rx, Resolution::NotifyError).await,
             Ok(notif) => {
                 guard.notif = Some(notif);
                 app.ctx.state.lock().await.set_notif_id(id, notif, Instant::now());
                 wait(&app, id, &mut rx, deadline).await
             }
         },
-        _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
-        _ = stopping => Resolution::Shutdown,
+        r = &mut rx => r.unwrap_or(Resolution::NotifyError),
+        _ = tokio::time::sleep_until(deadline) => {
+            claim(&app, id, &mut rx, Resolution::Timeout).await
+        }
+        _ = stopping => claim(&app, id, &mut rx, Resolution::Shutdown).await,
     };
     guard.armed = false;
     // Spawned so the cleanup finishes even if the hook goes away meanwhile.
@@ -110,7 +114,16 @@ async fn wait(
         _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
         _ = shutdown.wait_for(|stop| *stop) => Resolution::Shutdown,
     };
-    // Claim the request; a click that got there first keeps its resolution.
+    claim(app, id, rx, fallback).await
+}
+
+/// Records `fallback` unless a decision already won. The winner is what we return.
+async fn claim(
+    app: &App,
+    id: RequestId,
+    rx: &mut oneshot::Receiver<Resolution>,
+    fallback: Resolution,
+) -> Resolution {
     if app.ctx.state.lock().await.resolve(id, fallback) {
         fallback
     } else {
@@ -254,9 +267,9 @@ fn log_fields(resolution: Resolution, origin: Origin) -> (Option<&'static str>, 
         // The spec's sources have no `shutdown`; a stop without a decision counts as `error`.
         Resolution::NotifyError | Resolution::Shutdown => (None, "error"),
     };
-    let source = match origin {
-        Origin::Widget => "widget",
-        Origin::Notification => source,
+    let source = match (origin, decision) {
+        (Origin::Widget, Some(_)) => "widget",
+        _ => source,
     };
     (decision, source)
 }

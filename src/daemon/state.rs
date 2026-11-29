@@ -152,13 +152,14 @@ const EARLY_MAX: usize = 32;
 fn rfc3339_utc(t: SystemTime) -> String {
     let utc = time::OffsetDateTime::from(t).to_offset(time::UtcOffset::UTC);
     format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
         utc.year(),
         u8::from(utc.month()),
         utc.day(),
         utc.hour(),
         utc.minute(),
-        utc.second()
+        utc.second(),
+        utc.millisecond()
     )
 }
 
@@ -546,6 +547,8 @@ mod tests {
         let snap = st.snapshot();
         assert_eq!(snap.sessions[0].id, "s1");
         assert_eq!(snap.sessions[0].name, "alpha");
+        assert_eq!(snap.sessions[0].cwd, "/home/u/alpha");
+        assert_eq!(snap.sessions[0].last_event, "Notification");
         assert_eq!(snap.sessions[0].state, "pede_permissao");
         assert_eq!(snap.sessions[0].snippet, None);
         assert!(snap.sessions[0].state_since.ends_with('Z'));
@@ -554,13 +557,16 @@ mod tests {
         assert_eq!(snap.sessions[0].pending[0].subject, "npm test");
         assert_eq!(
             snap.sessions[0].pending[0].created_at,
-            "1970-01-01T00:00:00Z"
+            "1970-01-01T00:00:00.000Z"
         );
         assert!(!snap.sessions[0].pending[0].can_always);
         assert_eq!(snap.sessions[0].pending[1].id, format!("r-{r2}"));
         assert_eq!(snap.sessions[0].pending[1].tool, "Write");
+        assert_eq!(snap.sessions[0].pending[1].subject, "/tmp/a");
         assert_eq!(snap.sessions[1].id, "s2");
         assert_eq!(snap.sessions[1].name, "beta");
+        assert_eq!(snap.sessions[1].cwd, "/home/u/beta");
+        assert_eq!(snap.sessions[1].last_event, "Stop");
         assert_eq!(snap.sessions[1].state, "terminou");
         assert!(snap.sessions[1].pending.is_empty());
 
