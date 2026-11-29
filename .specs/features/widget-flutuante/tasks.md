@@ -158,9 +158,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] A janela abre no host GNOME 46 a partir do binário do container
-- [ ] `ldd target/release/sentinel` não lista `libgtk-4`
-- [ ] Gate check passes: build
+- [x] A janela abre no host GNOME 46 a partir do binário do container
+- [x] `ldd target/release/sentinel` não lista `libgtk-4`
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
