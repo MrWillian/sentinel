@@ -241,9 +241,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste por método mutante confere que a versão sobe
-- [ ] Segunda `resolve_from` devolve `false` e não troca a origem
-- [ ] Gate check passes: quick
+- [x] Teste por método mutante confere que a versão sobe
+- [x] Segunda `resolve_from` devolve `false` e não troca a origem
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
