@@ -7,7 +7,7 @@ use sentinel::config::Paths;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::process::{Command, ExitStatus, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 
 const PERMISSION: &str = include_str!("fixtures/permission_request.json");
@@ -92,9 +92,15 @@ async fn stdout_of(tag: &str, action: &str, via_route: bool) -> (String, Vec<Val
 #[tokio::test(flavor = "multi_thread")]
 async fn hook_stdout_matches_the_notification_for_each_action() {
     for action in ["approve", "deny", "always"] {
-        let (clicked, _) = stdout_of(&format!("click-{action}"), action, false).await;
+        let (clicked, click_log) = stdout_of(&format!("click-{action}"), action, false).await;
         let (routed, log) = stdout_of(&format!("route-{action}"), action, true).await;
         assert_eq!(routed, clicked, "{action}");
+        let clicked_line = click_log.last().unwrap();
+        assert_eq!(clicked_line["source"], "notification", "{action}");
+        assert!(
+            clicked_line["latency_ms"].as_u64().is_some(),
+            "{clicked_line}"
+        );
         let line = log.last().unwrap();
         assert_eq!(line["source"], "widget", "{action}");
         assert!(line["latency_ms"].as_u64().is_some(), "{line}");
@@ -195,5 +201,60 @@ async fn decision_route_rejects_bad_calls_and_a_second_decision() {
         serde_json::from_str::<Value>(&body).unwrap()["decision"],
         "deny"
     );
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn widget_decision_during_a_slow_notify_is_what_the_hook_gets() {
+    let d = Daemon::start("slow-notify", config(1)).await;
+    d.fake.set_delay(Duration::from_secs(5));
+    let paths = hook_home("slow-notify-hook", d.addr.port());
+    // The hook's read timeout follows the daemon timeout. One second is enough
+    // for the decision, and shorter than the delayed show.
+    std::fs::write(
+        paths.config_file(),
+        serde_json::json!({ "port": d.addr.port(), "timeout_secs": 1 }).to_string(),
+    )
+    .unwrap();
+    let hook = spawn_hook(&paths, PERMISSION);
+    let started = Instant::now();
+    let id = loop {
+        let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        if let Some(id) = v["sessions"]
+            .get(0)
+            .and_then(|s| s["pending"].get(0))
+            .and_then(|p| p["id"].as_str())
+        {
+            break id.to_string();
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "pending request did not appear before Notify"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    let (status, body) = d
+        .call(
+            "POST",
+            &format!("/v1/requests/{id}/decision"),
+            Some(r#"{"action":"approve"}"#),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let run = tokio::time::timeout(Duration::from_secs(3), hook)
+        .await
+        .unwrap_or_else(|_| panic!("hook still running"))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(run.stdout.trim()).unwrap()["hookSpecificOutput"]["decision"]
+            ["behavior"],
+        "allow"
+    );
+    let line = d.log_lines().last().cloned().unwrap();
+    assert_eq!(line["source"], "widget");
+    assert_eq!(line["decision"], "allow");
+    assert!(line["latency_ms"].as_u64().is_some());
+    let _ = std::fs::remove_dir_all(&paths.home);
     d.stop().await;
 }
