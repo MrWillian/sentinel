@@ -499,7 +499,15 @@ fn install_writes_and_enables_user_unit() {
         calls.last().unwrap(),
         &(args(&["enable", "--now", "sentinel.service"]), true)
     );
-    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    // The test binary has no sibling sentinel-widget, so autostart warns and skips.
+    assert!(
+        report
+            .warnings
+            .iter()
+            .all(|w| w.contains("widget não encontrado")),
+        "{:?}",
+        report.warnings
+    );
 
     // systemctl failing is a warning; the hooks stay installed.
     let paths2 = home_with("unit-fail", Some(EXISTING));
@@ -529,10 +537,7 @@ fn install_registers_user_prompt_submit_once() {
     install(&paths, &ok_system());
     install(&paths, &ok_system());
     let settings = read_json(&settings_path(&paths));
-    assert_eq!(
-        sentinel_handlers(&settings, "UserPromptSubmit").len(),
-        1
-    );
+    assert_eq!(sentinel_handlers(&settings, "UserPromptSubmit").len(), 1);
     let sys = ok_system();
     installer::uninstall(&paths, &sys).unwrap();
     let after = read_json(&settings_path(&paths));
@@ -543,6 +548,7 @@ fn install_registers_user_prompt_submit_once() {
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
+#[test]
 fn uninstall_disables_and_removes_unit() {
     let paths = home_with("unit-off", Some(EXISTING));
     install(&paths, &ok_system());
@@ -558,5 +564,43 @@ fn uninstall_disables_and_removes_unit() {
         .calls()
         .contains(&(args(&["disable", "--now", "sentinel.service"]), true)));
     assert!(!unit_path(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_creates_and_uninstall_removes_autostart() {
+    let paths = home_with("autostart", Some(EXISTING));
+    let bin = paths.home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let sentinel = bin.join("sentinel");
+    std::fs::write(&sentinel, b"").unwrap();
+    let sys = ok_system();
+
+    let missing = installer::install(&paths, &Config::default(), &sentinel, &sys).unwrap();
+    assert!(
+        missing
+            .warnings
+            .iter()
+            .any(|w| w.contains("widget não encontrado")),
+        "{:?}",
+        missing.warnings
+    );
+    let desktop = installer::autostart::desktop_file(&paths);
+    assert!(!desktop.exists());
+
+    let widget = bin.join("sentinel-widget");
+    std::fs::write(&widget, b"").unwrap();
+    let created = installer::install(&paths, &Config::default(), &sentinel, &sys).unwrap();
+    assert!(
+        created.warnings.iter().all(|w| !w.contains("widget")),
+        "{:?}",
+        created.warnings
+    );
+    let text = std::fs::read_to_string(&desktop).unwrap();
+    assert!(text.contains(&format!("Exec={}", widget.display())));
+    assert!(widget.is_absolute());
+
+    installer::uninstall(&paths, &sys).unwrap();
+    assert!(!desktop.exists());
     let _ = std::fs::remove_dir_all(&paths.home);
 }

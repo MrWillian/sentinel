@@ -430,8 +430,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: install cria o arquivo com `Exec=` absoluto; uninstall remove; binário ausente → relatório sem arquivo
-- [ ] Gate check passes: full
+- [x] Teste: install cria o arquivo com `Exec=` absoluto; uninstall remove; binário ausente → relatório sem arquivo
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
