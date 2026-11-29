@@ -530,8 +530,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Testes contra servidor TCP local: corpo enviado, header, `409` → `AlreadyResolved`
-- [ ] Gate check passes: quick
+- [x] Testes contra servidor TCP local: corpo enviado, header, `409` → `AlreadyResolved`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
