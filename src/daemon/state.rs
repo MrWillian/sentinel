@@ -465,6 +465,20 @@ impl State {
         }
     }
 
+    /// Hides the session until its next event and returns its status notification, if any.
+    /// `None` when the session is unknown.
+    pub fn dismiss(&mut self, session_id: &str) -> Option<Option<u32>> {
+        let session = self.sessions.get_mut(session_id)?;
+        let notif = session.status_notif.take();
+        if session.phase != Phase::Dispensada {
+            session.phase = Phase::Dispensada;
+            session.phase_since = Instant::now();
+            session.phase_since_wall = SystemTime::now();
+        }
+        self.bump();
+        Some(notif)
+    }
+
     pub fn notif_generation(&self) -> u64 {
         self.notif_gen
     }

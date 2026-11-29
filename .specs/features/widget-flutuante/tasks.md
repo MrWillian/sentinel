@@ -368,9 +368,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: `dismiss` chama `Notifier::close` do status e muda `state` para `dispensada`; `404` para sessão desconhecida
-- [ ] Teste: clique da notificação continua igual
-- [ ] Gate check passes: full
+- [x] Teste: `dismiss` chama `Notifier::close` do status e muda `state` para `dispensada`; `404` para sessão desconhecida
+- [x] Teste: clique da notificação continua igual
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
