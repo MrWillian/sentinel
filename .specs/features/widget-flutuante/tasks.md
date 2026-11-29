@@ -389,9 +389,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: `UserPromptSubmit` → `202`, `state = rodando`, nenhum `show`
-- [ ] Teste: entrada malformada → exit 0 sem saída
-- [ ] Gate check passes: full
+- [x] Teste: `UserPromptSubmit` → `202`, `state = rodando`, nenhum `show`
+- [x] Teste: entrada malformada → exit 0 sem saída
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
