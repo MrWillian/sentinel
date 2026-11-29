@@ -1,5 +1,6 @@
 //! The `sentinel daemon` process (design: daemon).
 
+pub mod decision;
 pub mod events;
 pub mod permission;
 pub mod server;

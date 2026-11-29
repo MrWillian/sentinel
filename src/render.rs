@@ -146,7 +146,7 @@ fn new_content_line(tool: &str, input: &Value) -> Option<String> {
     }
 }
 
-fn sandbox_disabled(input: &Value) -> bool {
+pub(crate) fn sandbox_disabled(input: &Value) -> bool {
     match input.get("dangerouslyDisableSandbox") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => false,
         Some(_) => true,
@@ -236,8 +236,15 @@ pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec
     }
 }
 
+/// `true` only for an `addRules`/`allow` suggestion on a request that is not
+/// Bash with the sandbox switched off (WID-12).
+pub(crate) fn can_always(body: &PermissionBody) -> bool {
+    first_allow_rule(&body.permission_suggestions).is_some()
+        && !(body.tool == "Bash" && sandbox_disabled(&body.input))
+}
+
 /// `Notification` types that tell the user a session waits for them (RF-12).
-const WAITING_TYPES: [&str; 4] = [
+pub const WAITING_TYPES: [&str; 4] = [
     "idle_prompt",
     "elicitation_dialog",
     "elicitation_url_dialog",

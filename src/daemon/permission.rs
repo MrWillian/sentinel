@@ -1,7 +1,7 @@
 //! `POST /v1/permission`: one notification per request, first resolution wins (design: daemon::server).
 
 use crate::daemon::server::App;
-use crate::daemon::state::{RequestId, Resolution};
+use crate::daemon::state::{Origin, PendingRender, RequestId, Resolution};
 use crate::eventlog::LogEntry;
 use crate::hook::translate::DENY_MESSAGE;
 use crate::notifier::{Notifier, NotifierEvent, NotifyError, CLOSED_BY_CALL};
@@ -22,7 +22,7 @@ pub(crate) async fn handle(
     Json(body): Json<PermissionBody>,
 ) -> Json<DecisionResponse> {
     let started = Instant::now();
-    let (id, mut rx, name) = {
+    let (id, mut rx, spec) = {
         let mut st = app.ctx.state.lock().await;
         st.expire(started);
         st.touch_session(
@@ -32,12 +32,26 @@ pub(crate) async fn handle(
             body.claude_pid,
             started,
         );
+        let name = st.display_name(&body.session_id);
+        let spec = render::permission(&body, &name);
         let subject = render::subject(&body.tool, &body.input);
-        let (id, rx) = st.add_pending(&body.session_id, &body.tool, &subject, started);
-        (id, rx, st.display_name(&body.session_id))
+        let (id, rx) = st.add_pending_rendered(
+            &body.session_id,
+            &body.tool,
+            &subject,
+            started,
+            PendingRender {
+                title: spec.title.clone(),
+                body: spec.body.clone(),
+                can_always: render::can_always(&body),
+                created_at: std::time::SystemTime::now(),
+            },
+        );
+        (id, rx, spec)
     };
     let body = Arc::new(body);
     let notif_gen = app.ctx.state.lock().await.notif_generation();
+    let mut show = ShowTask::spawn(&app, spec);
     let mut guard = PendingGuard {
         app: app.clone(),
         id,
@@ -50,24 +64,27 @@ pub(crate) async fn handle(
     // The timeout counts from the request's arrival, so a slow `Notify` uses it up too.
     let deadline =
         tokio::time::Instant::from_std(started) + Duration::from_secs(app.ctx.config.timeout_secs);
-    let mut show = ShowTask::spawn(&app, render::permission(&body, &name));
     let mut shutdown = app.shutdown.clone();
     // The watch `Ref` is not `Send`; drop it before `wait` below awaits.
     let stopping = async move {
         let _ = shutdown.wait_for(|stop| *stop).await;
     };
-    // If the deadline or shutdown comes first, dropping `show` closes its notification once it lands.
+    // A widget decision can arrive before `show` returns. Listen for it here,
+    // and make every other arm claim the request so the first decision sticks.
     let resolution = tokio::select! {
         r = show.join() => match r {
-            Err(_) => Resolution::NotifyError,
+            Err(_) => claim(&app, id, &mut rx, Resolution::NotifyError).await,
             Ok(notif) => {
                 guard.notif = Some(notif);
                 app.ctx.state.lock().await.set_notif_id(id, notif, Instant::now());
                 wait(&app, id, &mut rx, deadline).await
             }
         },
-        _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
-        _ = stopping => Resolution::Shutdown,
+        r = &mut rx => r.unwrap_or(Resolution::NotifyError),
+        _ = tokio::time::sleep_until(deadline) => {
+            claim(&app, id, &mut rx, Resolution::Timeout).await
+        }
+        _ = stopping => claim(&app, id, &mut rx, Resolution::Shutdown).await,
     };
     guard.armed = false;
     // Spawned so the cleanup finishes even if the hook goes away meanwhile.
@@ -97,7 +114,16 @@ async fn wait(
         _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
         _ = shutdown.wait_for(|stop| *stop) => Resolution::Shutdown,
     };
-    // Claim the request; a click that got there first keeps its resolution.
+    claim(app, id, rx, fallback).await
+}
+
+/// Records `fallback` unless a decision already won. The winner is what we return.
+async fn claim(
+    app: &App,
+    id: RequestId,
+    rx: &mut oneshot::Receiver<Resolution>,
+    fallback: Resolution,
+) -> Resolution {
     if app.ctx.state.lock().await.resolve(id, fallback) {
         fallback
     } else {
@@ -156,10 +182,11 @@ async fn finish(
     resolution: Resolution,
     latency: Duration,
 ) {
-    let gen_now = {
+    let (gen_now, origin) = {
         let mut st = app.ctx.state.lock().await;
+        let origin = st.origin(id).unwrap_or(Origin::Notification);
         st.remove_pending(id);
-        st.notif_generation()
+        (st.notif_generation(), origin)
     };
     // After an owner change, this id belongs to a previous server. Closing it
     // would hit whatever the new server numbered the same way (often 1 again).
@@ -168,7 +195,7 @@ async fn finish(
             app.ctx.notifier.close(n).await;
         }
     }
-    let (decision, source) = log_fields(resolution);
+    let (decision, source) = log_fields(resolution, origin);
     app.ctx.eventlog.append(&LogEntry::from_permission(
         &body,
         decision,
@@ -230,8 +257,8 @@ fn remember_rule(suggestions: &[Value]) -> Option<String> {
     first_allow_rule(suggestions).map(|(_, text)| text)
 }
 
-fn log_fields(resolution: Resolution) -> (Option<&'static str>, &'static str) {
-    match resolution {
+fn log_fields(resolution: Resolution, origin: Origin) -> (Option<&'static str>, &'static str) {
+    let (decision, source) = match resolution {
         Resolution::Approve | Resolution::Always => (Some("allow"), "notification"),
         Resolution::Deny => (Some("deny"), "notification"),
         Resolution::Timeout => (None, "timeout"),
@@ -239,7 +266,12 @@ fn log_fields(resolution: Resolution) -> (Option<&'static str>, &'static str) {
         Resolution::Disconnect => (None, "disconnect"),
         // The spec's sources have no `shutdown`; a stop without a decision counts as `error`.
         Resolution::NotifyError | Resolution::Shutdown => (None, "error"),
-    }
+    };
+    let source = match (origin, decision) {
+        (Origin::Widget, Some(_)) => "widget",
+        _ => source,
+    };
+    (decision, source)
 }
 
 /// Routes a notifier event to the pending request whose notification it is;

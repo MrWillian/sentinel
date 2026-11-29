@@ -200,9 +200,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste de contrato desserializa o JSON antigo de `/v1/sessions` e o novo
-- [ ] `sentinel status` imprime o mesmo texto para o JSON novo
-- [ ] Gate check passes: quick
+- [x] Teste de contrato desserializa o JSON antigo de `/v1/sessions` e o novo
+- [x] `sentinel status` imprime o mesmo texto para o JSON novo
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -221,8 +221,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Um teste por transição de fase, incluindo `Notification` fora de `WAITING_TYPES` e pedido sem decisão
-- [ ] Gate check passes: quick
+- [x] Um teste por transição de fase, incluindo `Notification` fora de `WAITING_TYPES` e pedido sem decisão
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -241,9 +241,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste por método mutante confere que a versão sobe
-- [ ] Segunda `resolve_from` devolve `false` e não troca a origem
-- [ ] Gate check passes: quick
+- [x] Teste por método mutante confere que a versão sobe
+- [x] Segunda `resolve_from` devolve `false` e não troca a origem
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -262,9 +262,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste de integração: `GET /v1/sessions` traz `title`/`body` iguais aos de `Notifier::show` do mesmo pedido
-- [ ] `can_always` falso sem sugestão e com `dangerouslyDisableSandbox`
-- [ ] Gate check passes: full
+- [x] Teste de integração: `GET /v1/sessions` traz `title`/`body` iguais aos de `Notifier::show` do mesmo pedido
+- [x] `can_always` falso sem sugestão e com `dangerouslyDisableSandbox`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -283,10 +283,10 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Para cada ação, stdout do hook igual ao da notificação
-- [ ] `409` na segunda decisão, em id inexistente e em `always` sem regra; `400` em ação inválida; `401` sem token
-- [ ] Log com `source = widget` e `latency_ms`
-- [ ] Gate check passes: full
+- [x] Para cada ação, stdout do hook igual ao da notificação
+- [x] `409` na segunda decisão, em id inexistente e em `always` sem regra; `400` em ação inválida; `401` sem token
+- [x] Log com `source = widget` e `latency_ms`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
