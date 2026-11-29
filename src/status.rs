@@ -144,4 +144,45 @@ mod tests {
         assert!(hits >= 1, "Mine must open a connection to the daemon port");
         let _ = std::fs::remove_dir_all(&paths.home);
     }
+
+    #[test]
+    fn status_prints_the_same_text_for_the_new_sessions_json() {
+        let old = r#"{
+            "sessions": [{
+                "id": "s1",
+                "name": "alpha",
+                "cwd": "/home/user/demo",
+                "last_event": "Stop",
+                "pending": [{ "tool": "Bash", "subject": "npm test" }]
+            }]
+        }"#;
+        let new = r#"{
+            "sessions": [{
+                "id": "s1",
+                "name": "alpha",
+                "cwd": "/home/user/demo",
+                "last_event": "Stop",
+                "state": "terminou",
+                "state_since": "2026-11-28T12:00:00Z",
+                "snippet": "fim",
+                "pending": [{
+                    "tool": "Bash",
+                    "subject": "npm test",
+                    "id": "r-41",
+                    "created_at": "2026-11-28T12:00:01Z",
+                    "can_always": true,
+                    "title": "Permissão",
+                    "body": "npm test"
+                }]
+            }]
+        }"#;
+        let old: SessionsResponse = serde_json::from_str(old).unwrap();
+        let new: SessionsResponse = serde_json::from_str(new).unwrap();
+        let text = format(&old);
+        assert_eq!(text, format(&new));
+        assert_eq!(
+            text,
+            "alpha\n  diretório: /home/user/demo\n  último evento: Stop\n  pendentes: 1\n  - Bash: npm test\n"
+        );
+    }
 }

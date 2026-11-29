@@ -81,20 +81,59 @@ pub struct DecisionResponse {
 }
 
 /// One pending permission request as listed by `GET /v1/sessions`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PendingInfo {
     pub tool: String,
     pub subject: String,
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub can_always: bool,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
 }
 
 /// One session as listed by `GET /v1/sessions`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionInfo {
     pub id: String,
     pub name: String,
     pub cwd: String,
     pub last_event: String,
     pub pending: Vec<PendingInfo>,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub state_since: String,
+    #[serde(default)]
+    pub snippet: Option<String>,
+}
+
+/// SSE payload for one permission request (PRD example plus rendered text).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RequestEvent {
+    pub id: String,
+    pub session_id: String,
+    pub tool: String,
+    pub subject: String,
+    pub title: String,
+    pub body: String,
+    pub created_at: String,
+    pub can_always: bool,
+    pub status: String,
+}
+
+/// One server-sent event. The event name is the variant; `data` is the payload.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum StreamEvent {
+    Snapshot(SessionsResponse),
+    Session(SessionInfo),
+    SessionGone { id: String },
+    Request(RequestEvent),
 }
 
 /// Response of `GET /v1/sessions`.
@@ -237,5 +276,63 @@ mod tests {
         assert_eq!(v["decision"], "allow");
         assert_eq!(v["remember"], "Bash(npm run test:*)");
         assert!(v.get("reason").is_none());
+    }
+
+    /// Old `/v1/sessions` JSON has no request id or session phase. The new JSON does.
+    #[test]
+    fn sessions_json_accepts_the_old_body_and_the_new_one() {
+        let old = r#"{
+            "sessions": [{
+                "id": "s1",
+                "name": "alpha",
+                "cwd": "/home/user/demo",
+                "last_event": "Stop",
+                "pending": [{ "tool": "Bash", "subject": "npm test" }]
+            }]
+        }"#;
+        let new = r#"{
+            "sessions": [{
+                "id": "s1",
+                "name": "alpha",
+                "cwd": "/home/user/demo",
+                "last_event": "Stop",
+                "state": "terminou",
+                "state_since": "2026-11-28T12:00:00Z",
+                "snippet": "fim",
+                "pending": [{
+                    "tool": "Bash",
+                    "subject": "npm test",
+                    "id": "r-41",
+                    "created_at": "2026-11-28T12:00:01Z",
+                    "can_always": true,
+                    "title": "Permissão",
+                    "body": "npm test"
+                }]
+            }]
+        }"#;
+        let old: SessionsResponse = serde_json::from_str(old).unwrap();
+        let new: SessionsResponse = serde_json::from_str(new).unwrap();
+
+        assert_eq!(old.sessions[0].pending[0].id, "");
+        assert!(!old.sessions[0].pending[0].can_always);
+        assert_eq!(old.sessions[0].state, "");
+        assert_eq!(old.sessions[0].snippet, None);
+
+        assert_eq!(new.sessions[0].state, "terminou");
+        assert_eq!(new.sessions[0].state_since, "2026-11-28T12:00:00Z");
+        assert_eq!(new.sessions[0].snippet.as_deref(), Some("fim"));
+        let pending = &new.sessions[0].pending[0];
+        assert_eq!(pending.id, "r-41");
+        assert_eq!(pending.created_at, "2026-11-28T12:00:01Z");
+        assert!(pending.can_always);
+        assert_eq!(pending.title, "Permissão");
+        assert_eq!(pending.body, "npm test");
+
+        assert_eq!(old.sessions[0].id, new.sessions[0].id);
+        assert_eq!(old.sessions[0].name, new.sessions[0].name);
+        assert_eq!(old.sessions[0].cwd, new.sessions[0].cwd);
+        assert_eq!(old.sessions[0].last_event, new.sessions[0].last_event);
+        assert_eq!(old.sessions[0].pending[0].tool, pending.tool);
+        assert_eq!(old.sessions[0].pending[0].subject, pending.subject);
     }
 }

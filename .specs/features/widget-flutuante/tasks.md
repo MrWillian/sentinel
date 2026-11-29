@@ -200,9 +200,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste de contrato desserializa o JSON antigo de `/v1/sessions` e o novo
-- [ ] `sentinel status` imprime o mesmo texto para o JSON novo
-- [ ] Gate check passes: quick
+- [x] Teste de contrato desserializa o JSON antigo de `/v1/sessions` e o novo
+- [x] `sentinel status` imprime o mesmo texto para o JSON novo
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
