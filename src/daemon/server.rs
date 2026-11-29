@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use crate::daemon::state::State;
-use crate::daemon::{decision, events, permission};
+use crate::daemon::{decision, events, permission, stream};
 use crate::eventlog::EventLog;
 use crate::notifier::{Notifier, NotifierEvent};
 use crate::token;
@@ -28,6 +28,8 @@ pub struct Ctx {
     pub eventlog: Arc<EventLog>,
     pub config: Config,
     pub token: String,
+    /// Connected `GET /v1/stream` clients. Permission requests stay quiet while it is non-zero.
+    pub clients: watch::Sender<usize>,
 }
 
 impl Ctx {
@@ -44,6 +46,7 @@ impl Ctx {
             eventlog: Arc::new(eventlog),
             config,
             token,
+            clients: watch::channel(0).0,
         }
     }
 }
@@ -81,9 +84,11 @@ pub async fn serve(
         shutdown: stop_rx,
     };
     let dispatcher = tokio::spawn(dispatch(app.clone(), app.ctx.notifier.subscribe()));
+    let expirer = tokio::spawn(expire_sessions(app.ctx.state.clone()));
     let router = Router::new()
         .route("/v1/health", get(health))
         .route("/v1/sessions", get(sessions))
+        .route("/v1/stream", get(stream::handle))
         .route("/v1/permission", post(permission::handle))
         .route("/v1/event", post(events::handle))
         .route("/v1/requests/{id}/decision", post(decision::handle))
@@ -96,7 +101,20 @@ pub async fn serve(
         })
         .await;
     dispatcher.abort();
+    expirer.abort();
     result
+}
+
+/// Sessions with no request and no event for the TTL leave the stream even
+/// when nobody calls HTTP.
+async fn expire_sessions(state: Arc<Mutex<State>>) {
+    let mut tick = tokio::time::interval(Duration::from_secs(30));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    tick.tick().await;
+    loop {
+        tick.tick().await;
+        state.lock().await.expire(Instant::now());
+    }
 }
 
 /// Routes clicks and closes from the notifier to whoever owns the notification.

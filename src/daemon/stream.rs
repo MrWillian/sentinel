@@ -1,7 +1,15 @@
 //! Snapshot diff for `GET /v1/stream` (WID-08, WID-15, WID-25).
 
+use crate::daemon::server::App;
 use crate::protocol::{PendingInfo, RequestEvent, SessionInfo, SessionsResponse, StreamEvent};
-use std::collections::{HashMap, HashSet};
+use axum::extract::State as AxState;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use futures_util::stream::unfold;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::convert::Infallible;
+use std::time::{Duration, Instant};
+use tokio::sync::watch;
 
 /// Events that turn `before` into `after`.
 ///
@@ -98,6 +106,99 @@ fn request_event(session_id: &str, pending: &PendingInfo, status: &str) -> Strea
     })
 }
 
+/// Counts one `GET /v1/stream` client until the response is dropped.
+pub(crate) struct ClientGuard {
+    clients: watch::Sender<usize>,
+}
+
+impl ClientGuard {
+    pub(crate) fn enter(clients: &watch::Sender<usize>) -> Self {
+        clients.send_modify(|n| *n = n.saturating_add(1));
+        Self {
+            clients: clients.clone(),
+        }
+    }
+}
+
+impl Drop for ClientGuard {
+    fn drop(&mut self) {
+        self.clients.send_modify(|n| *n = n.saturating_sub(1));
+    }
+}
+
+struct Live {
+    app: App,
+    _guard: ClientGuard,
+    before: SessionsResponse,
+    versions: watch::Receiver<u64>,
+    queued: VecDeque<Event>,
+    opened: bool,
+}
+
+/// `GET /v1/stream`: snapshot, then a diff on every state version. `: ping` every 15 s.
+pub(crate) async fn handle(
+    AxState(app): AxState<App>,
+) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>> + Send> {
+    let guard = ClientGuard::enter(&app.ctx.clients);
+    let (before, versions) = {
+        let mut st = app.ctx.state.lock().await;
+        st.expire(Instant::now());
+        (st.snapshot(), st.subscribe())
+    };
+    let live = Live {
+        app,
+        _guard: guard,
+        before,
+        versions,
+        queued: VecDeque::new(),
+        opened: false,
+    };
+    let stream = unfold(live, |mut live| async move {
+        loop {
+            if !live.opened {
+                live.opened = true;
+                let event = named("snapshot", &live.before);
+                return Some((Ok(event), live));
+            }
+            if let Some(event) = live.queued.pop_front() {
+                return Some((Ok(event), live));
+            }
+            if live.versions.changed().await.is_err() {
+                return None;
+            }
+            let after = live.app.ctx.state.lock().await.snapshot();
+            for event in diff(&live.before, &after) {
+                live.queued.push_back(to_sse(event));
+            }
+            live.before = after;
+        }
+    });
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("ping"),
+    )
+}
+
+fn named(name: &str, data: &impl Serialize) -> Event {
+    Event::default()
+        .event(name)
+        .json_data(data)
+        .expect("stream event is json")
+}
+
+fn to_sse(event: StreamEvent) -> Event {
+    match event {
+        StreamEvent::Snapshot(body) => named("snapshot", &body),
+        StreamEvent::Session(info) => named("session", &info),
+        StreamEvent::SessionGone { id } => named(
+            "session",
+            &serde_json::json!({ "id": id, "status": "gone" }),
+        ),
+        StreamEvent::Request(req) => named("request", &req),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +292,19 @@ mod tests {
     fn equal_snapshots_emit_nothing() {
         let sessions = snap(vec![session("s1", "rodando")]);
         assert!(diff(&sessions, &sessions).is_empty());
+    }
+
+    #[test]
+    fn client_guard_counts_connections() {
+        let clients = watch::channel(0).0;
+        assert_eq!(*clients.borrow(), 0);
+        let first = ClientGuard::enter(&clients);
+        let second = ClientGuard::enter(&clients);
+        assert_eq!(*clients.borrow(), 2);
+        drop(first);
+        assert_eq!(*clients.borrow(), 1);
+        drop(second);
+        assert_eq!(*clients.borrow(), 0);
     }
 
     #[test]

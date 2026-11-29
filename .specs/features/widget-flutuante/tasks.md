@@ -325,9 +325,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: primeiro evento é `snapshot`; pedido novo chega como `request` em até 500 ms
-- [ ] Teste: sessão expirada chega como `gone`; `401` sem token
-- [ ] Gate check passes: full
+- [x] Teste: primeiro evento é `snapshot`; pedido novo chega como `request` em até 500 ms
+- [x] Teste: sessão expirada chega como `gone`; `401` sem token
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
