@@ -450,8 +450,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Testes: evento simples, multilinha, comentário `: ping`, linha partida entre dois `feed`
-- [ ] Gate check passes: quick
+- [x] Testes: evento simples, multilinha, comentário `: ping`, linha partida entre dois `feed`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
