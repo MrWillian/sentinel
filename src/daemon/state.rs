@@ -1,10 +1,55 @@
 //! Sessions and pending permission requests in memory (design: daemon::state).
 
 use crate::protocol::{PendingInfo, SessionInfo, SessionsResponse};
+use crate::render::WAITING_TYPES;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
+
+/// Derived session phase. `pede_permissao` is not a phase: it wins while a request is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Esperando,
+    Rodando,
+    Terminou,
+    Dispensada,
+}
+
+impl Phase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Phase::Esperando => "esperando",
+            Phase::Rodando => "rodando",
+            Phase::Terminou => "terminou",
+            Phase::Dispensada => "dispensada",
+        }
+    }
+
+    /// `None` leaves the previous phase in place.
+    pub fn after_event(hook_event: &str, notification_type: Option<&str>) -> Option<Phase> {
+        match hook_event {
+            "Stop" => Some(Phase::Terminou),
+            "UserPromptSubmit" => Some(Phase::Rodando),
+            "Notification" if WAITING_TYPES.contains(&notification_type.unwrap_or("")) => {
+                Some(Phase::Esperando)
+            }
+            _ => None,
+        }
+    }
+
+    /// A permission answer returns to work. Anything else leaves Claude asking in the terminal.
+    pub fn after_resolution(resolution: Resolution) -> Phase {
+        match resolution {
+            Resolution::Approve | Resolution::Deny | Resolution::Always => Phase::Rodando,
+            Resolution::Closed
+            | Resolution::Timeout
+            | Resolution::Disconnect
+            | Resolution::NotifyError
+            | Resolution::Shutdown => Phase::Esperando,
+        }
+    }
+}
 
 pub type RequestId = u64;
 
@@ -33,6 +78,9 @@ pub struct Session {
     pub pending: Vec<RequestId>,
     /// Id of the session's visible status notification, for `replaces_id`.
     pub status_notif: Option<u32>,
+    pub phase: Phase,
+    pub phase_since: Instant,
+    pub snippet: Option<String>,
 }
 
 #[derive(Debug)]
@@ -86,6 +134,19 @@ impl State {
         claude_pid: Option<u32>,
         now: Instant,
     ) {
+        self.touch_session_with(session_id, cwd, event, claude_pid, now, None);
+    }
+
+    /// Same as `touch_session`, with the `Notification` type that decides `esperando`.
+    pub fn touch_session_with(
+        &mut self,
+        session_id: &str,
+        cwd: &str,
+        event: &str,
+        claude_pid: Option<u32>,
+        now: Instant,
+        notification_type: Option<&str>,
+    ) {
         let s = self
             .sessions
             .entry(session_id.to_string())
@@ -98,6 +159,9 @@ impl State {
                 claude_pid: None,
                 pending: Vec::new(),
                 status_notif: None,
+                phase: Phase::Esperando,
+                phase_since: now,
+                snippet: None,
             });
         s.cwd = cwd.to_string();
         s.project = Path::new(cwd)
@@ -108,6 +172,21 @@ impl State {
         s.last_event_at = now;
         if claude_pid.is_some() {
             s.claude_pid = claude_pid;
+        }
+        if let Some(next) = Phase::after_event(event, notification_type) {
+            if s.phase != next {
+                s.phase = next;
+                s.phase_since = now;
+            }
+        }
+    }
+
+    /// `pede_permissao` while a request is open; otherwise the session phase.
+    pub fn state_of(session: &Session) -> &'static str {
+        if session.pending.is_empty() {
+            session.phase.as_str()
+        } else {
+            "pede_permissao"
         }
     }
 
@@ -147,11 +226,24 @@ impl State {
     /// Delivers the first resolution of a request; `false` for any later one
     /// or for an unknown request.
     pub fn resolve(&mut self, id: RequestId, resolution: Resolution) -> bool {
-        let Some(tx) = self.pending.get_mut(&id).and_then(|p| p.tx.take()) else {
-            return false;
+        let (session_id, tx) = {
+            let Some(pending) = self.pending.get_mut(&id) else {
+                return false;
+            };
+            let Some(tx) = pending.tx.take() else {
+                return false;
+            };
+            (pending.session_id.clone(), tx)
         };
         // The waiting handler may be gone already; the request still counts as resolved.
         let _ = tx.send(resolution);
+        let next = Phase::after_resolution(resolution);
+        if let Some(session) = self.sessions.get_mut(&session_id) {
+            if session.phase != next {
+                session.phase = next;
+                session.phase_since = Instant::now();
+            }
+        }
         true
     }
 
@@ -545,5 +637,125 @@ mod tests {
         assert!(waiting_rx.try_recv().is_err());
         assert!(st.resolve(waiting, Resolution::Deny));
         assert_eq!(waiting_rx.try_recv().unwrap(), Resolution::Deny);
+    }
+
+    #[test]
+    fn stop_sets_terminou_and_moves_phase_since() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "Stop", None, t0);
+        let session = st.session("s1").unwrap();
+        assert_eq!(session.phase, Phase::Terminou);
+        assert_eq!(session.phase_since, t0);
+        assert_eq!(State::state_of(session), "terminou");
+        assert!(session.snippet.is_none());
+
+        let t1 = t0 + Duration::from_secs(5);
+        st.touch_session("s1", "/p/a", "Stop", None, t1);
+        let session = st.session("s1").unwrap();
+        assert_eq!(session.phase_since, t0, "the same phase keeps its start");
+    }
+
+    #[test]
+    fn user_prompt_submit_sets_rodando() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "UserPromptSubmit", None, t0);
+        let session = st.session("s1").unwrap();
+        assert_eq!(session.phase, Phase::Rodando);
+        assert_eq!(State::state_of(session), "rodando");
+    }
+
+    #[test]
+    fn waiting_notification_sets_esperando() {
+        for kind in [
+            "idle_prompt",
+            "elicitation_dialog",
+            "elicitation_url_dialog",
+            "agent_needs_input",
+        ] {
+            let t0 = Instant::now();
+            let mut st = State::new(HOUR);
+            st.touch_session("s1", "/p/a", "UserPromptSubmit", None, t0);
+            let t1 = t0 + Duration::from_secs(2);
+            st.touch_session_with("s1", "/p/a", "Notification", None, t1, Some(kind));
+            let session = st.session("s1").unwrap();
+            assert_eq!(session.phase, Phase::Esperando, "{kind}");
+            assert_eq!(session.phase_since, t1, "{kind}");
+            assert_eq!(State::state_of(session), "esperando", "{kind}");
+        }
+    }
+
+    #[test]
+    fn notification_outside_waiting_types_keeps_the_phase() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "UserPromptSubmit", None, t0);
+        let t1 = t0 + Duration::from_secs(2);
+        st.touch_session_with(
+            "s1",
+            "/p/a",
+            "Notification",
+            None,
+            t1,
+            Some("permission_prompt"),
+        );
+        let session = st.session("s1").unwrap();
+        assert_eq!(session.phase, Phase::Rodando);
+        assert_eq!(session.phase_since, t0);
+        assert_eq!(Phase::after_event("PermissionRequest", None), None);
+    }
+
+    #[test]
+    fn pending_request_without_a_decision_is_pede_permissao() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "Stop", None, t0);
+        let (id, _rx) = st.add_pending("s1", "Bash", "ls", t0);
+        let session = st.session("s1").unwrap();
+        assert_eq!(State::state_of(session), "pede_permissao");
+        assert_eq!(session.phase, Phase::Terminou);
+        assert!(st.pending.contains_key(&id));
+    }
+
+    #[test]
+    fn approve_deny_and_always_set_rodando() {
+        for resolution in [Resolution::Approve, Resolution::Deny, Resolution::Always] {
+            let t0 = Instant::now();
+            let mut st = State::new(HOUR);
+            st.touch_session("s1", "/p/a", "Stop", None, t0);
+            let (id, rx) = st.add_pending("s1", "Bash", "ls", t0);
+            assert!(st.resolve(id, resolution));
+            drop(rx);
+            st.remove_pending(id);
+            let session = st.session("s1").unwrap();
+            assert_eq!(session.phase, Phase::Rodando, "{resolution:?}");
+            assert_eq!(State::state_of(session), "rodando", "{resolution:?}");
+        }
+    }
+
+    #[test]
+    fn other_resolutions_set_esperando() {
+        for resolution in [
+            Resolution::Closed,
+            Resolution::Timeout,
+            Resolution::Disconnect,
+            Resolution::NotifyError,
+            Resolution::Shutdown,
+        ] {
+            assert_eq!(
+                Phase::after_resolution(resolution),
+                Phase::Esperando,
+                "{resolution:?}"
+            );
+        }
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "UserPromptSubmit", None, t0);
+        let (id, rx) = st.add_pending("s1", "Bash", "ls", t0);
+        assert!(st.resolve(id, Resolution::Timeout));
+        drop(rx);
+        st.remove_pending(id);
+        assert_eq!(State::state_of(st.session("s1").unwrap()), "esperando");
     }
 }

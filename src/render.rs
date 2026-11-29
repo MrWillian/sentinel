@@ -237,7 +237,7 @@ pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec
 }
 
 /// `Notification` types that tell the user a session waits for them (RF-12).
-const WAITING_TYPES: [&str; 4] = [
+pub const WAITING_TYPES: [&str; 4] = [
     "idle_prompt",
     "elicitation_dialog",
     "elicitation_url_dialog",
