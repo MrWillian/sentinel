@@ -9,10 +9,29 @@ pub const ALWAYS: &str = "Sempre permitir";
 pub const OPEN_SESSION: &str = "Abrir sessão";
 pub const DISMISS: &str = "Dispensar";
 pub const EMPTY: &str = "Nenhuma sessão ativa";
+pub const RESOLVED: &str = "Já resolvido";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    Enter,
+    Escape,
+    Up,
+    Down,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Approve(String),
+    Deny(String),
+    Select(String),
+}
 
 #[derive(Debug, Default)]
 pub struct Model {
     sessions: Vec<SessionInfo>,
+    selected: Option<String>,
+    /// Request id and the instant `Já resolvido` stops showing.
+    resolved_until: Vec<(String, SystemTime)>,
 }
 
 impl Model {
@@ -65,11 +84,82 @@ impl Model {
         let mut rows: Vec<SessionView> = self
             .sessions
             .iter()
-            .filter_map(|session| SessionView::from_session(session, now))
+            .filter_map(|session| self.session_view(session, now))
             .collect();
         rows.sort_by(|a, b| a.rank.cmp(&b.rank).then(a.since.cmp(&b.since)));
+        let pending = rows.iter().map(|row| row.requests.len()).sum::<usize>();
+        let running = rows.iter().filter(|row| row.running).count();
         let empty = rows.is_empty().then_some(EMPTY);
-        ViewModel { sessions: rows, empty }
+        ViewModel {
+            sessions: rows,
+            empty,
+            pill: format!("{pending} pendentes · {running} rodando"),
+        }
+    }
+
+    /// Enter aprova, Esc nega, setas trocam o pedido selecionado.
+    /// Sem um pedido visível selecionado, nenhuma tecla faz nada (WID-18, WID-46).
+    pub fn key(&mut self, key: Key, now: SystemTime) -> Option<Action> {
+        let ids = self.visible_request_ids(now);
+        let current = self.selected.clone()?;
+        if !ids.iter().any(|id| id == &current) {
+            self.selected = None;
+            return None;
+        }
+        match key {
+            Key::Enter => Some(Action::Approve(current)),
+            Key::Escape => Some(Action::Deny(current)),
+            Key::Up => self.shift(&ids, &current, -1),
+            Key::Down => self.shift(&ids, &current, 1),
+        }
+    }
+
+    pub fn select(&mut self, id: Option<String>) {
+        self.selected = id;
+    }
+
+    pub fn select_next(&mut self, now: SystemTime) -> Option<Action> {
+        self.key(Key::Down, now)
+    }
+
+    pub fn select_prev(&mut self, now: SystemTime) -> Option<Action> {
+        self.key(Key::Up, now)
+    }
+
+    /// Shows `Já resolvido` in place of the buttons for 2 seconds (WID-17).
+    pub fn mark_resolved(&mut self, id: &str, now: SystemTime) {
+        let until = now + Duration::from_secs(2);
+        if let Some(slot) = self.resolved_until.iter_mut().find(|(rid, _)| rid == id) {
+            slot.1 = until;
+        } else {
+            self.resolved_until.push((id.to_string(), until));
+        }
+    }
+
+    fn shift(&mut self, ids: &[String], current: &str, delta: isize) -> Option<Action> {
+        let index = ids.iter().position(|id| id == current)?;
+        let next = index as isize + delta;
+        if next < 0 || next >= ids.len() as isize {
+            return None;
+        }
+        let id = ids[next as usize].clone();
+        self.selected = Some(id.clone());
+        Some(Action::Select(id))
+    }
+
+    fn visible_request_ids(&self, now: SystemTime) -> Vec<String> {
+        self.view(now)
+            .sessions
+            .into_iter()
+            .flat_map(|row| row.requests.into_iter().map(|request| request.id))
+            .collect()
+    }
+
+    fn resolved_notice(&self, id: &str, now: SystemTime) -> Option<&'static str> {
+        self.resolved_until
+            .iter()
+            .any(|(rid, until)| rid == id && now < *until)
+            .then_some(RESOLVED)
     }
 }
 
@@ -78,6 +168,8 @@ pub struct ViewModel {
     pub sessions: Vec<SessionView>,
     /// `Nenhuma sessão ativa` when nothing is left to show.
     pub empty: Option<&'static str>,
+    /// `N pendentes · M rodando`.
+    pub pill: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -90,6 +182,7 @@ pub struct SessionView {
     pub requests: Vec<RequestView>,
     /// `Abrir sessão`, and `Dispensar` on a finished or waiting session.
     pub actions: Vec<&'static str>,
+    running: bool,
     rank: u8,
     since: SystemTime,
 }
@@ -100,10 +193,12 @@ pub struct RequestView {
     pub title: String,
     pub body: String,
     pub buttons: Vec<&'static str>,
+    /// `Já resolvido` for 2 seconds after a `409`.
+    pub notice: Option<&'static str>,
 }
 
-impl SessionView {
-    fn from_session(session: &SessionInfo, now: SystemTime) -> Option<SessionView> {
+impl Model {
+    fn session_view(&self, session: &SessionInfo, now: SystemTime) -> Option<SessionView> {
         let state = if session.pending.is_empty() {
             session.state.as_str()
         } else {
@@ -119,8 +214,13 @@ impl SessionView {
             label: state_label(state),
             elapsed: format_elapsed(since, now),
             snippet: session.snippet.clone(),
-            requests: session.pending.iter().map(RequestView::from_pending).collect(),
+            requests: session
+                .pending
+                .iter()
+                .map(|pending| RequestView::from_pending(pending, self.resolved_notice(&pending.id, now)))
+                .collect(),
             actions: session_actions(state),
+            running: state == "rodando",
             rank: state_rank(state),
             since,
         })
@@ -128,16 +228,20 @@ impl SessionView {
 }
 
 impl RequestView {
-    fn from_pending(pending: &PendingInfo) -> RequestView {
+    fn from_pending(pending: &PendingInfo, notice: Option<&'static str>) -> RequestView {
         let mut buttons = vec![APPROVE, DENY];
         if pending.can_always {
             buttons.push(ALWAYS);
+        }
+        if notice.is_some() {
+            buttons.clear();
         }
         RequestView {
             id: pending.id.clone(),
             title: pending.title.clone(),
             body: pending.body.clone(),
             buttons,
+            notice,
         }
     }
 }
@@ -385,5 +489,65 @@ mod tests {
         assert_eq!(view.sessions.len(), 1);
         assert_eq!(view.sessions[0].id, "new");
         assert_eq!(view.sessions[0].label, "Terminou");
+    }
+
+    fn with_requests(ids: &[&str]) -> Model {
+        let mut info = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
+        for id in ids {
+            info.pending.push(pending(id, false));
+        }
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        model
+    }
+
+    #[test]
+    fn pill_counts_pending_and_running() {
+        let mut asking = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
+        asking.pending.push(pending("r1", false));
+        asking.pending.push(pending("r2", false));
+        let running = session("s2", "b", "rodando", "2026-11-29T12:01:00.000Z");
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![asking, running],
+        }));
+        let view = model.view(at("2026-11-29T12:02:00.000Z"));
+        assert_eq!(view.pill, "2 pendentes · 1 rodando");
+    }
+
+    #[test]
+    fn keys_map_to_actions() {
+        let mut model = with_requests(&["r1", "r2"]);
+        let now = at("2026-11-29T12:00:00.000Z");
+        model.select(Some("r1".into()));
+        assert_eq!(model.key(Key::Down, now), Some(Action::Select("r2".into())));
+        assert_eq!(model.key(Key::Up, now), Some(Action::Select("r1".into())));
+        assert_eq!(model.key(Key::Enter, now), Some(Action::Approve("r1".into())));
+        assert_eq!(model.key(Key::Escape, now), Some(Action::Deny("r1".into())));
+    }
+
+    #[test]
+    fn no_action_without_visible_selection() {
+        let mut model = with_requests(&["r1"]);
+        let now = at("2026-11-29T12:00:00.000Z");
+        for key in [Key::Enter, Key::Escape, Key::Up, Key::Down] {
+            assert_eq!(model.key(key, now), None);
+        }
+        model.select(Some("missing".into()));
+        assert_eq!(model.key(Key::Enter, now), None);
+        assert_eq!(model.select_next(now), None);
+    }
+
+    #[test]
+    fn already_resolved_shows_for_two_seconds() {
+        let mut model = with_requests(&["r1"]);
+        let now = at("2026-11-29T12:00:00.000Z");
+        model.mark_resolved("r1", now);
+        let during = model.view(now + Duration::from_secs(1));
+        assert_eq!(during.sessions[0].requests[0].notice, Some(RESOLVED));
+        assert!(during.sessions[0].requests[0].buttons.is_empty());
+        let after = model.view(now + Duration::from_secs(2));
+        assert_eq!(after.sessions[0].requests[0].notice, None);
+        assert_eq!(after.sessions[0].requests[0].buttons, vec![APPROVE, DENY]);
     }
 }
