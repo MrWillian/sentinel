@@ -24,4 +24,4 @@ Não executado. Não há como injetar a tecla daqui (`/dev/uinput` não está di
 
 ## O que ficou
 
-A opção (a) manteve a janela no topo: widget e navegador em XWayland, no GNOME 46 em Wayland, sobre o Chrome em tela cheia. É a abordagem de AD-012. A opção (c) não foi operada.
+A opção (a) manteve a janela no topo quando o widget e o navegador são XWayland, no GNOME 46 em Wayland, sobre o Chrome em tela cheia forçado com `--ozone-platform=x11`. O Chrome recente abre em Wayland nativo por padrão, e esse par não foi medido. Nesse caso o caminho é o manual: Alt+Espaço, "Sempre no topo". A opção (c) não foi operada neste spike. O walk C43, na T24, usa o navegador que o dono usa, em tela cheia, do jeito que ele abre.

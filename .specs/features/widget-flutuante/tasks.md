@@ -562,7 +562,7 @@ T24 → T25 → T26
 
 ### T24: UI GTK
 
-**What**: `ui.rs` desenha o `ViewModel` (lista, pedidos com botões, detalhe, pílula, `Daemon parado`), liga botões e teclas a `api`, aplica sempre no topo conforme AD-012.
+**What**: `ui.rs` desenha o `ViewModel` (lista, pedidos com botões, detalhe, pílula, `Daemon parado`), liga botões e teclas a `api`, aplica sempre no topo conforme AD-012. O GTK4 não tem API de keep-above: `GDK_BACKEND=x11` entra antes de iniciar o GTK, e `_NET_WM_STATE_ABOVE` sai num ClientMessage via x11rb depois do map, como em `src/focus.rs`. O walk C43 usa o navegador que o dono usa, em tela cheia, do jeito que ele abre.
 **Where**: `widget/src/ui.rs`
 **Depends on**: None
 **Reuses**: `model`, `sse`, `api`, `persist`
@@ -752,7 +752,7 @@ Proof: run unit | test dismiss_route_closes_status_notification ... ok
 Proof: walk - janela abre sem barra de título, ~310 px, e muda de lugar ao arrastar
 
 **C43** - Widget fica no topo sobre navegador em tela cheia conforme AD-012 (WID-43, P2 Janela AC 2)
-Proof: walk - widget visível sobre um navegador em tela cheia
+Proof: walk - widget visível sobre o navegador que o dono usa, em tela cheia, aberto do jeito que ele abre
 
 **C44** - Pílula `N pendentes · M rodando` e clique expande (WID-44, P2 Janela AC 3)
 Proof: run unit | test model::tests::pill_counts_pending_and_running ... ok
