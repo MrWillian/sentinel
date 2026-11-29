@@ -1,0 +1,8 @@
+[package]
+name = "sentinel-widget"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "sentinel-widget"
+path = "src/main.rs"
