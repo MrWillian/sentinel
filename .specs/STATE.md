@@ -100,11 +100,11 @@
 
 ## Handoff
 
-- **Feature**: aprovacao-sem-ocultos (`.specs/features/aprovacao-sem-ocultos/`)
-- **Phase / Task**: Execute complete - T1–T8 committed; proofs green; Verifier PASS; validate_verification 0
-- **Completed**: T1–T8 (1a608fc…9d08ce5); C1–C23; AD-009, AD-010
+- **Feature**: instalador-binario (`.specs/features/instalador-binario/`)
+- **Phase / Task**: Execute complete — validate_verification 0 errors
+- **Completed**: T1–T6; Verifier findings closed (c67b8c9, 11f5cc4); proofs 23/23
 - **In-progress** (file:line): none
-- **Next step**: none - feature done at HEAD 9d08ce5
+- **Next step**: Feature done. Push `feat/instalador-binario` and open a PR when asked.
 - **Blockers**: none
-- **Uncommitted files**: proofs.md, verification.md, tasks.md Handoff, STATE.md
-- **Branch**: main
+- **Uncommitted files**: none
+- **Branch**: feat/instalador-binario

@@ -50,6 +50,10 @@ impl Paths {
     pub fn events_file(&self) -> PathBuf {
         self.state_dir.join("events.jsonl")
     }
+
+    pub fn bin_file(&self) -> PathBuf {
+        self.home.join(".local/bin/sentinel")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -133,5 +137,14 @@ mod tests {
 
         let empty = Paths::from_vars(Some("/home/u"), Some(""), Some(""));
         assert_eq!(empty, d);
+    }
+
+    #[test]
+    fn bin_file_is_home_local_bin_sentinel() {
+        let d = Paths::from_vars(Some("/home/u"), None, None);
+        assert_eq!(d.bin_file(), PathBuf::from("/home/u/.local/bin/sentinel"));
+
+        let x = Paths::from_vars(Some("/home/u"), Some("/cfg"), Some("/st"));
+        assert_eq!(x.bin_file(), PathBuf::from("/home/u/.local/bin/sentinel"));
     }
 }

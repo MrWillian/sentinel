@@ -79,6 +79,9 @@ fn finish(cmd: &str, result: Result<installer::Report, String>, done: &str) {
             if let Some(b) = &report.backup {
                 println!("Backup: {}", b.display());
             }
+            if let Some(b) = &report.binary {
+                println!("Binário: {}", b.display());
+            }
             println!("{done} {}", report.settings.display());
         }
         Err(e) => {
