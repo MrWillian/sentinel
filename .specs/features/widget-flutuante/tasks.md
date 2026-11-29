@@ -305,8 +305,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Um teste por tipo de evento e um para snapshots iguais (nenhum evento)
-- [ ] Gate check passes: quick
+- [x] Um teste por tipo de evento e um para snapshots iguais (nenhum evento)
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
