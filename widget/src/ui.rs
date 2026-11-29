@@ -155,15 +155,40 @@ fn build(app: &libadwaita::Application) {
     }
     window.add_controller(keys);
 
-    window.connect_realize({
+    window.connect_map({
         let window = window.clone();
         let origin = Rc::clone(&origin);
         move |_| {
-            if let Some(xid) = x11_xid(&window) {
-                place_and_raise(xid, origin.get());
+            let window = window.clone();
+            let saved = origin.get();
+            // Mutter replaces `_NET_WM_STATE` when it focuses the window. A
+            // message sent before that is dropped, so the raise is repeated.
+            for delay in [50, 400, 1200] {
+                let window = window.clone();
+                gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
+                    if let Some(xid) = x11_xid(&window) {
+                        if delay == 50 {
+                            place(xid, saved);
+                        }
+                        raise_above(xid);
+                    }
+                });
             }
         }
     });
+    let focus = gtk4::EventControllerFocus::new();
+    focus.connect_enter({
+        let window = window.clone();
+        move |_| {
+            let window = window.clone();
+            gtk4::glib::timeout_add_local_once(Duration::from_millis(50), move || {
+                if let Some(xid) = x11_xid(&window) {
+                    raise_above(xid);
+                }
+            });
+        }
+    });
+    window.add_controller(focus);
     window.connect_close_request({
         let window = window.clone();
         let paths = paths.clone();
@@ -204,6 +229,10 @@ fn build(app: &libadwaita::Application) {
                 changed = true;
                 if outcome == api::Outcome::AlreadyResolved {
                     model.borrow_mut().mark_resolved(&id, SystemTime::now());
+                    let refresh = Rc::clone(&refresh);
+                    gtk4::glib::timeout_add_local_once(Duration::from_secs(2), move || {
+                        refresh.set(true);
+                    });
                 }
             }
             while let Ok(update) = rx.borrow().try_recv() {
@@ -343,8 +372,10 @@ fn paint(
             let select = gtk4::Button::with_label(&request.title);
             let id = request.id.clone();
             let model = Rc::clone(model);
+            let refresh = Rc::clone(refresh);
             select.connect_clicked(move |_| {
                 model.borrow_mut().select(Some(id.clone()));
+                refresh.set(true);
             });
             row.append(&select);
             if let Some(notice) = request.notice {
@@ -411,20 +442,28 @@ fn x11_xid(window: &libadwaita::ApplicationWindow) -> Option<u32> {
     Some(x11.xid() as u32)
 }
 
-fn place_and_raise(xid: u32, origin: (i32, i32)) {
+fn place(xid: u32, origin: (i32, i32)) {
     use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{
-        ClientMessageEvent, ConfigureWindowAux, ConnectionExt, EventMask,
+    use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt};
+    if origin.0 == 0 && origin.1 == 0 {
+        return;
+    }
+    let Ok((conn, _)) = x11rb::connect(None) else {
+        return;
     };
+    let _ = conn.configure_window(xid, &ConfigureWindowAux::new().x(origin.0).y(origin.1));
+    let _ = conn.flush();
+}
+
+fn raise_above(xid: u32) {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
     let Ok((conn, screen)) = x11rb::connect(None) else {
         return;
     };
     let Some(root) = conn.setup().roots.get(screen).map(|s| s.root) else {
         return;
     };
-    if origin.0 != 0 || origin.1 != 0 {
-        let _ = conn.configure_window(xid, &ConfigureWindowAux::new().x(origin.0).y(origin.1));
-    }
     let atom = |name: &[u8]| -> Option<u32> {
         conn.intern_atom(false, name)
             .ok()?
@@ -435,8 +474,8 @@ fn place_and_raise(xid: u32, origin: (i32, i32)) {
     let (Some(state), Some(above)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_ABOVE")) else {
         return;
     };
-    // `_NET_WM_STATE_ADD` (1). Source 1 = application.
-    let event = ClientMessageEvent::new(32, xid, state, [1, above, 0, 0, 1]);
+    // `_NET_WM_STATE_ADD` (1). The source field stays 0, which is what `wmctrl` sends.
+    let event = ClientMessageEvent::new(32, xid, state, [1, above, 0, 0, 0]);
     let _ = conn.send_event(
         false,
         root,
@@ -447,9 +486,15 @@ fn place_and_raise(xid: u32, origin: (i32, i32)) {
 }
 
 fn current_origin(window: &libadwaita::ApplicationWindow) -> Option<(i32, i32)> {
+    use x11rb::connection::Connection;
     use x11rb::protocol::xproto::ConnectionExt;
     let xid = x11_xid(window)?;
-    let (conn, _) = x11rb::connect(None).ok()?;
-    let geom = conn.get_geometry(xid).ok()?.reply().ok()?;
-    Some((geom.x as i32, geom.y as i32))
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots.get(screen)?.root;
+    let point = conn
+        .translate_coordinates(xid, root, 0, 0)
+        .ok()?
+        .reply()
+        .ok()?;
+    Some((i32::from(point.dst_x), i32::from(point.dst_y)))
 }

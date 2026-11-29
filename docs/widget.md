@@ -113,7 +113,7 @@ O widget não grava trecho de mensagem.
 
 ## Limites
 
-Sempre no topo segue o AD-012. O processo pede `GDK_BACKEND=x11` e `_NET_WM_STATE_ABOVE`. Isso segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido no spike. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
+Sempre no topo segue o AD-012. O processo pede `GDK_BACKEND=x11` e manda `_NET_WM_STATE_ABOVE` depois do map. O Mutter regrava esse estado ao focar a janela, então o pedido se repete. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
 
 `Abrir sessão` no Wayland não foca a janela. Copia o diretório, como o AD-003.
 

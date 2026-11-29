@@ -570,7 +570,7 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [x] Walk: os 5 walks de Success Criteria da spec registrados em `## Handoff`
+- [ ] Walk: os 5 walks de Success Criteria da spec registrados em `## Handoff`
 - [x] Gate check passes: build
 
 **Tests**: none
