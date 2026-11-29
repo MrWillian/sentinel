@@ -17,12 +17,13 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
     {
         let mut st = app.ctx.state.lock().await;
         st.expire(now);
-        st.touch_session(
+        st.touch_session_with(
             &body.session_id,
             &body.cwd,
             &body.hook_event,
             body.claude_pid,
             now,
+            body.notification_type.as_deref(),
         );
     }
     app.ctx.eventlog.append(&LogEntry::from_event(&body));

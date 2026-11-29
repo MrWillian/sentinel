@@ -221,8 +221,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Um teste por transição de fase, incluindo `Notification` fora de `WAITING_TYPES` e pedido sem decisão
-- [ ] Gate check passes: quick
+- [x] Um teste por transição de fase, incluindo `Notification` fora de `WAITING_TYPES` e pedido sem decisão
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
