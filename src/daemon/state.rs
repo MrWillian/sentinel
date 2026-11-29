@@ -187,8 +187,10 @@ impl State {
                     .map(|p| PendingInfo {
                         tool: p.tool.clone(),
                         subject: p.subject.clone(),
+                        ..Default::default()
                     })
                     .collect(),
+                ..Default::default()
             })
             .collect();
         SessionsResponse { sessions }
@@ -334,13 +336,16 @@ mod tests {
                     pending: vec![
                         PendingInfo {
                             tool: "Bash".into(),
-                            subject: "npm test".into()
+                            subject: "npm test".into(),
+                            ..Default::default()
                         },
                         PendingInfo {
                             tool: "Write".into(),
-                            subject: "/tmp/a".into()
+                            subject: "/tmp/a".into(),
+                            ..Default::default()
                         },
                     ],
+                    ..Default::default()
                 },
                 SessionInfo {
                     id: "s2".into(),
@@ -348,6 +353,7 @@ mod tests {
                     cwd: "/home/u/beta".into(),
                     last_event: "Stop".into(),
                     pending: vec![],
+                    ..Default::default()
                 },
             ]
         );
