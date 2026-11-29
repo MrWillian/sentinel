@@ -13,3 +13,5 @@ path = "src/main.rs"
 [dependencies]
 gtk4 = { version = "0.8", features = ["v4_8"] }
 libadwaita = { version = "0.6", features = ["v1_2"] }
+sentinel = { path = ".." }
+time = { version = "0.3", features = ["parsing"] }

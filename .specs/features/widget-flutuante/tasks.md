@@ -470,8 +470,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Um teste por regra listada
-- [ ] Gate check passes: quick
+- [x] Um teste por regra listada
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
