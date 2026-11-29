@@ -4,7 +4,7 @@ use crate::protocol::{PendingInfo, SessionInfo, SessionsResponse};
 use crate::render::WAITING_TYPES;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{oneshot, watch};
 
 /// Derived session phase. `pede_permissao` is not a phase: it wins while a request is open.
@@ -87,6 +87,8 @@ pub struct Session {
     pub status_notif: Option<u32>,
     pub phase: Phase,
     pub phase_since: Instant,
+    /// Wall clock of `phase_since`, for `state_since` in the snapshot.
+    pub phase_since_wall: SystemTime,
     pub snippet: Option<String>,
 }
 
@@ -102,6 +104,30 @@ pub struct PendingRequest {
     pub tx: Option<oneshot::Sender<Resolution>>,
     /// Set by the first `resolve_from`. A later call does not replace it.
     pub origin: Option<Origin>,
+    pub title: String,
+    pub body: String,
+    pub can_always: bool,
+    /// Wall clock of the request's arrival. The `Instant` stays `created_at`.
+    pub created_wall: SystemTime,
+}
+
+/// Rendered permission text stored with a request. Unit tests use the default.
+pub struct PendingRender {
+    pub title: String,
+    pub body: String,
+    pub can_always: bool,
+    pub created_at: SystemTime,
+}
+
+impl Default for PendingRender {
+    fn default() -> PendingRender {
+        PendingRender {
+            title: String::new(),
+            body: String::new(),
+            can_always: false,
+            created_at: SystemTime::UNIX_EPOCH,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -122,6 +148,19 @@ pub struct State {
 }
 
 const EARLY_MAX: usize = 32;
+
+fn rfc3339_utc(t: SystemTime) -> String {
+    let utc = time::OffsetDateTime::from(t).to_offset(time::UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        utc.year(),
+        u8::from(utc.month()),
+        utc.day(),
+        utc.hour(),
+        utc.minute(),
+        utc.second()
+    )
+}
 
 impl State {
     /// `ttl`: how long a session without events or pending requests stays listed.
@@ -187,6 +226,7 @@ impl State {
                 status_notif: None,
                 phase: Phase::Esperando,
                 phase_since: now,
+                phase_since_wall: SystemTime::now(),
                 snippet: None,
             });
         s.cwd = cwd.to_string();
@@ -203,6 +243,7 @@ impl State {
             if s.phase != next {
                 s.phase = next;
                 s.phase_since = now;
+                s.phase_since_wall = SystemTime::now();
             }
         }
         self.bump();
@@ -229,6 +270,18 @@ impl State {
         subject: &str,
         now: Instant,
     ) -> (RequestId, oneshot::Receiver<Resolution>) {
+        self.add_pending_rendered(session_id, tool, subject, now, PendingRender::default())
+    }
+
+    /// Same as `add_pending`, keeping the text `render::permission` produced.
+    pub fn add_pending_rendered(
+        &mut self,
+        session_id: &str,
+        tool: &str,
+        subject: &str,
+        now: Instant,
+        rendered: PendingRender,
+    ) -> (RequestId, oneshot::Receiver<Resolution>) {
         let id = self.next_id;
         self.next_id += 1;
         let (tx, rx) = oneshot::channel();
@@ -243,6 +296,10 @@ impl State {
                 notif_id: None,
                 tx: Some(tx),
                 origin: None,
+                title: rendered.title,
+                body: rendered.body,
+                can_always: rendered.can_always,
+                created_wall: rendered.created_at,
             },
         );
         if let Some(s) = self.sessions.get_mut(session_id) {
@@ -277,6 +334,7 @@ impl State {
             if session.phase != next {
                 session.phase = next;
                 session.phase_since = Instant::now();
+                session.phase_since_wall = SystemTime::now();
             }
         }
         self.bump();
@@ -332,10 +390,16 @@ impl State {
                     .map(|p| PendingInfo {
                         tool: p.tool.clone(),
                         subject: p.subject.clone(),
-                        ..Default::default()
+                        id: format!("r-{}", p.id),
+                        created_at: rfc3339_utc(p.created_wall),
+                        can_always: p.can_always,
+                        title: p.title.clone(),
+                        body: p.body.clone(),
                     })
                     .collect(),
-                ..Default::default()
+                state: State::state_of(s).to_string(),
+                state_since: rfc3339_utc(s.phase_since_wall),
+                snippet: s.snippet.clone(),
             })
             .collect();
         SessionsResponse { sessions }
@@ -470,38 +534,25 @@ mod tests {
         assert_eq!(s1.claude_pid, Some(10));
 
         let snap = st.snapshot();
+        assert_eq!(snap.sessions[0].id, "s1");
+        assert_eq!(snap.sessions[0].name, "alpha");
+        assert_eq!(snap.sessions[0].state, "pede_permissao");
+        assert_eq!(snap.sessions[0].snippet, None);
+        assert!(snap.sessions[0].state_since.ends_with('Z'));
+        assert_eq!(snap.sessions[0].pending[0].id, format!("r-{r1}"));
+        assert_eq!(snap.sessions[0].pending[0].tool, "Bash");
+        assert_eq!(snap.sessions[0].pending[0].subject, "npm test");
         assert_eq!(
-            snap.sessions,
-            vec![
-                SessionInfo {
-                    id: "s1".into(),
-                    name: "alpha".into(),
-                    cwd: "/home/u/alpha".into(),
-                    last_event: "Notification".into(),
-                    pending: vec![
-                        PendingInfo {
-                            tool: "Bash".into(),
-                            subject: "npm test".into(),
-                            ..Default::default()
-                        },
-                        PendingInfo {
-                            tool: "Write".into(),
-                            subject: "/tmp/a".into(),
-                            ..Default::default()
-                        },
-                    ],
-                    ..Default::default()
-                },
-                SessionInfo {
-                    id: "s2".into(),
-                    name: "beta".into(),
-                    cwd: "/home/u/beta".into(),
-                    last_event: "Stop".into(),
-                    pending: vec![],
-                    ..Default::default()
-                },
-            ]
+            snap.sessions[0].pending[0].created_at,
+            "1970-01-01T00:00:00Z"
         );
+        assert!(!snap.sessions[0].pending[0].can_always);
+        assert_eq!(snap.sessions[0].pending[1].id, format!("r-{r2}"));
+        assert_eq!(snap.sessions[0].pending[1].tool, "Write");
+        assert_eq!(snap.sessions[1].id, "s2");
+        assert_eq!(snap.sessions[1].name, "beta");
+        assert_eq!(snap.sessions[1].state, "terminou");
+        assert!(snap.sessions[1].pending.is_empty());
 
         // A removed request leaves its session.
         st.remove_pending(r1);
