@@ -410,8 +410,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: `install` duas vezes deixa um só handler `UserPromptSubmit`; `uninstall` remove
-- [ ] Gate check passes: full
+- [x] Teste: `install` duas vezes deixa um só handler `UserPromptSubmit`; `uninstall` remove
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full

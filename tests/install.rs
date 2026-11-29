@@ -122,7 +122,8 @@ fn sentinel_entries() -> Value {
             "hooks": [{ "type": "command", "command": COMMAND, "timeout": 130 }]
         }],
         "Notification": [{ "hooks": [{ "type": "command", "command": COMMAND }] }],
-        "Stop": [{ "hooks": [{ "type": "command", "command": COMMAND }] }]
+        "Stop": [{ "hooks": [{ "type": "command", "command": COMMAND }] }],
+        "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": COMMAND }] }]
     })
 }
 
@@ -154,13 +155,21 @@ fn install_writes_timestamped_backup() {
 }
 
 #[test]
-fn install_adds_three_hooks_and_preserves_existing() {
+fn install_adds_the_hooks_and_preserves_existing() {
     let paths = home_with("adds", Some(EXISTING));
     install(&paths, &ok_system());
 
     let mut expected: Value = serde_json::from_str(EXISTING).unwrap();
     for (event, entry) in sentinel_entries().as_object().unwrap() {
-        expected["hooks"][event] = entry.clone();
+        // The fixture already has a UserPromptSubmit handler. Install keeps it.
+        if expected["hooks"].get(event).is_some() {
+            expected["hooks"][event]
+                .as_array_mut()
+                .unwrap()
+                .extend(entry.as_array().unwrap().iter().cloned());
+        } else {
+            expected["hooks"][event] = entry.clone();
+        }
     }
     assert_eq!(read_json(&settings_path(&paths)), expected);
     // Written with Claude Code's 2-space indentation.
@@ -515,6 +524,25 @@ fn install_writes_and_enables_user_unit() {
 }
 
 #[test]
+fn install_registers_user_prompt_submit_once() {
+    let paths = home_with("prompt-hook", Some(EXISTING));
+    install(&paths, &ok_system());
+    install(&paths, &ok_system());
+    let settings = read_json(&settings_path(&paths));
+    assert_eq!(
+        sentinel_handlers(&settings, "UserPromptSubmit").len(),
+        1
+    );
+    let sys = ok_system();
+    installer::uninstall(&paths, &sys).unwrap();
+    let after = read_json(&settings_path(&paths));
+    assert!(
+        sentinel_handlers(&after, "UserPromptSubmit").is_empty(),
+        "{after}"
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
 fn uninstall_disables_and_removes_unit() {
     let paths = home_with("unit-off", Some(EXISTING));
     install(&paths, &ok_system());
