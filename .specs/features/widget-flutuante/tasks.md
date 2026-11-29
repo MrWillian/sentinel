@@ -95,9 +95,9 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] `spike.md` responde às duas perguntas da T2 do MVP com o que foi observado
-- [ ] O hook de teste foi removido (`settings.json` igual ao de antes)
-- [ ] Gate check passes: build
+- [x] `spike.md` responde às duas perguntas da T2 do MVP com o que foi observado
+- [x] O hook de teste foi removido (`settings.json` igual ao de antes)
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
