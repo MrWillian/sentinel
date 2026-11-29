@@ -90,6 +90,14 @@
 - **Date**: 2026-11-28
 - **Status**: active
 
+### AD-012
+- **Decision**: O widget usa XWayland (`GDK_BACKEND=x11`) e pede `_NET_WM_STATE_ABOVE`. Foi o que manteve a janela acima de um navegador em tela cheia.
+- **Reason**: Spike D-4 (2026-11-28), GNOME Shell 46.0 em Wayland. Com o widget e o Chrome os dois em XWayland, o átomo segurou a janela de 310×48 por cima do Chrome em `_NET_WM_STATE_FULLSCREEN`, mesmo depois de ativar o navegador. Sem o átomo, ativar o Chrome colocou o navegador na frente.
+- **Trade-off**: Vale entre clientes XWayland. Um Chrome Wayland nativo não entrou em `_NET_CLIENT_LIST_STACKING`, e a captura de tela foi recusada, então essa combinação não ficou demonstrada. Alt+Espaço não foi acionado.
+- **Scope**: widget flutuante (WID-43). O critério continua `WHERE` o ambiente permite.
+- **Date**: 2026-11-28
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)
