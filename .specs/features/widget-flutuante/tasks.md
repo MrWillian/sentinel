@@ -450,8 +450,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Testes: evento simples, multilinha, comentário `: ping`, linha partida entre dois `feed`
-- [ ] Gate check passes: quick
+- [x] Testes: evento simples, multilinha, comentário `: ping`, linha partida entre dois `feed`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -470,8 +470,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Um teste por regra listada
-- [ ] Gate check passes: quick
+- [x] Um teste por regra listada
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -490,8 +490,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Um teste por regra listada, incluindo tecla sem pedido selecionado (nenhuma ação)
-- [ ] Gate check passes: quick
+- [x] Um teste por regra listada, incluindo tecla sem pedido selecionado (nenhuma ação)
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -510,8 +510,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Testes com `check` falso e servidor TCP local de teste para cada caso
-- [ ] Gate check passes: quick
+- [x] Testes com `check` falso e servidor TCP local de teste para cada caso
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -530,8 +530,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Testes contra servidor TCP local: corpo enviado, header, `409` → `AlreadyResolved`
-- [ ] Gate check passes: quick
+- [x] Testes contra servidor TCP local: corpo enviado, header, `409` → `AlreadyResolved`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -550,8 +550,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Testes: ida e volta, arquivo ausente, JSON inválido, e o arquivo só tem as 3 chaves
-- [ ] Gate check passes: quick
+- [x] Testes: ida e volta, arquivo ausente, JSON inválido, e o arquivo só tem as 3 chaves
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
