@@ -600,6 +600,21 @@ fn install_creates_and_uninstall_removes_autostart() {
     assert!(text.contains(&format!("Exec={}", widget.display())));
     assert!(widget.is_absolute());
 
+    std::fs::remove_file(&widget).unwrap();
+    let stale = installer::install(&paths, &Config::default(), &sentinel, &sys).unwrap();
+    assert!(
+        stale
+            .warnings
+            .iter()
+            .any(|w| w.contains("widget não encontrado")),
+        "{:?}",
+        stale.warnings
+    );
+    assert!(
+        !desktop.exists(),
+        "reinstall left a desktop entry for a missing widget"
+    );
+
     installer::uninstall(&paths, &sys).unwrap();
     assert!(!desktop.exists());
     let _ = std::fs::remove_dir_all(&paths.home);

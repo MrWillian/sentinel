@@ -21,6 +21,14 @@ pub fn desktop_file(paths: &Paths) -> PathBuf {
 /// A missing widget is a warning, not a failure: the daemon install still stands.
 pub fn install(paths: &Paths, sentinel_exe: &Path) -> Result<Vec<String>, String> {
     let Some(widget) = widget_exe(sentinel_exe) else {
+        let file = desktop_file(paths);
+        if let Err(err) = fs::remove_file(&file) {
+            if err.kind() != io::ErrorKind::NotFound {
+                return Ok(vec![format!(
+                    "widget não encontrado, autostart não criado ({err})"
+                )]);
+            }
+        }
         return Ok(vec![
             "widget não encontrado, autostart não criado".to_string()
         ]);
@@ -54,13 +62,51 @@ fn widget_exe(sentinel_exe: &Path) -> Option<PathBuf> {
     widget.is_file().then_some(widget)
 }
 
+/// Desktop Entry `Exec=` value. `%` is always `%%`. A reserved character is quoted,
+/// and `"`, `` ` ``, `$` and `\` are escaped the way the spec requires inside quotes.
 fn quote(path: &Path) -> String {
     let text = path.display().to_string();
-    if text.contains(|c: char| c.is_whitespace()) {
-        format!("\"{text}\"")
-    } else {
-        text
+    let needs_quotes = text.contains(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\''
+                    | '\\'
+                    | '>'
+                    | '<'
+                    | '~'
+                    | '|'
+                    | '&'
+                    | ';'
+                    | '$'
+                    | '*'
+                    | '?'
+                    | '#'
+                    | '('
+                    | ')'
+                    | '`'
+            )
+    });
+    if !needs_quotes {
+        return text.replace('%', "%%");
     }
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            // String unescape runs before quote unescape, so one path backslash
+            // is four in the file and one `$` is `\\$`.
+            '\\' => out.push_str("\\\\\\\\"),
+            '$' => out.push_str("\\\\$"),
+            '"' | '`' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '%' => out.push_str("%%"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 #[cfg(test)]
@@ -72,5 +118,13 @@ mod tests {
         let text = desktop_text(Path::new("/opt/my tools/sentinel-widget"));
         assert!(text.contains("Exec=\"/opt/my tools/sentinel-widget\""));
         assert!(text.contains("Type=Application"));
+    }
+
+    #[test]
+    fn escapes_exec_reserved_characters() {
+        let plain = desktop_text(Path::new("/opt/100%/sentinel-widget"));
+        assert!(plain.contains("Exec=/opt/100%%/sentinel-widget\n"));
+        let quoted = desktop_text(Path::new("/opt/a$b\"c\\d widget"));
+        assert!(quoted.contains("Exec=\"/opt/a\\\\$b\\\"c\\\\\\\\d widget\""));
     }
 }

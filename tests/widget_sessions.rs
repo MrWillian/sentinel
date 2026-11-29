@@ -64,3 +64,30 @@ async fn dismiss_route_closes_status_notification() {
     assert_eq!(body["sessions"][0]["id"], "s1");
     d.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dismiss_route_leaves_a_running_session() {
+    let d = Daemon::start("dismiss-running", config(30)).await;
+    let (status, _) = d
+        .call(
+            "POST",
+            "/v1/event",
+            Some(
+                &serde_json::json!({
+                    "session_id": "s1",
+                    "cwd": "/home/u/alpha",
+                    "hook_event": "UserPromptSubmit",
+                })
+                .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(status, 202);
+    let (status, _) = d.call("POST", "/v1/sessions/s1/dismiss", None).await;
+    assert_eq!(status, 200);
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    let body: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(body["sessions"][0]["state"], "rodando");
+    assert_eq!(body["sessions"][0]["id"], "s1");
+    d.stop().await;
+}

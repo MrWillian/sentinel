@@ -465,10 +465,14 @@ impl State {
         }
     }
 
-    /// Hides the session until its next event and returns its status notification, if any.
-    /// `None` when the session is unknown.
+    /// Hides a finished or waiting session until its next event and returns its
+    /// status notification, if any. A running session is left as it is (WID-41
+    /// names only `Terminou` and `Esperando você`). `None` when the session is unknown.
     pub fn dismiss(&mut self, session_id: &str) -> Option<Option<u32>> {
         let session = self.sessions.get_mut(session_id)?;
+        if session.phase == Phase::Rodando {
+            return Some(None);
+        }
         let notif = session.status_notif.take();
         if session.phase != Phase::Dispensada {
             session.phase = Phase::Dispensada;
@@ -797,6 +801,15 @@ mod tests {
         st.touch_session("s1", "/p/a", "UserPromptSubmit", None, t0);
         let session = st.session("s1").unwrap();
         assert_eq!(session.phase, Phase::Rodando);
+        let version = st.version();
+        assert_eq!(st.dismiss("s1"), Some(None));
+        let session = st.session("s1").unwrap();
+        assert_eq!(
+            session.phase,
+            Phase::Rodando,
+            "dismiss hides a running session"
+        );
+        assert_eq!(st.version(), version);
         assert_eq!(State::state_of(session), "rodando");
     }
 

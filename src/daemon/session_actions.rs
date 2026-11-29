@@ -33,7 +33,8 @@ pub(crate) async fn open_session(app: &App, session_id: &str) -> StatusCode {
     StatusCode::ACCEPTED
 }
 
-/// Sets `dispensada` and closes the status notification. `404` when the session is gone.
+/// Sets `dispensada` and closes the status notification, except while the session
+/// is `rodando`: that one stays, and the route still answers `200`. `404` when the session is gone.
 pub(crate) async fn dismiss_session(app: &App, session_id: &str) -> StatusCode {
     let notif = {
         let mut st = app.ctx.state.lock().await;

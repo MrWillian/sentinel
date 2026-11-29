@@ -74,6 +74,66 @@ async fn last_client_leaving_shows_pending_notification() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn last_client_leaving_shows_each_pending_request() {
+    let d = Daemon::start("quiet-two", config(30)).await;
+    let mut sse = SseClient::open(d.addr).await;
+    let _ = sse.next_event(Duration::from_secs(2)).await;
+    let addr = d.addr;
+    let first = tokio::spawn(async move {
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&format!("Bearer {TOKEN}")),
+            Some(&permission_json("s1", "/p/a", "ls", true)),
+        )
+        .await
+    });
+    let addr = d.addr;
+    let second = tokio::spawn(async move {
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&format!("Bearer {TOKEN}")),
+            Some(&permission_json("s2", "/p/b", "pwd", true)),
+        )
+        .await
+    });
+    let started = Instant::now();
+    loop {
+        let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        let pending = v["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| !s["pending"].as_array().unwrap().is_empty())
+            .count();
+        if pending == 2 {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "both pending requests did not appear"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        d.fake.shown().is_empty(),
+        "show while the widget is connected"
+    );
+    drop(sse);
+    let shown = d.wait_shown(2, Duration::from_secs(2)).await;
+    assert_eq!(shown.len(), 2, "one show per pending request: {shown:?}");
+    d.fake.click(shown[0].0, "deny");
+    d.fake.click(shown[1].0, "deny");
+    first.await.unwrap();
+    second.await.unwrap();
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn no_widget_shows_notification_as_before() {
     let d = Daemon::start("no-widget", config(30)).await;
     let addr = d.addr;
@@ -154,7 +214,9 @@ async fn quiet_shutdown_answers_null_decision() {
         .await
     });
     let _ = wait_pending(&d).await;
-    assert!(d.fake.shown().is_empty());
+    // `fake` outlives the daemon, so the shutdown path can be checked after Drop.
+    let fake = d.fake.clone();
+    assert!(fake.shown().is_empty(), "banner before shutdown");
     drop(d);
     let (status, raw) = tokio::time::timeout(Duration::from_secs(2), req)
         .await
@@ -162,6 +224,11 @@ async fn quiet_shutdown_answers_null_decision() {
         .unwrap();
     assert_eq!(status, 200);
     assert!(serde_json::from_str::<Value>(&raw).unwrap()["decision"].is_null());
+    assert!(
+        fake.shown().is_empty(),
+        "shutdown while quiet showed a banner: {:?}",
+        fake.shown()
+    );
     drop(sse);
 }
 
