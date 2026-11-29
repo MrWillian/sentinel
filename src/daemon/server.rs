@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use crate::daemon::state::State;
-use crate::daemon::{events, permission};
+use crate::daemon::{decision, events, permission};
 use crate::eventlog::EventLog;
 use crate::notifier::{Notifier, NotifierEvent};
 use crate::token;
@@ -86,6 +86,7 @@ pub async fn serve(
         .route("/v1/sessions", get(sessions))
         .route("/v1/permission", post(permission::handle))
         .route("/v1/event", post(events::handle))
+        .route("/v1/requests/{id}/decision", post(decision::handle))
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         .with_state(app);
     let result = axum::serve(listener, router)

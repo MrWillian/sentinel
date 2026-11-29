@@ -1,7 +1,7 @@
 //! `POST /v1/permission`: one notification per request, first resolution wins (design: daemon::server).
 
 use crate::daemon::server::App;
-use crate::daemon::state::{PendingRender, RequestId, Resolution};
+use crate::daemon::state::{Origin, PendingRender, RequestId, Resolution};
 use crate::eventlog::LogEntry;
 use crate::hook::translate::DENY_MESSAGE;
 use crate::notifier::{Notifier, NotifierEvent, NotifyError, CLOSED_BY_CALL};
@@ -169,10 +169,11 @@ async fn finish(
     resolution: Resolution,
     latency: Duration,
 ) {
-    let gen_now = {
+    let (gen_now, origin) = {
         let mut st = app.ctx.state.lock().await;
+        let origin = st.origin(id).unwrap_or(Origin::Notification);
         st.remove_pending(id);
-        st.notif_generation()
+        (st.notif_generation(), origin)
     };
     // After an owner change, this id belongs to a previous server. Closing it
     // would hit whatever the new server numbered the same way (often 1 again).
@@ -181,7 +182,7 @@ async fn finish(
             app.ctx.notifier.close(n).await;
         }
     }
-    let (decision, source) = log_fields(resolution);
+    let (decision, source) = log_fields(resolution, origin);
     app.ctx.eventlog.append(&LogEntry::from_permission(
         &body,
         decision,
@@ -243,8 +244,8 @@ fn remember_rule(suggestions: &[Value]) -> Option<String> {
     first_allow_rule(suggestions).map(|(_, text)| text)
 }
 
-fn log_fields(resolution: Resolution) -> (Option<&'static str>, &'static str) {
-    match resolution {
+fn log_fields(resolution: Resolution, origin: Origin) -> (Option<&'static str>, &'static str) {
+    let (decision, source) = match resolution {
         Resolution::Approve | Resolution::Always => (Some("allow"), "notification"),
         Resolution::Deny => (Some("deny"), "notification"),
         Resolution::Timeout => (None, "timeout"),
@@ -252,7 +253,12 @@ fn log_fields(resolution: Resolution) -> (Option<&'static str>, &'static str) {
         Resolution::Disconnect => (None, "disconnect"),
         // The spec's sources have no `shutdown`; a stop without a decision counts as `error`.
         Resolution::NotifyError | Resolution::Shutdown => (None, "error"),
-    }
+    };
+    let source = match origin {
+        Origin::Widget => "widget",
+        Origin::Notification => source,
+    };
+    (decision, source)
 }
 
 /// Routes a notifier event to the pending request whose notification it is;
