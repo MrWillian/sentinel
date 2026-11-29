@@ -217,7 +217,9 @@ impl Model {
             requests: session
                 .pending
                 .iter()
-                .map(|pending| RequestView::from_pending(pending, self.resolved_notice(&pending.id, now)))
+                .map(|pending| {
+                    RequestView::from_pending(pending, self.resolved_notice(&pending.id, now))
+                })
                 .collect(),
             actions: session_actions(state),
             running: state == "rodando",
@@ -292,8 +294,8 @@ pub fn format_elapsed(since: SystemTime, now: SystemTime) -> String {
 }
 
 fn parse_time(text: &str) -> Option<SystemTime> {
-    let parsed = time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
-        .ok()?;
+    let parsed =
+        time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).ok()?;
     let seconds = u64::try_from(parsed.unix_timestamp()).ok()?;
     Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
 }
@@ -370,10 +372,20 @@ mod tests {
             sessions: vec![
                 session("late", "late", "terminou", "2026-11-29T11:00:00.000Z"),
                 session("run-new", "run-new", "rodando", "2026-11-29T10:00:00.000Z"),
-                session("wait-new", "wait-new", "esperando", "2026-11-29T09:00:00.000Z"),
+                session(
+                    "wait-new",
+                    "wait-new",
+                    "esperando",
+                    "2026-11-29T09:00:00.000Z",
+                ),
                 asking,
                 session("run-old", "run-old", "rodando", "2026-11-29T08:00:00.000Z"),
-                session("wait-old", "wait-old", "esperando", "2026-11-29T07:00:00.000Z"),
+                session(
+                    "wait-old",
+                    "wait-old",
+                    "esperando",
+                    "2026-11-29T07:00:00.000Z",
+                ),
                 session("hide", "hide", "dispensada", "2026-11-29T06:00:00.000Z"),
             ],
         }));
@@ -404,7 +416,10 @@ mod tests {
             sessions: vec![with, without],
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
-        assert_eq!(view.sessions[0].requests[0].buttons, vec![APPROVE, DENY, ALWAYS]);
+        assert_eq!(
+            view.sessions[0].requests[0].buttons,
+            vec![APPROVE, DENY, ALWAYS]
+        );
         assert_eq!(view.sessions[1].requests[0].buttons, vec![APPROVE, DENY]);
     }
 
@@ -444,10 +459,7 @@ mod tests {
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
         let mut labels: Vec<&str> = view.sessions[0].requests[0].buttons.clone();
         labels.extend(view.sessions[1].actions.iter().copied());
-        assert_eq!(
-            labels,
-            vec![APPROVE, DENY, ALWAYS, OPEN_SESSION, DISMISS]
-        );
+        assert_eq!(labels, vec![APPROVE, DENY, ALWAYS, OPEN_SESSION, DISMISS]);
     }
 
     #[test]
@@ -522,7 +534,10 @@ mod tests {
         model.select(Some("r1".into()));
         assert_eq!(model.key(Key::Down, now), Some(Action::Select("r2".into())));
         assert_eq!(model.key(Key::Up, now), Some(Action::Select("r1".into())));
-        assert_eq!(model.key(Key::Enter, now), Some(Action::Approve("r1".into())));
+        assert_eq!(
+            model.key(Key::Enter, now),
+            Some(Action::Approve("r1".into()))
+        );
         assert_eq!(model.key(Key::Escape, now), Some(Action::Deny("r1".into())));
     }
 

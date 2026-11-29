@@ -12,7 +12,12 @@ pub enum Outcome {
 
 pub fn decide(paths: &Paths, cfg: &Config, id: &str, action: &str) -> Outcome {
     let body = serde_json::json!({ "action": action }).to_string();
-    post(paths, cfg, &format!("/v1/requests/{id}/decision"), Some(body))
+    post(
+        paths,
+        cfg,
+        &format!("/v1/requests/{id}/decision"),
+        Some(body),
+    )
 }
 
 pub fn open(paths: &Paths, cfg: &Config, session: &str) -> Outcome {
@@ -20,12 +25,7 @@ pub fn open(paths: &Paths, cfg: &Config, session: &str) -> Outcome {
 }
 
 pub fn dismiss(paths: &Paths, cfg: &Config, session: &str) -> Outcome {
-    post(
-        paths,
-        cfg,
-        &format!("/v1/sessions/{session}/dismiss"),
-        None,
-    )
+    post(paths, cfg, &format!("/v1/sessions/{session}/dismiss"), None)
 }
 
 fn post(paths: &Paths, cfg: &Config, path: &str, body: Option<String>) -> Outcome {
@@ -40,7 +40,9 @@ fn post(paths: &Paths, cfg: &Config, path: &str, body: Option<String>) -> Outcom
         .post(&url)
         .set("Authorization", &format!("Bearer {bearer}"));
     let result = match body {
-        Some(body) => request.set("Content-Type", "application/json").send_string(&body),
+        Some(body) => request
+            .set("Content-Type", "application/json")
+            .send_string(&body),
         None => request.call(),
     };
     match result {
@@ -105,7 +107,8 @@ mod tests {
                     break;
                 }
             }
-            let response = format!("HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let response =
+                format!("HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             sock.write_all(response.as_bytes()).unwrap();
             String::from_utf8(buf).unwrap()
         });
@@ -118,7 +121,10 @@ mod tests {
         let (port, server) = once(200);
         let outcome = decide(
             &paths,
-            &Config { port, ..Config::default() },
+            &Config {
+                port,
+                ..Config::default()
+            },
             "r1",
             "deny",
         );
@@ -136,7 +142,10 @@ mod tests {
         let (port, server) = once(409);
         let outcome = decide(
             &paths,
-            &Config { port, ..Config::default() },
+            &Config {
+                port,
+                ..Config::default()
+            },
             "r9",
             "approve",
         );
@@ -149,14 +158,28 @@ mod tests {
     fn open_and_dismiss_use_bearer() {
         let paths = temp_paths("session");
         let (port, server) = once(202);
-        let outcome = open(&paths, &Config { port, ..Config::default() }, "s1");
+        let outcome = open(
+            &paths,
+            &Config {
+                port,
+                ..Config::default()
+            },
+            "s1",
+        );
         assert_eq!(outcome, Outcome::Ok);
         let raw = server.join().unwrap();
         assert!(raw.starts_with("POST /v1/sessions/s1/open "), "{raw}");
         assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
 
         let (port, server) = once(200);
-        let outcome = dismiss(&paths, &Config { port, ..Config::default() }, "s1");
+        let outcome = dismiss(
+            &paths,
+            &Config {
+                port,
+                ..Config::default()
+            },
+            "s1",
+        );
         assert_eq!(outcome, Outcome::Ok);
         let raw = server.join().unwrap();
         assert!(raw.starts_with("POST /v1/sessions/s1/dismiss "), "{raw}");
