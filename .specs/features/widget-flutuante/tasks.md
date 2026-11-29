@@ -283,10 +283,10 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Para cada ação, stdout do hook igual ao da notificação
-- [ ] `409` na segunda decisão, em id inexistente e em `always` sem regra; `400` em ação inválida; `401` sem token
-- [ ] Log com `source = widget` e `latency_ms`
-- [ ] Gate check passes: full
+- [x] Para cada ação, stdout do hook igual ao da notificação
+- [x] `409` na segunda decisão, em id inexistente e em `always` sem regra; `400` em ação inválida; `401` sem token
+- [x] Log com `source = widget` e `latency_ms`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full

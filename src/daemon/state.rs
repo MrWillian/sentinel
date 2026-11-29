@@ -345,6 +345,16 @@ impl State {
         self.pending.get(&id).and_then(|p| p.origin)
     }
 
+    /// `r-41` form used by `GET /v1/sessions` and the decision route.
+    pub fn find_public(&self, public_id: &str) -> Option<RequestId> {
+        let id = public_id.strip_prefix("r-")?.parse().ok()?;
+        self.pending.contains_key(&id).then_some(id)
+    }
+
+    pub fn allows_always(&self, id: RequestId) -> bool {
+        self.pending.get(&id).is_some_and(|p| p.can_always)
+    }
+
     pub fn remove_pending(&mut self, id: RequestId) {
         if let Some(p) = self.pending.remove(&id) {
             if let Some(s) = self.sessions.get_mut(&p.session_id) {
