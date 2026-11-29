@@ -16,7 +16,7 @@
 - **Trade-off**: Se o GNOME não mostrar os botões direito, o caminho é antecipar o widget num ciclo próprio.
 - **Scope**: notificador-mvp.
 - **Date**: 2026-11-16
-- **Status**: superseded by AD-011
+- **Status**: partially superseded by AD-011 ("widget Tauri")
 
 ### AD-003
 - **Decision**: "Abrir sessão" (RF-17) é best-effort: foca a janela do terminal/IDE quando a sessão de desktop é X11 e a janela é identificável; caso contrário entrega o diretório da sessão ao usuário (clipboard quando disponível, senão no texto de uma notificação).
@@ -32,7 +32,7 @@
 - **Trade-off**: Toolchain Rust (rustup/cargo) precisa ser instalada na máquina do autor antes do Execute.
 - **Scope**: projeto inteiro.
 - **Date**: 2026-11-16
-- **Status**: superseded by AD-011
+- **Status**: partially superseded by AD-011 ("um crate"). Os subcomandos e o D-Bus em Rust puro continuam.
 
 ### AD-005
 - **Decision**: Build, lint e testes rodam num container Docker (`dev/Dockerfile`, wrapper `dev/cargo`); nenhuma toolchain Rust é instalada no home do usuário. O binário gerado roda no host.
@@ -91,9 +91,9 @@
 - **Status**: active
 
 ### AD-012
-- **Decision**: O widget usa XWayland (`GDK_BACKEND=x11`) e pede `_NET_WM_STATE_ABOVE`. Foi o que manteve a janela acima de um navegador em tela cheia.
-- **Reason**: Spike D-4 (2026-11-28), GNOME Shell 46.0 em Wayland. Com o widget e o Chrome os dois em XWayland, o átomo segurou a janela de 310×48 por cima do Chrome em `_NET_WM_STATE_FULLSCREEN`, mesmo depois de ativar o navegador. Sem o átomo, ativar o Chrome colocou o navegador na frente.
-- **Trade-off**: Vale entre clientes XWayland. Um Chrome Wayland nativo não entrou em `_NET_CLIENT_LIST_STACKING`, e a captura de tela foi recusada, então essa combinação não ficou demonstrada. Alt+Espaço não foi acionado.
+- **Decision**: O widget usa XWayland (`GDK_BACKEND=x11`) e pede `_NET_WM_STATE_ABOVE`. Foi o que manteve a janela acima de um navegador em tela cheia quando os dois são clientes XWayland. Quando o navegador abre em Wayland nativo, o caminho é manual: Alt+Espaço, "Sempre no topo". O walk C43, na T24, usa o navegador que o dono usa, em tela cheia, do jeito que ele abre.
+- **Reason**: Spike D-4 (2026-11-28), GNOME Shell 46.0 em Wayland. Com o widget e o Chrome os dois em XWayland (`--ozone-platform=x11`), o átomo segurou a janela de 310×48 por cima do Chrome em `_NET_WM_STATE_FULLSCREEN`, mesmo depois de ativar o navegador. Sem o átomo, ativar o Chrome colocou o navegador na frente.
+- **Trade-off**: O Chrome recente no GNOME Wayland abre em Wayland nativo, e esse par não foi medido: a janela não entrou em `_NET_CLIENT_LIST_STACKING` e a captura de tela foi recusada. Nesse caso fica o caminho manual. Alt+Espaço não foi acionado neste spike.
 - **Scope**: widget flutuante (WID-43). O critério continua `WHERE` o ambiente permite.
 - **Date**: 2026-11-28
 - **Status**: active
