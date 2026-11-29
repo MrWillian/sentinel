@@ -95,7 +95,10 @@ fn split_line(buf: &str) -> Option<(String, String)> {
     Some((line.to_string(), rest.to_string()))
 }
 
-/// Owns the background thread. Dropping it stops the reconnect loop.
+/// Owns the background thread. Dropping it asks the reconnect loop to stop
+/// and returns at once. The thread may still be inside `read_line` until the
+/// read timeout (`SILENCE`, 45s) or the next send; joining it here would freeze
+/// the GTK thread for that long.
 pub struct Connection {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -104,9 +107,7 @@ pub struct Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        self.thread.take();
     }
 }
 
@@ -451,11 +452,135 @@ mod tests {
             rx.recv_timeout(Duration::from_secs(2)).unwrap(),
             Update::Down
         ));
+        assert!(
+            matches!(
+                rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+                Update::Down
+            ),
+            "401 should report Down"
+        );
         let headers = server.join().unwrap();
         assert!(
             headers.contains("Authorization: Bearer sekret"),
             "{headers}"
         );
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn closed_socket_emits_the_event_then_down() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = read_headers(&mut sock);
+            let body = "event: snapshot\ndata: {\"sessions\":[]}\n\n";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(response.as_bytes()).unwrap();
+        });
+        let paths = temp_paths("closed");
+        write_token(&paths, "sekret");
+        let (tx, rx) = mpsc::channel();
+        let _conn = connect_for(
+            paths.clone(),
+            Config {
+                port,
+                ..Config::default()
+            },
+            tx,
+            |_| Ownership::Mine,
+            Duration::from_secs(2),
+            Duration::from_millis(50),
+        );
+        match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
+            Update::Event(StreamEvent::Snapshot(body)) => assert!(body.sessions.is_empty()),
+            other => panic!("expected snapshot, got {other:?}"),
+        }
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Update::Down
+        ));
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn missing_token_reports_down_without_connecting() {
+        let paths = temp_paths("missing-token");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = mpsc::channel();
+        let _conn = connect_for(
+            paths.clone(),
+            Config {
+                port,
+                ..Config::default()
+            },
+            tx,
+            |_| Ownership::Mine,
+            SILENCE,
+            Duration::from_millis(30),
+        );
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            Update::Down
+        ));
+        match listener.accept() {
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {}
+            other => panic!("token-less client opened a socket: {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn drop_returns_while_the_read_is_blocked() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let reading = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&reading);
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = read_headers(&mut sock);
+            flag.store(true, Ordering::Relaxed);
+            sock.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
+            )
+            .unwrap();
+            thread::sleep(Duration::from_secs(1));
+        });
+        let paths = temp_paths("drop");
+        write_token(&paths, "sekret");
+        let (tx, _rx) = mpsc::channel();
+        let conn = connect_for(
+            paths.clone(),
+            Config {
+                port,
+                ..Config::default()
+            },
+            tx,
+            |_| Ownership::Mine,
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+        );
+        let started = Instant::now();
+        while !reading.load(Ordering::Relaxed) {
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "never connected"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        let dropping = Instant::now();
+        drop(conn);
+        assert!(
+            dropping.elapsed() < Duration::from_millis(500),
+            "drop joined the blocked read"
+        );
+        server.join().unwrap();
         let _ = std::fs::remove_dir_all(&paths.home);
     }
 }

@@ -30,8 +30,17 @@ pub enum Action {
 pub struct Model {
     sessions: Vec<SessionInfo>,
     selected: Option<String>,
-    /// Request id and the instant `Já resolvido` stops showing.
-    resolved_until: Vec<(String, SystemTime)>,
+    /// Removed by the stream, so a later 409 can still show `Já resolvido`.
+    departed: Vec<(String, PendingInfo)>,
+    /// Shown without buttons until `until`.
+    held: Vec<Held>,
+}
+
+#[derive(Debug)]
+struct Held {
+    session_id: String,
+    pending: PendingInfo,
+    until: SystemTime,
 }
 
 impl Model {
@@ -40,7 +49,8 @@ impl Model {
     }
 
     /// `snapshot` replaces the list. `session` inserts or replaces one session.
-    /// `gone` removes it. A `request` with `status` other than `pending` leaves the list.
+    /// `gone` removes it. A `request` with `status` other than `pending` leaves
+    /// the list, unless `mark_resolved` is still showing it.
     pub fn apply(&mut self, event: StreamEvent) {
         match event {
             StreamEvent::Snapshot(body) => self.sessions = body.sessions,
@@ -51,19 +61,44 @@ impl Model {
                     self.sessions.push(info);
                 }
             }
-            StreamEvent::SessionGone { id } => self.sessions.retain(|s| s.id != id),
+            StreamEvent::SessionGone { id } => {
+                self.sessions.retain(|s| s.id != id);
+                self.departed.retain(|(session_id, _)| session_id != &id);
+                self.held.retain(|held| held.session_id != id);
+            }
             StreamEvent::Request(req) => self.apply_request(req),
         }
     }
 
     fn apply_request(&mut self, req: RequestEvent) {
+        if req.status != "pending" {
+            let removed = self
+                .sessions
+                .iter_mut()
+                .find(|session| session.id == req.session_id)
+                .and_then(|session| {
+                    let pos = session
+                        .pending
+                        .iter()
+                        .position(|pending| pending.id == req.id)?;
+                    Some(session.pending.remove(pos))
+                });
+            if let Some(pending) = removed {
+                if !self.held.iter().any(|held| held.pending.id == pending.id) {
+                    self.departed.push((req.session_id, pending));
+                    if self.departed.len() > 32 {
+                        let extra = self.departed.len() - 32;
+                        self.departed.drain(0..extra);
+                    }
+                }
+            }
+            return;
+        }
+        self.departed.retain(|(_, pending)| pending.id != req.id);
+        self.held.retain(|held| held.pending.id != req.id);
         let Some(session) = self.sessions.iter_mut().find(|s| s.id == req.session_id) else {
             return;
         };
-        if req.status != "pending" {
-            session.pending.retain(|p| p.id != req.id);
-            return;
-        }
         let pending = PendingInfo {
             tool: req.tool,
             subject: req.subject,
@@ -87,7 +122,11 @@ impl Model {
             .filter_map(|session| self.session_view(session, now))
             .collect();
         rows.sort_by(|a, b| a.rank.cmp(&b.rank).then(a.since.cmp(&b.since)));
-        let pending = rows.iter().map(|row| row.requests.len()).sum::<usize>();
+        let pending = rows
+            .iter()
+            .flat_map(|row| &row.requests)
+            .filter(|request| request.notice.is_none())
+            .count();
         let running = rows.iter().filter(|row| row.running).count();
         let empty = rows.is_empty().then_some(EMPTY);
         ViewModel {
@@ -100,6 +139,7 @@ impl Model {
     /// Enter aprova, Esc nega, setas trocam o pedido selecionado.
     /// Sem um pedido visível selecionado, nenhuma tecla faz nada (WID-18, WID-46).
     pub fn key(&mut self, key: Key, now: SystemTime) -> Option<Action> {
+        self.sweep(now);
         let ids = self.visible_request_ids(now);
         let current = self.selected.clone()?;
         if !ids.iter().any(|id| id == &current) {
@@ -127,13 +167,38 @@ impl Model {
     }
 
     /// Shows `Já resolvido` in place of the buttons for 2 seconds (WID-17).
+    /// The row stays even after the stream reports the request resolved.
     pub fn mark_resolved(&mut self, id: &str, now: SystemTime) {
+        self.sweep(now);
         let until = now + Duration::from_secs(2);
-        if let Some(slot) = self.resolved_until.iter_mut().find(|(rid, _)| rid == id) {
-            slot.1 = until;
-        } else {
-            self.resolved_until.push((id.to_string(), until));
+        if let Some(slot) = self.held.iter_mut().find(|held| held.pending.id == id) {
+            slot.until = until;
+            return;
         }
+        if let Some((session_id, pending)) = self.take_pending(id) {
+            self.held.push(Held {
+                session_id,
+                pending,
+                until,
+            });
+        }
+    }
+
+    fn sweep(&mut self, now: SystemTime) {
+        self.held.retain(|held| now < held.until);
+    }
+
+    fn take_pending(&mut self, id: &str) -> Option<(String, PendingInfo)> {
+        for session in &mut self.sessions {
+            if let Some(pos) = session.pending.iter().position(|pending| pending.id == id) {
+                return Some((session.id.clone(), session.pending.remove(pos)));
+            }
+        }
+        let pos = self
+            .departed
+            .iter()
+            .position(|(_, pending)| pending.id == id)?;
+        Some(self.departed.remove(pos))
     }
 
     fn shift(&mut self, ids: &[String], current: &str, delta: isize) -> Option<Action> {
@@ -151,15 +216,10 @@ impl Model {
         self.view(now)
             .sessions
             .into_iter()
-            .flat_map(|row| row.requests.into_iter().map(|request| request.id))
+            .flat_map(|row| row.requests)
+            .filter(|request| request.notice.is_none())
+            .map(|request| request.id)
             .collect()
-    }
-
-    fn resolved_notice(&self, id: &str, now: SystemTime) -> Option<&'static str> {
-        self.resolved_until
-            .iter()
-            .any(|(rid, until)| rid == id && now < *until)
-            .then_some(RESOLVED)
     }
 }
 
@@ -214,13 +274,19 @@ impl Model {
             label: state_label(state),
             elapsed: format_elapsed(since, now),
             snippet: session.snippet.clone(),
-            requests: session
-                .pending
-                .iter()
-                .map(|pending| {
-                    RequestView::from_pending(pending, self.resolved_notice(&pending.id, now))
-                })
-                .collect(),
+            requests: {
+                let mut requests: Vec<RequestView> = session
+                    .pending
+                    .iter()
+                    .map(|pending| RequestView::from_pending(pending, None))
+                    .collect();
+                for held in &self.held {
+                    if held.session_id == session.id && now < held.until {
+                        requests.push(RequestView::from_pending(&held.pending, Some(RESOLVED)));
+                    }
+                }
+                requests
+            },
             actions: session_actions(state),
             running: state == "rodando",
             rank: state_rank(state),
@@ -557,12 +623,45 @@ mod tests {
     fn already_resolved_shows_for_two_seconds() {
         let mut model = with_requests(&["r1"]);
         let now = at("2026-11-29T12:00:00.000Z");
+        model.select(Some("r1".into()));
+        model.mark_resolved("r1", now);
+        model.apply(resolved("r1"));
+        let during = model.view(now + Duration::from_secs(1));
+        assert_eq!(during.sessions[0].requests[0].notice, Some(RESOLVED));
+        assert!(during.sessions[0].requests[0].buttons.is_empty());
+        assert_eq!(model.key(Key::Enter, now + Duration::from_secs(1)), None);
+        assert_eq!(model.key(Key::Escape, now + Duration::from_secs(1)), None);
+        let after = model.view(now + Duration::from_secs(2));
+        assert!(after.sessions[0].requests.is_empty());
+    }
+
+    #[test]
+    fn resolved_event_before_mark_still_shows_for_two_seconds() {
+        let mut model = with_requests(&["r1"]);
+        let now = at("2026-11-29T12:00:00.000Z");
+        model.select(Some("r1".into()));
+        model.apply(resolved("r1"));
+        assert!(model.view(now).sessions[0].requests.is_empty());
         model.mark_resolved("r1", now);
         let during = model.view(now + Duration::from_secs(1));
         assert_eq!(during.sessions[0].requests[0].notice, Some(RESOLVED));
         assert!(during.sessions[0].requests[0].buttons.is_empty());
+        assert_eq!(model.key(Key::Enter, now + Duration::from_secs(1)), None);
         let after = model.view(now + Duration::from_secs(2));
-        assert_eq!(after.sessions[0].requests[0].notice, None);
-        assert_eq!(after.sessions[0].requests[0].buttons, vec![APPROVE, DENY]);
+        assert!(after.sessions[0].requests.is_empty());
+    }
+
+    fn resolved(id: &str) -> StreamEvent {
+        StreamEvent::Request(RequestEvent {
+            id: id.into(),
+            session_id: "s1".into(),
+            tool: "Bash".into(),
+            subject: "ls".into(),
+            title: "Bash".into(),
+            body: "ls".into(),
+            created_at: "2026-11-29T12:00:00.000Z".into(),
+            can_always: false,
+            status: "resolved".into(),
+        })
     }
 }
