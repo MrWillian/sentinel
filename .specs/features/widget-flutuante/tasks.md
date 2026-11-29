@@ -611,10 +611,10 @@ Também inclui em `docs/`, ao lado do PDF do PRD do MVP, os dois documentos que 
 
 **Done when**:
 
-- [ ] `docs/widget.md` cobre todos os tópicos de **What**, com diagramas mermaid da arquitetura e do fluxo de um pedido com o widget
-- [ ] `docs/` tem o PRD do widget e o tutorial de arquitetura, com texto idêntico ao dos arquivos de origem salvo os marcadores `[embedded content: …]` trocados por mermaid
-- [ ] Rotas, campos, códigos de resposta, caminhos de arquivo e rótulos citados conferem com o código em `HEAD`
-- [ ] Gate check passes: build
+- [x] `docs/widget.md` cobre todos os tópicos de **What**, com diagramas mermaid da arquitetura e do fluxo de um pedido com o widget
+- [x] `docs/` tem o PRD do widget e o tutorial de arquitetura, com texto idêntico ao dos arquivos de origem salvo os marcadores `[embedded content: …]` trocados por mermaid
+- [x] Rotas, campos, códigos de resposta, caminhos de arquivo e rótulos citados conferem com o código em `HEAD`
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
