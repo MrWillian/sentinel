@@ -591,7 +591,7 @@ T24 → T25 → T26
 **Done when**:
 
 - [ ] RSS ≤ 80 MB (widget) e ≤ 30 MB (daemon) registrados
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
