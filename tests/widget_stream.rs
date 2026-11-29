@@ -106,8 +106,15 @@ async fn stream_sends_new_request_within_500ms() {
     assert!(event["id"].as_str().unwrap().starts_with("r-"));
     assert!(!event["title"].as_str().unwrap().is_empty());
     assert!(!event["body"].as_str().unwrap().is_empty());
-    d.fake
-        .click(d.wait_shown(1, Duration::from_secs(2)).await[0].0, "deny");
+    assert!(d.fake.shown().is_empty(), "show while the stream is open");
+    let (status, body) = d
+        .call(
+            "POST",
+            &format!("/v1/requests/{}/decision", event["id"].as_str().unwrap()),
+            Some(r#"{"action":"deny"}"#),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
     req.await.unwrap();
     drop(sse);
     d.stop().await;
@@ -169,7 +176,13 @@ async fn notification_resolves() {
     });
     let pending = next_request(&mut sse, Duration::from_millis(500)).await;
     assert_eq!(pending["status"], "pending");
+    drop(sse);
     let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let mut sse = SseClient::open(d.addr).await;
+    assert_eq!(
+        sse.next_event(Duration::from_secs(2)).await.event,
+        "snapshot"
+    );
     d.fake.click(id, "deny");
     let resolved = next_request(&mut sse, Duration::from_secs(2)).await;
     assert_eq!(resolved["status"], "resolved");

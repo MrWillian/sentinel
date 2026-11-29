@@ -346,10 +346,10 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Teste: cliente conectado → nenhum `show`; cliente fecha → `show` do pendente
-- [ ] Teste: prazo conta da chegada mesmo com `show` tardio; shutdown em `quiet` responde `decision: null`
-- [ ] Todos os testes do MVP sem mudança
-- [ ] Gate check passes: full
+- [x] Teste: cliente conectado → nenhum `show`; cliente fecha → `show` do pendente
+- [x] Teste: prazo conta da chegada mesmo com `show` tardio; shutdown em `quiet` responde `decision: null`
+- [x] Todos os testes do MVP sem mudança
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
