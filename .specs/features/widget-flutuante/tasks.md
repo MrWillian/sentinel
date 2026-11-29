@@ -490,8 +490,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Um teste por regra listada, incluindo tecla sem pedido selecionado (nenhuma ação)
-- [ ] Gate check passes: quick
+- [x] Um teste por regra listada, incluindo tecla sem pedido selecionado (nenhuma ação)
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -510,8 +510,8 @@ T24 → T25 → T26
 
 **Done when**:
 
-- [ ] Testes com `check` falso e servidor TCP local de teste para cada caso
-- [ ] Gate check passes: quick
+- [x] Testes com `check` falso e servidor TCP local de teste para cada caso
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
