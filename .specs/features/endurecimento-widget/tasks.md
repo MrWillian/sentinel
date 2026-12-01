@@ -284,8 +284,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Teste passa e falharia se o stream saísse do middleware `auth`
-- [ ] Gate check passes: full
+- [x] Teste passa e falharia se o stream saísse do middleware `auth`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full

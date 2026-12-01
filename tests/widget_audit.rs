@@ -420,6 +420,53 @@ async fn user_prompt_submit_clears_snippet() {
     d.stop().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn unauthenticated_stream_leaks_nothing() {
+    let d = Daemon::start("stream-leak", config(30)).await;
+    let addr = d.addr;
+    let first = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&permission_json(
+                "s1",
+                "/p/secret-cwd",
+                "leak-marker-cmd",
+                false,
+            )),
+        )
+        .await
+    });
+    let id = pending_id(&d).await;
+    let (status, body) = http(d.addr, "GET", "/v1/stream", None, None).await;
+    assert_eq!(status, 401, "{body}");
+    assert!(!body.contains("leak-marker-cmd"), "{body}");
+    assert!(!body.contains("secret-cwd"), "{body}");
+    assert!(!body.contains(&id), "{body}");
+
+    let addr = d.addr;
+    let second = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&permission_json("s2", "/p/other", "next-marker-cmd", false)),
+        )
+        .await
+    });
+    let shown = d.wait_shown(2, Duration::from_secs(1)).await;
+    d.fake.click(shown[0].0, "deny");
+    d.fake.click(shown[1].0, "deny");
+    assert_eq!(first.await.unwrap().0, 200);
+    assert_eq!(second.await.unwrap().0, 200);
+    d.stop().await;
+}
+
 async fn session_snippet(d: &Daemon) -> Value {
     let (_, raw) = d.call("GET", "/v1/sessions", None).await;
     let v: Value = serde_json::from_str(&raw).unwrap();

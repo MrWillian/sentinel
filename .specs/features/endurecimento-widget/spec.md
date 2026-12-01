@@ -184,7 +184,7 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 | WSEC-14 | P1: Texto da sessão (WID-39) | Phase 1 | Done |
 | WSEC-15 | P1: Texto da sessão (AUD-03) | Phase 1 | Done |
 | WSEC-16 | P1: Texto da sessão (WID-39) | Phase 1 | Done |
-| WSEC-17 | P2: Garantias (AUD-02) | - | Pending |
+| WSEC-17 | P2: Garantias (AUD-02) | Phase 3 | Done |
 | WSEC-18 | P2: Garantias (AUD-04) | - | Pending |
 | WSEC-19 | P2: Garantias (AUD-05) | - | Pending |
 | WSEC-20 | P2: Garantias (AUD-07) | - | Pending |
@@ -194,7 +194,7 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 | WSEC-24 | Edge cases | Phase 2 | Done |
 | WSEC-25 | Edge cases | Phase 1 | Done |
 
-**Coverage:** 25 total, 16 done, 1 in progress, 8 pending.
+**Coverage:** 25 total, 17 done, 1 in progress, 7 pending.
 
 ---
 
