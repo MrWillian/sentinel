@@ -1,6 +1,7 @@
 //! Session list the widget shows (WID-01, WID-06, WID-09, WID-11, WID-15, WID-49, WID-51, WID-52).
 
 use sentinel::protocol::{PendingInfo, RequestEvent, SessionInfo, StreamEvent};
+use std::collections::HashSet;
 use std::time::{Duration, SystemTime};
 
 pub const APPROVE: &str = "Aprovar";
@@ -34,6 +35,8 @@ pub struct Model {
     departed: Vec<(String, PendingInfo)>,
     /// Shown without buttons until `until`.
     held: Vec<Held>,
+    /// Pending ids already confirmed on this connection. A snapshot clears it.
+    seen: HashSet<String>,
 }
 
 #[derive(Debug)]
@@ -53,7 +56,10 @@ impl Model {
     /// the list, unless `mark_resolved` is still showing it.
     pub fn apply(&mut self, event: StreamEvent) {
         match event {
-            StreamEvent::Snapshot(body) => self.sessions = body.sessions,
+            StreamEvent::Snapshot(body) => {
+                self.sessions = body.sessions;
+                self.seen.clear();
+            }
             StreamEvent::Session(info) => {
                 if let Some(slot) = self.sessions.iter_mut().find(|s| s.id == info.id) {
                     *slot = info;
@@ -113,6 +119,20 @@ impl Model {
         } else {
             session.pending.push(pending);
         }
+    }
+
+    /// Pending request ids shown and not yet confirmed on this connection.
+    pub fn unseen(&self) -> Vec<String> {
+        self.sessions
+            .iter()
+            .flat_map(|session| session.pending.iter())
+            .filter(|pending| !self.seen.contains(&pending.id))
+            .map(|pending| pending.id.clone())
+            .collect()
+    }
+
+    pub fn mark_seen(&mut self, id: &str) {
+        self.seen.insert(id.to_string());
     }
 
     pub fn view(&self, now: SystemTime) -> ViewModel {
@@ -649,6 +669,45 @@ mod tests {
         assert_eq!(model.key(Key::Enter, now + Duration::from_secs(1)), None);
         let after = model.view(now + Duration::from_secs(2));
         assert!(after.sessions[0].requests.is_empty());
+    }
+
+    #[test]
+    fn unseen_lists_each_new_request_once() {
+        let mut model = Model::new();
+        let mut info = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
+        info.pending.push(pending("r1", false));
+        model.apply(StreamEvent::Session(info.clone()));
+        assert_eq!(model.unseen(), vec!["r1".to_string()]);
+        assert_eq!(model.unseen(), vec!["r1".to_string()]);
+        model.mark_seen("r1");
+        assert!(model.unseen().is_empty());
+        info.pending.push(pending("r2", false));
+        model.apply(StreamEvent::Session(info));
+        assert_eq!(model.unseen(), vec!["r2".to_string()]);
+        model.apply(resolved("r2"));
+        assert!(model.unseen().is_empty());
+    }
+
+    #[test]
+    fn snapshot_resets_seen() {
+        let mut asking = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
+        asking.pending.push(pending("r1", false));
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![asking.clone()],
+        }));
+        model.mark_seen("r1");
+        assert!(model.unseen().is_empty());
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![asking],
+        }));
+        assert_eq!(model.unseen(), vec!["r1".to_string()]);
+        let mut gone = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
+        gone.pending.clear();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![gone],
+        }));
+        assert!(model.unseen().is_empty());
     }
 
     fn resolved(id: &str) -> StreamEvent {

@@ -244,8 +244,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: pedido novo aparece uma vez em `unseen`; depois de `mark_seen` não aparece; snapshot novo o devolve; pedido resolvido não aparece
-- [ ] Gate check passes: quick
+- [x] Testes: pedido novo aparece uma vez em `unseen`; depois de `mark_seen` não aparece; snapshot novo o devolve; pedido resolvido não aparece
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
