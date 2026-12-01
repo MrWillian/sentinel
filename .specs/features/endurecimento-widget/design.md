@@ -96,15 +96,15 @@ sequenceDiagram
 
 - **Purpose**: WSEC-11, WSEC-12.
 - **Location**: `src/daemon/state.rs` (`snapshot`, linha ~394)
-- **Interfaces**: `name: render::escape(&self.display_name(&s.id))`. `display_name` continua cru.
+- **Interfaces**: `name` usa os escapes de AD-006 (`render::visible(&self.display_name(&s.id)).concat()`), não `render::escape`. `display_name` continua cru.
 
 ### Trecho da sessão
 
 - **Purpose**: WSEC-13 a WSEC-16 (WID-39).
 - **Location**: `src/render.rs` (`snippet`), `src/daemon/events.rs` (grava)
 - **Interfaces**:
-  - `pub fn snippet(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String>`: `Stop` → `escape(tail(texto, LIMIT))` ou `Turno encerrado.`; `Notification` de espera → `escape(message)`; outro → `None`
-  - `render::status` usa `snippet` para o corpo (mesmo texto de hoje)
+  - `pub fn snippet(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String>`: `Stop` → `visible(tail(texto, LIMIT)).concat()` ou `Turno encerrado.`; `Notification` de espera → `visible(message).concat()`; outro → `None`. O escape de markup não entra no trecho.
+  - `render::status` aplica o escape de markup no corpo da notificação (`escape` do texto cru). O trecho guardado não passa por esse escape.
   - `events::handle`: `UserPromptSubmit` → `set_snippet(id, None)`; `events::notify` calcula o fallback (já calcula) e chama `set_snippet` antes do `show`
 - **Reuses**: `tail`, `escape`, `WAITING_TYPES`, `transcript::last_assistant_text`
 

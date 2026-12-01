@@ -275,9 +275,10 @@ fn excerpt(event: &EventBody, transcript_fallback: Option<&str>) -> Option<Strin
 }
 
 /// Session snippet for `Stop` and the waiting `Notification` types.
-/// `None` for every other event. AD-006 escapes, then markup escapes.
+/// `None` for every other event. AD-006 escapes only. Markup escape stays on
+/// the status notification body.
 pub fn snippet(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String> {
-    excerpt(event, transcript_fallback).map(|text| escape(&visible(&text).concat()))
+    excerpt(event, transcript_fallback).map(|text| visible(&text).concat())
 }
 
 /// Status notification for `Stop` and the waiting `Notification` types; `None`
@@ -1201,9 +1202,10 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(waiting, "a&lt;b&amp;\\u{2028}");
+        assert_eq!(waiting, "a<b&\\u{2028}");
         assert!(!waiting.contains('\u{2028}'));
-        assert!(!waiting.contains('<'));
+        assert!(waiting.contains('<'));
+        assert!(waiting.contains('&'));
     }
 
     #[test]

@@ -359,6 +359,29 @@ async fn stop_fills_snippet_per_rf11() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn snippet_keeps_markup_the_status_escapes() {
+    let d = Daemon::start("snippet-markup", config(30)).await;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(
+            &json!({
+                "session_id": "s1",
+                "cwd": "/p/alpha",
+                "hook_event": "Stop",
+                "last_assistant_message": "a < b & c",
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    assert_eq!(shown[0].1.body, "a &lt; b &amp; c");
+    assert_eq!(session_snippet(&d).await, json!("a < b & c"));
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn user_prompt_submit_clears_snippet() {
     let d = Daemon::start("snippet-clear", config(30)).await;
     d.call(
