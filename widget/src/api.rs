@@ -1,6 +1,7 @@
 //! `POST` the user's decision and the session actions (WID-13, WID-17).
 
 use sentinel::config::{Config, Paths};
+use sentinel::portcheck::{self, Ownership};
 use sentinel::token;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,27 +9,55 @@ pub enum Outcome {
     Ok,
     AlreadyResolved,
     Failed,
+    /// The port is not owned by this user, or nothing is listening. Nothing was sent.
+    Down,
 }
 
 pub fn decide(paths: &Paths, cfg: &Config, id: &str, action: &str) -> Outcome {
     let body = serde_json::json!({ "action": action }).to_string();
-    post(
+    post_with(
         paths,
         cfg,
         &format!("/v1/requests/{id}/decision"),
         Some(body),
+        owner_of_port,
     )
 }
 
 pub fn open(paths: &Paths, cfg: &Config, session: &str) -> Outcome {
-    post(paths, cfg, &format!("/v1/sessions/{session}/open"), None)
+    post_with(
+        paths,
+        cfg,
+        &format!("/v1/sessions/{session}/open"),
+        None,
+        owner_of_port,
+    )
 }
 
 pub fn dismiss(paths: &Paths, cfg: &Config, session: &str) -> Outcome {
-    post(paths, cfg, &format!("/v1/sessions/{session}/dismiss"), None)
+    post_with(
+        paths,
+        cfg,
+        &format!("/v1/sessions/{session}/dismiss"),
+        None,
+        owner_of_port,
+    )
 }
 
-fn post(paths: &Paths, cfg: &Config, path: &str, body: Option<String>) -> Outcome {
+fn owner_of_port(port: u16) -> Ownership {
+    portcheck::check(port).unwrap_or(Ownership::Absent)
+}
+
+fn post_with(
+    paths: &Paths,
+    cfg: &Config,
+    path: &str,
+    body: Option<String>,
+    check: impl Fn(u16) -> Ownership,
+) -> Outcome {
+    if check(cfg.port) != Ownership::Mine {
+        return Outcome::Down;
+    }
     let Ok(bearer) = token::read(paths) else {
         return Outcome::Failed;
     };
@@ -185,5 +214,49 @@ mod tests {
         assert!(raw.starts_with("POST /v1/sessions/s1/dismiss "), "{raw}");
         assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
         let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn checks_owner_before_connecting() {
+        let paths = temp_paths("mine");
+        let (port, server) = once(200);
+        let outcome = post_with(
+            &paths,
+            &Config {
+                port,
+                ..Config::default()
+            },
+            "/v1/requests/r1/decision",
+            Some(r#"{"action":"deny"}"#.to_string()),
+            |_| Ownership::Mine,
+        );
+        assert_eq!(outcome, Outcome::Ok);
+        let raw = server.join().unwrap();
+        assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn other_or_absent_owner_sends_nothing() {
+        for owner in [Ownership::Other, Ownership::Absent] {
+            let paths = temp_paths(&format!("down-{owner:?}"));
+            std::fs::remove_file(paths.token_file()).unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            listener.set_nonblocking(true).unwrap();
+            let outcome = post_with(
+                &paths,
+                &Config {
+                    port,
+                    ..Config::default()
+                },
+                "/v1/requests/r1/decision",
+                Some(r#"{"action":"deny"}"#.to_string()),
+                move |_| owner,
+            );
+            assert_eq!(outcome, Outcome::Down, "{owner:?}");
+            assert!(listener.accept().is_err(), "{owner:?} opened a connection");
+            let _ = std::fs::remove_dir_all(&paths.home);
+        }
     }
 }

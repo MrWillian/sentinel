@@ -204,8 +204,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `Ownership::Other` e `Absent` → servidor TCP de teste não recebe conexão e o resultado é `Down`; `Mine` → requisição com `Authorization`
-- [ ] Gate check passes: quick
+- [x] Testes: `Ownership::Other` e `Absent` → servidor TCP de teste não recebe conexão e o resultado é `Down`; `Mine` → requisição com `Authorization`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
