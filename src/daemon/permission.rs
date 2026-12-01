@@ -14,8 +14,11 @@ use axum::Json;
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
+
+/// How long a connected widget has to confirm a request is on screen.
+const ACK_WINDOW: Duration = Duration::from_secs(3);
 
 pub(crate) async fn handle(
     AxState(app): AxState<App>,
@@ -65,10 +68,11 @@ pub(crate) async fn handle(
     let deadline =
         tokio::time::Instant::from_std(started) + Duration::from_secs(app.ctx.config.timeout_secs);
     let connected = clients_connected(&app);
+    let seen = app.ctx.state.lock().await.seen_receiver(id);
     let resolution = if !connected {
         show_and_wait(&app, &mut guard, spec, id, &mut rx, deadline).await
     } else {
-        match quiet(&app, id, &mut rx, deadline).await {
+        match quiet(&app, id, &mut rx, deadline, started, seen).await {
             Quiet::Done(resolution) => resolution,
             Quiet::Show => show_and_wait(&app, &mut guard, spec, id, &mut rx, deadline).await,
         }
@@ -97,13 +101,16 @@ enum Quiet {
     Show,
 }
 
-/// No notification while a stream client is connected. The deadline is the
-/// one from arrival. `Show` means the last client left and the request is open.
+/// No notification while a stream client is connected and has confirmed the
+/// request. The deadline is the one from arrival. `Show` means the last client
+/// left, or three seconds passed with no `seen`, and the request is still open.
 async fn quiet(
     app: &App,
     id: RequestId,
     rx: &mut oneshot::Receiver<Resolution>,
     deadline: tokio::time::Instant,
+    started: Instant,
+    seen: Option<watch::Receiver<bool>>,
 ) -> Quiet {
     let mut clients = app.ctx.clients.subscribe();
     let mut shutdown = app.shutdown.clone();
@@ -115,6 +122,16 @@ async fn quiet(
     let stopping = async move {
         let _ = shutdown.wait_for(|stop| *stop).await;
     };
+    let mut seen = seen.unwrap_or_else(|| watch::channel(false).1);
+    let ack_at = tokio::time::Instant::from_std(started) + ACK_WINDOW;
+    // `select!`'s `if` is evaluated once, before the sleep, so a `seen` that
+    // arrives during the window would not disable the branch. Check after.
+    let ack = async move {
+        tokio::time::sleep_until(ack_at).await;
+        if *seen.borrow_and_update() {
+            std::future::pending::<()>().await;
+        }
+    };
     tokio::select! {
         r = &mut *rx => Quiet::Done(r.unwrap_or(Resolution::NotifyError)),
         _ = tokio::time::sleep_until(deadline) => {
@@ -122,6 +139,7 @@ async fn quiet(
         }
         _ = stopping => Quiet::Done(claim(app, id, rx, Resolution::Shutdown).await),
         _ = left => Quiet::Show,
+        _ = ack => Quiet::Show,
     }
 }
 

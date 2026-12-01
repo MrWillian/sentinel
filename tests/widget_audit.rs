@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use serde_json::Value;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn seen_unknown_or_resolved_is_409() {
@@ -65,4 +65,168 @@ async fn seen_unknown_or_resolved_is_409() {
     assert_eq!(status, 409);
 
     d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unacknowledged_request_is_shown_after_3s() {
+    let d = Daemon::start("ack-missing", config(30)).await;
+    let mut sse = SseClient::open(d.addr).await;
+    let _ = sse.next_event(Duration::from_secs(2)).await;
+    let started = Instant::now();
+    let addr = d.addr;
+    let req = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&permission_json("s1", "/p/a", "ls", false)),
+        )
+        .await
+    });
+    let shown = d.wait_shown(1, Duration::from_secs(5)).await;
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(3) && elapsed < Duration::from_secs(4),
+        "show at {elapsed:?}, want 3s..4s"
+    );
+    d.fake.click(shown[0].0, "deny");
+    let (status, _) = req.await.unwrap();
+    assert_eq!(status, 200);
+    drop(sse);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn acknowledged_request_is_not_shown() {
+    let d = Daemon::start("ack-in-time", config(5)).await;
+    let mut sse = SseClient::open(d.addr).await;
+    let _ = sse.next_event(Duration::from_secs(2)).await;
+    let started = Instant::now();
+    let addr = d.addr;
+    let req = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&permission_json("s1", "/p/a", "ls", false)),
+        )
+        .await
+    });
+    let id = pending_id(&d).await;
+    tokio::time::sleep_until(tokio::time::Instant::from_std(started) + Duration::from_secs(1))
+        .await;
+    let (status, body) = d
+        .call("POST", &format!("/v1/requests/{id}/seen"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let (status, raw) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert!(serde_json::from_str::<Value>(&raw).unwrap()["decision"].is_null());
+    assert!(
+        d.fake.shown().is_empty(),
+        "seen in 1s still showed: {:?}",
+        d.fake.shown()
+    );
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(5) && elapsed < Duration::from_secs(7),
+        "timeout left the arrival clock: {elapsed:?}"
+    );
+    drop(sse);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ack_fallback_keeps_arrival_deadline() {
+    let d = Daemon::start("ack-deadline", config(6)).await;
+    let mut sse = SseClient::open(d.addr).await;
+    let _ = sse.next_event(Duration::from_secs(2)).await;
+    let started = Instant::now();
+    let addr = d.addr;
+    let req = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&permission_json("s1", "/p/a", "ls", false)),
+        )
+        .await
+    });
+    let _ = d.wait_shown(1, Duration::from_secs(5)).await;
+    let shown_at = Instant::now();
+    assert!(
+        shown_at.duration_since(started) >= Duration::from_secs(3)
+            && shown_at.duration_since(started) < Duration::from_secs(4),
+        "ack show at {:?}",
+        shown_at.duration_since(started)
+    );
+    let (status, raw) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert!(serde_json::from_str::<Value>(&raw).unwrap()["decision"].is_null());
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(6) && elapsed < Duration::from_secs(8),
+        "deadline restarted from the ack show: {elapsed:?}"
+    );
+    assert!(
+        shown_at.elapsed() < Duration::from_secs(4),
+        "waited a fresh timeout after show: {:?}",
+        shown_at.elapsed()
+    );
+    drop(sse);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_client_shows_without_ack_wait() {
+    let d = Daemon::start("ack-none", config(30)).await;
+    let started = Instant::now();
+    let addr = d.addr;
+    let req = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&permission_json("s1", "/p/a", "ls", false)),
+        )
+        .await
+    });
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "no client waited for the ack window: {:?}",
+        started.elapsed()
+    );
+    d.fake.click(shown[0].0, "deny");
+    let (status, _) = req.await.unwrap();
+    assert_eq!(status, 200);
+    d.stop().await;
+}
+
+async fn pending_id(d: &Daemon) -> String {
+    let started = Instant::now();
+    loop {
+        let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        if let Some(id) = v["sessions"]
+            .get(0)
+            .and_then(|s| s["pending"].get(0))
+            .and_then(|p| p["id"].as_str())
+        {
+            return id.to_string();
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "pending did not appear"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }

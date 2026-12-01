@@ -173,11 +173,11 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 | WSEC-03 | P1: Token (AUD-01) | - | Pending |
 | WSEC-04 | P1: Token (AUD-01) | - | Pending |
 | WSEC-05 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-06 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-07 | P1: Pedido visível (AUD-08) | - | Pending |
+| WSEC-06 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
+| WSEC-07 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
 | WSEC-08 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
 | WSEC-09 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
-| WSEC-10 | P1: Pedido visível (AUD-08) | - | Pending |
+| WSEC-10 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
 | WSEC-11 | P1: Texto da sessão (AUD-03) | - | Pending |
 | WSEC-12 | P1: Texto da sessão (AUD-03) | - | Pending |
 | WSEC-13 | P1: Texto da sessão (WID-39) | - | Pending |
@@ -192,7 +192,7 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 | WSEC-22 | P3: Binários (AUD-09) | - | Pending |
 | WSEC-23 | Edge cases | - | Pending |
 | WSEC-24 | Edge cases | - | Pending |
-| WSEC-25 | Edge cases | - | Pending |
+| WSEC-25 | Edge cases | Phase 1 | Done |
 
 **Coverage:** 25 total, 0 mapped to tasks (Tasks ainda não feito).
 

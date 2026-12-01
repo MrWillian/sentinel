@@ -122,9 +122,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: cliente sem `seen` → `show` entre 3 s e 4 s; `seen` em 1 s → nenhum `show` até o timeout; prazo de 120 s continua da chegada; sem cliente → `show` imediato
-- [ ] Diff de `tests/widget_fallback.rs` só acrescenta o `seen`
-- [ ] Gate check passes: full
+- [x] Testes: cliente sem `seen` → `show` entre 3 s e 4 s; `seen` em 1 s → nenhum `show` até o timeout; prazo de 120 s continua da chegada; sem cliente → `show` imediato
+- [x] Diff de `tests/widget_fallback.rs` só acrescenta o `seen`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
