@@ -102,8 +102,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `seen` de pendente → `200` e o pedido segue pendente; de resolvido e de id desconhecido → `409`; sem token → `401`
-- [ ] Gate check passes: full
+- [x] Testes: `seen` de pendente → `200` e o pedido segue pendente; de resolvido e de id desconhecido → `409`; sem token → `401`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full

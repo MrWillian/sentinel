@@ -175,8 +175,8 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 | WSEC-05 | P1: Pedido visível (AUD-08) | - | Pending |
 | WSEC-06 | P1: Pedido visível (AUD-08) | - | Pending |
 | WSEC-07 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-08 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-09 | P1: Pedido visível (AUD-08) | - | Pending |
+| WSEC-08 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
+| WSEC-09 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
 | WSEC-10 | P1: Pedido visível (AUD-08) | - | Pending |
 | WSEC-11 | P1: Texto da sessão (AUD-03) | - | Pending |
 | WSEC-12 | P1: Texto da sessão (AUD-03) | - | Pending |
