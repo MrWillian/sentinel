@@ -1,0 +1,7 @@
+{
+  "session_id": "verify-s1",
+  "cwd": "/tmp/sentinel-verify-demo",
+  "hook_event_name": "Notification",
+  "message": "Claude está esperando sua resposta",
+  "notification_type": "idle_prompt"
+}

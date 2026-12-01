@@ -1,0 +1,7 @@
+{
+  "session_id": "verify-s1",
+  "cwd": "/tmp/sentinel-verify-demo",
+  "hook_event_name": "Stop",
+  "stop_hook_active": true,
+  "last_assistant_message": "Terminei a refatoração do render e os testes passam."
+}

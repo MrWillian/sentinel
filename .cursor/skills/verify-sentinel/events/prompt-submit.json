@@ -1,0 +1,6 @@
+{
+  "session_id": "verify-s1",
+  "cwd": "/tmp/sentinel-verify-demo",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "refatora o módulo de render"
+}

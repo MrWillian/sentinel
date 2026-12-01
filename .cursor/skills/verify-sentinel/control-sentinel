@@ -1,0 +1,405 @@
+#!/usr/bin/env bash
+# Drives one isolated Sentinel instance (private bus + stand-in notification
+# server + daemon) for verification runs. See SKILL.md.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/../../.." && pwd)
+ROOT=${SENTINEL_VERIFY_ROOT:-/tmp/sentinel-verify}
+POINTER="$ROOT/current"
+BIN="$REPO/target/release/sentinel"
+WIDGET_BIN="$REPO/target/release/sentinel-widget"
+
+die() { echo "control-sentinel: $*" >&2; exit 1; }
+
+run_dir() {
+  local dir=${SENTINEL_RUN:-}
+  [ -n "$dir" ] || dir=$(cat "$POINTER" 2>/dev/null || true)
+  [ -n "$dir" ] && [ -d "$dir" ] || die "no instance; run 'control-sentinel up' first"
+  echo "$dir"
+}
+
+load() {
+  RUN=$(run_dir)
+  # shellcheck disable=SC1091
+  . "$RUN/env.sh"
+}
+
+# The instance's HOME, XDG dirs, bus and PATH shims, as an `env` command.
+# Long-lived processes run it with `exec` so the recorded pid is the real one.
+instance_env() {
+  ENVV=(env -u XDG_RUNTIME_DIR
+    HOME="$RUN/home"
+    XDG_CONFIG_HOME="$RUN/home/.config"
+    XDG_STATE_HOME="$RUN/home/.local/state"
+    XDG_DATA_HOME="$RUN/home/.local/share"
+    DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS"
+    SENTINEL_VERIFY_SYSTEMCTL_LOG="$RUN/systemctl.log"
+    PATH="$RUN/bin:$PATH")
+}
+
+in_env() { instance_env; "${ENVV[@]}" "$@"; }
+
+free_port() {
+  python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'
+}
+
+cmd_up() {
+  local timeout_secs=${SENTINEL_TIMEOUT_SECS:-20}
+  [ -x "$BIN" ] || die "missing $BIN; run: dev/cargo build --release -p sentinel -p sentinel-widget"
+  for tool in dbus-daemon dbus-send curl jq /usr/bin/python3; do
+    command -v "$tool" >/dev/null 2>&1 || die "missing $tool"
+  done
+  /usr/bin/python3 -c 'import dbus, gi' 2>/dev/null ||
+    die "/usr/bin/python3 lacks python3-dbus / python3-gi (apt install python3-dbus python3-gi)"
+
+  local id run art port
+  id="run-$(date +%Y%m%d-%H%M%S)-$$"
+  run="$ROOT/$id"
+  art="$REPO/.verify/$id"
+  mkdir -p "$run/home/.config/sentinel" "$run/home/.local/state/sentinel" \
+    "$run/home/.local/bin" "$run/home/.claude" "$run/bin" "$run/hooks" "$art"
+
+  # systemctl shim: `sentinel install` must not touch the user's real daemon.
+  cat >"$run/bin/systemctl" <<'SHIM'
+#!/bin/sh
+printf '%s\n' "$*" >> "$SENTINEL_VERIFY_SYSTEMCTL_LOG"
+exit 0
+SHIM
+  chmod +x "$run/bin/systemctl"
+
+  port=$(free_port)
+  printf '{"port": %s, "timeout_secs": %s, "session_ttl_mins": 60}\n' \
+    "$port" "$timeout_secs" >"$run/home/.config/sentinel/config.json"
+
+  dbus-daemon --session --nofork --print-address=1 \
+    --address="unix:path=$run/bus" >"$run/bus.addr" 2>"$run/bus.log" &
+  echo $! >"$run/bus.pid"
+  local waited=0
+  while [ ! -s "$run/bus.addr" ]; do
+    sleep 0.1; waited=$((waited + 1)); [ "$waited" -lt 100 ] || die "dbus-daemon did not print an address"
+  done
+
+  cat >"$run/env.sh" <<ENV
+RUN_ID=$id
+HOME_DIR=$run/home
+PORT=$port
+TIMEOUT_SECS=$timeout_secs
+BUS_ADDRESS=$(cat "$run/bus.addr")
+ART=$art
+TOKEN_FILE=$run/home/.config/sentinel/token
+EVENTS_FILE=$run/home/.local/state/sentinel/events.jsonl
+NOTIFICATIONS=$run/notifications.jsonl
+SETTINGS_FILE=$run/home/.claude/settings.json
+SYSTEMCTL_LOG=$run/systemctl.log
+ENV
+  RUN=$run
+  # shellcheck disable=SC1091
+  . "$run/env.sh"
+  : >"$SYSTEMCTL_LOG"
+
+  instance_env
+  ( exec "${ENVV[@]}" /usr/bin/python3 "$HERE/notifyd.py" "$NOTIFICATIONS" "$run/notifyd.ready" \
+      >"$run/notifyd.log" 2>&1 ) &
+  echo $! >"$run/notifyd.pid"
+  waited=0
+  while [ ! -s "$run/notifyd.ready" ]; do
+    sleep 0.1; waited=$((waited + 1))
+    [ "$waited" -lt 100 ] || { cat "$run/notifyd.log" >&2; die "notification stand-in did not claim the name"; }
+  done
+
+  ( exec "${ENVV[@]}" "$BIN" daemon >"$run/daemon.log" 2>&1 ) &
+  echo $! >"$run/daemon.pid"
+  waited=0
+  until [ -s "$TOKEN_FILE" ] &&
+    [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+      "http://127.0.0.1:$PORT/v1/health")" = 200 ]; do
+    kill -0 "$(cat "$run/daemon.pid")" 2>/dev/null || { cat "$run/daemon.log" >&2; die "daemon exited during startup"; }
+    sleep 0.1; waited=$((waited + 1)); [ "$waited" -lt 150 ] || die "daemon not healthy within 15 s"
+  done
+
+  echo "$run" >"$POINTER"
+  echo "run:        $id"
+  echo "dir:        $run"
+  echo "port:       $PORT"
+  echo "bus:        $BUS_ADDRESS"
+  echo "artifacts:  $ART"
+}
+
+cmd_doctor() {
+  load
+  local ok=0 code owner
+  printf '%-14s %s\n' "run" "$RUN_ID"
+  printf '%-14s %s\n' "dir" "$RUN"
+  for p in bus notifyd daemon; do
+    if kill -0 "$(cat "$RUN/$p.pid" 2>/dev/null || echo 0)" 2>/dev/null; then
+      printf '%-14s up (pid %s)\n' "$p" "$(cat "$RUN/$p.pid")"
+    else
+      printf '%-14s DOWN\n' "$p"; ok=1
+    fi
+  done
+  if [ "$(readlink -f "/proc/$(cat "$RUN/daemon.pid" 2>/dev/null)/exe" 2>/dev/null)" = "$(readlink -f "$BIN")" ]; then
+    printf '%-14s %s\n' "binary" "$BIN"
+  else
+    printf '%-14s MISMATCH\n' "binary"; ok=1
+  fi
+  if grep -q ":$(printf '%04X' "$PORT") " /proc/net/tcp &&
+    [ "$(awk -v p=":$(printf '%04X' "$PORT")" '$2 ~ p"$" && $4 == "0A" {print $8; exit}' /proc/net/tcp)" = "$(id -u)" ]; then
+    printf '%-14s %s owned by uid %s\n' "port" "$PORT" "$(id -u)"
+  else
+    printf '%-14s %s NOT OURS\n' "port" "$PORT"; ok=1
+  fi
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+    "http://127.0.0.1:$PORT/v1/health" || true)
+  printf '%-14s %s\n' "health" "$code"; [ "$code" = 200 ] || ok=1
+  code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/health" || true)
+  printf '%-14s %s (no token, expect 401)\n' "auth" "$code"; [ "$code" = 401 ] || ok=1
+  owner=$(in_env dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+    /org/freedesktop/DBus org.freedesktop.DBus.GetNameOwner \
+    string:org.freedesktop.Notifications 2>/dev/null | awk '/string/ {print $2}' || true)
+  printf '%-14s %s (want %s)\n' "notif owner" "${owner:-none}" "\"$(awk '{print $1}' "$RUN/notifyd.ready")\""
+  printf '%-14s %s\n' "token mode" "$(stat -c %a "$TOKEN_FILE")"
+  printf '%-14s %s\n' "artifacts" "$ART"
+  [ "$ok" = 0 ] && echo "doctor: ok" || { echo "doctor: FAIL"; return 1; }
+}
+
+cmd_cli() {
+  load
+  if [ "${1:-}" = "--" ]; then shift; fi
+  in_env "$BIN" "$@"
+}
+
+cmd_hook() {
+  load
+  in_env "$BIN" hook <"$1"
+}
+
+cmd_hook_start() {
+  load
+  local file=$1 job
+  job=${2:-job-$(date +%s%N)}
+  # The subshell detaches from stdout so `job=$(... hook-start ...)` returns at once.
+  ( in_env "$BIN" hook <"$file" \
+      >"$RUN/hooks/$job.out" 2>"$RUN/hooks/$job.err"; echo $? >"$RUN/hooks/$job.code" ) \
+    >/dev/null 2>&1 </dev/null &
+  echo $! >"$RUN/hooks/$job.pid"
+  echo "$job"
+}
+
+cmd_hook_wait() {
+  load
+  local job=$1 secs=${2:-60} waited=0
+  while [ ! -f "$RUN/hooks/$job.code" ]; do
+    sleep 0.2; waited=$((waited + 2))
+    [ "$waited" -lt $((secs * 10)) ] || die "hook $job still running after ${secs}s"
+  done
+  echo "exit: $(cat "$RUN/hooks/$job.code")"
+  echo "stdout:"; cat "$RUN/hooks/$job.out"
+  if [ -s "$RUN/hooks/$job.err" ]; then echo "stderr:"; cat "$RUN/hooks/$job.err"; fi
+}
+
+cmd_api() {
+  load
+  local method=$1 path=$2 body=${3:-} tmp code
+  tmp=$(mktemp)
+  if [ -n "$body" ]; then
+    code=$(curl -s -o "$tmp" -w '%{http_code}' -X "$method" \
+      -H "Authorization: Bearer $(cat "$TOKEN_FILE")" -H 'Content-Type: application/json' \
+      --data "$body" "http://127.0.0.1:$PORT$path")
+  else
+    code=$(curl -s -o "$tmp" -w '%{http_code}' -X "$method" \
+      -H "Authorization: Bearer $(cat "$TOKEN_FILE")" "http://127.0.0.1:$PORT$path")
+  fi
+  echo "HTTP $code"
+  cat "$tmp"; echo
+  rm -f "$tmp"
+}
+
+cmd_stream() {
+  load
+  local secs=${1:-5} out=${2:-$ART/stream.txt}
+  curl -sN --max-time "$secs" -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+    -H 'Accept: text/event-stream' "http://127.0.0.1:$PORT/v1/stream" >"$out" || true
+  echo "$out"
+}
+
+cmd_notifications() { load; cat "$NOTIFICATIONS"; }
+
+cmd_wait_notify() {
+  load
+  local want=${1:-1} secs=${2:-10} waited=0 have
+  while :; do
+    have=$(grep -c '"event": "notify"' "$NOTIFICATIONS" 2>/dev/null || echo 0)
+    [ "$have" -ge "$want" ] && break
+    sleep 0.2; waited=$((waited + 2))
+    [ "$waited" -lt $((secs * 10)) ] || die "only $have of $want notifications within ${secs}s"
+  done
+  grep '"event": "notify"' "$NOTIFICATIONS" | tail -n 1
+}
+
+control_call() {
+  load
+  in_env dbus-send --session --print-reply --dest=org.freedesktop.Notifications \
+    /org/freedesktop/Notifications "dev.sentinel.Verify.$@" | awk 'NR>1 {print}'
+}
+
+cmd_click() { control_call "Click" "uint32:$1" "string:$2"; }
+cmd_dismiss() { control_call "Dismiss" "uint32:$1" "uint32:${2:-2}"; }
+cmd_live() { control_call "Live"; }
+
+# Stops and restarts only the daemon, for journeys about a daemon that is down.
+cmd_daemon_stop() {
+  load
+  local pid
+  pid=$(cat "$RUN/daemon.pid" 2>/dev/null || true)
+  [ -n "$pid" ] || die "no daemon pid recorded"
+  kill "$pid" 2>/dev/null || true
+  while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+  rm -f "$RUN/daemon.pid"
+  echo "daemon stopped"
+}
+
+cmd_daemon_start() {
+  load
+  instance_env
+  ( exec "${ENVV[@]}" "$BIN" daemon >>"$RUN/daemon.log" 2>&1 ) &
+  echo $! >"$RUN/daemon.pid"
+  local waited=0
+  until [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+    "http://127.0.0.1:$PORT/v1/health")" = 200 ]; do
+    sleep 0.1; waited=$((waited + 1)); [ "$waited" -lt 150 ] || die "daemon not healthy within 15 s"
+  done
+  echo "daemon pid $(cat "$RUN/daemon.pid")"
+}
+
+cmd_log() { load; cat "$EVENTS_FILE" 2>/dev/null || true; }
+cmd_settings() { load; cat "$SETTINGS_FILE" 2>/dev/null || echo "(no settings.json)"; }
+cmd_systemctl_log() { load; cat "$SYSTEMCTL_LOG"; }
+cmd_artifacts() { load; echo "$ART"; }
+cmd_env() { load; cat "$RUN/env.sh"; }
+
+cmd_widget_start() {
+  load
+  [ -x "$WIDGET_BIN" ] || die "missing $WIDGET_BIN"
+  [ -n "${DISPLAY:-}" ] || die "no DISPLAY; the widget needs an X11 (or XWayland) session"
+  instance_env
+  ( exec "${ENVV[@]}" GDK_BACKEND=x11 DISPLAY="$DISPLAY" \
+      "$WIDGET_BIN" >"$RUN/widget.log" 2>&1 ) &
+  echo $! >"$RUN/widget.pid"
+  local waited=0
+  until xwininfo -root -tree 2>/dev/null | grep -q '"Sentinel"'; do
+    kill -0 "$(cat "$RUN/widget.pid")" 2>/dev/null || { cat "$RUN/widget.log" >&2; die "widget exited"; }
+    sleep 0.2; waited=$((waited + 1)); [ "$waited" -lt 300 ] || die "no Sentinel window within 60 s"
+  done
+  echo "widget pid $(cat "$RUN/widget.pid")"
+  xwininfo -root -tree | awk '/"Sentinel"/ {print; exit}'
+}
+
+# Seeds the window placement the widget remembers; run before widget-start.
+cmd_widget_state() {
+  load
+  printf '{"x":%s,"y":%s,"collapsed":%s}' "${1:-80}" "${2:-80}" "${3:-false}" \
+    >"$RUN/home/.local/state/sentinel/widget.json"
+  cat "$RUN/home/.local/state/sentinel/widget.json"; echo
+}
+
+cmd_widget_stop() {
+  load
+  [ -f "$RUN/widget.pid" ] || return 0
+  kill "$(cat "$RUN/widget.pid")" 2>/dev/null || true
+  wait "$(cat "$RUN/widget.pid")" 2>/dev/null || true
+  rm -f "$RUN/widget.pid"
+}
+
+cmd_shot() {
+  load
+  local name=${1:-widget} wid
+  wid=$(xwininfo -root -tree 2>/dev/null | awk '/"Sentinel"/ {print $1; exit}')
+  [ -n "$wid" ] || die "no Sentinel window to capture"
+  import -window "$wid" "$ART/$name.png"
+  echo "$ART/$name.png"
+}
+
+cmd_down() {
+  RUN=$(run_dir)
+  # shellcheck disable=SC1091
+  . "$RUN/env.sh"
+  for f in widget daemon notifyd bus; do
+    local pid
+    pid=$(cat "$RUN/$f.pid" 2>/dev/null || true)
+    [ -n "$pid" ] || continue
+    kill "$pid" 2>/dev/null || true
+  done
+  sleep 0.5
+  for f in widget daemon notifyd bus; do
+    local pid
+    pid=$(cat "$RUN/$f.pid" 2>/dev/null || true)
+    [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null || true
+  done
+  mkdir -p "$ART"
+  for f in daemon.log notifyd.log widget.log notifications.jsonl systemctl.log env.sh; do
+    [ -f "$RUN/$f" ] && cp "$RUN/$f" "$ART/$f" || true
+  done
+  [ -f "$EVENTS_FILE" ] && cp "$EVENTS_FILE" "$ART/events.jsonl" || true
+  [ -f "$SETTINGS_FILE" ] && cp "$SETTINGS_FILE" "$ART/claude-settings.json" || true
+  rm -rf "$RUN"
+  [ "$(cat "$POINTER" 2>/dev/null || true)" = "$RUN" ] && rm -f "$POINTER" || true
+  echo "stopped; evidence kept in $ART"
+}
+
+usage() {
+  sed -n '2,3p' "$0"
+  cat <<'USAGE'
+
+  up                         start an isolated instance (bus, notifier, daemon)
+  doctor                     read-only health of the current instance
+  down                       stop it, archive logs into the artifacts dir
+  env | artifacts            show the instance env / evidence directory
+
+  cli -- <args>              run the sentinel CLI inside the instance
+  hook <file.json>           feed one Claude Code hook event (blocks)
+  hook-start <file> [job]    same, in the background; prints the job id
+  hook-wait <job> [secs]     wait for it; prints exit code and stdout
+
+  wait-notify [n] [secs]     wait for the n-th notification; prints it
+  notifications | live       all recorded notifications / the open ones
+  click <id> <key>           the user presses a button on notification <id>
+  dismiss <id> [reason]      the user closes notification <id>
+
+  api <METHOD> <path> [body] call the daemon API the way the widget does
+  stream [secs] [out]        record GET /v1/stream
+  widget-state [x] [y] [collapsed] | widget-start | widget-stop | shot [name]
+  daemon-stop | daemon-start   stop/restart only the daemon (instance stays)
+  log | settings | systemctl-log
+USAGE
+}
+
+case ${1:-} in
+  up) shift; cmd_up "$@" ;;
+  doctor) shift; cmd_doctor "$@" ;;
+  down) shift; cmd_down "$@" ;;
+  env) shift; cmd_env "$@" ;;
+  artifacts) shift; cmd_artifacts "$@" ;;
+  cli) shift; cmd_cli "$@" ;;
+  hook) shift; cmd_hook "$@" ;;
+  hook-start) shift; cmd_hook_start "$@" ;;
+  hook-wait) shift; cmd_hook_wait "$@" ;;
+  wait-notify) shift; cmd_wait_notify "$@" ;;
+  notifications) shift; cmd_notifications "$@" ;;
+  live) shift; cmd_live "$@" ;;
+  click) shift; cmd_click "$@" ;;
+  dismiss) shift; cmd_dismiss "$@" ;;
+  api) shift; cmd_api "$@" ;;
+  stream) shift; cmd_stream "$@" ;;
+  widget-state) shift; cmd_widget_state "$@" ;;
+  widget-start) shift; cmd_widget_start "$@" ;;
+  widget-stop) shift; cmd_widget_stop "$@" ;;
+  shot) shift; cmd_shot "$@" ;;
+  daemon-stop) shift; cmd_daemon_stop "$@" ;;
+  daemon-start) shift; cmd_daemon_start "$@" ;;
+  log) shift; cmd_log "$@" ;;
+  settings) shift; cmd_settings "$@" ;;
+  systemctl-log) shift; cmd_systemctl_log "$@" ;;
+  ""|-h|--help|help) usage ;;
+  *) usage; die "unknown command: $1" ;;
+esac

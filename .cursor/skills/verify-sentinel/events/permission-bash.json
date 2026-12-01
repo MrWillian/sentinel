@@ -1,0 +1,17 @@
+{
+  "session_id": "verify-s1",
+  "transcript_path": "/tmp/sentinel-verify-demo/transcript.jsonl",
+  "cwd": "/tmp/sentinel-verify-demo",
+  "permission_mode": "default",
+  "hook_event_name": "PermissionRequest",
+  "tool_name": "Bash",
+  "tool_input": { "command": "rm -rf build/", "description": "Remove build directory" },
+  "permission_suggestions": [
+    {
+      "type": "addRules",
+      "rules": [{ "toolName": "Bash", "ruleContent": "rm -rf build/" }],
+      "behavior": "allow",
+      "destination": "localSettings"
+    }
+  ]
+}
