@@ -467,6 +467,108 @@ async fn unauthenticated_stream_leaks_nothing() {
     d.stop().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn always_on_unsandboxed_bash_is_409() {
+    let d = Daemon::start("always-sandbox", config(30)).await;
+    let addr = d.addr;
+    let hook = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&unsandboxed_bash("s1", "ls")),
+        )
+        .await
+    });
+    let id = pending_id(&d).await;
+    let (status, body) = d
+        .call(
+            "POST",
+            &format!("/v1/requests/{id}/decision"),
+            Some(r#"{"action":"always"}"#),
+        )
+        .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(pending_id(&d).await, id);
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    d.fake.click(shown[0].0, "deny");
+    assert_eq!(hook.await.unwrap().0, 200);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_decisions_one_wins() {
+    let d = Daemon::start("concurrent-decision", config(30)).await;
+    let addr = d.addr;
+    let hook = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&permission_json("s1", "/p/a", "ls", true)),
+        )
+        .await
+    });
+    let id = pending_id(&d).await;
+    let path = format!("/v1/requests/{id}/decision");
+    let auth = format!("Bearer {TOKEN}");
+    let approve = http(
+        d.addr,
+        "POST",
+        &path,
+        Some(&auth),
+        Some(r#"{"action":"approve"}"#),
+    );
+    let deny = http(
+        d.addr,
+        "POST",
+        &path,
+        Some(&auth),
+        Some(r#"{"action":"deny"}"#),
+    );
+    let ((approve_status, _), (deny_status, _)) = tokio::join!(approve, deny);
+    let statuses = [approve_status, deny_status];
+    assert!(
+        statuses.contains(&200) && statuses.contains(&409),
+        "approve {approve_status}, deny {deny_status}"
+    );
+    let (hook_status, hook_body) = hook.await.unwrap();
+    assert_eq!(hook_status, 200, "{hook_body}");
+    let decision: Value = serde_json::from_str(&hook_body).unwrap();
+    if approve_status == 200 {
+        assert_eq!(decision["decision"], json!("allow"));
+        assert!(decision["reason"].is_null());
+    } else {
+        assert_eq!(decision["decision"], json!("deny"));
+        assert_eq!(
+            decision["reason"],
+            json!("Negado pelo usuário na notificação")
+        );
+    }
+    d.stop().await;
+}
+
+fn unsandboxed_bash(session_id: &str, command: &str) -> String {
+    json!({
+        "session_id": session_id,
+        "cwd": "/p/a",
+        "hook_event": "PermissionRequest",
+        "tool": "Bash",
+        "input": { "command": command, "dangerouslyDisableSandbox": true },
+        "permission_suggestions": [{
+            "type": "addRules",
+            "rules": [{ "toolName": "Bash", "ruleContent": "ls" }],
+            "behavior": "allow",
+            "destination": "localSettings"
+        }],
+    })
+    .to_string()
+}
+
 async fn session_snippet(d: &Daemon) -> Value {
     let (_, raw) = d.call("GET", "/v1/sessions", None).await;
     let v: Value = serde_json::from_str(&raw).unwrap();

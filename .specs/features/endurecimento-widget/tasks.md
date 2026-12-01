@@ -304,9 +304,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] `always` em Bash com `dangerouslyDisableSandbox` → `409`, pedido pendente
-- [ ] Duas decisões simultâneas: um `200`, um `409`, stdout do hook bate com o `200`
-- [ ] Gate check passes: full
+- [x] `always` em Bash com `dangerouslyDisableSandbox` → `409`, pedido pendente
+- [x] Duas decisões simultâneas: um `200`, um `409`, stdout do hook bate com o `200`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
