@@ -85,11 +85,14 @@ fn build(app: &libadwaita::Application) {
         let refresh = Rc::clone(&refresh);
         let replies_tx = replies_tx.clone();
         Rc::new(move || {
+            // The `Ref` from `borrow` lasts the whole statement. Drop it before
+            // `paint`, which borrows the model again to mark requests seen.
+            let view = model.borrow().view(SystemTime::now());
             paint(
                 &body,
                 &window,
                 &collapse,
-                &model.borrow().view(SystemTime::now()),
+                &view,
                 down.get(),
                 &collapsed,
                 &origin,
