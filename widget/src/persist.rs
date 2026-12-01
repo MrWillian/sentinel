@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 /// Origin, expanded. Used when the file is missing or is not valid JSON.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Placement {
     pub x: i32,
     pub y: i32,
@@ -73,6 +74,24 @@ mod tests {
                 collapsed: false
             }
         );
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn corrupted_files_use_the_default() {
+        let paths = temp_paths("corrupt");
+        std::fs::create_dir_all(&paths.state_dir).unwrap();
+        let samples = [
+            "{",
+            r#"{"x":"no","y":1,"collapsed":false}"#,
+            r#"{"x":1,"y":2,"collapsed":false,"snippet":"x"}"#,
+            r#"{"x":2147483648,"y":0,"collapsed":false}"#,
+            r#"{"x":1,"y":-2147483649,"collapsed":false}"#,
+        ];
+        for text in samples {
+            std::fs::write(file(&paths), text).unwrap();
+            assert_eq!(load(&paths), Placement::default(), "{text}");
+        }
         let _ = std::fs::remove_dir_all(&paths.home);
     }
 

@@ -345,9 +345,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Cada arquivo inválido → `Placement::default()` sem pânico
-- [ ] Teste de `sse` conta uma chamada de `check` por tentativa de conexão
-- [ ] Gate check passes: quick
+- [x] Cada arquivo inválido → `Placement::default()` sem pânico
+- [x] Teste de `sse` conta uma chamada de `check` por tentativa de conexão
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
