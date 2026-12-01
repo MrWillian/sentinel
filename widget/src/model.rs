@@ -78,6 +78,7 @@ impl Model {
 
     fn apply_request(&mut self, req: RequestEvent) {
         if req.status != "pending" {
+            self.seen.remove(&req.id);
             let removed = self
                 .sessions
                 .iter_mut()
@@ -682,10 +683,14 @@ mod tests {
         model.mark_seen("r1");
         assert!(model.unseen().is_empty());
         info.pending.push(pending("r2", false));
-        model.apply(StreamEvent::Session(info));
+        model.apply(StreamEvent::Session(info.clone()));
         assert_eq!(model.unseen(), vec!["r2".to_string()]);
         model.apply(resolved("r2"));
         assert!(model.unseen().is_empty());
+        model.apply(resolved("r1"));
+        info.pending = vec![pending("r1", false)];
+        model.apply(StreamEvent::Session(info));
+        assert_eq!(model.unseen(), vec!["r1".to_string()]);
     }
 
     #[test]

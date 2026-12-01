@@ -229,14 +229,16 @@ fn build(app: &libadwaita::Application) {
                 changed = true;
                 match outcome {
                     api::Outcome::Down => down.set(true),
+                    api::Outcome::Ok => down.set(false),
                     api::Outcome::AlreadyResolved => {
+                        down.set(false);
                         model.borrow_mut().mark_resolved(&id, SystemTime::now());
                         let refresh = Rc::clone(&refresh);
                         gtk4::glib::timeout_add_local_once(Duration::from_secs(2), move || {
                             refresh.set(true);
                         });
                     }
-                    api::Outcome::Ok | api::Outcome::Failed => {}
+                    api::Outcome::Failed => {}
                 }
             }
             while let Ok(update) = rx.borrow().try_recv() {
