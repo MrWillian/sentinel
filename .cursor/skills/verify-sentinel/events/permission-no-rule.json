@@ -1,0 +1,8 @@
+{
+  "session_id": "verify-s2",
+  "cwd": "/tmp/sentinel-verify-demo",
+  "hook_event_name": "PermissionRequest",
+  "tool_name": "Edit",
+  "tool_input": { "file_path": "/tmp/sentinel-verify-demo/src/main.rs" },
+  "permission_suggestions": [{ "type": "setMode", "mode": "acceptEdits" }]
+}
