@@ -163,9 +163,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Um teste por ramo, incluindo U+2028 no texto e texto com mais de 200 caracteres
-- [ ] Testes atuais de `render::status` sem mudança
-- [ ] Gate check passes: quick
+- [x] Um teste por ramo, incluindo U+2028 no texto e texto com mais de 200 caracteres
+- [x] Testes atuais de `render::status` sem mudança
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
