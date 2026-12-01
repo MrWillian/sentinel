@@ -262,7 +262,10 @@ async fn ascii_session_name_keeps_notification_title() {
         )
         .await;
     assert_eq!(status, 202);
-    let status_title = d.wait_shown(1, Duration::from_secs(2)).await[0].1.title.clone();
+    let status_title = d.wait_shown(1, Duration::from_secs(2)).await[0]
+        .1
+        .title
+        .clone();
     assert_eq!(status_title, "demo");
 
     let addr = d.addr;

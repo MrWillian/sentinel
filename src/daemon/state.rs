@@ -1000,7 +1000,9 @@ mod tests {
         let mut st = State::new(HOUR);
         st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
         let (id, rx) = st.add_pending("s1", "Bash", "ls", t0);
-        let seen = st.seen_receiver(id).expect("pending request has a seen receiver");
+        let seen = st
+            .seen_receiver(id)
+            .expect("pending request has a seen receiver");
         assert!(!*seen.borrow());
 
         let version = st.version();
