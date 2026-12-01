@@ -84,7 +84,7 @@ Registered list for WSEC-22. These are the DT_NEEDED entries of `target/release/
 
 ## Walks
 
-Not done. Both need this machine's screen, and the `nc` walk also needs another uid. They stay open, the same items as T10 and C3.
+The stopped-widget walk was done on 2026-12-01 with the phase-4 daemon (pid 263551) and `sentinel-widget` (pid 271011). The `nc` walk was not run. It still needs another uid. C3 stays open. Verdict stays FAIL.
 
 - Daemon stopped, `nc -l 127.0.0.1 7777` from another user, click Negar: the widget shows `Daemon parado` and `nc` receives nothing. Not run.
-- Widget open, a real request arrives, `kill -STOP` on the widget: the notification appears within 4 s. Not run.
+- Widget open, a real request (`curl -I https://example.com`) arrives: the owner saw Aprovar and Negar on the widget only. Sentinel showed no notification. A banner that appeared away from Claude was Claude Code's own. Then `kill -STOP` on pid 271011: the owner saw Sentinel's notification with those buttons while the window stayed frozen. `kill -CONT` resumed it. The events log records that request as `PermissionRequest` Bash `rtk curl -I https://example.com` at 2026-12-01T02:10:34Z, source `closed`, latency_ms 47868. The clock was not timed separately from that report.

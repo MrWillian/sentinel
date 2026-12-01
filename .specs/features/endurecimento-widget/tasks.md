@@ -264,7 +264,7 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Walk: com o widget aberto, um pedido real não gera notificação; com `kill -STOP` no widget, a notificação aparece em até 4 s
+- [x] Walk: com o widget aberto, um pedido real não gera notificação; com `kill -STOP` no widget, a notificação aparece em até 4 s
 - [x] Gate check passes: build
 
 **Tests**: none
@@ -484,7 +484,7 @@ Proof: run unit | test no_client_shows_without_ack_wait ... ok
 
 **Settled mid-build:** none
 **Dispatched:** Verifier for endurecimento-widget after T16. No screen capture is cited, so no screens pass.
-**Walked:** not visited. The `nc` walk (another uid on 127.0.0.1:7777) and the `kill -STOP` walk need the owner's screen; both stay open.
+**Walked:** On 2026-12-01 the owner triggered `curl -I https://example.com` against the phase-4 daemon. With `sentinel-widget` running, the request stayed on the widget and Sentinel showed no notification (a Claude Code banner was set aside). Then `kill -STOP` on pid 271011 froze the widget, the same trigger showed Sentinel's notification with Aprovar and Negar, and `kill -CONT` resumed it. The `nc` walk (another uid on 127.0.0.1:7777) was not run.
 
 ---
 
