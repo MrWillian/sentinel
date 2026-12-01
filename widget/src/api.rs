@@ -34,6 +34,16 @@ pub fn open(paths: &Paths, cfg: &Config, session: &str) -> Outcome {
     )
 }
 
+pub fn seen(paths: &Paths, cfg: &Config, id: &str) -> Outcome {
+    post_with(
+        paths,
+        cfg,
+        &format!("/v1/requests/{id}/seen"),
+        None,
+        owner_of_port,
+    )
+}
+
 pub fn dismiss(paths: &Paths, cfg: &Config, session: &str) -> Outcome {
     post_with(
         paths,
@@ -213,6 +223,37 @@ mod tests {
         let raw = server.join().unwrap();
         assert!(raw.starts_with("POST /v1/sessions/s1/dismiss "), "{raw}");
         assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn seen_conflict_is_already_resolved() {
+        let paths = temp_paths("seen");
+        let (port, server) = once(200);
+        let outcome = seen(
+            &paths,
+            &Config {
+                port,
+                ..Config::default()
+            },
+            "r-1",
+        );
+        assert_eq!(outcome, Outcome::Ok);
+        let raw = server.join().unwrap();
+        assert!(raw.starts_with("POST /v1/requests/r-1/seen "), "{raw}");
+        assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
+
+        let (port, server) = once(409);
+        let outcome = seen(
+            &paths,
+            &Config {
+                port,
+                ..Config::default()
+            },
+            "r-1",
+        );
+        assert_eq!(outcome, Outcome::AlreadyResolved);
+        let _ = server.join().unwrap();
         let _ = std::fs::remove_dir_all(&paths.home);
     }
 

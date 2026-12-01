@@ -190,11 +190,11 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 | WSEC-20 | P2: Garantias (AUD-07) | - | Pending |
 | WSEC-21 | P3: Estado local (AUD-06) | - | Pending |
 | WSEC-22 | P3: Binários (AUD-09) | - | Pending |
-| WSEC-23 | Edge cases | - | Pending |
+| WSEC-23 | Edge cases | Phase 2 | Done |
 | WSEC-24 | Edge cases | - | Pending |
 | WSEC-25 | Edge cases | Phase 1 | Done |
 
-**Coverage:** 25 total, 14 done, 11 pending.
+**Coverage:** 25 total, 15 done, 10 pending.
 
 ---
 

@@ -224,8 +224,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: caminho `/v1/requests/r-1/seen` com Bearer; `409` → `AlreadyResolved`
-- [ ] Gate check passes: quick
+- [x] Testes: caminho `/v1/requests/r-1/seen` com Bearer; `409` → `AlreadyResolved`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
