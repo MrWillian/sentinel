@@ -227,12 +227,16 @@ fn build(app: &libadwaita::Application) {
             let mut changed = refresh.replace(false);
             while let Ok((id, outcome)) = replies_rx.borrow().try_recv() {
                 changed = true;
-                if outcome == api::Outcome::AlreadyResolved {
-                    model.borrow_mut().mark_resolved(&id, SystemTime::now());
-                    let refresh = Rc::clone(&refresh);
-                    gtk4::glib::timeout_add_local_once(Duration::from_secs(2), move || {
-                        refresh.set(true);
-                    });
+                match outcome {
+                    api::Outcome::Down => down.set(true),
+                    api::Outcome::AlreadyResolved => {
+                        model.borrow_mut().mark_resolved(&id, SystemTime::now());
+                        let refresh = Rc::clone(&refresh);
+                        gtk4::glib::timeout_add_local_once(Duration::from_secs(2), move || {
+                            refresh.set(true);
+                        });
+                    }
+                    api::Outcome::Ok | api::Outcome::Failed => {}
                 }
             }
             while let Ok(update) = rx.borrow().try_recv() {
@@ -416,16 +420,21 @@ fn paint(
             let id = session.id.clone();
             let paths = paths.clone();
             let cfg = cfg.clone();
+            let replies = replies.clone();
             let open = *label == model::OPEN_SESSION;
             button.connect_clicked(move |_| {
                 let paths = paths.clone();
                 let cfg = cfg.clone();
                 let id = id.clone();
+                let replies = replies.clone();
                 std::thread::spawn(move || {
-                    if open {
-                        api::open(&paths, &cfg, &id);
+                    let outcome = if open {
+                        api::open(&paths, &cfg, &id)
                     } else {
-                        api::dismiss(&paths, &cfg, &id);
+                        api::dismiss(&paths, &cfg, &id)
+                    };
+                    if outcome == api::Outcome::Down {
+                        let _ = replies.send((id, outcome));
                     }
                 });
             });
@@ -434,6 +443,36 @@ fn paint(
         block.append(&actions);
         body.append(&block);
     }
+    confirm_shown(paths, cfg, model, replies);
+}
+
+fn confirm_shown(
+    paths: &Paths,
+    cfg: &Config,
+    model: &Rc<RefCell<Model>>,
+    replies: &mpsc::Sender<(String, api::Outcome)>,
+) {
+    let ids = model.borrow().unseen();
+    if ids.is_empty() {
+        return;
+    }
+    {
+        let mut model = model.borrow_mut();
+        for id in &ids {
+            model.mark_seen(id);
+        }
+    }
+    let paths = paths.clone();
+    let cfg = cfg.clone();
+    let replies = replies.clone();
+    std::thread::spawn(move || {
+        for id in ids {
+            let outcome = api::seen(&paths, &cfg, &id);
+            if outcome == api::Outcome::Down {
+                let _ = replies.send((id, outcome));
+            }
+        }
+    });
 }
 
 fn x11_xid(window: &libadwaita::ApplicationWindow) -> Option<u32> {

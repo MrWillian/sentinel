@@ -265,7 +265,7 @@ T15 → T16
 **Done when**:
 
 - [ ] Walk: com o widget aberto, um pedido real não gera notificação; com `kill -STOP` no widget, a notificação aparece em até 4 s
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
