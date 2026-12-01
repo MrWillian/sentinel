@@ -184,8 +184,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `Stop` com mensagem → snippet em `/v1/sessions`; `Stop` sem mensagem com JSONL → fim do JSONL; sem os dois → `Turno encerrado.`; `UserPromptSubmit` → `null`
-- [ ] Gate check passes: full
+- [x] Testes: `Stop` com mensagem → snippet em `/v1/sessions`; `Stop` sem mensagem com JSONL → fim do JSONL; sem os dois → `Turno encerrado.`; `UserPromptSubmit` → `null`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full

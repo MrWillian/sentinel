@@ -180,10 +180,10 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 | WSEC-10 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
 | WSEC-11 | P1: Texto da sessão (AUD-03) | Phase 1 | Done |
 | WSEC-12 | P1: Texto da sessão (AUD-03) | Phase 1 | Done |
-| WSEC-13 | P1: Texto da sessão (WID-39) | - | Pending |
+| WSEC-13 | P1: Texto da sessão (WID-39) | Phase 1 | Done |
 | WSEC-14 | P1: Texto da sessão (WID-39) | Phase 1 | Done |
 | WSEC-15 | P1: Texto da sessão (AUD-03) | Phase 1 | Done |
-| WSEC-16 | P1: Texto da sessão (WID-39) | - | Pending |
+| WSEC-16 | P1: Texto da sessão (WID-39) | Phase 1 | Done |
 | WSEC-17 | P2: Garantias (AUD-02) | - | Pending |
 | WSEC-18 | P2: Garantias (AUD-04) | - | Pending |
 | WSEC-19 | P2: Garantias (AUD-05) | - | Pending |

@@ -288,6 +288,121 @@ async fn ascii_session_name_keeps_notification_title() {
     d.stop().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_fills_snippet_per_rf11() {
+    let d = Daemon::start("snippet-stop", config(30)).await;
+
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(
+            &json!({
+                "session_id": "s1",
+                "cwd": "/p/alpha",
+                "hook_event": "Stop",
+                "last_assistant_message": format!("{}fim", "a".repeat(200)),
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    d.wait_shown(1, Duration::from_secs(2)).await;
+    assert_eq!(
+        session_snippet(&d).await,
+        json!(format!("{}fim", "a".repeat(197)))
+    );
+
+    std::fs::create_dir_all(&d.paths.home).unwrap();
+    let path = d.paths.home.join("session.jsonl");
+    let reply = format!("{}JSONL", "b".repeat(300));
+    let line = json!({
+        "type": "assistant",
+        "message": { "role": "assistant", "content": [{ "type": "text", "text": reply }] }
+    });
+    std::fs::write(&path, format!("{line}\n")).unwrap();
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(
+            &json!({
+                "session_id": "s1",
+                "cwd": "/p/alpha",
+                "hook_event": "Stop",
+                "transcript_path": path,
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    d.wait_shown(2, Duration::from_secs(2)).await;
+    assert_eq!(
+        session_snippet(&d).await,
+        json!(format!("{}JSONL", "b".repeat(195)))
+    );
+
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(
+            &json!({
+                "session_id": "s1",
+                "cwd": "/p/alpha",
+                "hook_event": "Stop",
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    d.wait_shown(3, Duration::from_secs(2)).await;
+    assert_eq!(session_snippet(&d).await, json!("Turno encerrado."));
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn user_prompt_submit_clears_snippet() {
+    let d = Daemon::start("snippet-clear", config(30)).await;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(
+            &json!({
+                "session_id": "s1",
+                "cwd": "/p/alpha",
+                "hook_event": "Stop",
+                "last_assistant_message": "pronto",
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    d.wait_shown(1, Duration::from_secs(2)).await;
+    assert_eq!(session_snippet(&d).await, json!("pronto"));
+
+    let (status, _) = d
+        .call(
+            "POST",
+            "/v1/event",
+            Some(
+                &json!({
+                    "session_id": "s1",
+                    "cwd": "/p/alpha",
+                    "hook_event": "UserPromptSubmit",
+                })
+                .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(status, 202);
+    assert_eq!(session_snippet(&d).await, Value::Null);
+    d.stop().await;
+}
+
+async fn session_snippet(d: &Daemon) -> Value {
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    let v: Value = serde_json::from_str(&raw).unwrap();
+    v["sessions"][0]["snippet"].clone()
+}
+
 async fn pending_id(d: &Daemon) -> String {
     let started = Instant::now();
     loop {

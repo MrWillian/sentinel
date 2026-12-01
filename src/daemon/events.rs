@@ -14,6 +14,14 @@ use std::time::Instant;
 
 pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBody>) -> StatusCode {
     let now = Instant::now();
+    let has_message = body
+        .last_assistant_message
+        .as_deref()
+        .is_some_and(|m| !m.trim().is_empty());
+    let fallback = match (&*body.hook_event, has_message, &body.transcript_path) {
+        ("Stop", false, Some(path)) => transcript::last_assistant_text(Path::new(path)),
+        _ => None,
+    };
     {
         let mut st = app.ctx.state.lock().await;
         st.expire(now);
@@ -25,6 +33,15 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
             now,
             body.notification_type.as_deref(),
         );
+        match body.hook_event.as_str() {
+            "UserPromptSubmit" => st.set_snippet(&body.session_id, None),
+            "Stop" | "Notification" => {
+                if let Some(text) = render::snippet(&body, fallback.as_deref()) {
+                    st.set_snippet(&body.session_id, Some(text));
+                }
+            }
+            _ => {}
+        }
     }
     app.ctx.eventlog.append(&LogEntry::from_event(&body));
     tokio::spawn(notify(app, body));
