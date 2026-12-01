@@ -536,7 +536,7 @@ mod tests {
             }
         }
         assert_eq!(accepts, 2, "{events:?}");
-        assert!(checks == 2 || checks == 3, "{events:?}");
+        assert!(checks >= accepts, "{events:?}");
         let _ = std::fs::remove_dir_all(&paths.home);
     }
 

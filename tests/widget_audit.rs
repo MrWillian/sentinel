@@ -441,7 +441,12 @@ async fn unauthenticated_stream_leaks_nothing() {
         .await
     });
     let id = pending_id(&d).await;
-    let (status, body) = http(d.addr, "GET", "/v1/stream", None, None).await;
+    let (status, body) = tokio::time::timeout(
+        Duration::from_secs(2),
+        http(d.addr, "GET", "/v1/stream", None, None),
+    )
+    .await
+    .expect("GET /v1/stream without a token hung; auth must reject it before holding the socket");
     assert_eq!(status, 401, "{body}");
     assert!(!body.contains("leak-marker-cmd"), "{body}");
     assert!(!body.contains("secret-cwd"), "{body}");
@@ -478,7 +483,7 @@ async fn always_on_unsandboxed_bash_is_409() {
             "POST",
             "/v1/permission",
             Some(&auth),
-            Some(&unsandboxed_bash("s1", "ls")),
+            Some(&bash_request("s1", "ls", true)),
         )
         .await
     });
@@ -495,6 +500,31 @@ async fn always_on_unsandboxed_bash_is_409() {
     let shown = d.wait_shown(1, Duration::from_secs(2)).await;
     d.fake.click(shown[0].0, "deny");
     assert_eq!(hook.await.unwrap().0, 200);
+
+    let addr = d.addr;
+    let hook = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&bash_request("s1", "ls", false)),
+        )
+        .await
+    });
+    let id = pending_id(&d).await;
+    let (status, body) = d
+        .call(
+            "POST",
+            &format!("/v1/requests/{id}/decision"),
+            Some(r#"{"action":"always"}"#),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let (hook_status, hook_body) = hook.await.unwrap();
+    assert_eq!(hook_status, 200, "{hook_body}");
+    assert!(hook_body.contains("allow"), "{hook_body}");
     d.stop().await;
 }
 
@@ -648,13 +678,17 @@ fn hold_stream(addr: &str, ready: &str) {
     }
 }
 
-fn unsandboxed_bash(session_id: &str, command: &str) -> String {
+fn bash_request(session_id: &str, command: &str, disable_sandbox: bool) -> String {
+    let mut input = json!({ "command": command });
+    if disable_sandbox {
+        input["dangerouslyDisableSandbox"] = json!(true);
+    }
     json!({
         "session_id": session_id,
         "cwd": "/p/a",
         "hook_event": "PermissionRequest",
         "tool": "Bash",
-        "input": { "command": command, "dangerouslyDisableSandbox": true },
+        "input": input,
         "permission_suggestions": [{
             "type": "addRules",
             "rules": [{ "toolName": "Bash", "ruleContent": "ls" }],
