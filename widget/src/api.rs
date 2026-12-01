@@ -259,15 +259,26 @@ mod tests {
 
     #[test]
     fn checks_owner_before_connecting() {
+        use std::io::ErrorKind;
         use std::sync::{Arc, Mutex};
 
         let paths = temp_paths("mine");
         let order = Arc::new(Mutex::new(Vec::new()));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let probe = listener.try_clone().unwrap();
         let order_accept = Arc::clone(&order);
         let server = thread::spawn(move || {
-            let (mut sock, _) = listener.accept().unwrap();
+            let (mut sock, _) = loop {
+                match listener.accept() {
+                    Ok(pair) => break pair,
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                        thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(err) => panic!("accept failed: {err}"),
+                }
+            };
             order_accept.lock().unwrap().push("accept");
             sock.set_read_timeout(Some(std::time::Duration::from_secs(2)))
                 .unwrap();
@@ -297,6 +308,17 @@ mod tests {
             "/v1/requests/r1/decision",
             Some(r#"{"action":"deny"}"#.to_string()),
             move |_| {
+                match probe.accept() {
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => {}
+                    Ok(_) => {
+                        panic!("a connection was waiting before the owner check returned Mine")
+                    }
+                    Err(err) => panic!("probe accept failed: {err}"),
+                }
+                assert!(
+                    order_check.lock().unwrap().is_empty(),
+                    "accept was recorded before the owner check"
+                );
                 order_check.lock().unwrap().push("check");
                 Ownership::Mine
             },

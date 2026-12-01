@@ -3,13 +3,15 @@
 **HEAD**: dc4996e
 **Tree**: clean
 **Shell**: /bin/sh
-**Result**: 30 pass, 0 fail
+**Result**: 29 pass, 1 open
+
+C3 was marked open by hand. A new `check_proofs.py` run still prints `pass (Walked)` for any Handoff line that starts with `Walked`, and this walk was not run.
 
 | Check | Proof | Result |
 | --- | --- | --- |
 | C1 | `run unit / test api::tests::checks_owner_before_connecting ... ok` | pass |
 | C2 | `run unit / test api::tests::other_or_absent_owner_sends_nothing ... ok` | pass |
-| C3 | `walk - com o daemon parado e nc -l 127.0.0.1 7777 de outro usuário, clicar Negar mostra Daemon parado e o nc n` | pass (Walked) |
+| C3 | `walk - com o daemon parado e nc -l 127.0.0.1 7777 de outro usuário, clicar Negar mostra Daemon parado e o nc n` | **open** — walk not run |
 | C4 | `run unit / test sse::tests::checks_owner_on_every_reconnect ... ok` | pass |
 | C5 | `run unit / test model::tests::unseen_lists_each_new_request_once ... ok` | pass |
 | C6 | `run unit / test unacknowledged_request_is_shown_after_3s ... ok` | pass |
