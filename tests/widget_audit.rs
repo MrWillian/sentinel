@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -208,6 +208,80 @@ async fn no_client_shows_without_ack_wait() {
     d.fake.click(shown[0].0, "deny");
     let (status, _) = req.await.unwrap();
     assert_eq!(status, 200);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_name_is_escaped_in_sessions_and_stream() {
+    let d = Daemon::start("name-escape", config(30)).await;
+    let (status, _) = d
+        .call(
+            "POST",
+            "/v1/event",
+            Some(
+                &json!({
+                    "session_id": "s1",
+                    "cwd": "/tmp/proj\u{202e}txt",
+                    "hook_event": "UserPromptSubmit",
+                })
+                .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(status, 202);
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    let sessions: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(sessions["sessions"][0]["name"], "proj\\u{202e}txt");
+    assert_eq!(sessions["sessions"][0]["cwd"], "/tmp/proj\u{202e}txt");
+
+    let mut sse = SseClient::open(d.addr).await;
+    let event = sse.next_event(Duration::from_secs(2)).await;
+    assert_eq!(event.event, "snapshot");
+    let snap: Value = serde_json::from_str(&event.data).unwrap();
+    assert_eq!(snap["sessions"][0]["name"], "proj\\u{202e}txt");
+    drop(sse);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ascii_session_name_keeps_notification_title() {
+    let d = Daemon::start("name-ascii", config(30)).await;
+    let (status, _) = d
+        .call(
+            "POST",
+            "/v1/event",
+            Some(
+                &json!({
+                    "session_id": "s1",
+                    "cwd": "/tmp/demo",
+                    "hook_event": "Stop",
+                    "last_assistant_message": "ok",
+                })
+                .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(status, 202);
+    let status_title = d.wait_shown(1, Duration::from_secs(2)).await[0].1.title.clone();
+    assert_eq!(status_title, "demo");
+
+    let addr = d.addr;
+    let req = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&permission_json("s1", "/tmp/demo", "ls", false)),
+        )
+        .await
+    });
+    let shown = d.wait_shown(2, Duration::from_secs(2)).await;
+    assert_eq!(shown[1].1.title, "demo");
+    d.fake.click(shown[1].0, "deny");
+    let (code, _) = req.await.unwrap();
+    assert_eq!(code, 200);
     d.stop().await;
 }
 

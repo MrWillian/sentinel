@@ -413,7 +413,7 @@ impl State {
             .values()
             .map(|s| SessionInfo {
                 id: s.id.clone(),
-                name: self.display_name(&s.id),
+                name: crate::render::visible(&self.display_name(&s.id)).concat(),
                 cwd: s.cwd.clone(),
                 last_event: s.last_event.clone(),
                 pending: s

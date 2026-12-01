@@ -143,8 +143,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `cwd` com U+202E → `name` com `\u{202e}` em `/v1/sessions` e no stream; título da notificação para nome ASCII igual ao de antes
-- [ ] Gate check passes: full
+- [x] Testes: `cwd` com U+202E → `name` com `\u{202e}` em `/v1/sessions` e no stream; título da notificação para nome ASCII igual ao de antes
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
