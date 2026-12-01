@@ -552,6 +552,102 @@ async fn concurrent_decisions_one_wins() {
     d.stop().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn killed_widget_never_approves() {
+    if let Ok(spec) = std::env::var("SENTINEL_HOLD_STREAM") {
+        let (addr, ready) = spec.split_once('|').expect("addr|ready");
+        hold_stream(addr, ready);
+        return;
+    }
+    let d = Daemon::start("killed-widget", config(30)).await;
+    let ready = std::env::temp_dir().join(format!(
+        "sentinel-hold-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_file(&ready);
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("killed_widget_never_approves")
+        .arg("--exact")
+        .env(
+            "SENTINEL_HOLD_STREAM",
+            format!("{}|{}", d.addr, ready.display()),
+        )
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while !ready.exists() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "child never held the stream"
+        );
+        if let Some(status) = child.try_wait().unwrap() {
+            panic!("child exited before holding the stream: {status}");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let addr = d.addr;
+    let hook = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(
+            addr,
+            "POST",
+            "/v1/permission",
+            Some(&auth),
+            Some(&permission_json("s1", "/p/a", "ls", false)),
+        )
+        .await
+    });
+    let _id = pending_id(&d).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        d.fake.shown().is_empty(),
+        "show while the widget process is alive: {:?}",
+        d.fake.shown()
+    );
+    child.kill().unwrap();
+    let _ = child.wait();
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    d.fake.click(shown[0].0, "deny");
+    let (status, body) = hook.await.unwrap();
+    assert_eq!(status, 200, "{body}");
+    assert!(!body.contains("allow"), "{body}");
+    d.stop().await;
+    let _ = std::fs::remove_file(&ready);
+}
+
+fn hold_stream(addr: &str, ready: &str) {
+    use std::io::{Read, Write};
+    let mut sock = std::net::TcpStream::connect(addr).expect("stream connect");
+    let req = format!(
+        "GET /v1/stream HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\nAuthorization: Bearer {TOKEN}\r\n\r\n"
+    );
+    sock.write_all(req.as_bytes()).unwrap();
+    let mut buf = [0u8; 512];
+    let mut got = Vec::new();
+    loop {
+        let n = sock.read(&mut buf).unwrap_or(0);
+        if n == 0 {
+            return;
+        }
+        got.extend_from_slice(&buf[..n]);
+        if got.windows(4).any(|w| w == b"\r\n\r\n") {
+            std::fs::write(ready, b"up").unwrap();
+            break;
+        }
+    }
+    loop {
+        if sock.read(&mut buf).unwrap_or(0) == 0 {
+            return;
+        }
+    }
+}
+
 fn unsandboxed_bash(session_id: &str, command: &str) -> String {
     json!({
         "session_id": session_id,

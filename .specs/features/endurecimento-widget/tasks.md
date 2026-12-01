@@ -325,8 +325,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Teste passa; nenhum `allow` no stdout do hook; `show` depois do kill
-- [ ] Gate check passes: full
+- [x] Teste passa; nenhum `allow` no stdout do hook; `show` depois do kill
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
