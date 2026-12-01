@@ -194,7 +194,7 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 | WSEC-24 | Edge cases | - | Pending |
 | WSEC-25 | Edge cases | Phase 1 | Done |
 
-**Coverage:** 25 total, 0 mapped to tasks (Tasks ainda não feito).
+**Coverage:** 25 total, 12 done, 13 pending.
 
 ---
 

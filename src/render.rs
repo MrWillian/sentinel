@@ -251,12 +251,10 @@ pub const WAITING_TYPES: [&str; 4] = [
     "agent_needs_input",
 ];
 
-/// Session snippet for `Stop` and the waiting `Notification` types.
-/// `None` for every other event. The text is the last [`LIMIT`] characters,
-/// then the AD-006 escapes, then markup escapes.
-pub fn snippet(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String> {
+/// Text of a `Stop` or waiting `Notification`, before any escape.
+/// `Stop` keeps the last [`LIMIT`] characters. `None` for every other event.
+fn excerpt(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String> {
     let non_blank = |s: &&str| !s.trim().is_empty();
-    let escaped = |text: &str| escape(&visible(&tail(text, LIMIT)).concat());
     match event.hook_event.as_str() {
         "Stop" => Some(
             event
@@ -264,27 +262,34 @@ pub fn snippet(event: &EventBody, transcript_fallback: Option<&str>) -> Option<S
                 .as_deref()
                 .filter(non_blank)
                 .or(transcript_fallback.filter(non_blank))
-                .map(escaped)
+                .map(|text| tail(text, LIMIT))
                 .unwrap_or_else(|| "Turno encerrado.".to_string()),
         ),
         "Notification"
             if WAITING_TYPES.contains(&event.notification_type.as_deref().unwrap_or("")) =>
         {
-            Some(escaped(event.message.as_deref().unwrap_or("")))
+            Some(event.message.clone().unwrap_or_default())
         }
         _ => None,
     }
 }
 
+/// Session snippet for `Stop` and the waiting `Notification` types.
+/// `None` for every other event. AD-006 escapes, then markup escapes.
+pub fn snippet(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String> {
+    excerpt(event, transcript_fallback).map(|text| escape(&visible(&text).concat()))
+}
+
 /// Status notification for `Stop` and the waiting `Notification` types; `None`
 /// for every other event. `transcript_fallback` is the last assistant text from
 /// the session JSONL, used when the event has no `last_assistant_message`.
+/// The body is markup-escaped only, so a newline stays a newline.
 pub fn status(
     event: &EventBody,
     display_name: &str,
     transcript_fallback: Option<&str>,
 ) -> Option<NotificationSpec> {
-    let body = snippet(event, transcript_fallback)?;
+    let body = escape(&excerpt(event, transcript_fallback)?);
     Some(NotificationSpec {
         title: display_name.to_string(),
         body,
@@ -1110,6 +1115,27 @@ mod tests {
             assert_eq!(n.body, "Claude is waiting for your input");
             two_buttons(&n);
         }
+    }
+
+    #[test]
+    fn status_keeps_line_breaks_the_snippet_escapes() {
+        let stop = event("Stop", None, None, Some("linha 1\nlinha 2\tend"));
+        let n = status(&stop, "demo", None).unwrap();
+        assert_eq!(n.body, "linha 1\nlinha 2\tend");
+        assert_eq!(
+            snippet(&stop, None).as_deref(),
+            Some("linha 1\\nlinha 2\\tend")
+        );
+
+        let waiting = event(
+            "Notification",
+            Some("idle_prompt"),
+            Some("uma\nlinha"),
+            None,
+        );
+        let n = status(&waiting, "demo", None).unwrap();
+        assert_eq!(n.body, "uma\nlinha");
+        assert_eq!(snippet(&waiting, None).as_deref(), Some("uma\\nlinha"));
     }
 
     #[test]

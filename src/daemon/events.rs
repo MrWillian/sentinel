@@ -14,14 +14,7 @@ use std::time::Instant;
 
 pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBody>) -> StatusCode {
     let now = Instant::now();
-    let has_message = body
-        .last_assistant_message
-        .as_deref()
-        .is_some_and(|m| !m.trim().is_empty());
-    let fallback = match (&*body.hook_event, has_message, &body.transcript_path) {
-        ("Stop", false, Some(path)) => transcript::last_assistant_text(Path::new(path)),
-        _ => None,
-    };
+    let deferred = deferred_transcript(&body);
     {
         let mut st = app.ctx.state.lock().await;
         st.expire(now);
@@ -35,8 +28,8 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
         );
         match body.hook_event.as_str() {
             "UserPromptSubmit" => st.set_snippet(&body.session_id, None),
-            "Stop" | "Notification" => {
-                if let Some(text) = render::snippet(&body, fallback.as_deref()) {
+            "Stop" | "Notification" if !deferred => {
+                if let Some(text) = render::snippet(&body, None) {
                     st.set_snippet(&body.session_id, Some(text));
                 }
             }
@@ -44,20 +37,40 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
         }
     }
     app.ctx.eventlog.append(&LogEntry::from_event(&body));
-    tokio::spawn(notify(app, body));
+    tokio::spawn(async move {
+        let fallback = deferred
+            .then(|| {
+                body.transcript_path
+                    .as_deref()
+                    .and_then(|path| transcript::last_assistant_text(Path::new(path)))
+            })
+            .flatten();
+        notify(app, body, fallback, deferred).await;
+    });
     StatusCode::ACCEPTED
 }
 
+/// `Stop` without its own message reads the JSONL after the `202`, once.
+fn deferred_transcript(body: &EventBody) -> bool {
+    body.hook_event == "Stop"
+        && body
+            .last_assistant_message
+            .as_deref()
+            .is_none_or(|m| m.trim().is_empty())
+        && body.transcript_path.is_some()
+}
+
 /// Shows the status notification, replacing the session's visible one.
-async fn notify(app: App, body: EventBody) {
-    let has_message = body
-        .last_assistant_message
-        .as_deref()
-        .is_some_and(|m| !m.trim().is_empty());
-    let fallback = match (&*body.hook_event, has_message, &body.transcript_path) {
-        ("Stop", false, Some(path)) => transcript::last_assistant_text(Path::new(path)),
-        _ => None,
-    };
+/// `fallback` is the transcript text already read for this event.
+async fn notify(app: App, body: EventBody, fallback: Option<String>, store_snippet: bool) {
+    if store_snippet {
+        let text = render::snippet(&body, fallback.as_deref());
+        app.ctx
+            .state
+            .lock()
+            .await
+            .set_snippet(&body.session_id, text);
+    }
     let (name, replaces, gen) = {
         let st = app.ctx.state.lock().await;
         (
