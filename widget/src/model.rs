@@ -689,7 +689,13 @@ mod tests {
         assert!(model.unseen().is_empty());
         model.apply(resolved("r1"));
         info.pending = vec![pending("r1", false)];
-        model.apply(StreamEvent::Session(info));
+        model.apply(StreamEvent::Session(info.clone()));
+        assert_eq!(model.unseen(), vec!["r1".to_string()]);
+        model.mark_seen("r1");
+        assert!(model.unseen().is_empty());
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![info],
+        }));
         assert_eq!(model.unseen(), vec!["r1".to_string()]);
     }
 

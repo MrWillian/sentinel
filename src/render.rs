@@ -1163,17 +1163,24 @@ mod tests {
 
     #[test]
     fn snippet_of_waiting_notification_is_its_message() {
-        let got = snippet(
-            &event(
-                "Notification",
-                Some("idle_prompt"),
-                Some("Claude is waiting for your input"),
-                None,
-            ),
-            Some("não entra"),
-        )
-        .unwrap();
-        assert_eq!(got, "Claude is waiting for your input");
+        for kind in [
+            "idle_prompt",
+            "elicitation_dialog",
+            "elicitation_url_dialog",
+            "agent_needs_input",
+        ] {
+            let got = snippet(
+                &event(
+                    "Notification",
+                    Some(kind),
+                    Some("Claude is waiting for your input"),
+                    None,
+                ),
+                Some("não entra"),
+            )
+            .unwrap();
+            assert_eq!(got, "Claude is waiting for your input", "{kind}");
+        }
     }
 
     #[test]

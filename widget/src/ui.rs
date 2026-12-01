@@ -445,7 +445,7 @@ fn paint(
         block.append(&actions);
         body.append(&block);
     }
-    confirm_shown(paths, cfg, model, replies);
+    let _ = confirm_shown(paths, cfg, model, replies);
 }
 
 fn confirm_shown(
@@ -453,10 +453,10 @@ fn confirm_shown(
     cfg: &Config,
     model: &Rc<RefCell<Model>>,
     replies: &mpsc::Sender<(String, api::Outcome)>,
-) {
+) -> Option<std::thread::JoinHandle<()>> {
     let ids = model.borrow().unseen();
     if ids.is_empty() {
-        return;
+        return None;
     }
     {
         let mut model = model.borrow_mut();
@@ -467,14 +467,14 @@ fn confirm_shown(
     let paths = paths.clone();
     let cfg = cfg.clone();
     let replies = replies.clone();
-    std::thread::spawn(move || {
+    Some(std::thread::spawn(move || {
         for id in ids {
             let outcome = api::seen(&paths, &cfg, &id);
             if outcome == api::Outcome::Down {
                 let _ = replies.send((id, outcome));
             }
         }
-    });
+    }))
 }
 
 fn x11_xid(window: &libadwaita::ApplicationWindow) -> Option<u32> {
@@ -538,4 +538,87 @@ fn current_origin(window: &libadwaita::ApplicationWindow) -> Option<(i32, i32)> 
         .reply()
         .ok()?;
     Some((i32::from(point.dst_x), i32::from(point.dst_y)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sentinel::protocol::{PendingInfo, SessionInfo, StreamEvent};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn seen_conflict_is_not_announced() {
+        let home = std::env::temp_dir().join(format!(
+            "sentinel-ui-seen-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".config/sentinel")).unwrap();
+        let paths = Paths::from_vars(Some(home.to_str().unwrap()), None, None);
+        std::fs::write(paths.token_file(), "sekret").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 1024];
+            loop {
+                let n = sock.read(&mut tmp).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            sock.write_all(b"HTTP/1.1 409 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            String::from_utf8(buf).unwrap()
+        });
+
+        let info = SessionInfo {
+            id: "s1".into(),
+            name: "a".into(),
+            cwd: "/work/a".into(),
+            last_event: "Stop".into(),
+            pending: vec![PendingInfo {
+                id: "r-1".into(),
+                tool: "Bash".into(),
+                subject: "ls".into(),
+                title: "Bash".into(),
+                body: "ls".into(),
+                can_always: false,
+                created_at: "2026-11-29T12:00:00.000Z".into(),
+            }],
+            state: "rodando".into(),
+            state_since: "2026-11-29T12:00:00.000Z".into(),
+            snippet: None,
+        };
+        let model = Rc::new(RefCell::new(Model::new()));
+        model.borrow_mut().apply(StreamEvent::Session(info));
+        let (tx, rx) = mpsc::channel();
+        let cfg = Config {
+            port,
+            ..Config::default()
+        };
+        confirm_shown(&paths, &cfg, &model, &tx)
+            .expect("the pending request is unseen")
+            .join()
+            .unwrap();
+        assert!(
+            rx.try_recv().is_err(),
+            "a 409 on seen was announced to the window"
+        );
+        let raw = server.join().unwrap();
+        assert!(raw.starts_with("POST /v1/requests/r-1/seen "), "{raw}");
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }

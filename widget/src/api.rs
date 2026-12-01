@@ -259,8 +259,35 @@ mod tests {
 
     #[test]
     fn checks_owner_before_connecting() {
+        use std::sync::{Arc, Mutex};
+
         let paths = temp_paths("mine");
-        let (port, server) = once(200);
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let order_accept = Arc::clone(&order);
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            order_accept.lock().unwrap().push("accept");
+            sock.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 1024];
+            loop {
+                let n = sock.read(&mut tmp).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            sock.write_all(b"HTTP/1.1 200 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            String::from_utf8(buf).unwrap()
+        });
+        let order_check = Arc::clone(&order);
         let outcome = post_with(
             &paths,
             &Config {
@@ -269,10 +296,18 @@ mod tests {
             },
             "/v1/requests/r1/decision",
             Some(r#"{"action":"deny"}"#.to_string()),
-            |_| Ownership::Mine,
+            move |_| {
+                order_check.lock().unwrap().push("check");
+                Ownership::Mine
+            },
         );
         assert_eq!(outcome, Outcome::Ok);
         let raw = server.join().unwrap();
+        assert_eq!(
+            order.lock().unwrap().as_slice(),
+            ["check", "accept"],
+            "the accept ran without a Mine check first"
+        );
         assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
         let _ = std::fs::remove_dir_all(&paths.home);
     }

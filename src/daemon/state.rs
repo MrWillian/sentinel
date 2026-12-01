@@ -364,7 +364,9 @@ impl State {
         let Some(pending) = self.pending.get(&id) else {
             return false;
         };
-        let _ = pending.seen.send(true);
+        // `send` drops the value when no receiver is alive yet. `quiet` subscribes
+        // after `add_pending` returns, so a `seen` in that window must still stick.
+        pending.seen.send_replace(true);
         true
     }
 
@@ -992,6 +994,19 @@ mod tests {
         st.set_snippet("s1", Some("fim".into()));
         assert_eq!(st.session("s1").unwrap().snippet.as_deref(), Some("fim"));
         assert_bumps(before, st.version());
+    }
+
+    #[test]
+    fn mark_seen_before_subscribe_sticks() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        let (id, _rx) = st.add_pending("s1", "Bash", "ls", t0);
+        assert!(st.mark_seen(&format!("r-{id}")));
+        let seen = st
+            .seen_receiver(id)
+            .expect("pending request has a seen receiver");
+        assert!(*seen.borrow(), "a seen posted before subscribe was dropped");
     }
 
     #[test]

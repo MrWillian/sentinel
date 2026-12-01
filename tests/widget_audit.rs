@@ -221,7 +221,7 @@ async fn session_name_is_escaped_in_sessions_and_stream() {
             Some(
                 &json!({
                     "session_id": "s1",
-                    "cwd": "/tmp/proj\u{202e}txt",
+                    "cwd": "/tmp/a\n\u{0007}\u{2028}\u{061c}\u{00a0}\u{034f}z",
                     "hook_event": "UserPromptSubmit",
                 })
                 .to_string(),
@@ -231,14 +231,18 @@ async fn session_name_is_escaped_in_sessions_and_stream() {
     assert_eq!(status, 202);
     let (_, raw) = d.call("GET", "/v1/sessions", None).await;
     let sessions: Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(sessions["sessions"][0]["name"], "proj\\u{202e}txt");
-    assert_eq!(sessions["sessions"][0]["cwd"], "/tmp/proj\u{202e}txt");
+    let escaped = "a\\n\\u{07}\\u{2028}\\u{061c}\\u{00a0}\\u{034f}z";
+    assert_eq!(sessions["sessions"][0]["name"], escaped);
+    assert_eq!(
+        sessions["sessions"][0]["cwd"],
+        "/tmp/a\n\u{0007}\u{2028}\u{061c}\u{00a0}\u{034f}z"
+    );
 
     let mut sse = SseClient::open(d.addr).await;
     let event = sse.next_event(Duration::from_secs(2)).await;
     assert_eq!(event.event, "snapshot");
     let snap: Value = serde_json::from_str(&event.data).unwrap();
-    assert_eq!(snap["sessions"][0]["name"], "proj\\u{202e}txt");
+    assert_eq!(snap["sessions"][0]["name"], escaped);
     drop(sse);
     d.stop().await;
 }
@@ -378,6 +382,82 @@ async fn snippet_keeps_markup_the_status_escapes() {
     let shown = d.wait_shown(1, Duration::from_secs(2)).await;
     assert_eq!(shown[0].1.body, "a &lt; b &amp; c");
     assert_eq!(session_snippet(&d).await, json!("a < b & c"));
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn waiting_notification_stores_each_message() {
+    let d = Daemon::start("snippet-waiting", config(30)).await;
+    for kind in [
+        "idle_prompt",
+        "elicitation_dialog",
+        "elicitation_url_dialog",
+        "agent_needs_input",
+    ] {
+        let message = format!("espera {kind}");
+        let (status, _) = d
+            .call(
+                "POST",
+                "/v1/event",
+                Some(
+                    &json!({
+                        "session_id": "s1",
+                        "cwd": "/p/alpha",
+                        "hook_event": "Notification",
+                        "notification_type": kind,
+                        "message": message,
+                    })
+                    .to_string(),
+                ),
+            )
+            .await;
+        assert_eq!(status, 202, "{kind}");
+        assert_eq!(session_snippet(&d).await, json!(message), "{kind}");
+    }
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stored_snippet_uses_visible_escapes() {
+    let d = Daemon::start("snippet-visible", config(30)).await;
+    let raw = "x\n\u{0007}\u{2028}\u{2029}\u{061c}\u{00a0}\u{034f}y";
+    let escaped = "x\\n\\u{07}\\u{2028}\\u{2029}\\u{061c}\\u{00a0}\\u{034f}y";
+    let (status, _) = d
+        .call(
+            "POST",
+            "/v1/event",
+            Some(
+                &json!({
+                    "session_id": "s1",
+                    "cwd": "/p/alpha",
+                    "hook_event": "Stop",
+                    "last_assistant_message": raw,
+                })
+                .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(status, 202);
+    assert_eq!(session_snippet(&d).await, json!(escaped));
+
+    let (status, _) = d
+        .call(
+            "POST",
+            "/v1/event",
+            Some(
+                &json!({
+                    "session_id": "s1",
+                    "cwd": "/p/alpha",
+                    "hook_event": "Notification",
+                    "notification_type": "idle_prompt",
+                    "message": raw,
+                })
+                .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(status, 202);
+    assert_eq!(session_snippet(&d).await, json!(escaped));
     d.stop().await;
 }
 

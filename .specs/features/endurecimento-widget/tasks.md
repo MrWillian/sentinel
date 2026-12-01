@@ -421,6 +421,7 @@ Proof: run unit | test unacknowledged_request_is_shown_after_3s ... ok
 
 **C7** - `seen` em até 3 s: nenhum `show` (WSEC-07, P1 Visível AC 3)
 Proof: run unit | test acknowledged_request_is_not_shown ... ok
+Proof: run unit | test daemon::state::tests::mark_seen_before_subscribe_sticks ... ok
 
 **C8** - `seen` de pedido inexistente ou resolvido → `409` (WSEC-08, P1 Visível AC 4)
 Proof: run unit | test seen_unknown_or_resolved_is_409 ... ok
@@ -441,10 +442,10 @@ Proof: run unit | test ascii_session_name_keeps_notification_title ... ok
 Proof: run unit | test stop_fills_snippet_per_rf11 ... ok
 
 **C14** - `Notification` de espera: `snippet` é a `message` (WSEC-14, P1 Texto AC 4)
-Proof: run unit | test render::tests::snippet_of_waiting_notification_is_its_message ... ok
+Proof: run unit | test waiting_notification_stores_each_message ... ok
 
 **C15** - `snippet` sai com escapes de AD-006 (WSEC-15, P1 Texto AC 5)
-Proof: run unit | test render::tests::snippet_escapes_invisible_characters ... ok
+Proof: run unit | test stored_snippet_uses_visible_escapes ... ok
 
 **C16** - `UserPromptSubmit` limpa o `snippet` (WSEC-16, P1 Texto AC 6)
 Proof: run unit | test user_prompt_submit_clears_snippet ... ok
@@ -465,10 +466,11 @@ Proof: run unit | test killed_widget_never_approves ... ok
 Proof: run unit | test persist::tests::corrupted_files_use_the_default ... ok
 
 **C22** - `sentinel` sem `libgtk-4`; `sentinel-widget` só com as bibliotecas registradas (WSEC-22, P3 AC 2)
-Proof: `dev/cargo build --release --workspace && ! ldd target/release/sentinel | grep -q libgtk-4`
+Proof: `dev/cargo build --release --workspace && ! ldd target/release/sentinel | grep -q libgtk-4 && test "$(readelf -d target/release/sentinel-widget | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort)" = "$(printf '%s\n' ld-linux-x86-64.so.2 libadwaita-1.so.0 libc.so.6 libgcc_s.so.1 libgio-2.0.so.0 libglib-2.0.so.0 libgobject-2.0.so.0 libgtk-4.so.1 | sort)"`
 
 **C23** - `seen` de id de antes de reiniciar o daemon → `409`, sem erro visível (WSEC-23, Edge 1)
 Proof: run unit | test api::tests::seen_conflict_is_already_resolved ... ok
+Proof: run unit | test ui::tests::seen_conflict_is_not_announced ... ok
 
 **C24** - Reconexão manda `seen` de novo (WSEC-24, Edge 2)
 Proof: run unit | test model::tests::snapshot_resets_seen ... ok
