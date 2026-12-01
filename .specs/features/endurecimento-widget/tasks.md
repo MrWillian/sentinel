@@ -82,8 +82,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `mark_seen` de pendente → `true` e receiver vê `true`; de inexistente → `false`; o pedido continua pendente e `resolve` ainda funciona depois
-- [ ] Gate check passes: quick
+- [x] Testes: `mark_seen` de pendente → `true` e receiver vê `true`; de inexistente → `false`; o pedido continua pendente e `resolve` ainda funciona depois
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
