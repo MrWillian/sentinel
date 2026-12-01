@@ -387,10 +387,10 @@ T15 → T16
 
 **Done when**:
 
-- [ ] `docs/widget.md` descreve as quatro mudanças e cita AD-013 a AD-018
-- [ ] `docs/PRD Auditoria de seguranca do widget.md` tem texto idêntico ao arquivo de origem
-- [ ] Rotas, prazos e comportamentos citados conferem com o código em `HEAD`
-- [ ] Gate check passes: build
+- [x] `docs/widget.md` descreve as quatro mudanças e cita AD-013 a AD-018
+- [x] `docs/PRD Auditoria de seguranca do widget.md` tem texto idêntico ao arquivo de origem
+- [x] Rotas, prazos e comportamentos citados conferem com o código em `HEAD`
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -481,7 +481,7 @@ Proof: run unit | test no_client_shows_without_ack_wait ... ok
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** none
+**Dispatched:** Verifier for endurecimento-widget after T16. No screen capture is cited, so no screens pass.
 **Walked:** not visited. The `nc` walk (another uid on 127.0.0.1:7777) and the `kill -STOP` walk need the owner's screen; both stay open.
 
 ---
