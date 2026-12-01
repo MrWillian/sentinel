@@ -366,9 +366,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Saída do `ldd` dos dois binários e diferenças (se houver) registradas
+- [x] Saída do `ldd` dos dois binários e diferenças (se houver) registradas
 - [ ] Walks do `nc` de outro usuário e do `kill -STOP` registrados
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -482,7 +482,7 @@ Proof: run unit | test no_client_shows_without_ack_wait ... ok
 
 **Settled mid-build:** none
 **Dispatched:** none
-**Walked:** none
+**Walked:** not visited. The `nc` walk (another uid on 127.0.0.1:7777) and the `kill -STOP` walk need the owner's screen; both stay open.
 
 ---
 

@@ -189,12 +189,12 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 | WSEC-19 | P2: Garantias (AUD-05) | Phase 3 | Done |
 | WSEC-20 | P2: Garantias (AUD-07) | Phase 3 | Done |
 | WSEC-21 | P3: Estado local (AUD-06) | Phase 3 | Done |
-| WSEC-22 | P3: Binários (AUD-09) | - | Pending |
+| WSEC-22 | P3: Binários (AUD-09) | Phase 4 | Done |
 | WSEC-23 | Edge cases | Phase 2 | Done |
 | WSEC-24 | Edge cases | Phase 2 | Done |
 | WSEC-25 | Edge cases | Phase 1 | Done |
 
-**Coverage:** 25 total, 22 done, 1 in progress, 2 pending.
+**Coverage:** 25 total, 23 done, 1 in progress, 1 pending.
 
 ---
 
@@ -220,7 +220,7 @@ A fonte é o PRD `docs/PRD Auditoria de seguranca do widget.md` (2026-11-29) e a
 
 ## Success Criteria
 
-- [ ] AD-013 a AD-018 registradas em `.specs/STATE.md`, cobrindo AUD-01 a AUD-09.
+- [x] AD-013 a AD-018 registradas em `.specs/STATE.md`, cobrindo AUD-01 a AUD-09.
 - [ ] Walk: com o daemon parado e um `nc -l 127.0.0.1 7777` de outro usuário, clicar Negar no widget não abre conexão (o `nc` não recebe nada).
 - [ ] Walk: `kill -STOP` no widget com um pedido chegando: a notificação aparece em até 4 s.
-- [ ] Todos os testes atuais passam sem alteração, exceto os que mudam pelo nome escapado, listados em `tasks.md`.
+- [x] Todos os testes atuais passam sem alteração, exceto os que mudam pelo nome escapado, listados em `tasks.md`.
