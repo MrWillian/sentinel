@@ -420,13 +420,14 @@ fn paint(
             block.append(&row);
         }
         let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-        for label in &session.actions {
-            let button = gtk4::Button::with_label(label);
+        for action in &session.actions {
+            let button = gtk4::Button::with_label(action.label);
+            button.set_tooltip_text(Some(action.tooltip));
             let id = session.id.clone();
             let paths = paths.clone();
             let cfg = cfg.clone();
             let replies = replies.clone();
-            let open = *label == model::OPEN_SESSION;
+            let open = action.tooltip == model::OPEN_SESSION;
             button.connect_clicked(move |_| {
                 let paths = paths.clone();
                 let cfg = cfg.clone();

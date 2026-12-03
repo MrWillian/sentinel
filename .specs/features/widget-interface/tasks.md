@@ -129,9 +129,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes por estado: subtítulo e botões; Esperando você sem `×`; tooltips
-- [ ] Asserções antigas de `Abrir sessão`/`Dispensar` como rótulo atualizadas para tooltip (AD-019), e nenhuma outra
-- [ ] Gate check passes: quick
+- [x] Testes por estado: subtítulo e botões; Esperando você sem `×`; tooltips
+- [x] Asserções antigas de `Abrir sessão`/`Dispensar` como rótulo atualizadas para tooltip (AD-019), e nenhuma outra
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick

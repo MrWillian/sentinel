@@ -9,6 +9,8 @@ pub const DENY: &str = "Negar";
 pub const ALWAYS: &str = "Sempre permitir";
 pub const OPEN_SESSION: &str = "Abrir sessão";
 pub const DISMISS: &str = "Dispensar";
+pub const SHORT_OPEN: &str = "Abrir";
+pub const DISMISS_ICON: &str = "×";
 pub const EMPTY: &str = "Nenhuma sessão ativa";
 pub const RESOLVED: &str = "Já resolvido";
 
@@ -359,11 +361,18 @@ pub struct SessionView {
     pub elapsed: String,
     pub snippet: Option<String>,
     pub requests: Vec<RequestView>,
-    /// `Abrir sessão`, and `Dispensar` on a finished or waiting session.
-    pub actions: Vec<&'static str>,
+    /// `<Estado> · <tempo>`, or `"<snippet>"` on waiting and finished sessions.
+    pub subtitle: String,
+    pub actions: Vec<ActionButton>,
     running: bool,
     rank: u8,
     since: SystemTime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionButton {
+    pub label: &'static str,
+    pub tooltip: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -387,12 +396,16 @@ impl Model {
             return None;
         }
         let since = parse_time(&session.state_since).unwrap_or(now);
+        let label = state_label(state);
+        let elapsed = format_elapsed(since, now);
+        let subtitle = subtitle(state, &label, &elapsed, &session.snippet);
         Some(SessionView {
             id: session.id.clone(),
             name: session.name.clone(),
-            label: state_label(state),
-            elapsed: format_elapsed(since, now),
+            label,
+            elapsed,
             snippet: session.snippet.clone(),
+            subtitle,
             requests: {
                 let mut requests: Vec<RequestView> = session
                     .pending
@@ -444,12 +457,29 @@ pub fn state_label(state: &str) -> String {
     .to_string()
 }
 
-fn session_actions(state: &str) -> Vec<&'static str> {
-    let mut actions = vec![OPEN_SESSION];
-    if state == "esperando" || state == "terminou" {
-        actions.push(DISMISS);
+fn subtitle(state: &str, label: &str, elapsed: &str, snippet: &Option<String>) -> String {
+    if matches!(state, "esperando" | "terminou") {
+        if let Some(text) = snippet.as_deref().filter(|text| !text.is_empty()) {
+            return format!("\"{text}\"");
+        }
     }
-    actions
+    format!("{label} · {elapsed}")
+}
+
+fn session_actions(state: &str) -> Vec<ActionButton> {
+    let open = ActionButton {
+        label: SHORT_OPEN,
+        tooltip: OPEN_SESSION,
+    };
+    let dismiss = ActionButton {
+        label: DISMISS_ICON,
+        tooltip: DISMISS,
+    };
+    match state {
+        "esperando" => vec![open],
+        "terminou" => vec![open, dismiss],
+        _ => Vec::new(),
+    }
 }
 
 fn state_rank(state: &str) -> u8 {
@@ -642,9 +672,16 @@ mod tests {
             ],
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
-        let mut labels: Vec<&str> = view.sessions[0].requests[0].buttons.clone();
-        labels.extend(view.sessions[1].actions.iter().copied());
-        assert_eq!(labels, vec![APPROVE, DENY, ALWAYS, OPEN_SESSION, DISMISS]);
+        assert_eq!(
+            view.sessions[0].requests[0].buttons,
+            vec![APPROVE, DENY, ALWAYS]
+        );
+        let tooltips: Vec<&str> = view.sessions[1]
+            .actions
+            .iter()
+            .map(|action| action.tooltip)
+            .collect();
+        assert_eq!(tooltips, vec![OPEN_SESSION, DISMISS]);
     }
 
     #[test]
@@ -817,6 +854,53 @@ mod tests {
             sessions: vec![gone],
         }));
         assert!(model.unseen().is_empty());
+    }
+
+    #[test]
+    fn subtitle_and_actions_follow_the_state() {
+        let mut asking = session("ask", "ask", "rodando", "2026-11-29T12:00:00.000Z");
+        asking.pending.push(pending("r1", false));
+        let mut waiting = session("wait", "wait", "esperando", "2026-11-29T12:00:00.000Z");
+        waiting.snippet = Some("precisa de você".into());
+        let mut finished = session("done", "done", "terminou", "2026-11-29T12:00:00.000Z");
+        finished.snippet = Some("pronto".into());
+        let running = session("run", "run", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![asking, waiting, running, finished],
+        }));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let row = |name: &str| view.sessions.iter().find(|row| row.name == name).unwrap();
+        assert_eq!(row("ask").subtitle, "Pede permissão · agora");
+        assert!(row("ask").actions.is_empty());
+        assert_eq!(row("run").subtitle, "Rodando · agora");
+        assert!(row("run").actions.is_empty());
+        assert_eq!(row("wait").subtitle, "\"precisa de você\"");
+        assert_eq!(
+            row("wait").actions,
+            vec![ActionButton {
+                label: SHORT_OPEN,
+                tooltip: OPEN_SESSION,
+            }]
+        );
+        assert!(row("wait")
+            .actions
+            .iter()
+            .all(|action| action.label != DISMISS_ICON));
+        assert_eq!(row("done").subtitle, "\"pronto\"");
+        assert_eq!(
+            row("done").actions,
+            vec![
+                ActionButton {
+                    label: SHORT_OPEN,
+                    tooltip: OPEN_SESSION,
+                },
+                ActionButton {
+                    label: DISMISS_ICON,
+                    tooltip: DISMISS,
+                },
+            ]
+        );
     }
 
     #[test]
