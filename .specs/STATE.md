@@ -98,6 +98,54 @@
 - **Date**: 2026-11-28
 - **Status**: active
 
+### AD-013
+- **Decision**: O widget checa o dono da porta (AD-008) antes de toda chamada que manda o token: o stream e cada POST de `api.rs` (decisão, abrir, dispensar). Porta de outro uid ou sem LISTEN: nada é enviado e o widget mostra `Daemon parado`.
+- **Reason**: Auditoria AUD-01 (2026-11-29): `widget/src/api.rs:31-52` mandava o token sem a checagem. Pergunta: "AUD-01 (furo real) ... O que fazer?" — opção escolhida: "Checar dono em todo POST (Recommended)".
+- **Trade-off**: Uma leitura de `/proc/net/tcp` por clique; mesma janela entre checagem e conexão de AD-008.
+- **Scope**: endurecimento-widget — WSEC-01 a WSEC-04; refina WID-36.
+- **Date**: 2026-11-29
+- **Status**: active
+
+### AD-014
+- **Decision**: Ack de exibição. A thread da UI do widget manda `POST /v1/requests/{id}/seen` quando põe o pedido na tela. Com cliente no stream, se nenhum `seen` chegar em 3 s contados da chegada, o daemon mostra a notificação mesmo assim. `seen` nunca resolve pedido.
+- **Reason**: Auditoria AUD-08 (2026-11-29): a thread do stream mantém a conexão com a UI travada, e o pedido ficava invisível até o timeout. Pergunta: "AUD-08 ... O que fazer?" — opção escolhida: "Ack de exibição (Recommended)".
+- **Trade-off**: Um widget lento demais (> 3 s) vê o pedido também como notificação; o primeiro clique decide.
+- **Scope**: endurecimento-widget — WSEC-05 a WSEC-10, WSEC-25; refina D-1/WID-19 da widget-flutuante.
+- **Date**: 2026-11-29
+- **Status**: active
+
+### AD-015
+- **Decision**: O nome da sessão (`display_name`) e o trecho da última resposta (`snippet`) saem do daemon com os escapes de AD-006. O trecho (WID-39, RF-11), que nunca foi preenchido, é implementado nesta feature.
+- **Reason**: Auditoria AUD-03 (2026-11-29). Perguntas: "o nome da sessão ... aparece cru no widget" — "Escapar o nome no daemon (Recommended)"; "o trecho da última resposta (WID-39) nunca é preenchido" — "Incluir nesta spec, escapado (Recommended)".
+- **Trade-off**: `sentinel status` passa a mostrar o nome escapado; nomes só com ASCII ficam iguais.
+- **Scope**: endurecimento-widget — WSEC-11 a WSEC-16; refina WID-01 e WID-39.
+- **Date**: 2026-11-29
+- **Status**: active
+
+### AD-016
+- **Decision**: `widget.json` não muda: só `{x, y, collapsed}`, lido com tipos fixos (inválido → padrão), gravado com a umask do usuário. Um teste garante que arquivo corrompido ou com valores extremos não trava o widget.
+- **Reason**: Auditoria AUD-06 (2026-11-29). Pergunta: "AUD-06 ... O que registrar?" — opção escolhida: "Não é risco, só AD (Recommended)".
+- **Trade-off**: O arquivo fica legível por outros usuários; não contém nada além da posição da janela.
+- **Scope**: endurecimento-widget — WSEC-21.
+- **Date**: 2026-11-29
+- **Status**: active
+
+### AD-017
+- **Decision**: AUD-02 (stream exige token antes de qualquer evento), AUD-04 (`always` bloqueado com sandbox desligado), AUD-05 (uma decisão por pedido) e AUD-07 (widget fechado ou morto nunca gera `allow`) estão corretos e não mudam; cada um ganha um teste adversarial.
+- **Reason**: Auditoria de 2026-11-29 por leitura de `server.rs` (`auth`), `decision.rs`, `state.rs` (`resolve_from` sob o mutex) e `stream.rs` (`ClientGuard`). Pergunta: "AUD-02, 04, 05 e 07 estão corretos ... Como a spec deve tratar?" — opção escolhida: "AD + teste adversarial (Recommended)".
+- **Trade-off**: Nenhum código muda; só testes.
+- **Scope**: endurecimento-widget — WSEC-17 a WSEC-20.
+- **Date**: 2026-11-29
+- **Status**: active
+
+### AD-018
+- **Decision**: A auditoria do widget é a revisão focada da checklist AUD-01 a AUD-09, sem o modo completo da skill `security-audit` e sem fuzz. AUD-09 é re-checado com `ldd` dos binários de release depois das correções. Limite de clientes no stream fica de fora (só o próprio uid tem o token).
+- **Reason**: Perguntas (2026-11-29): "incluir fuzz/testes adversariais automatizados?" — "Não; testes direcionados bastam (Recommended)"; "Quer o modo completo antes de fechar a spec?" — "Não, checklist basta (Recommended)".
+- **Trade-off**: Cobertura igual à das auditorias anteriores; achados fora da checklist podem ficar para um ciclo próprio.
+- **Scope**: endurecimento-widget — WSEC-22 e Out of Scope.
+- **Date**: 2026-11-29
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)

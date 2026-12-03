@@ -109,6 +109,8 @@ pub struct PendingRequest {
     pub can_always: bool,
     /// Wall clock of the request's arrival. The `Instant` stays `created_at`.
     pub created_wall: SystemTime,
+    /// `false` until the widget confirms the request is on screen. Not a resolution.
+    pub seen: watch::Sender<bool>,
 }
 
 /// Rendered permission text stored with a request. Unit tests use the default.
@@ -286,6 +288,7 @@ impl State {
         let id = self.next_id;
         self.next_id += 1;
         let (tx, rx) = oneshot::channel();
+        let (seen, _seen_rx) = watch::channel(false);
         self.pending.insert(
             id,
             PendingRequest {
@@ -301,6 +304,7 @@ impl State {
                 body: rendered.body,
                 can_always: rendered.can_always,
                 created_wall: rendered.created_at,
+                seen,
             },
         );
         if let Some(s) = self.sessions.get_mut(session_id) {
@@ -344,6 +348,26 @@ impl State {
 
     pub fn origin(&self, id: RequestId) -> Option<Origin> {
         self.pending.get(&id).and_then(|p| p.origin)
+    }
+
+    /// Receiver of the widget's on-screen confirmation. `None` for an unknown request.
+    pub fn seen_receiver(&self, id: RequestId) -> Option<watch::Receiver<bool>> {
+        self.pending.get(&id).map(|p| p.seen.subscribe())
+    }
+
+    /// Marks a still-stored request as shown. Does not resolve it or bump the version.
+    /// `false` when `public_id` is not a pending request.
+    pub fn mark_seen(&mut self, public_id: &str) -> bool {
+        let Some(id) = self.find_public(public_id) else {
+            return false;
+        };
+        let Some(pending) = self.pending.get(&id) else {
+            return false;
+        };
+        // `send` drops the value when no receiver is alive yet. `quiet` subscribes
+        // after `add_pending` returns, so a `seen` in that window must still stick.
+        pending.seen.send_replace(true);
+        true
     }
 
     /// `r-41` form used by `GET /v1/sessions` and the decision route.
@@ -391,7 +415,7 @@ impl State {
             .values()
             .map(|s| SessionInfo {
                 id: s.id.clone(),
-                name: self.display_name(&s.id),
+                name: crate::render::visible(&self.display_name(&s.id)).concat(),
                 cwd: s.cwd.clone(),
                 last_event: s.last_event.clone(),
                 pending: s
@@ -970,6 +994,47 @@ mod tests {
         st.set_snippet("s1", Some("fim".into()));
         assert_eq!(st.session("s1").unwrap().snippet.as_deref(), Some("fim"));
         assert_bumps(before, st.version());
+    }
+
+    #[test]
+    fn mark_seen_before_subscribe_sticks() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        let (id, _rx) = st.add_pending("s1", "Bash", "ls", t0);
+        assert!(st.mark_seen(&format!("r-{id}")));
+        let seen = st
+            .seen_receiver(id)
+            .expect("pending request has a seen receiver");
+        assert!(*seen.borrow(), "a seen posted before subscribe was dropped");
+    }
+
+    #[test]
+    fn mark_seen_keeps_request_pending() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        let (id, rx) = st.add_pending("s1", "Bash", "ls", t0);
+        let seen = st
+            .seen_receiver(id)
+            .expect("pending request has a seen receiver");
+        assert!(!*seen.borrow());
+
+        let version = st.version();
+        assert!(st.mark_seen(&format!("r-{id}")));
+        assert!(*seen.borrow());
+        assert!(st.pending.contains_key(&id));
+        assert!(st.session("s1").unwrap().pending.contains(&id));
+        assert_eq!(st.version(), version, "seen is not a state change");
+        assert!(st.origin(id).is_none());
+
+        assert!(!st.mark_seen("r-999"));
+        assert!(st.pending.contains_key(&id));
+
+        assert!(st.resolve(id, Resolution::Approve));
+        drop(rx);
+        assert_eq!(st.origin(id), Some(Origin::Notification));
+        assert!(st.pending.contains_key(&id));
     }
 
     #[test]

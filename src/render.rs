@@ -251,33 +251,49 @@ pub const WAITING_TYPES: [&str; 4] = [
     "agent_needs_input",
 ];
 
+/// Text of a `Stop` or waiting `Notification`, before any escape.
+/// `Stop` keeps the last [`LIMIT`] characters. `None` for every other event.
+fn excerpt(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String> {
+    let non_blank = |s: &&str| !s.trim().is_empty();
+    match event.hook_event.as_str() {
+        "Stop" => Some(
+            event
+                .last_assistant_message
+                .as_deref()
+                .filter(non_blank)
+                .or(transcript_fallback.filter(non_blank))
+                .map(|text| tail(text, LIMIT))
+                .unwrap_or_else(|| "Turno encerrado.".to_string()),
+        ),
+        "Notification"
+            if WAITING_TYPES.contains(&event.notification_type.as_deref().unwrap_or("")) =>
+        {
+            Some(event.message.clone().unwrap_or_default())
+        }
+        _ => None,
+    }
+}
+
+/// Session snippet for `Stop` and the waiting `Notification` types.
+/// `None` for every other event. AD-006 escapes only. Markup escape stays on
+/// the status notification body.
+pub fn snippet(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String> {
+    excerpt(event, transcript_fallback).map(|text| visible(&text).concat())
+}
+
 /// Status notification for `Stop` and the waiting `Notification` types; `None`
 /// for every other event. `transcript_fallback` is the last assistant text from
 /// the session JSONL, used when the event has no `last_assistant_message`.
+/// The body is markup-escaped only, so a newline stays a newline.
 pub fn status(
     event: &EventBody,
     display_name: &str,
     transcript_fallback: Option<&str>,
 ) -> Option<NotificationSpec> {
-    let non_blank = |s: &&str| !s.trim().is_empty();
-    let body = match event.hook_event.as_str() {
-        "Stop" => event
-            .last_assistant_message
-            .as_deref()
-            .filter(non_blank)
-            .or(transcript_fallback.filter(non_blank))
-            .map(|text| tail(text, LIMIT))
-            .unwrap_or_else(|| "Turno encerrado.".to_string()),
-        "Notification"
-            if WAITING_TYPES.contains(&event.notification_type.as_deref().unwrap_or("")) =>
-        {
-            event.message.clone().unwrap_or_default()
-        }
-        _ => return None,
-    };
+    let body = escape(&excerpt(event, transcript_fallback)?);
     Some(NotificationSpec {
         title: display_name.to_string(),
-        body: escape(&body),
+        body,
         actions: vec![
             action("open", "Abrir sessão"),
             action("dismiss", "Dispensar"),
@@ -1100,6 +1116,103 @@ mod tests {
             assert_eq!(n.body, "Claude is waiting for your input");
             two_buttons(&n);
         }
+    }
+
+    #[test]
+    fn status_keeps_line_breaks_the_snippet_escapes() {
+        let stop = event("Stop", None, None, Some("linha 1\nlinha 2\tend"));
+        let n = status(&stop, "demo", None).unwrap();
+        assert_eq!(n.body, "linha 1\nlinha 2\tend");
+        assert_eq!(
+            snippet(&stop, None).as_deref(),
+            Some("linha 1\\nlinha 2\\tend")
+        );
+
+        let waiting = event(
+            "Notification",
+            Some("idle_prompt"),
+            Some("uma\nlinha"),
+            None,
+        );
+        let n = status(&waiting, "demo", None).unwrap();
+        assert_eq!(n.body, "uma\nlinha");
+        assert_eq!(snippet(&waiting, None).as_deref(), Some("uma\\nlinha"));
+    }
+
+    #[test]
+    fn snippet_of_stop_uses_the_last_200_chars() {
+        let text = format!("{}{}", "x".repeat(50), "y".repeat(200));
+        let got = snippet(&event("Stop", None, None, Some(&text)), None).unwrap();
+        assert_eq!(got, "y".repeat(200));
+    }
+
+    #[test]
+    fn snippet_of_stop_uses_the_transcript_when_the_field_is_blank() {
+        let jsonl = format!("{}fim", "j".repeat(200));
+        let got = snippet(&event("Stop", None, None, Some("  ")), Some(&jsonl)).unwrap();
+        assert_eq!(got, format!("{}fim", "j".repeat(197)));
+    }
+
+    #[test]
+    fn snippet_of_stop_without_text_is_turno_encerrado() {
+        assert_eq!(
+            snippet(&event("Stop", None, None, None), None).as_deref(),
+            Some("Turno encerrado.")
+        );
+    }
+
+    #[test]
+    fn snippet_of_waiting_notification_is_its_message() {
+        for kind in [
+            "idle_prompt",
+            "elicitation_dialog",
+            "elicitation_url_dialog",
+            "agent_needs_input",
+        ] {
+            let got = snippet(
+                &event(
+                    "Notification",
+                    Some(kind),
+                    Some("Claude is waiting for your input"),
+                    None,
+                ),
+                Some("não entra"),
+            )
+            .unwrap();
+            assert_eq!(got, "Claude is waiting for your input", "{kind}");
+        }
+    }
+
+    #[test]
+    fn snippet_of_other_events_is_none() {
+        assert!(snippet(&event("UserPromptSubmit", None, Some("m"), None), None).is_none());
+        assert!(snippet(
+            &event("Notification", Some("auth_success"), Some("ok"), None),
+            None
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn snippet_escapes_invisible_characters() {
+        let stop = snippet(&event("Stop", None, None, Some("fim\u{2028}x")), None).unwrap();
+        assert_eq!(stop, "fim\\u{2028}x");
+        assert!(!stop.contains('\u{2028}'));
+
+        let waiting = snippet(
+            &event(
+                "Notification",
+                Some("agent_needs_input"),
+                Some("a<b&\u{2028}"),
+                None,
+            ),
+            None,
+        )
+        .unwrap();
+        assert_eq!(waiting, "a<b&\\u{2028}");
+        assert!(!waiting.contains('\u{2028}'));
+        assert!(waiting.contains('<'));
+        assert!(waiting.contains('&'));
     }
 
     #[test]

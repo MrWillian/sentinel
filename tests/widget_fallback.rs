@@ -22,7 +22,11 @@ async fn connected_widget_suppresses_notification() {
         )
         .await
     });
-    let _ = wait_pending(&d).await;
+    let id = wait_pending(&d).await;
+    let (status, body) = d
+        .call("POST", &format!("/v1/requests/{id}/seen"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
         d.fake.shown().is_empty(),
@@ -54,7 +58,11 @@ async fn last_client_leaving_shows_pending_notification() {
         )
         .await
     });
-    let _ = wait_pending(&d).await;
+    let id = wait_pending(&d).await;
+    let (status, body) = d
+        .call("POST", &format!("/v1/requests/{id}/seen"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
     drop(first);
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert!(
@@ -119,6 +127,17 @@ async fn last_client_leaving_shows_each_pending_request() {
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    let listed: Value = serde_json::from_str(&raw).unwrap();
+    for session in listed["sessions"].as_array().unwrap() {
+        for pending in session["pending"].as_array().unwrap() {
+            let id = pending["id"].as_str().unwrap();
+            let (status, body) = d
+                .call("POST", &format!("/v1/requests/{id}/seen"), None)
+                .await;
+            assert_eq!(status, 200, "{body}");
+        }
+    }
     assert!(
         d.fake.shown().is_empty(),
         "show while the widget is connected"
@@ -175,7 +194,11 @@ async fn late_fallback_keeps_arrival_deadline() {
         )
         .await
     });
-    let _ = wait_pending(&d).await;
+    let id = wait_pending(&d).await;
+    let (status, body) = d
+        .call("POST", &format!("/v1/requests/{id}/seen"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert!(d.fake.shown().is_empty(), "show before the widget left");
     let left = Instant::now();
@@ -213,7 +236,11 @@ async fn quiet_shutdown_answers_null_decision() {
         )
         .await
     });
-    let _ = wait_pending(&d).await;
+    let id = wait_pending(&d).await;
+    let (status, body) = d
+        .call("POST", &format!("/v1/requests/{id}/seen"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
     // `fake` outlives the daemon, so the shutdown path can be checked after Drop.
     let fake = d.fake.clone();
     assert!(fake.shown().is_empty(), "banner before shutdown");
