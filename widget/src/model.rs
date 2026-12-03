@@ -137,6 +137,11 @@ impl Model {
     }
 
     pub fn view(&self, now: SystemTime) -> ViewModel {
+        self.view_with(now, true, true)
+    }
+
+    /// `connected` paints the header dot and `Daemon parado`. `pinned` is the pin.
+    pub fn view_with(&self, now: SystemTime, connected: bool, pinned: bool) -> ViewModel {
         let mut rows: Vec<SessionView> = self
             .sessions
             .iter()
@@ -150,7 +155,24 @@ impl Model {
             .count();
         let running = rows.iter().filter(|row| row.running).count();
         let empty = rows.is_empty().then_some(EMPTY);
+        let count = rows.len();
+        let count_text = if count == 1 {
+            "1 sessão".to_string()
+        } else {
+            format!("{count} sessões")
+        };
         ViewModel {
+            header: HeaderView {
+                connected,
+                count_text,
+                down_text: if connected {
+                    None
+                } else {
+                    Some("Daemon parado")
+                },
+                pinned,
+            },
+            groups: group_views(&rows),
             sessions: rows,
             empty,
             pill: format!("{pending} pendentes · {running} rodando"),
@@ -244,8 +266,44 @@ impl Model {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Tone {
+    Warning,
+    Accent,
+    Success,
+    Neutral,
+}
+
+pub fn icon_name(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Warning => "dialog-warning-symbolic",
+        Tone::Accent => "dialog-question-symbolic",
+        Tone::Success => "process-working-symbolic",
+        Tone::Neutral => "object-select-symbolic",
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct HeaderView {
+    pub connected: bool,
+    /// `1 sessão` or `N sessões`, counting visible sessions.
+    pub count_text: String,
+    /// `Daemon parado` while the stream is down.
+    pub down_text: Option<&'static str>,
+    pub pinned: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct GroupView {
+    pub title: &'static str,
+    pub tone: Tone,
+    pub sessions: Vec<SessionView>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct ViewModel {
+    pub header: HeaderView,
+    pub groups: Vec<GroupView>,
     pub sessions: Vec<SessionView>,
     /// `Nenhuma sessão ativa` when nothing is left to show.
     pub empty: Option<&'static str>,
@@ -253,7 +311,47 @@ pub struct ViewModel {
     pub pill: String,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+fn group_views(rows: &[SessionView]) -> Vec<GroupView> {
+    const ORDER: [&str; 4] = ["pede_permissao", "esperando", "rodando", "terminou"];
+    ORDER
+        .into_iter()
+        .filter_map(|state| {
+            let sessions: Vec<SessionView> = rows
+                .iter()
+                .filter(|row| row.rank == state_rank(state))
+                .cloned()
+                .collect();
+            if sessions.is_empty() {
+                return None;
+            }
+            Some(GroupView {
+                title: group_title(state),
+                tone: tone_of(state),
+                sessions,
+            })
+        })
+        .collect()
+}
+
+fn group_title(state: &str) -> &'static str {
+    match state {
+        "pede_permissao" => "PEDE PERMISSÃO",
+        "esperando" => "ESPERANDO VOCÊ",
+        "rodando" => "RODANDO",
+        _ => "TERMINOU",
+    }
+}
+
+fn tone_of(state: &str) -> Tone {
+    match state {
+        "pede_permissao" => Tone::Warning,
+        "esperando" => Tone::Accent,
+        "rodando" => Tone::Success,
+        _ => Tone::Neutral,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionView {
     pub id: String,
     pub name: String,
@@ -268,7 +366,7 @@ pub struct SessionView {
     since: SystemTime,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestView {
     pub id: String,
     pub title: String,
@@ -719,6 +817,89 @@ mod tests {
             sessions: vec![gone],
         }));
         assert!(model.unseen().is_empty());
+    }
+
+    #[test]
+    fn groups_follow_state_order_and_skip_empty() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![
+                session("done", "done", "terminou", "2026-11-29T08:00:00.000Z"),
+                session("run", "run", "rodando", "2026-11-29T09:00:00.000Z"),
+                session("wait", "wait", "esperando", "2026-11-29T10:00:00.000Z"),
+            ],
+        }));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let titles: Vec<_> = view.groups.iter().map(|group| group.title).collect();
+        assert_eq!(titles, vec!["ESPERANDO VOCÊ", "RODANDO", "TERMINOU"]);
+        assert!(view.groups.iter().all(|group| !group.sessions.is_empty()));
+    }
+
+    #[test]
+    fn four_states_use_four_tones_and_icons() {
+        let mut asking = session("ask", "ask", "rodando", "2026-11-29T08:00:00.000Z");
+        asking.pending.push(pending("r1", false));
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![
+                asking,
+                session("wait", "wait", "esperando", "2026-11-29T09:00:00.000Z"),
+                session("run", "run", "rodando", "2026-11-29T10:00:00.000Z"),
+                session("done", "done", "terminou", "2026-11-29T11:00:00.000Z"),
+            ],
+        }));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let tones: Vec<_> = view.groups.iter().map(|group| group.tone).collect();
+        assert_eq!(
+            tones,
+            vec![Tone::Warning, Tone::Accent, Tone::Success, Tone::Neutral]
+        );
+        let icons: Vec<_> = tones.into_iter().map(icon_name).collect();
+        assert_eq!(
+            icons,
+            vec![
+                "dialog-warning-symbolic",
+                "dialog-question-symbolic",
+                "process-working-symbolic",
+                "object-select-symbolic",
+            ]
+        );
+        assert_eq!(
+            icons.iter().collect::<std::collections::HashSet<_>>().len(),
+            4
+        );
+    }
+
+    #[test]
+    fn header_counts_sessions_and_reports_the_daemon() {
+        let one = Model::new();
+        let mut alone = Model::new();
+        alone.apply(StreamEvent::Session(session(
+            "s1",
+            "a",
+            "rodando",
+            "2026-11-29T12:00:00.000Z",
+        )));
+        let mut three = Model::new();
+        three.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![
+                session("s1", "a", "rodando", "2026-11-29T10:00:00.000Z"),
+                session("s2", "b", "esperando", "2026-11-29T11:00:00.000Z"),
+                session("s3", "c", "terminou", "2026-11-29T12:00:00.000Z"),
+            ],
+        }));
+        let now = at("2026-11-29T12:00:00.000Z");
+        assert_eq!(one.view(now).header.count_text, "0 sessões");
+        assert_eq!(alone.view(now).header.count_text, "1 sessão");
+        let up = three.view_with(now, true, true);
+        assert!(up.header.connected);
+        assert_eq!(up.header.down_text, None);
+        assert!(up.header.pinned);
+        assert_eq!(up.header.count_text, "3 sessões");
+        let down = three.view_with(now, false, false);
+        assert!(!down.header.connected);
+        assert_eq!(down.header.down_text, Some("Daemon parado"));
+        assert!(!down.header.pinned);
     }
 
     fn resolved(id: &str) -> StreamEvent {

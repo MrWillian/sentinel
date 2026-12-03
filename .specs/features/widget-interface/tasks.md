@@ -108,9 +108,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: ordem dos grupos com os quatro estados; grupo vazio omitido; quatro tons e quatro ícones distintos; `1 sessão`/`3 sessões`; conectado e caído
-- [ ] Testes atuais de ordem (WID-06) sem mudança
-- [ ] Gate check passes: quick
+- [x] Testes: ordem dos grupos com os quatro estados; grupo vazio omitido; quatro tons e quatro ícones distintos; `1 sessão`/`3 sessões`; conectado e caído
+- [x] Testes atuais de ordem (WID-06) sem mudança
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
