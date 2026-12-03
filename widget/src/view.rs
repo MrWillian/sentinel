@@ -45,6 +45,7 @@ pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
 pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
     root.add_css_class("sentinel");
+    root.set_hexpand(true);
     root.append(&header(&vm.header, handlers));
     if let Some(title) = vm.empty {
         root.append(&empty_page(title));
@@ -276,6 +277,8 @@ fn request_card(
     let subtitle = gtk4::Label::new(Some(&request.subtitle));
     subtitle.add_css_class("dim-label");
     subtitle.set_halign(gtk4::Align::Start);
+    subtitle.set_hexpand(true);
+    subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     card.append(&subtitle);
     if let Some(notice) = request.notice {
         let label = gtk4::Label::new(Some(notice));
@@ -335,6 +338,9 @@ fn mono_label(text: &str, tone: &str, expand: bool) -> gtk4::Label {
     }
     label.set_halign(gtk4::Align::Start);
     label.set_hexpand(expand);
+    if expand {
+        label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    }
     label
 }
 
