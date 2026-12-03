@@ -76,6 +76,15 @@
   border: 1px solid @warning_color;
 }
 
+.capture-stage {
+  background-color: alpha(@window_bg_color, 0);
+}
+
+.capture-stage .pill {
+  background-color: @window_bg_color;
+  border-radius: 999px;
+}
+
 .code-line.warning {
   color: @warning_color;
 }
