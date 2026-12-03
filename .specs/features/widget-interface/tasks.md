@@ -292,9 +292,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: cada fixture existe, tem o tema e o tamanho da captura correspondente e os textos do mockup (`api-server`, `npm run test -- --coverage`, `12 min`…); nome desconhecido → `None`
-- [ ] No host, `--capture` grava o PNG e sai 0 sem daemon rodando
-- [ ] Gate check passes: quick
+- [x] Testes: cada fixture existe, tem o tema e o tamanho da captura correspondente e os textos do mockup (`api-server`, `npm run test -- --coverage`, `12 min`…); nome desconhecido → `None`
+- [x] No host, `--capture` grava o PNG e sai 0 sem daemon rodando
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick

@@ -1,0 +1,644 @@
+//! Fixed screens for `--capture`. The fixtures are pure; `run` needs a display.
+
+use crate::model::{
+    ActionButton, ButtonAction, ButtonStyle, CodeLine, GroupView, HeaderView, PillView,
+    RequestView, SessionView, Tone, ViewModel, APPROVE, DENY, DISMISS, DISMISS_ICON, OPEN_SESSION,
+    SHORT_ALWAYS, SHORT_OPEN,
+};
+use crate::view::{self, Handlers};
+use gtk4::prelude::*;
+use libadwaita::prelude::*;
+use std::process::ExitCode;
+use std::rc::Rc;
+use std::time::{Duration, SystemTime};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Theme {
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fixture {
+    Window {
+        model: ViewModel,
+        theme: Theme,
+        logical: Size,
+        canvas: Size,
+        pill: bool,
+    },
+    Pills {
+        top: ViewModel,
+        bottom: ViewModel,
+        theme: Theme,
+        logical: Size,
+        canvas: Size,
+    },
+}
+
+const EXPANDED: Size = Size {
+    width: 340,
+    height: 620,
+};
+const EXPANDED_CANVAS: Size = Size {
+    width: 760,
+    height: 1240,
+};
+const PILL_CANVAS: Size = Size {
+    width: 520,
+    height: 280,
+};
+
+pub fn fixture(name: &str) -> Option<Fixture> {
+    match name {
+        "expandido-claro" => Some(Fixture::Window {
+            model: expanded(false),
+            theme: Theme::Light,
+            logical: EXPANDED,
+            canvas: EXPANDED_CANVAS,
+            pill: false,
+        }),
+        "expandido-escuro" => Some(Fixture::Window {
+            model: expanded(true),
+            theme: Theme::Dark,
+            logical: EXPANDED,
+            canvas: EXPANDED_CANVAS,
+            pill: false,
+        }),
+        "recolhido-pendente" => Some(Fixture::Window {
+            model: pending_pill(),
+            theme: Theme::Dark,
+            logical: Size {
+                width: 260,
+                height: 80,
+            },
+            canvas: PILL_CANVAS,
+            pill: true,
+        }),
+        "recolhido-rodando" => Some(Fixture::Window {
+            model: running_pill(),
+            theme: Theme::Dark,
+            logical: Size {
+                width: 260,
+                height: 80,
+            },
+            canvas: PILL_CANVAS,
+            pill: true,
+        }),
+        "recolhido-pilula" => Some(Fixture::Pills {
+            top: pending_pill(),
+            bottom: running_pill(),
+            theme: Theme::Dark,
+            logical: Size {
+                width: 260,
+                height: 140,
+            },
+            canvas: PILL_CANVAS,
+        }),
+        _ => None,
+    }
+}
+
+pub fn run(name: &str, path: &str) -> ExitCode {
+    let Some(scene) = fixture(name) else {
+        eprintln!("captura desconhecida: {name}");
+        return ExitCode::from(1);
+    };
+    if path.is_empty() {
+        eprintln!("falta o caminho do png");
+        return ExitCode::from(1);
+    }
+    std::env::set_var("GDK_BACKEND", "x11");
+    std::env::set_var("GDK_SCALE", "2");
+    let failed = Rc::new(std::cell::Cell::new(false));
+    let app = libadwaita::Application::builder()
+        .application_id("com.sentinel.Widget.Capture")
+        .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    let failed_activate = Rc::clone(&failed);
+    let path = path.to_string();
+    app.connect_activate(move |app| {
+        present(app, &scene, &path, &failed_activate);
+    });
+    app.run_with_args::<&str>(&[]);
+    if failed.get() {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn present(
+    app: &libadwaita::Application,
+    scene: &Fixture,
+    path: &str,
+    failed: &Rc<std::cell::Cell<bool>>,
+) {
+    let css = Rc::new(gtk4::CssProvider::new());
+    css.load_from_data(include_str!("style.css"));
+    if let Some(display) = gtk4::gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            css.as_ref(),
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+    let theme = match scene {
+        Fixture::Window { theme, .. } | Fixture::Pills { theme, .. } => *theme,
+    };
+    libadwaita::StyleManager::default().set_color_scheme(match theme {
+        Theme::Light => libadwaita::ColorScheme::ForceLight,
+        Theme::Dark => libadwaita::ColorScheme::ForceDark,
+    });
+    let (logical, canvas, child) = match scene {
+        Fixture::Window {
+            model,
+            logical,
+            canvas,
+            pill,
+            ..
+        } => {
+            let child = if *pill {
+                view::build_pill(model, &idle_handlers())
+            } else {
+                let scroll = gtk4::ScrolledWindow::builder()
+                    .child(&view::build(model, &idle_handlers()))
+                    .hscrollbar_policy(gtk4::PolicyType::Never)
+                    .vscrollbar_policy(gtk4::PolicyType::Never)
+                    .propagate_natural_width(false)
+                    .propagate_natural_height(false)
+                    .build();
+                scroll.set_size_request(logical.width, logical.height);
+                scroll.upcast()
+            };
+            (*logical, *canvas, child)
+        }
+        Fixture::Pills {
+            top,
+            bottom,
+            logical,
+            canvas,
+            ..
+        } => {
+            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
+            column.append(&view::build_pill(top, &idle_handlers()));
+            column.append(&view::build_pill(bottom, &idle_handlers()));
+            (*logical, *canvas, column.upcast())
+        }
+    };
+    let window = libadwaita::ApplicationWindow::builder()
+        .application(app)
+        .decorated(false)
+        .title("Sentinel")
+        .build();
+    window.set_resizable(false);
+    window.set_default_size(logical.width, logical.height);
+    window.set_size_request(logical.width, logical.height);
+    window.set_content(Some(&child));
+    let failed = Rc::clone(failed);
+    let path = path.to_string();
+    let app = app.clone();
+    let css = Rc::clone(&css);
+    let started = std::time::Instant::now();
+    window.connect_map(move |window| {
+        let window = window.clone();
+        let failed = Rc::clone(&failed);
+        let app = app.clone();
+        let path = path.clone();
+        let css = Rc::clone(&css);
+        gtk4::glib::timeout_add_local(Duration::from_millis(50), move || {
+            let _css = &css;
+            let width = window.width();
+            let height = window.height();
+            if width > 0 && height > 0 {
+                match save_canvas(&window, canvas, &path) {
+                    Ok(()) => {
+                        app.quit();
+                        return gtk4::glib::ControlFlow::Break;
+                    }
+                    Err(_) if started.elapsed() < Duration::from_secs(2) => {}
+                    Err(err) => {
+                        eprintln!("{err}");
+                        failed.set(true);
+                        app.quit();
+                        return gtk4::glib::ControlFlow::Break;
+                    }
+                }
+            }
+            if started.elapsed() >= Duration::from_secs(2) {
+                eprintln!("a janela não alocou em 2 s");
+                failed.set(true);
+                app.quit();
+                return gtk4::glib::ControlFlow::Break;
+            }
+            gtk4::glib::ControlFlow::Continue
+        });
+    });
+    window.present();
+}
+
+fn save_canvas(
+    window: &libadwaita::ApplicationWindow,
+    canvas: Size,
+    path: &str,
+) -> Result<(), String> {
+    let width = window.width();
+    let height = window.height();
+    let scale = window.scale_factor().max(1);
+    let paintable = gtk4::WidgetPaintable::new(Some(window));
+    let snapshot = gtk4::Snapshot::new();
+    paintable.snapshot(
+        &snapshot,
+        f64::from(width * scale),
+        f64::from(height * scale),
+    );
+    let node = snapshot
+        .to_node()
+        .ok_or_else(|| format!("snapshot sem nó ({width}x{height} @{scale})"))?;
+    let renderer = window.renderer().ok_or("sem renderer")?;
+    let texture = renderer.render_texture(&node, None);
+    let composed = gtk4::Snapshot::new();
+    let white = gtk4::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0);
+    composed.append_color(
+        &white,
+        &gtk4::graphene::Rect::new(0.0, 0.0, canvas.width as f32, canvas.height as f32),
+    );
+    let x = (canvas.width - texture.width()) / 2;
+    let y = (canvas.height - texture.height()) / 2;
+    composed.append_texture(
+        &texture,
+        &gtk4::graphene::Rect::new(
+            x as f32,
+            y as f32,
+            texture.width() as f32,
+            texture.height() as f32,
+        ),
+    );
+    let node = composed.to_node().ok_or("canvas sem nó")?;
+    let viewport = gtk4::graphene::Rect::new(0.0, 0.0, canvas.width as f32, canvas.height as f32);
+    let canvas_texture = renderer.render_texture(&node, Some(&viewport));
+    canvas_texture
+        .save_to_png(path)
+        .map_err(|err| format!("não gravei {path}: {err}"))
+}
+
+fn idle_handlers() -> Handlers {
+    Handlers {
+        request: Rc::new(|_, _| {}),
+        session: Rc::new(|_, _| {}),
+        pin: Rc::new(|| {}),
+        collapse: Rc::new(|| {}),
+        expand: Rc::new(|| {}),
+    }
+}
+
+fn expanded(dark: bool) -> ViewModel {
+    let asking = session(
+        "api-server",
+        "Pede permissão · 8 s",
+        Tone::Warning,
+        vec![request_card()],
+        Vec::new(),
+    );
+    let running = session(
+        "frontend",
+        "Rodando · 12 min",
+        Tone::Success,
+        Vec::new(),
+        Vec::new(),
+    );
+    let mut groups = vec![
+        GroupView {
+            title: "PEDE PERMISSÃO",
+            tone: Tone::Warning,
+            sessions: vec![asking.clone()],
+        },
+        GroupView {
+            title: "RODANDO",
+            tone: Tone::Success,
+            sessions: vec![running.clone()],
+        },
+    ];
+    let mut sessions = vec![asking, running];
+    let count = if dark {
+        let waiting = session(
+            "infra",
+            "\"Uso Postgres ou SQLite para o cache?\"",
+            Tone::Accent,
+            Vec::new(),
+            vec![open_button()],
+        );
+        let finished = session(
+            "docs-site",
+            "\"Atualizei o guia de instalação e...\"",
+            Tone::Neutral,
+            Vec::new(),
+            vec![open_button(), dismiss_button()],
+        );
+        groups.insert(
+            1,
+            GroupView {
+                title: "ESPERANDO VOCÊ",
+                tone: Tone::Accent,
+                sessions: vec![waiting.clone()],
+            },
+        );
+        groups.push(GroupView {
+            title: "TERMINOU",
+            tone: Tone::Neutral,
+            sessions: vec![finished.clone()],
+        });
+        sessions.insert(1, waiting);
+        sessions.push(finished);
+        "4 sessões"
+    } else {
+        "2 sessões"
+    };
+    ViewModel {
+        header: header(count),
+        groups,
+        sessions,
+        empty: None,
+        pill: pending_parts(),
+    }
+}
+
+fn pending_pill() -> ViewModel {
+    ViewModel {
+        header: header("2 sessões"),
+        groups: Vec::new(),
+        sessions: Vec::new(),
+        empty: None,
+        pill: pending_parts(),
+    }
+}
+
+fn running_pill() -> ViewModel {
+    ViewModel {
+        header: header("2 sessões"),
+        groups: Vec::new(),
+        sessions: Vec::new(),
+        empty: None,
+        pill: PillView {
+            text_parts: vec![("2 rodando".to_string(), false)],
+            tone: Tone::Success,
+        },
+    }
+}
+
+fn pending_parts() -> PillView {
+    PillView {
+        text_parts: vec![
+            ("1 pendente".to_string(), true),
+            ("1 rodando".to_string(), false),
+        ],
+        tone: Tone::Warning,
+    }
+}
+
+fn header(count: &str) -> HeaderView {
+    HeaderView {
+        connected: true,
+        count_text: count.to_string(),
+        down_text: None,
+        pinned: true,
+    }
+}
+
+fn session(
+    name: &str,
+    subtitle: &str,
+    tone: Tone,
+    requests: Vec<RequestView>,
+    actions: Vec<ActionButton>,
+) -> SessionView {
+    SessionView {
+        id: name.to_string(),
+        name: name.to_string(),
+        label: subtitle.to_string(),
+        elapsed: String::new(),
+        snippet: None,
+        requests,
+        subtitle: subtitle.to_string(),
+        actions,
+        running: tone == Tone::Success,
+        rank: 0,
+        since: SystemTime::UNIX_EPOCH,
+    }
+}
+
+fn request_card() -> RequestView {
+    RequestView {
+        id: "api-server-bash".to_string(),
+        title: "Bash".to_string(),
+        body: "Bash: npm run test -- --coverage".to_string(),
+        lines: vec![CodeLine {
+            tool: Some("Bash".to_string()),
+            text: "npm run test -- --coverage".to_string(),
+            warning: false,
+        }],
+        subtitle: "Pede permissão · 8 s".to_string(),
+        buttons: vec![
+            button(
+                APPROVE,
+                APPROVE,
+                ButtonStyle::Suggested,
+                ButtonAction::Approve,
+            ),
+            button(DENY, DENY, ButtonStyle::Destructive, ButtonAction::Deny),
+            button(
+                SHORT_ALWAYS,
+                "Sempre permitir: npm run test -- --coverage",
+                ButtonStyle::Plain,
+                ButtonAction::Always,
+            ),
+        ],
+        notice: None,
+    }
+}
+
+fn open_button() -> ActionButton {
+    button(
+        SHORT_OPEN,
+        OPEN_SESSION,
+        ButtonStyle::Plain,
+        ButtonAction::Open,
+    )
+}
+
+fn dismiss_button() -> ActionButton {
+    button(
+        DISMISS_ICON,
+        DISMISS,
+        ButtonStyle::Plain,
+        ButtonAction::Dismiss,
+    )
+}
+
+fn button(
+    label: &'static str,
+    tooltip: &str,
+    style: ButtonStyle,
+    action: ButtonAction,
+) -> ActionButton {
+    ActionButton {
+        label,
+        tooltip: tooltip.to_string(),
+        style,
+        action,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texts(model: &ViewModel) -> String {
+        let mut out = String::new();
+        out.push_str(&model.header.count_text);
+        for (text, _) in &model.pill.text_parts {
+            out.push(' ');
+            out.push_str(text);
+        }
+        for group in &model.groups {
+            out.push(' ');
+            out.push_str(group.title);
+            for session in &group.sessions {
+                out.push(' ');
+                out.push_str(&session.name);
+                out.push(' ');
+                out.push_str(&session.subtitle);
+                for action in &session.actions {
+                    out.push(' ');
+                    out.push_str(action.label);
+                }
+                for request in &session.requests {
+                    for line in &request.lines {
+                        if let Some(tool) = &line.tool {
+                            out.push(' ');
+                            out.push_str(tool);
+                        }
+                        out.push(' ');
+                        out.push_str(&line.text);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn fixtures_match_the_mockups() {
+        let light = fixture("expandido-claro").expect("claro");
+        let Fixture::Window {
+            model,
+            theme,
+            canvas,
+            logical,
+            pill,
+        } = light
+        else {
+            panic!("claro é uma janela");
+        };
+        assert_eq!(theme, Theme::Light);
+        assert_eq!(canvas, EXPANDED_CANVAS);
+        assert!(!pill);
+        assert_eq!(logical, EXPANDED);
+        let light_text = texts(&model);
+        assert!(light_text.contains("api-server"), "{light_text}");
+        assert!(
+            light_text.contains("npm run test -- --coverage"),
+            "{light_text}"
+        );
+        assert!(light_text.contains("12 min"), "{light_text}");
+        assert!(light_text.contains("frontend"), "{light_text}");
+        assert!(light_text.contains("2 sessões"), "{light_text}");
+
+        let dark = fixture("expandido-escuro").expect("escuro");
+        let Fixture::Window {
+            model,
+            theme,
+            canvas,
+            pill,
+            ..
+        } = dark
+        else {
+            panic!("escuro é uma janela");
+        };
+        assert!(!pill);
+        assert_eq!(theme, Theme::Dark);
+        assert_eq!(canvas, EXPANDED_CANVAS);
+        let dark_text = texts(&model);
+        for needle in [
+            "api-server",
+            "infra",
+            "frontend",
+            "docs-site",
+            "12 min",
+            "Uso Postgres ou SQLite para o cache?",
+            "Atualizei o guia de instalação",
+            "4 sessões",
+            "Abrir",
+        ] {
+            assert!(dark_text.contains(needle), "{needle} em {dark_text}");
+        }
+
+        let pending = fixture("recolhido-pendente").expect("pendente");
+        let Fixture::Window {
+            model,
+            theme,
+            canvas,
+            pill,
+            ..
+        } = pending
+        else {
+            panic!("pendente é uma pílula");
+        };
+        assert!(pill);
+        assert_eq!(theme, Theme::Dark);
+        assert_eq!(canvas, PILL_CANVAS);
+        assert_eq!(model.pill.tone, Tone::Warning);
+        assert!(texts(&model).contains("1 pendente"));
+
+        let running = fixture("recolhido-rodando").expect("rodando");
+        let Fixture::Window {
+            model,
+            theme,
+            canvas,
+            pill,
+            ..
+        } = running
+        else {
+            panic!("rodando é uma pílula");
+        };
+        assert!(pill);
+        assert_eq!(theme, Theme::Dark);
+        assert_eq!(canvas, PILL_CANVAS);
+        assert_eq!(model.pill.tone, Tone::Success);
+        assert!(texts(&model).contains("2 rodando"));
+
+        let both = fixture("recolhido-pilula").expect("pilula");
+        let Fixture::Pills {
+            top,
+            bottom,
+            theme,
+            canvas,
+            ..
+        } = both
+        else {
+            panic!("a captura da pílula desenha as duas");
+        };
+        assert_eq!(theme, Theme::Dark);
+        assert_eq!(canvas, PILL_CANVAS);
+        assert!(texts(&top).contains("1 pendente"));
+        assert!(texts(&bottom).contains("2 rodando"));
+
+        assert!(fixture("desconhecida").is_none());
+    }
+}
