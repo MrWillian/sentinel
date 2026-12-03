@@ -170,6 +170,8 @@ fn present(
                 gtk4::ScrolledWindow::builder()
                     .child(&view::build(model, &idle_handlers(), None))
                     .vexpand(true)
+                    .hexpand(true)
+                    .hscrollbar_policy(gtk4::PolicyType::Never)
                     .build()
                     .upcast()
             };
