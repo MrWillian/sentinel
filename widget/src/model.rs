@@ -178,7 +178,7 @@ impl Model {
             groups: group_views(&rows),
             sessions: rows,
             empty,
-            pill: format!("{pending} pendentes · {running} rodando"),
+            pill: pill_view(pending, running),
         }
     }
 
@@ -310,8 +310,39 @@ pub struct ViewModel {
     pub sessions: Vec<SessionView>,
     /// `Nenhuma sessão ativa` when nothing is left to show.
     pub empty: Option<&'static str>,
-    /// `N pendentes · M rodando`.
-    pub pill: String,
+    pub pill: PillView,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PillView {
+    /// Each part is `(texto, negrito)`. Zero counts are omitted. Pending is bold.
+    pub text_parts: Vec<(String, bool)>,
+    pub tone: Tone,
+}
+
+fn pill_view(pending: usize, running: usize) -> PillView {
+    if pending == 0 && running == 0 {
+        return PillView {
+            text_parts: vec![("Nenhuma sessão".to_string(), false)],
+            tone: Tone::Neutral,
+        };
+    }
+    let mut text_parts = Vec::new();
+    if pending > 0 {
+        let word = if pending == 1 { "pendente" } else { "pendentes" };
+        text_parts.push((format!("{pending} {word}"), true));
+    }
+    if running > 0 {
+        text_parts.push((format!("{running} rodando"), false));
+    }
+    PillView {
+        text_parts,
+        tone: if pending > 0 {
+            Tone::Warning
+        } else {
+            Tone::Success
+        },
+    }
 }
 
 fn group_views(rows: &[SessionView]) -> Vec<GroupView> {
@@ -810,6 +841,84 @@ mod tests {
     }
 
     #[test]
+    fn pill_tone_success_when_only_running() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z")],
+        }));
+        let one = model.view(at("2026-11-29T12:00:00.000Z"));
+        assert_eq!(one.pill.tone, Tone::Success);
+        assert_eq!(one.pill.text_parts, vec![("1 rodando".to_string(), false)]);
+        model.apply(StreamEvent::Session(session(
+            "s2",
+            "b",
+            "rodando",
+            "2026-11-29T12:01:00.000Z",
+        )));
+        let two = model.view(at("2026-11-29T12:02:00.000Z"));
+        assert_eq!(two.pill.tone, Tone::Success);
+        assert_eq!(two.pill.text_parts, vec![("2 rodando".to_string(), false)]);
+    }
+
+    #[test]
+    fn pill_text_omits_zero_and_pluralizes() {
+        let one_and_one = pill_case(1, 1);
+        assert_eq!(one_and_one.pill.tone, Tone::Warning);
+        assert_eq!(
+            one_and_one.pill.text_parts,
+            vec![
+                ("1 pendente".to_string(), true),
+                ("1 rodando".to_string(), false),
+            ]
+        );
+        let two_pending = pill_case(2, 0);
+        assert_eq!(two_pending.pill.tone, Tone::Warning);
+        assert_eq!(
+            two_pending.pill.text_parts,
+            vec![("2 pendentes".to_string(), true)]
+        );
+    }
+
+    #[test]
+    fn pill_without_pending_or_running() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(session(
+            "s1",
+            "a",
+            "terminou",
+            "2026-11-29T12:00:00.000Z",
+        )));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        assert_eq!(view.pill.tone, Tone::Neutral);
+        assert_eq!(
+            view.pill.text_parts,
+            vec![("Nenhuma sessão".to_string(), false)]
+        );
+    }
+
+    fn pill_case(pending_count: usize, running: usize) -> ViewModel {
+        let mut sessions = Vec::new();
+        if pending_count > 0 {
+            let mut asking = session("ask", "ask", "rodando", "2026-11-29T12:00:00.000Z");
+            for index in 0..pending_count {
+                asking.pending.push(pending(&format!("r{index}"), false));
+            }
+            sessions.push(asking);
+        }
+        for index in 0..running {
+            sessions.push(session(
+                &format!("run{index}"),
+                &format!("run{index}"),
+                "rodando",
+                "2026-11-29T12:01:00.000Z",
+            ));
+        }
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse { sessions }));
+        model.view(at("2026-11-29T12:02:00.000Z"))
+    }
+
+    #[test]
     fn pill_counts_pending_and_running() {
         let mut asking = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
         asking.pending.push(pending("r1", false));
@@ -820,7 +929,16 @@ mod tests {
             sessions: vec![asking, running],
         }));
         let view = model.view(at("2026-11-29T12:02:00.000Z"));
-        assert_eq!(view.pill, "2 pendentes · 1 rodando");
+        assert_eq!(
+            view.pill,
+            PillView {
+                text_parts: vec![
+                    ("2 pendentes".to_string(), true),
+                    ("1 rodando".to_string(), false),
+                ],
+                tone: Tone::Warning,
+            }
+        );
     }
 
     #[test]

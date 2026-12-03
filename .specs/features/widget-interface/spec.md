@@ -218,8 +218,8 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-11 | P1: Pedido | Phase 2 | Done |
 | UIW-12 | P1: Pílula (UI-04) | - | Pending |
 | UIW-13 | P1: Pílula (UI-04) | - | Pending |
-| UIW-14 | P1: Pílula (AD-023) | - | Pending |
-| UIW-15 | P1: Pílula (AD-023) | - | Pending |
+| UIW-14 | P1: Pílula (AD-023) | Phase 2 | Done |
+| UIW-15 | P1: Pílula (AD-023) | Phase 2 | Done |
 | UIW-16 | P1: Pílula | - | Pending |
 | UIW-17 | P1: Tema (UI-05) | - | Pending |
 | UIW-18 | P1: Tema (RNF-03) | - | Pending |
@@ -242,7 +242,7 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-35 | Edge cases | Phase 2 | Done |
 | UIW-36 | Edge cases | Phase 2 | Done |
 
-**Coverage:** 36 total, 15 done, 21 pending.
+**Coverage:** 36 total, 17 done, 19 pending.
 
 ---
 

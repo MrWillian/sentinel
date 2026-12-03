@@ -170,9 +170,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes para (1,1), (2,0), (0,1), (0,2), (0,0)
-- [ ] Asserção antiga `N pendentes · M rodando` atualizada (AD-023), e nenhuma outra
-- [ ] Gate check passes: quick
+- [x] Testes para (1,1), (2,0), (0,1), (0,2), (0,0)
+- [x] Asserção antiga `N pendentes · M rodando` atualizada (AD-023), e nenhuma outra
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick

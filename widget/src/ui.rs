@@ -329,7 +329,14 @@ fn paint(
     collapse.set_label(if collapsed { "Abrir" } else { "Recolher" });
     window.set_default_size(310, if collapsed { 48 } else { 420 });
     if collapsed {
-        let pill = gtk4::Button::with_label(&view.pill);
+        let label = view
+            .pill
+            .text_parts
+            .iter()
+            .map(|(text, _)| text.as_str())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let pill = gtk4::Button::with_label(&label);
         let collapsed = Rc::clone(collapsed_flag);
         let origin = Rc::clone(origin);
         let paths = paths.clone();
