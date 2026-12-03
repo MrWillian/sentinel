@@ -237,12 +237,12 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-30 | P1: Captura (AD-025) | Phase 4 | Done |
 | UIW-31 | P1: Não regressão (RNF-01) | - | Pending |
 | UIW-32 | P1: Não regressão (RNF-02) | - | Pending |
-| UIW-33 | P1: Não regressão (RNF-04) | - | Pending |
+| UIW-33 | P1: Não regressão (RNF-04) | Phase 5 | Done |
 | UIW-34 | Edge cases | - | Pending |
 | UIW-35 | Edge cases | Phase 2 | Done |
 | UIW-36 | Edge cases | Phase 2 | Done |
 
-**Coverage:** 36 total, 13 done, 10 in progress, 13 pending.
+**Coverage:** 36 total, 14 done, 10 in progress, 12 pending.
 
 ---
 

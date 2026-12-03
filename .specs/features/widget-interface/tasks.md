@@ -374,7 +374,7 @@ T14 → T15 → T16
 **Done when**:
 
 - [ ] RSS e CPU antes/depois registrados; diferença dentro da medida da fase 6
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
