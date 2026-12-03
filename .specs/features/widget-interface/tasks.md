@@ -333,8 +333,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: install cria os dois arquivos e a linha `Icon=sentinel`; segundo install não duplica; uninstall remove
-- [ ] Gate check passes: full
+- [x] Testes: install cria os dois arquivos e a linha `Icon=sentinel`; segundo install não duplica; uninstall remove
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full

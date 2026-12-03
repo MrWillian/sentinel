@@ -10,16 +10,22 @@ pub struct Paths {
     pub config_dir: PathBuf,
     /// `$XDG_STATE_HOME/sentinel`: `events.jsonl`.
     pub state_dir: PathBuf,
+    /// `$XDG_DATA_HOME`, or `$HOME/.local/share`.
+    pub data_home: PathBuf,
 }
 
 impl Paths {
     pub fn from_env() -> Paths {
         let var = |k: &str| std::env::var(k).ok();
-        Paths::from_vars(
+        let mut paths = Paths::from_vars(
             var("HOME").as_deref(),
             var("XDG_CONFIG_HOME").as_deref(),
             var("XDG_STATE_HOME").as_deref(),
-        )
+        );
+        if let Some(data) = var("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+            paths.data_home = PathBuf::from(data);
+        }
+        paths
     }
 
     /// Empty values count as unset, as the XDG spec says.
@@ -35,6 +41,7 @@ impl Paths {
         Paths {
             config_dir: config.join("sentinel"),
             state_dir: state.join("sentinel"),
+            data_home: home.join(".local/share"),
             home,
         }
     }
