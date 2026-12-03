@@ -12,3 +12,5 @@ A amostra do widget é depois de 8 s mapeado, e a CPU é a dos 5 s seguintes. Um
 O daemon continua abaixo da fase 6 e dos 30 MB. O widget fica 16828 KiB acima dos 158 MB da fase 6, cerca de 10%. A fase 6 não registrou CPU; a ociosa desta medida ficou abaixo de 1%.
 
 `ldd target/release/sentinel` não lista `libgtk`, `libadwaita` nem `libgdk`. `ldd target/release/sentinel-widget` lista `libgtk-4`, `libadwaita-1` e `libgdk_pixbuf-2.0` (puxada pelo GTK). `cargo tree -p sentinel-widget --depth 1` tem como UI `gtk4`, `libadwaita` e `gdk4-x11`. Não entrou outro toolkit.
+
+O accent nas capturas deste host saiu oliva (ponto, Aprovar, alfinete e Esperando você), não o azul do mockup. É o accent do sistema. O `--capture` não troca essa cor.
