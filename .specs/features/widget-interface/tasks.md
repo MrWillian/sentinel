@@ -232,7 +232,7 @@ T14 → T15 → T16
 **Done when**:
 
 - [ ] Compila e é chamada pela T10; telas comparadas na T14
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
