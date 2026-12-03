@@ -353,8 +353,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Três PNGs gerados pelo `--capture`, com o tamanho exato da captura correspondente
-- [ ] Gate check passes: build
+- [x] Três PNGs gerados pelo `--capture`, com o tamanho exato da captura correspondente
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
