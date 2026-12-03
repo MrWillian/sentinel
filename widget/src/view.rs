@@ -17,6 +17,29 @@ pub struct Handlers {
     pub expand: Tap,
 }
 
+pub fn app_icon() -> gtk4::gdk::Texture {
+    gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_static(include_bytes!(
+        "../assets/sentinel-128.png"
+    )))
+    .expect("ícone do app")
+}
+
+pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
+    let icon = app_icon();
+    let apply = {
+        let icon = icon.clone();
+        move |window: &libadwaita::ApplicationWindow| {
+            if let Some(surface) = window.surface() {
+                if let Ok(toplevel) = surface.downcast::<gtk4::gdk::Toplevel>() {
+                    toplevel.set_icon_list(std::slice::from_ref(&icon));
+                }
+            }
+        }
+    };
+    apply(window);
+    window.connect_realize(apply);
+}
+
 pub fn build(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
     root.add_css_class("sentinel");
@@ -140,7 +163,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
 
 fn empty_page(title: &str) -> libadwaita::StatusPage {
     libadwaita::StatusPage::builder()
-        .icon_name("sentinel")
+        .paintable(&app_icon())
         .title(title)
         .build()
 }

@@ -313,8 +313,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] `cmp` dos dois arquivos com os de `docs/assets/` sem diferença
-- [ ] Gate check passes: build
+- [x] `cmp` dos dois arquivos com os de `docs/assets/` sem diferença
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build

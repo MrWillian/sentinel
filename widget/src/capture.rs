@@ -197,6 +197,7 @@ fn present(
         .decorated(false)
         .title("Sentinel")
         .build();
+    view::apply_window_icon(&window);
     window.set_resizable(false);
     window.set_default_size(logical.width, logical.height);
     window.set_size_request(logical.width, logical.height);

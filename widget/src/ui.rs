@@ -51,6 +51,7 @@ fn build(app: &libadwaita::Application) {
         .default_height(if placement.collapsed { 64 } else { 620 })
         .title("Sentinel")
         .build();
+    view::apply_window_icon(&window);
 
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     body.set_vexpand(true);
