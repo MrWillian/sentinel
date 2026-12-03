@@ -329,7 +329,11 @@ fn pill_view(pending: usize, running: usize) -> PillView {
     }
     let mut text_parts = Vec::new();
     if pending > 0 {
-        let word = if pending == 1 { "pendente" } else { "pendentes" };
+        let word = if pending == 1 {
+            "pendente"
+        } else {
+            "pendentes"
+        };
         text_parts.push((format!("{pending} {word}"), true));
     }
     if running > 0 {
@@ -464,7 +468,11 @@ impl Model {
                     .collect();
                 for held in &self.held {
                     if held.session_id == session.id && now < held.until {
-                        requests.push(RequestView::from_pending(&held.pending, Some(RESOLVED), now));
+                        requests.push(RequestView::from_pending(
+                            &held.pending,
+                            Some(RESOLVED),
+                            now,
+                        ));
                     }
                 }
                 requests
@@ -735,7 +743,10 @@ mod tests {
             labels(&view.sessions[0].requests[0].buttons),
             vec![APPROVE, DENY, SHORT_ALWAYS]
         );
-        assert_eq!(labels(&view.sessions[1].requests[0].buttons), vec![APPROVE, DENY]);
+        assert_eq!(
+            labels(&view.sessions[1].requests[0].buttons),
+            vec![APPROVE, DENY]
+        );
     }
 
     #[test]
@@ -773,8 +784,7 @@ mod tests {
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
         assert_eq!(
-            view.sessions[0]
-                .requests[0]
+            view.sessions[0].requests[0]
                 .buttons
                 .iter()
                 .map(|button| button.label)
@@ -1114,7 +1124,10 @@ mod tests {
         let view = model.view(now);
         let requests = &view.sessions[0].requests;
         assert_eq!(
-            requests.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            requests
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["one", "three"]
         );
         assert_eq!(requests[0].lines.len(), 1);
