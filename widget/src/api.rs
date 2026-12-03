@@ -1,6 +1,7 @@
 //! `POST` the user's decision and the session actions (WID-13, WID-17).
 
 use sentinel::config::{Config, Paths};
+use sentinel::portcheck::{self, Ownership};
 use sentinel::token;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,27 +9,65 @@ pub enum Outcome {
     Ok,
     AlreadyResolved,
     Failed,
+    /// The port is not owned by this user, or nothing is listening. Nothing was sent.
+    Down,
 }
 
 pub fn decide(paths: &Paths, cfg: &Config, id: &str, action: &str) -> Outcome {
     let body = serde_json::json!({ "action": action }).to_string();
-    post(
+    post_with(
         paths,
         cfg,
         &format!("/v1/requests/{id}/decision"),
         Some(body),
+        owner_of_port,
     )
 }
 
 pub fn open(paths: &Paths, cfg: &Config, session: &str) -> Outcome {
-    post(paths, cfg, &format!("/v1/sessions/{session}/open"), None)
+    post_with(
+        paths,
+        cfg,
+        &format!("/v1/sessions/{session}/open"),
+        None,
+        owner_of_port,
+    )
+}
+
+pub fn seen(paths: &Paths, cfg: &Config, id: &str) -> Outcome {
+    post_with(
+        paths,
+        cfg,
+        &format!("/v1/requests/{id}/seen"),
+        None,
+        owner_of_port,
+    )
 }
 
 pub fn dismiss(paths: &Paths, cfg: &Config, session: &str) -> Outcome {
-    post(paths, cfg, &format!("/v1/sessions/{session}/dismiss"), None)
+    post_with(
+        paths,
+        cfg,
+        &format!("/v1/sessions/{session}/dismiss"),
+        None,
+        owner_of_port,
+    )
 }
 
-fn post(paths: &Paths, cfg: &Config, path: &str, body: Option<String>) -> Outcome {
+fn owner_of_port(port: u16) -> Ownership {
+    portcheck::check(port).unwrap_or(Ownership::Absent)
+}
+
+fn post_with(
+    paths: &Paths,
+    cfg: &Config,
+    path: &str,
+    body: Option<String>,
+    check: impl Fn(u16) -> Ownership,
+) -> Outcome {
+    if check(cfg.port) != Ownership::Mine {
+        return Outcome::Down;
+    }
     let Ok(bearer) = token::read(paths) else {
         return Outcome::Failed;
     };
@@ -185,5 +224,137 @@ mod tests {
         assert!(raw.starts_with("POST /v1/sessions/s1/dismiss "), "{raw}");
         assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
         let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn seen_conflict_is_already_resolved() {
+        let paths = temp_paths("seen");
+        let (port, server) = once(200);
+        let outcome = seen(
+            &paths,
+            &Config {
+                port,
+                ..Config::default()
+            },
+            "r-1",
+        );
+        assert_eq!(outcome, Outcome::Ok);
+        let raw = server.join().unwrap();
+        assert!(raw.starts_with("POST /v1/requests/r-1/seen "), "{raw}");
+        assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
+
+        let (port, server) = once(409);
+        let outcome = seen(
+            &paths,
+            &Config {
+                port,
+                ..Config::default()
+            },
+            "r-1",
+        );
+        assert_eq!(outcome, Outcome::AlreadyResolved);
+        let _ = server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn checks_owner_before_connecting() {
+        use std::io::ErrorKind;
+        use std::sync::{Arc, Mutex};
+
+        let paths = temp_paths("mine");
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let probe = listener.try_clone().unwrap();
+        let order_accept = Arc::clone(&order);
+        let server = thread::spawn(move || {
+            let (mut sock, _) = loop {
+                match listener.accept() {
+                    Ok(pair) => break pair,
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                        thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(err) => panic!("accept failed: {err}"),
+                }
+            };
+            order_accept.lock().unwrap().push("accept");
+            sock.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 1024];
+            loop {
+                let n = sock.read(&mut tmp).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            sock.write_all(b"HTTP/1.1 200 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            String::from_utf8(buf).unwrap()
+        });
+        let order_check = Arc::clone(&order);
+        let outcome = post_with(
+            &paths,
+            &Config {
+                port,
+                ..Config::default()
+            },
+            "/v1/requests/r1/decision",
+            Some(r#"{"action":"deny"}"#.to_string()),
+            move |_| {
+                match probe.accept() {
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => {}
+                    Ok(_) => {
+                        panic!("a connection was waiting before the owner check returned Mine")
+                    }
+                    Err(err) => panic!("probe accept failed: {err}"),
+                }
+                assert!(
+                    order_check.lock().unwrap().is_empty(),
+                    "accept was recorded before the owner check"
+                );
+                order_check.lock().unwrap().push("check");
+                Ownership::Mine
+            },
+        );
+        assert_eq!(outcome, Outcome::Ok);
+        let raw = server.join().unwrap();
+        assert_eq!(
+            order.lock().unwrap().as_slice(),
+            ["check", "accept"],
+            "the accept ran without a Mine check first"
+        );
+        assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn other_or_absent_owner_sends_nothing() {
+        for owner in [Ownership::Other, Ownership::Absent] {
+            let paths = temp_paths(&format!("down-{owner:?}"));
+            std::fs::remove_file(paths.token_file()).unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            listener.set_nonblocking(true).unwrap();
+            let outcome = post_with(
+                &paths,
+                &Config {
+                    port,
+                    ..Config::default()
+                },
+                "/v1/requests/r1/decision",
+                Some(r#"{"action":"deny"}"#.to_string()),
+                move |_| owner,
+            );
+            assert_eq!(outcome, Outcome::Down, "{owner:?}");
+            assert!(listener.accept().is_err(), "{owner:?} opened a connection");
+            let _ = std::fs::remove_dir_all(&paths.home);
+        }
     }
 }

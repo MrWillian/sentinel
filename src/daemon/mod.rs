@@ -3,6 +3,7 @@
 pub mod decision;
 pub mod events;
 pub mod permission;
+pub mod seen;
 pub mod server;
 pub mod session_actions;
 pub mod state;

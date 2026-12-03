@@ -168,33 +168,33 @@ O widget (`sentinel-widget`, PR #10) virou o caminho principal de decisão: com 
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
-| WSEC-01 | P1: Token (AUD-01) | - | Pending |
-| WSEC-02 | P1: Token (AUD-01) | - | Pending |
+| WSEC-01 | P1: Token (AUD-01) | Phase 2 | Done |
+| WSEC-02 | P1: Token (AUD-01) | Phase 2 | Done |
 | WSEC-03 | P1: Token (AUD-01) | - | Pending |
-| WSEC-04 | P1: Token (AUD-01) | - | Pending |
-| WSEC-05 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-06 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-07 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-08 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-09 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-10 | P1: Pedido visível (AUD-08) | - | Pending |
-| WSEC-11 | P1: Texto da sessão (AUD-03) | - | Pending |
-| WSEC-12 | P1: Texto da sessão (AUD-03) | - | Pending |
-| WSEC-13 | P1: Texto da sessão (WID-39) | - | Pending |
-| WSEC-14 | P1: Texto da sessão (WID-39) | - | Pending |
-| WSEC-15 | P1: Texto da sessão (AUD-03) | - | Pending |
-| WSEC-16 | P1: Texto da sessão (WID-39) | - | Pending |
-| WSEC-17 | P2: Garantias (AUD-02) | - | Pending |
-| WSEC-18 | P2: Garantias (AUD-04) | - | Pending |
-| WSEC-19 | P2: Garantias (AUD-05) | - | Pending |
-| WSEC-20 | P2: Garantias (AUD-07) | - | Pending |
-| WSEC-21 | P3: Estado local (AUD-06) | - | Pending |
-| WSEC-22 | P3: Binários (AUD-09) | - | Pending |
-| WSEC-23 | Edge cases | - | Pending |
-| WSEC-24 | Edge cases | - | Pending |
-| WSEC-25 | Edge cases | - | Pending |
+| WSEC-04 | P1: Token (AUD-01) | Phase 3 | Done |
+| WSEC-05 | P1: Pedido visível (AUD-08) | Phase 2 | Done |
+| WSEC-06 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
+| WSEC-07 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
+| WSEC-08 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
+| WSEC-09 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
+| WSEC-10 | P1: Pedido visível (AUD-08) | Phase 1 | Done |
+| WSEC-11 | P1: Texto da sessão (AUD-03) | Phase 1 | Done |
+| WSEC-12 | P1: Texto da sessão (AUD-03) | Phase 1 | Done |
+| WSEC-13 | P1: Texto da sessão (WID-39) | Phase 1 | Done |
+| WSEC-14 | P1: Texto da sessão (WID-39) | Phase 1 | Done |
+| WSEC-15 | P1: Texto da sessão (AUD-03) | Phase 1 | Done |
+| WSEC-16 | P1: Texto da sessão (WID-39) | Phase 1 | Done |
+| WSEC-17 | P2: Garantias (AUD-02) | Phase 3 | Done |
+| WSEC-18 | P2: Garantias (AUD-04) | Phase 3 | Done |
+| WSEC-19 | P2: Garantias (AUD-05) | Phase 3 | Done |
+| WSEC-20 | P2: Garantias (AUD-07) | Phase 3 | Done |
+| WSEC-21 | P3: Estado local (AUD-06) | Phase 3 | Done |
+| WSEC-22 | P3: Binários (AUD-09) | Phase 4 | Done |
+| WSEC-23 | Edge cases | Phase 2 | Done |
+| WSEC-24 | Edge cases | Phase 2 | Done |
+| WSEC-25 | Edge cases | Phase 1 | Done |
 
-**Coverage:** 25 total, 0 mapped to tasks (Tasks ainda não feito).
+**Coverage:** 25 total, 24 done, 0 in progress, 1 pending.
 
 ---
 
@@ -220,7 +220,7 @@ A fonte é o PRD `docs/PRD Auditoria de seguranca do widget.md` (2026-11-29) e a
 
 ## Success Criteria
 
-- [ ] AD-013 a AD-018 registradas em `.specs/STATE.md`, cobrindo AUD-01 a AUD-09.
+- [x] AD-013 a AD-018 registradas em `.specs/STATE.md`, cobrindo AUD-01 a AUD-09.
 - [ ] Walk: com o daemon parado e um `nc -l 127.0.0.1 7777` de outro usuário, clicar Negar no widget não abre conexão (o `nc` não recebe nada).
-- [ ] Walk: `kill -STOP` no widget com um pedido chegando: a notificação aparece em até 4 s.
-- [ ] Todos os testes atuais passam sem alteração, exceto os que mudam pelo nome escapado, listados em `tasks.md`.
+- [x] Walk: `kill -STOP` no widget com um pedido chegando: a notificação aparece em até 4 s.
+- [x] Todos os testes atuais passam sem alteração, exceto os que mudam pelo nome escapado, listados em `tasks.md`.

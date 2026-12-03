@@ -468,6 +468,79 @@ mod tests {
     }
 
     #[test]
+    fn checks_owner_on_every_reconnect() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let record = Arc::clone(&log);
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut sock, _) = listener.accept().unwrap();
+                record.lock().unwrap().push("accept");
+                let _ = read_headers(&mut sock);
+            }
+        });
+        let paths = temp_paths("recheck");
+        write_token(&paths, "sekret");
+        let record = Arc::clone(&log);
+        let (tx, _rx) = mpsc::channel();
+        let conn = connect_for(
+            paths.clone(),
+            Config {
+                port,
+                ..Config::default()
+            },
+            tx,
+            move |_| {
+                record.lock().unwrap().push("check");
+                Ownership::Mine
+            },
+            Duration::from_secs(2),
+            Duration::from_millis(30),
+        );
+        let started = Instant::now();
+        loop {
+            let accepts = log
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| **e == "accept")
+                .count();
+            if accepts >= 2 {
+                break;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(3),
+                "no second connection"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        drop(conn);
+        server.join().unwrap();
+        let events = log.lock().unwrap().clone();
+        let mut checks = 0;
+        let mut accepts = 0;
+        let mut armed = false;
+        for event in &events {
+            match *event {
+                "check" => {
+                    checks += 1;
+                    armed = true;
+                }
+                "accept" => {
+                    assert!(armed, "connection without a new owner check: {events:?}");
+                    armed = false;
+                    accepts += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(accepts, 2, "{events:?}");
+        assert!(checks >= accepts, "{events:?}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
     fn closed_socket_emits_the_event_then_down() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();

@@ -2,7 +2,7 @@
 
 O `sentinel-widget` é uma janela GTK4 que lista as sessões do Claude Code e os pedidos pendentes. Ele é um segundo binário. O `sentinel hook` continua sem GTK.
 
-Os documentos de origem estão ao lado: [PRD Sentinel Widget flutuante (passo 3)](PRD%20Sentinel%20Widget%20flutuante%20(passo%203).md) e [Sentinel — Tutorial de Arquitetura](Sentinel%20%E2%80%94%20Tutorial%20de%20Arquitetura.md).
+Os documentos de origem estão ao lado: [PRD Sentinel Widget flutuante (passo 3)](PRD%20Sentinel%20Widget%20flutuante%20(passo%203).md), [PRD Auditoria de seguranca do widget](PRD%20Auditoria%20de%20seguranca%20do%20widget.md) e [Sentinel — Tutorial de Arquitetura](Sentinel%20%E2%80%94%20Tutorial%20de%20Arquitetura.md).
 
 ## Para que serve
 
@@ -53,7 +53,7 @@ sequenceDiagram
 
 ## Decisão e notificação
 
-O widget só manda `approve`, `deny` ou `always` no clique ou na tecla. Não aprova sozinho. Enquanto houver cliente em `GET /v1/stream`, o daemon não mostra a notificação do pedido. O último cliente saindo faz a notificação de cada pedido ainda pendente. Quem decide primeiro, widget ou notificação, ganha. O outro recebe `409`.
+O widget só manda `approve`, `deny` ou `always` no clique ou na tecla. Não aprova sozinho. Sem cliente em `GET /v1/stream`, a notificação sai na hora. Com cliente, o daemon espera `POST /v1/requests/{id}/seen` por 3 segundos, contados da chegada do pedido. Se o `seen` chega nesse prazo, a notificação não sai. Se não chega, ou se o último cliente sai, o daemon mostra a notificação no prazo original do pedido. Um `seen` depois da janela não esconde uma notificação que já saiu. Quem decide primeiro, widget ou notificação, ganha. O outro recebe `409`.
 
 Um `409` mostra `Já resolvido` por 2 segundos, sem botões, e Enter e Esc não agem nesse pedido. Depois a linha sai.
 
@@ -91,13 +91,25 @@ event: request
 data: {"id":"...","session_id":"...","status":"resolved",...}
 ```
 
-`POST /v1/requests/{id}/decision` com `{"action":"approve"}`, `"deny"` ou `"always"`. `200` e `{"ok":true}` quando resolve. `400` se a ação é outra. `409` se o pedido já saiu, se alguém já decidiu, ou se `always` vem sem regra.
+`POST /v1/requests/{id}/decision` com `{"action":"approve"}`, `"deny"` ou `"always"`. `200` e `{"ok":true}` quando resolve. `400` se a ação é outra. `409` se o pedido já saiu, se alguém já decidiu, ou se `always` vem sem regra ou com o sandbox desligado.
+
+`POST /v1/requests/{id}/seen` não tem corpo. `200` e `{"ok":true}` quando o pedido ainda está pendente. `409` se o id não existe ou o pedido já foi resolvido. A rota não resolve o pedido.
 
 `POST /v1/sessions/{id}/open` responde `202` ou `404`. `POST /v1/sessions/{id}/dismiss` responde `200` ou `404`.
 
 ## Segurança
 
-O token fica em `~/.config/sentinel/token`, modo `0600`. O widget só manda o token depois de `portcheck` confirmar que o LISTEN em `127.0.0.1` é do mesmo uid. Porta de outro usuário ou porta livre: não conecta e mostra `Daemon parado`.
+O token fica em `~/.config/sentinel/token`, modo `0600`. Antes de cada chamada que manda o token — o stream e os POST de decisão, abrir, dispensar e `seen` — o widget lê o dono do LISTEN em `127.0.0.1`. Porta de outro usuário ou porta livre: nada é enviado e a janela mostra `Daemon parado` (AD-013). A mesma checagem vale em cada reconexão do stream.
+
+A thread da UI manda `POST /v1/requests/{id}/seen` depois de desenhar o pedido. `seen` não resolve o pedido. Com um cliente no stream, 3 segundos sem `seen` fazem o daemon mostrar a notificação mesmo assim, no prazo de chegada. Sem cliente, a notificação sai na hora (AD-014).
+
+O `name` da sessão e o `snippet` saem com os escapes de AD-006: controle, quebra de linha e invisível viram texto visível, e um nome só com ASCII fica igual. O escape de markup (`&`, `<`, `>`) fica no corpo da notificação de status, não no `snippet` (AD-015).
+
+`widget.json` continua só com `x`, `y` e `collapsed`. JSON inválido, tipo errado, chave a mais ou número fora de `i32` abre o widget na posição padrão, sem pânico (AD-016).
+
+O stream sem token responde `401` e não entrega o pedido. `always` com o sandbox desligado responde `409` e o pedido continua pendente. Duas decisões no mesmo pedido: uma ganha com `200`, a outra recebe `409`. Widget fechado ou morto não gera `allow` (AD-017).
+
+O `sentinel` de release não liga `libgtk-4` nem `libadwaita`. O `sentinel-widget` de release liga só as bibliotecas listadas em `.specs/features/endurecimento-widget/verification.md` (AD-018). A checklist desta revisão é o [PRD Auditoria de seguranca do widget](PRD%20Auditoria%20de%20seguranca%20do%20widget.md).
 
 ## Arquivos
 

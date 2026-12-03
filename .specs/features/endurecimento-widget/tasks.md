@@ -82,8 +82,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `mark_seen` de pendente → `true` e receiver vê `true`; de inexistente → `false`; o pedido continua pendente e `resolve` ainda funciona depois
-- [ ] Gate check passes: quick
+- [x] Testes: `mark_seen` de pendente → `true` e receiver vê `true`; de inexistente → `false`; o pedido continua pendente e `resolve` ainda funciona depois
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -102,8 +102,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `seen` de pendente → `200` e o pedido segue pendente; de resolvido e de id desconhecido → `409`; sem token → `401`
-- [ ] Gate check passes: full
+- [x] Testes: `seen` de pendente → `200` e o pedido segue pendente; de resolvido e de id desconhecido → `409`; sem token → `401`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -122,9 +122,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: cliente sem `seen` → `show` entre 3 s e 4 s; `seen` em 1 s → nenhum `show` até o timeout; prazo de 120 s continua da chegada; sem cliente → `show` imediato
-- [ ] Diff de `tests/widget_fallback.rs` só acrescenta o `seen`
-- [ ] Gate check passes: full
+- [x] Testes: cliente sem `seen` → `show` entre 3 s e 4 s; `seen` em 1 s → nenhum `show` até o timeout; prazo de 120 s continua da chegada; sem cliente → `show` imediato
+- [x] Diff de `tests/widget_fallback.rs` só acrescenta o `seen`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -143,8 +143,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `cwd` com U+202E → `name` com `\u{202e}` em `/v1/sessions` e no stream; título da notificação para nome ASCII igual ao de antes
-- [ ] Gate check passes: full
+- [x] Testes: `cwd` com U+202E → `name` com `\u{202e}` em `/v1/sessions` e no stream; título da notificação para nome ASCII igual ao de antes
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -163,9 +163,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Um teste por ramo, incluindo U+2028 no texto e texto com mais de 200 caracteres
-- [ ] Testes atuais de `render::status` sem mudança
-- [ ] Gate check passes: quick
+- [x] Um teste por ramo, incluindo U+2028 no texto e texto com mais de 200 caracteres
+- [x] Testes atuais de `render::status` sem mudança
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -184,8 +184,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `Stop` com mensagem → snippet em `/v1/sessions`; `Stop` sem mensagem com JSONL → fim do JSONL; sem os dois → `Turno encerrado.`; `UserPromptSubmit` → `null`
-- [ ] Gate check passes: full
+- [x] Testes: `Stop` com mensagem → snippet em `/v1/sessions`; `Stop` sem mensagem com JSONL → fim do JSONL; sem os dois → `Turno encerrado.`; `UserPromptSubmit` → `null`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -204,8 +204,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: `Ownership::Other` e `Absent` → servidor TCP de teste não recebe conexão e o resultado é `Down`; `Mine` → requisição com `Authorization`
-- [ ] Gate check passes: quick
+- [x] Testes: `Ownership::Other` e `Absent` → servidor TCP de teste não recebe conexão e o resultado é `Down`; `Mine` → requisição com `Authorization`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -224,8 +224,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: caminho `/v1/requests/r-1/seen` com Bearer; `409` → `AlreadyResolved`
-- [ ] Gate check passes: quick
+- [x] Testes: caminho `/v1/requests/r-1/seen` com Bearer; `409` → `AlreadyResolved`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -244,8 +244,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Testes: pedido novo aparece uma vez em `unseen`; depois de `mark_seen` não aparece; snapshot novo o devolve; pedido resolvido não aparece
-- [ ] Gate check passes: quick
+- [x] Testes: pedido novo aparece uma vez em `unseen`; depois de `mark_seen` não aparece; snapshot novo o devolve; pedido resolvido não aparece
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -264,8 +264,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Walk: com o widget aberto, um pedido real não gera notificação; com `kill -STOP` no widget, a notificação aparece em até 4 s
-- [ ] Gate check passes: build
+- [x] Walk: com o widget aberto, um pedido real não gera notificação; com `kill -STOP` no widget, a notificação aparece em até 4 s
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -284,8 +284,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Teste passa e falharia se o stream saísse do middleware `auth`
-- [ ] Gate check passes: full
+- [x] Teste passa e falharia se o stream saísse do middleware `auth`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -304,9 +304,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] `always` em Bash com `dangerouslyDisableSandbox` → `409`, pedido pendente
-- [ ] Duas decisões simultâneas: um `200`, um `409`, stdout do hook bate com o `200`
-- [ ] Gate check passes: full
+- [x] `always` em Bash com `dangerouslyDisableSandbox` → `409`, pedido pendente
+- [x] Duas decisões simultâneas: um `200`, um `409`, stdout do hook bate com o `200`
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -325,8 +325,8 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Teste passa; nenhum `allow` no stdout do hook; `show` depois do kill
-- [ ] Gate check passes: full
+- [x] Teste passa; nenhum `allow` no stdout do hook; `show` depois do kill
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
@@ -345,9 +345,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Cada arquivo inválido → `Placement::default()` sem pânico
-- [ ] Teste de `sse` conta uma chamada de `check` por tentativa de conexão
-- [ ] Gate check passes: quick
+- [x] Cada arquivo inválido → `Placement::default()` sem pânico
+- [x] Teste de `sse` conta uma chamada de `check` por tentativa de conexão
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -366,9 +366,9 @@ T15 → T16
 
 **Done when**:
 
-- [ ] Saída do `ldd` dos dois binários e diferenças (se houver) registradas
+- [x] Saída do `ldd` dos dois binários e diferenças (se houver) registradas
 - [ ] Walks do `nc` de outro usuário e do `kill -STOP` registrados
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -387,10 +387,10 @@ T15 → T16
 
 **Done when**:
 
-- [ ] `docs/widget.md` descreve as quatro mudanças e cita AD-013 a AD-018
-- [ ] `docs/PRD Auditoria de seguranca do widget.md` tem texto idêntico ao arquivo de origem
-- [ ] Rotas, prazos e comportamentos citados conferem com o código em `HEAD`
-- [ ] Gate check passes: build
+- [x] `docs/widget.md` descreve as quatro mudanças e cita AD-013 a AD-018
+- [x] `docs/PRD Auditoria de seguranca do widget.md` tem texto idêntico ao arquivo de origem
+- [x] Rotas, prazos e comportamentos citados conferem com o código em `HEAD`
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -421,6 +421,7 @@ Proof: run unit | test unacknowledged_request_is_shown_after_3s ... ok
 
 **C7** - `seen` em até 3 s: nenhum `show` (WSEC-07, P1 Visível AC 3)
 Proof: run unit | test acknowledged_request_is_not_shown ... ok
+Proof: run unit | test daemon::state::tests::mark_seen_before_subscribe_sticks ... ok
 
 **C8** - `seen` de pedido inexistente ou resolvido → `409` (WSEC-08, P1 Visível AC 4)
 Proof: run unit | test seen_unknown_or_resolved_is_409 ... ok
@@ -441,10 +442,10 @@ Proof: run unit | test ascii_session_name_keeps_notification_title ... ok
 Proof: run unit | test stop_fills_snippet_per_rf11 ... ok
 
 **C14** - `Notification` de espera: `snippet` é a `message` (WSEC-14, P1 Texto AC 4)
-Proof: run unit | test render::tests::snippet_of_waiting_notification_is_its_message ... ok
+Proof: run unit | test waiting_notification_stores_each_message ... ok
 
 **C15** - `snippet` sai com escapes de AD-006 (WSEC-15, P1 Texto AC 5)
-Proof: run unit | test render::tests::snippet_escapes_invisible_characters ... ok
+Proof: run unit | test stored_snippet_uses_visible_escapes ... ok
 
 **C16** - `UserPromptSubmit` limpa o `snippet` (WSEC-16, P1 Texto AC 6)
 Proof: run unit | test user_prompt_submit_clears_snippet ... ok
@@ -465,10 +466,11 @@ Proof: run unit | test killed_widget_never_approves ... ok
 Proof: run unit | test persist::tests::corrupted_files_use_the_default ... ok
 
 **C22** - `sentinel` sem `libgtk-4`; `sentinel-widget` só com as bibliotecas registradas (WSEC-22, P3 AC 2)
-Proof: `dev/cargo build --release --workspace && ! ldd target/release/sentinel | grep -q libgtk-4`
+Proof: `dev/cargo build --release --workspace && ! ldd target/release/sentinel | grep -q libgtk-4 && test "$(readelf -d target/release/sentinel-widget | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort)" = "$(printf '%s\n' ld-linux-x86-64.so.2 libadwaita-1.so.0 libc.so.6 libgcc_s.so.1 libgio-2.0.so.0 libglib-2.0.so.0 libgobject-2.0.so.0 libgtk-4.so.1 | sort)"`
 
 **C23** - `seen` de id de antes de reiniciar o daemon → `409`, sem erro visível (WSEC-23, Edge 1)
 Proof: run unit | test api::tests::seen_conflict_is_already_resolved ... ok
+Proof: run unit | test ui::tests::seen_conflict_is_not_announced ... ok
 
 **C24** - Reconexão manda `seen` de novo (WSEC-24, Edge 2)
 Proof: run unit | test model::tests::snapshot_resets_seen ... ok
@@ -481,8 +483,8 @@ Proof: run unit | test no_client_shows_without_ack_wait ... ok
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** none
-**Walked:** none
+**Dispatched:** Verifier for endurecimento-widget after T16. No screen capture is cited, so no screens pass.
+**Walked:** On 2026-12-01 the owner triggered `curl -I https://example.com` against the phase-4 daemon. With `sentinel-widget` running, the request stayed on the widget and Sentinel showed no notification (a Claude Code banner was set aside). Then `kill -STOP` on pid 271011 froze the widget, the same trigger showed Sentinel's notification with Aprovar and Negar, and `kill -CONT` resumed it. The `nc` walk (another uid on 127.0.0.1:7777) was not run.
 
 ---
 
