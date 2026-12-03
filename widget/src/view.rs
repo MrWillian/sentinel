@@ -14,6 +14,7 @@ pub struct Handlers {
     pub session: Click,
     pub pin: Tap,
     pub collapse: Tap,
+    pub expand: Tap,
 }
 
 pub fn build(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
@@ -28,6 +29,56 @@ pub fn build(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
         }
     }
     root.upcast()
+}
+
+pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
+    let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    pill.add_css_class("pill");
+    if vm.pill.tone == Tone::Warning {
+        pill.add_css_class("warning");
+    }
+    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    dot.add_css_class("dot");
+    dot.add_css_class(pill_dot(vm.pill.tone));
+    dot.set_valign(gtk4::Align::Center);
+    pill.append(&dot);
+
+    let text = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    text.set_valign(gtk4::Align::Center);
+    for (index, (part, bold)) in vm.pill.text_parts.iter().enumerate() {
+        if index > 0 {
+            text.append(&gtk4::Label::new(Some(" · ")));
+        }
+        let label = gtk4::Label::new(None);
+        if *bold {
+            label.set_markup(&format!("<b>{}</b>", escape_markup(part)));
+        } else {
+            label.set_text(part);
+        }
+        text.append(&label);
+    }
+    pill.append(&text);
+
+    let click = gtk4::GestureClick::new();
+    let on_expand = Rc::clone(&handlers.expand);
+    click.connect_released(move |_, _, _, _| on_expand());
+    pill.add_controller(click);
+    pill.upcast()
+}
+
+fn pill_dot(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Warning => "warning",
+        Tone::Success => "success",
+        Tone::Neutral => "dim",
+        Tone::Accent => "accent",
+    }
+}
+
+fn escape_markup(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
