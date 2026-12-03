@@ -284,7 +284,7 @@ T14 → T15 → T16
 
 ### T11: Modo `--capture`
 
-**What**: `capture::fixture(name)` com os dados das capturas (`expandido-claro`, `expandido-escuro`, `recolhido-pendente`, `recolhido-rodando` e `recolhido-pilula`, que desenha as duas pílulas como a captura) e `capture::run` + argumento em `main.rs`, conforme o `spike.md`. O spike mostrou que `GDK_SCALE=2` põe `scale_factor` em 2 e o PNG fica do tamanho passado ao `snapshot`: 340×620 lógico grava 340×620. `capture::run` espera a janela com largura e altura maiores que zero depois do `map` e chama `snapshot` com essas medidas vezes `scale_factor`.
+**What**: `capture::fixture(name)` com os dados das capturas (`expandido-claro`, `expandido-escuro`, `recolhido-pendente`, `recolhido-rodando` e `recolhido-pilula`, que desenha as duas pílulas como a captura) e `capture::run` + argumento em `main.rs`, conforme o `spike.md`. A janela usa `set_size_request` (o `default_size` não segura a altura). Depois do `map`, tenta a cada 50 ms, no máximo 2 s, até largura e altura serem maiores que zero; se não alocar, sai com código diferente de zero e uma mensagem. `snapshot(largura * scale_factor, altura * scale_factor)` grava a janela (340×620 vira 680×1240). Esse bitmap é composto no centro de um canvas branco do tamanho da fixture: 760×1240 no expandido (40 px de branco de cada lado) e 520×280 na pílula. O PNG gravado é o canvas.
 **Where**: `widget/src/capture.rs`
 **Depends on**: None
 **Reuses**: `view::build`, `view::build_pill`

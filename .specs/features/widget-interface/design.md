@@ -107,7 +107,7 @@ flowchart LR
 
 - **Purpose**: UIW-30.
 - **Location**: `widget/src/capture.rs` (novo) + argumento em `main.rs`
-- **Interfaces**: `capture::fixture(name) -> Option<(ViewModel, Theme, Size)>` (puro, testado: `expandido-claro`, `expandido-escuro`, `recolhido-pendente`, `recolhido-rodando`, com os dados das capturas: `api-server`, `npm run test -- --coverage`, `frontend 12 min`, `infra`, `docs-site`…); `capture::run(name, path) -> ExitCode` cria a janela com `GDK_SCALE=2`, força `ColorScheme::ForceLight/ForceDark`, espera o primeiro frame (`connect_map` + `idle`), renderiza com `gtk4::WidgetPaintable::new(Some(&window))` → `Snapshot` → `renderer.render_texture(node, None)` → `texture.save_to_png(path)` e sai
+- **Interfaces**: `capture::fixture(name) -> Option<(ViewModel, Theme, Size)>` (puro, testado: `expandido-claro`, `expandido-escuro`, `recolhido-pendente`, `recolhido-rodando`, com os dados das capturas: `api-server`, `npm run test -- --coverage`, `frontend 12 min`, `infra`, `docs-site`…); `capture::run(name, path) -> ExitCode` cria a janela com `GDK_SCALE=2` e `set_size_request`, força `ColorScheme::ForceLight/ForceDark`, e depois do `map` espera largura e altura maiores que zero (a cada 50 ms, no máximo 2 s; o idle do `map` ainda vê 0×0). Se não alocar, sai com código diferente de zero. Renderiza com `gtk4::WidgetPaintable::new(Some(&window))` → `Snapshot` no tamanho lógico vezes `scale_factor` → `renderer.render_texture(node, None)`, compõe esse bitmap no centro de um canvas branco do tamanho da fixture (760×1240 ou 520×280) e grava o canvas com `texture.save_to_png(path)`
 - **Saída**: PNG com o tamanho da captura correspondente (760×1240 ou 520×280); o fundo transparente fora da janela vira branco como nas capturas
 
 ### Ícone do app
