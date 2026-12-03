@@ -285,8 +285,8 @@ pub fn icon_name(tone: Tone) -> &'static str {
     match tone {
         Tone::Warning => "dialog-warning-symbolic",
         Tone::Accent => "dialog-question-symbolic",
-        Tone::Success => "process-working-symbolic",
-        Tone::Neutral => "object-select-symbolic",
+        Tone::Success => "object-select-symbolic",
+        Tone::Neutral => "process-working-symbolic",
     }
 }
 
@@ -388,7 +388,7 @@ fn tone_of(state: &str) -> Tone {
     match state {
         "pede_permissao" => Tone::Warning,
         "esperando" => Tone::Accent,
-        "rodando" => Tone::Success,
+        "terminou" => Tone::Success,
         _ => Tone::Neutral,
     }
 }
@@ -468,6 +468,25 @@ impl Model {
         let label = state_label(state);
         let elapsed = format_elapsed(since, now);
         let subtitle = subtitle(state, &label, &elapsed, &session.snippet);
+        let mut requests: Vec<RequestView> = session
+            .pending
+            .iter()
+            .map(|pending| RequestView::from_pending(pending, None, now))
+            .collect();
+        for held in &self.held {
+            if held.session_id == session.id && now < held.until {
+                requests.push(RequestView::from_pending(
+                    &held.pending,
+                    Some(RESOLVED),
+                    now,
+                ));
+            }
+        }
+        for request in &mut requests {
+            if request.subtitle == subtitle {
+                request.subtitle.clear();
+            }
+        }
         Some(SessionView {
             id: session.id.clone(),
             name: session.name.clone(),
@@ -475,23 +494,7 @@ impl Model {
             elapsed,
             snippet: session.snippet.clone(),
             subtitle,
-            requests: {
-                let mut requests: Vec<RequestView> = session
-                    .pending
-                    .iter()
-                    .map(|pending| RequestView::from_pending(pending, None, now))
-                    .collect();
-                for held in &self.held {
-                    if held.session_id == session.id && now < held.until {
-                        requests.push(RequestView::from_pending(
-                            &held.pending,
-                            Some(RESOLVED),
-                            now,
-                        ));
-                    }
-                }
-                requests
-            },
+            requests,
             actions: session_actions(state),
             running: state == "rodando",
             rank: state_rank(state),
@@ -1193,6 +1196,7 @@ mod tests {
         assert_eq!(requests[0].lines[0].text, "ls");
         assert!(!requests[0].lines[0].warning);
         assert_eq!(requests[0].subtitle, "Pede permissão · 3 min");
+        assert_ne!(view.sessions[0].subtitle, requests[0].subtitle);
         assert!(requests[0]
             .buttons
             .iter()
@@ -1229,6 +1233,19 @@ mod tests {
     }
 
     #[test]
+    fn request_subtitle_is_empty_when_the_session_line_matches() {
+        let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut same = pending("same", false);
+        same.created_at = "2026-11-29T12:00:00.000Z".into();
+        info.pending = vec![same];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        assert_eq!(view.sessions[0].subtitle, "Pede permissão · agora");
+        assert_eq!(view.sessions[0].requests[0].subtitle, "");
+    }
+
+    #[test]
     fn groups_follow_state_order_and_skip_empty() {
         let mut model = Model::new();
         model.apply(StreamEvent::Snapshot(SessionsResponse {
@@ -1258,21 +1275,21 @@ mod tests {
             ],
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
-        let tones: Vec<_> = view.groups.iter().map(|group| group.tone).collect();
+        let rows: Vec<_> = view
+            .groups
+            .iter()
+            .map(|group| (group.title, group.tone, icon_name(group.tone)))
+            .collect();
         assert_eq!(
-            tones,
-            vec![Tone::Warning, Tone::Accent, Tone::Success, Tone::Neutral]
-        );
-        let icons: Vec<_> = tones.into_iter().map(icon_name).collect();
-        assert_eq!(
-            icons,
+            rows,
             vec![
-                "dialog-warning-symbolic",
-                "dialog-question-symbolic",
-                "process-working-symbolic",
-                "object-select-symbolic",
+                ("PEDE PERMISSÃO", Tone::Warning, "dialog-warning-symbolic"),
+                ("ESPERANDO VOCÊ", Tone::Accent, "dialog-question-symbolic"),
+                ("RODANDO", Tone::Neutral, "process-working-symbolic"),
+                ("TERMINOU", Tone::Success, "object-select-symbolic"),
             ]
         );
+        let icons: Vec<_> = rows.iter().map(|(_, _, icon)| *icon).collect();
         assert_eq!(
             icons.iter().collect::<std::collections::HashSet<_>>().len(),
             4

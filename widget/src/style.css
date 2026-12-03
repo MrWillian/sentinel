@@ -1,5 +1,5 @@
 .sentinel {
-  padding: 16px 12px;
+  padding: 8px 12px;
 }
 
 .sentinel-header,
@@ -11,7 +11,7 @@
 
 .group,
 .request-card {
-  margin-top: 12px;
+  margin-top: 4px;
 }
 
 .group,
@@ -68,7 +68,7 @@
 }
 
 .session {
-  padding: 12px 4px;
+  padding: 8px 4px;
 }
 
 .dot.warning {

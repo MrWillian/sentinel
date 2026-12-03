@@ -342,7 +342,7 @@ fn expanded(dark: bool) -> ViewModel {
     let running = session(
         "frontend",
         "Rodando · 12 min",
-        Tone::Success,
+        Tone::Neutral,
         Vec::new(),
         Vec::new(),
     );
@@ -354,7 +354,7 @@ fn expanded(dark: bool) -> ViewModel {
         },
         GroupView {
             title: "RODANDO",
-            tone: Tone::Success,
+            tone: Tone::Neutral,
             sessions: vec![running.clone()],
         },
     ];
@@ -370,7 +370,7 @@ fn expanded(dark: bool) -> ViewModel {
         let finished = session(
             "docs-site",
             "\"Atualizei o guia de instalação e...\"",
-            Tone::Neutral,
+            Tone::Success,
             Vec::new(),
             vec![open_button(), dismiss_button()],
         );
@@ -384,7 +384,7 @@ fn expanded(dark: bool) -> ViewModel {
         );
         groups.push(GroupView {
             title: "TERMINOU",
-            tone: Tone::Neutral,
+            tone: Tone::Success,
             sessions: vec![finished.clone()],
         });
         sessions.insert(1, waiting);
@@ -476,7 +476,7 @@ fn request_card() -> RequestView {
             text: "npm run test -- --coverage".to_string(),
             warning: false,
         }],
-        subtitle: "Pede permissão · 8 s".to_string(),
+        subtitle: String::new(),
         buttons: vec![
             button(
                 APPROVE,
