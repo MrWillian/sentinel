@@ -87,9 +87,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] `spike.md` diz o tamanho do PNG obtido, se o tema forçado (claro/escuro) aparece e o que precisou para a janela estar mapeada
-- [ ] Se o PNG não sair em escala 2, o `spike.md` diz a alternativa e a T11 é ajustada antes de começar a Fase 2
-- [ ] Gate check passes: build
+- [x] `spike.md` diz o tamanho do PNG obtido, se o tema forçado (claro/escuro) aparece e o que precisou para a janela estar mapeada
+- [x] Se o PNG não sair em escala 2, o `spike.md` diz a alternativa e a T11 é ajustada antes de começar a Fase 2
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -284,7 +284,7 @@ T14 → T15 → T16
 
 ### T11: Modo `--capture`
 
-**What**: `capture::fixture(name)` com os dados das capturas (`expandido-claro`, `expandido-escuro`, `recolhido-pendente`, `recolhido-rodando` e `recolhido-pilula`, que desenha as duas pílulas como a captura) e `capture::run` + argumento em `main.rs`, conforme o `spike.md`.
+**What**: `capture::fixture(name)` com os dados das capturas (`expandido-claro`, `expandido-escuro`, `recolhido-pendente`, `recolhido-rodando` e `recolhido-pilula`, que desenha as duas pílulas como a captura) e `capture::run` + argumento em `main.rs`, conforme o `spike.md`. O spike mostrou que `GDK_SCALE=2` põe `scale_factor` em 2 e o PNG fica do tamanho passado ao `snapshot`: 340×620 lógico grava 340×620. `capture::run` espera a janela com largura e altura maiores que zero depois do `map` e chama `snapshot` com essas medidas vezes `scale_factor`.
 **Where**: `widget/src/capture.rs`
 **Depends on**: None
 **Reuses**: `view::build`, `view::build_pill`
