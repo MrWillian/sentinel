@@ -215,12 +215,8 @@ fn code_line(line: &CodeLine) -> gtk4::Box {
     }
     if let Some(tool) = &line.tool {
         row.append(&mono_label(tool, "accent", false));
-        let rest = line
-            .text
-            .strip_prefix(tool.as_str())
-            .unwrap_or(line.text.as_str());
-        if !rest.is_empty() {
-            row.append(&mono_label(rest, "monospace", true));
+        if !line.text.is_empty() {
+            row.append(&mono_label(&line.text, "monospace", true));
         }
         return row;
     }

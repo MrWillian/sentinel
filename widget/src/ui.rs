@@ -417,10 +417,11 @@ fn paint(
                 let paths = paths.clone();
                 let cfg = cfg.clone();
                 let replies = replies.clone();
-                let decision = match action.label {
-                    model::SHORT_ALWAYS => "always",
-                    model::DENY => "deny",
-                    _ => "approve",
+                let decision = match action.action {
+                    model::ButtonAction::Approve => "approve",
+                    model::ButtonAction::Deny => "deny",
+                    model::ButtonAction::Always => "always",
+                    model::ButtonAction::Open | model::ButtonAction::Dismiss => continue,
                 };
                 button.connect_clicked(move |_| {
                     send_decision(&paths, &cfg, &replies, id.clone(), decision);
@@ -447,7 +448,13 @@ fn paint(
             let paths = paths.clone();
             let cfg = cfg.clone();
             let replies = replies.clone();
-            let open = action.tooltip == model::OPEN_SESSION;
+            let open = match action.action {
+                model::ButtonAction::Open => true,
+                model::ButtonAction::Dismiss => false,
+                model::ButtonAction::Approve
+                | model::ButtonAction::Deny
+                | model::ButtonAction::Always => continue,
+            };
             button.connect_clicked(move |_| {
                 let paths = paths.clone();
                 let cfg = cfg.clone();
