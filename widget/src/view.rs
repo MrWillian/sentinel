@@ -337,9 +337,12 @@ fn mono_label(text: &str, tone: &str, expand: bool) -> gtk4::Label {
         label.add_css_class(tone);
     }
     label.set_halign(gtk4::Align::Start);
+    label.set_valign(gtk4::Align::Start);
     label.set_hexpand(expand);
     if expand {
-        label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        label.set_wrap(true);
+        label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+        label.set_xalign(0.0);
     }
     label
 }
