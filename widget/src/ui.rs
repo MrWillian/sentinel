@@ -51,6 +51,7 @@ fn build(app: &libadwaita::Application) {
         .default_height(if placement.collapsed { 64 } else { 620 })
         .title("Sentinel")
         .build();
+    window.set_resizable(false);
     view::apply_window_icon(&window);
 
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -308,6 +309,7 @@ fn paint(
         origin,
         paths,
         cfg,
+        model,
         refresh,
         replies,
     );
@@ -315,8 +317,9 @@ fn paint(
         body.append(&view::build_pill(view_model, &handlers));
         return;
     }
+    let selected = model.borrow().selected_id();
     let scroll = gtk4::ScrolledWindow::builder()
-        .child(&view::build(view_model, &handlers))
+        .child(&view::build(view_model, &handlers, selected.as_deref()))
         .vexpand(true)
         .build();
     body.append(&scroll);
@@ -331,6 +334,7 @@ fn handlers_for(
     origin: &Rc<Cell<(i32, i32)>>,
     paths: &Paths,
     cfg: &Config,
+    model: &Rc<RefCell<Model>>,
     refresh: &Rc<Cell<bool>>,
     replies: &mpsc::Sender<(String, api::Outcome)>,
 ) -> view::Handlers {
@@ -419,6 +423,17 @@ fn handlers_for(
             move || {
                 collapsed_flag.set(false);
                 save_placement(&window, &paths, &origin, false, pinned_flag.get());
+                refresh.set(true);
+            }
+        }),
+        select: Rc::new({
+            let model = Rc::clone(model);
+            let refresh = Rc::clone(refresh);
+            move |id| {
+                if model.borrow().selected_id().as_deref() == Some(id) {
+                    return;
+                }
+                model.borrow_mut().select(Some(id.to_string()));
                 refresh.set(true);
             }
         }),

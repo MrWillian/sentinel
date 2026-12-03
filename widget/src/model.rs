@@ -204,6 +204,10 @@ impl Model {
         self.selected = id;
     }
 
+    pub fn selected_id(&self) -> Option<String> {
+        self.selected.clone()
+    }
+
     pub fn select_next(&mut self, now: SystemTime) -> Option<Action> {
         self.key(Key::Down, now)
     }

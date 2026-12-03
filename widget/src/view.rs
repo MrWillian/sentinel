@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 pub type Click = Rc<dyn Fn(&str, &ActionButton)>;
 pub type Tap = Rc<dyn Fn()>;
+pub type Pick = Rc<dyn Fn(&str)>;
 
 /// Clicks the view reports. The caller decides what each click does.
 pub struct Handlers {
@@ -15,6 +16,7 @@ pub struct Handlers {
     pub pin: Tap,
     pub collapse: Tap,
     pub expand: Tap,
+    pub select: Pick,
 }
 
 pub fn app_icon() -> gtk4::gdk::Texture {
@@ -40,7 +42,7 @@ pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
     window.connect_realize(apply);
 }
 
-pub fn build(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
+pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
     root.add_css_class("sentinel");
     root.append(&header(&vm.header, handlers));
@@ -48,7 +50,7 @@ pub fn build(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
         root.append(&empty_page(title));
     } else {
         for group in &vm.groups {
-            root.append(&group_block(group, handlers));
+            root.append(&group_block(group, handlers, selected));
         }
     }
     root.upcast()
@@ -132,8 +134,10 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
 
     let pin = gtk4::Button::builder()
         .icon_name("view-pin-symbolic")
+        .tooltip_text("Fixar no topo")
         .build();
     pin.add_css_class("flat");
+    pin.update_property(&[Property::Label("Fixar no topo")]);
     if header.pinned {
         pin.add_css_class("accent");
     }
@@ -168,7 +172,7 @@ fn empty_page(title: &str) -> libadwaita::StatusPage {
         .build()
 }
 
-fn group_block(group: &model::GroupView, handlers: &Handlers) -> gtk4::Box {
+fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     block.add_css_class("group");
     let title = gtk4::Label::new(Some(group.title));
@@ -177,12 +181,17 @@ fn group_block(group: &model::GroupView, handlers: &Handlers) -> gtk4::Box {
     title.set_halign(gtk4::Align::Start);
     block.append(&title);
     for session in &group.sessions {
-        block.append(&session_card(session, group.tone, handlers));
+        block.append(&session_card(session, group.tone, handlers, selected));
     }
     block
 }
 
-fn session_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> gtk4::Box {
+fn session_card(
+    session: &model::SessionView,
+    tone: Tone,
+    handlers: &Handlers,
+    selected: Option<&str>,
+) -> gtk4::Box {
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     card.add_css_class("card");
     card.add_css_class("session");
@@ -221,7 +230,7 @@ fn session_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -
     card.append(&row);
 
     for request in &session.requests {
-        card.append(&request_card(request, handlers));
+        card.append(&request_card(request, handlers, selected));
     }
     card
 }
@@ -241,9 +250,29 @@ fn tone_icon(tone: Tone) -> gtk4::Box {
     square
 }
 
-fn request_card(request: &model::RequestView, handlers: &Handlers) -> gtk4::Box {
+fn request_card(
+    request: &model::RequestView,
+    handlers: &Handlers,
+    selected: Option<&str>,
+) -> gtk4::Box {
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     card.add_css_class("request-card");
+    card.set_focusable(true);
+    let id = request.id.clone();
+    let on_select = Rc::clone(&handlers.select);
+    let focus = gtk4::EventControllerFocus::new();
+    focus.connect_enter(move |_| on_select(&id));
+    card.add_controller(focus);
+    let id = request.id.clone();
+    let on_select = Rc::clone(&handlers.select);
+    let click = gtk4::GestureClick::new();
+    click.connect_released(move |_, _, _, _| on_select(&id));
+    card.add_controller(click);
+    if selected == Some(request.id.as_str()) {
+        card.connect_map(|card| {
+            card.grab_focus();
+        });
+    }
     let subtitle = gtk4::Label::new(Some(&request.subtitle));
     subtitle.add_css_class("dim-label");
     subtitle.set_halign(gtk4::Align::Start);

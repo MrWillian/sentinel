@@ -168,7 +168,7 @@ fn present(
                 view::build_pill(model, &idle_handlers())
             } else {
                 let scroll = gtk4::ScrolledWindow::builder()
-                    .child(&view::build(model, &idle_handlers()))
+                    .child(&view::build(model, &idle_handlers(), None))
                     .hscrollbar_policy(gtk4::PolicyType::Never)
                     .vscrollbar_policy(gtk4::PolicyType::Never)
                     .propagate_natural_width(false)
@@ -296,6 +296,7 @@ fn idle_handlers() -> Handlers {
         pin: Rc::new(|| {}),
         collapse: Rc::new(|| {}),
         expand: Rc::new(|| {}),
+        select: Rc::new(|_| {}),
     }
 }
 
