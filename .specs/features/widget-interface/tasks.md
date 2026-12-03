@@ -191,8 +191,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: ida e volta com `pinned: false`; arquivo antigo sem o campo → `true`; testes de arquivo corrompido (WSEC-21) sem mudança
-- [ ] Gate check passes: quick
+- [x] Testes: ida e volta com `pinned: false`; arquivo antigo sem o campo → `true`; testes de arquivo corrompido (WSEC-21) sem mudança
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick

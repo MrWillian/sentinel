@@ -122,6 +122,7 @@ fn build(app: &libadwaita::Application) {
                     x,
                     y,
                     collapsed: collapsed.get(),
+                    pinned: persist::load(&paths).pinned,
                 },
             );
             redraw();
@@ -205,6 +206,7 @@ fn build(app: &libadwaita::Application) {
                     x,
                     y,
                     collapsed: collapsed.get(),
+                    pinned: persist::load(&paths).pinned,
                 },
             );
             gtk4::glib::Propagation::Proceed
@@ -352,6 +354,7 @@ fn paint(
                     x,
                     y,
                     collapsed: false,
+                    pinned: persist::load(&paths).pinned,
                 },
             );
             refresh.set(true);

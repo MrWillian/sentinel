@@ -5,12 +5,30 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Origin, expanded. Used when the file is missing or is not valid JSON.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
     pub x: i32,
     pub y: i32,
     pub collapsed: bool,
+    /// On when the file has no `pinned` field (AD-021).
+    #[serde(default = "pinned_default")]
+    pub pinned: bool,
+}
+
+fn pinned_default() -> bool {
+    true
+}
+
+impl Default for Placement {
+    fn default() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            collapsed: false,
+            pinned: true,
+        }
+    }
 }
 
 pub fn file(paths: &Paths) -> PathBuf {
@@ -53,6 +71,7 @@ mod tests {
             x: 40,
             y: -8,
             collapsed: true,
+            pinned: true,
         };
         save(&paths, &placement).unwrap();
         assert_eq!(load(&paths), placement);
@@ -71,7 +90,8 @@ mod tests {
             Placement {
                 x: 0,
                 y: 0,
-                collapsed: false
+                collapsed: false,
+                pinned: true,
             }
         );
         let _ = std::fs::remove_dir_all(&paths.home);
@@ -104,6 +124,7 @@ mod tests {
                 x: 1,
                 y: 2,
                 collapsed: false,
+                pinned: true,
             },
         )
         .unwrap();
@@ -111,10 +132,34 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, vec!["collapsed", "x", "y"]);
+        assert_eq!(keys, vec!["collapsed", "pinned", "x", "y"]);
         assert!(
             !text.contains("snippet") && !text.contains("pending"),
             "{text}"
+        );
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn pinned_defaults_to_true() {
+        let paths = temp_paths("pin");
+        let off = Placement {
+            x: 3,
+            y: 4,
+            collapsed: false,
+            pinned: false,
+        };
+        save(&paths, &off).unwrap();
+        assert_eq!(load(&paths), off);
+        std::fs::write(file(&paths), r#"{"x":9,"y":8,"collapsed":true}"#).unwrap();
+        assert_eq!(
+            load(&paths),
+            Placement {
+                x: 9,
+                y: 8,
+                collapsed: true,
+                pinned: true,
+            }
         );
         let _ = std::fs::remove_dir_all(&paths.home);
     }

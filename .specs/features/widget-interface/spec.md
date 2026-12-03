@@ -226,7 +226,7 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-19 | P1: Cabeçalho | Phase 2 | Done |
 | UIW-20 | P1: Cabeçalho (AD-022) | Phase 2 | Done |
 | UIW-21 | P1: Cabeçalho (AD-021) | - | Pending |
-| UIW-22 | P1: Cabeçalho (AD-021) | - | Pending |
+| UIW-22 | P1: Cabeçalho (AD-021) | Phase 2 | Done |
 | UIW-23 | P2: Vazio (UI-07) | - | Pending |
 | UIW-24 | P2: Ações | Phase 2 | Done |
 | UIW-25 | P2: Ações | Phase 2 | Done |
@@ -242,7 +242,7 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-35 | Edge cases | Phase 2 | Done |
 | UIW-36 | Edge cases | Phase 2 | Done |
 
-**Coverage:** 36 total, 17 done, 19 pending.
+**Coverage:** 36 total, 18 done, 18 pending.
 
 ---
 
