@@ -211,8 +211,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Teste do CSS passa e falharia com `color: #fff` ou `margin: 6px`
-- [ ] Gate check passes: quick
+- [x] Teste do CSS passa e falharia com `color: #fff` ou `margin: 6px`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick

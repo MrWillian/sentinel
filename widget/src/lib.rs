@@ -5,3 +5,6 @@ pub mod model;
 pub mod persist;
 pub mod sse;
 pub mod ui;
+
+#[cfg(test)]
+mod style_tests;
