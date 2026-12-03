@@ -412,11 +412,22 @@ pub enum ButtonStyle {
     Plain,
 }
 
+/// What a click sends. Separate from [`Action`], which is the keyboard command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonAction {
+    Approve,
+    Deny,
+    Always,
+    Open,
+    Dismiss,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionButton {
     pub label: &'static str,
     pub tooltip: String,
     pub style: ButtonStyle,
+    pub action: ButtonAction,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -508,12 +519,18 @@ fn code_lines(tool: &str, body: &str) -> Vec<CodeLine> {
     if body.is_empty() {
         return Vec::new();
     }
+    let prefix = format!("{tool}: ");
     body.lines()
-        .enumerate()
-        .map(|(index, line)| CodeLine {
-            tool: (index == 0).then(|| tool.to_string()),
-            text: line.to_string(),
-            warning: line == "\u{26a0} fora do sandbox",
+        .map(|line| {
+            let (marked, text) = line
+                .strip_prefix(&prefix)
+                .map(|rest| (Some(tool.to_string()), rest.to_string()))
+                .unwrap_or_else(|| (None, line.to_string()));
+            CodeLine {
+                tool: marked,
+                text,
+                warning: line == "\u{26a0} fora do sandbox",
+            }
         })
         .collect()
 }
@@ -527,11 +544,13 @@ fn request_buttons(pending: &PendingInfo, notice: Option<&'static str>) -> Vec<A
             label: APPROVE,
             tooltip: APPROVE.to_string(),
             style: ButtonStyle::Suggested,
+            action: ButtonAction::Approve,
         },
         ActionButton {
             label: DENY,
             tooltip: DENY.to_string(),
             style: ButtonStyle::Destructive,
+            action: ButtonAction::Deny,
         },
     ];
     if pending.can_always {
@@ -544,6 +563,7 @@ fn request_buttons(pending: &PendingInfo, notice: Option<&'static str>) -> Vec<A
             label: SHORT_ALWAYS,
             tooltip: format!("{ALWAYS}: {rule}"),
             style: ButtonStyle::Plain,
+            action: ButtonAction::Always,
         });
     }
     buttons
@@ -574,11 +594,13 @@ fn session_actions(state: &str) -> Vec<ActionButton> {
         label: SHORT_OPEN,
         tooltip: OPEN_SESSION.to_string(),
         style: ButtonStyle::Plain,
+        action: ButtonAction::Open,
     };
     let dismiss = ActionButton {
         label: DISMISS_ICON,
         tooltip: DISMISS.to_string(),
         style: ButtonStyle::Plain,
+        action: ButtonAction::Dismiss,
     };
     match state {
         "esperando" => vec![open],
@@ -1084,6 +1106,7 @@ mod tests {
                 label: SHORT_OPEN,
                 tooltip: OPEN_SESSION.to_string(),
                 style: ButtonStyle::Plain,
+                action: ButtonAction::Open,
             }]
         );
         assert!(row("wait")
@@ -1098,14 +1121,45 @@ mod tests {
                     label: SHORT_OPEN,
                     tooltip: OPEN_SESSION.to_string(),
                     style: ButtonStyle::Plain,
+                    action: ButtonAction::Open,
                 },
                 ActionButton {
                     label: DISMISS_ICON,
                     tooltip: DISMISS.to_string(),
                     style: ButtonStyle::Plain,
+                    action: ButtonAction::Dismiss,
                 },
             ]
         );
+    }
+
+    #[test]
+    fn subtitle_falls_back_when_the_snippet_is_missing() {
+        let waiting = session("wait", "wait", "esperando", "2026-11-29T12:00:00.000Z");
+        let mut finished = session("done", "done", "terminou", "2026-11-29T12:00:00.000Z");
+        finished.snippet = Some(String::new());
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![waiting, finished],
+        }));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let row = |name: &str| view.sessions.iter().find(|row| row.name == name).unwrap();
+        assert_eq!(row("wait").subtitle, "Esperando você · agora");
+        assert_eq!(row("done").subtitle, "Terminou · agora");
+    }
+
+    #[test]
+    fn code_line_keeps_text_when_it_does_not_start_with_the_tool() {
+        let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut bare = pending("bare", false);
+        bare.body = "só o comando".into();
+        info.pending = vec![bare];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let line = &view.sessions[0].requests[0].lines[0];
+        assert!(line.tool.is_none());
+        assert_eq!(line.text, "só o comando");
     }
 
     #[test]
@@ -1132,6 +1186,7 @@ mod tests {
         );
         assert_eq!(requests[0].lines.len(), 1);
         assert_eq!(requests[0].lines[0].tool.as_deref(), Some("Bash"));
+        assert_eq!(requests[0].lines[0].text, "ls");
         assert!(!requests[0].lines[0].warning);
         assert_eq!(requests[0].subtitle, "Pede permissão · 3 min");
         assert!(requests[0]
@@ -1140,6 +1195,7 @@ mod tests {
             .all(|button| button.label != SHORT_ALWAYS));
         assert_eq!(requests[1].lines.len(), 3);
         assert_eq!(requests[1].lines[0].tool.as_deref(), Some("Bash"));
+        assert_eq!(requests[1].lines[0].text, "npm test");
         assert!(requests[1].lines[1].tool.is_none());
         assert!(requests[1].lines[1].warning);
         assert_eq!(requests[1].lines[1].text, "\u{26a0} fora do sandbox");
@@ -1148,12 +1204,12 @@ mod tests {
             requests[1]
                 .buttons
                 .iter()
-                .map(|button| (button.label, button.style))
+                .map(|button| (button.label, button.style, button.action))
                 .collect::<Vec<_>>(),
             vec![
-                (APPROVE, ButtonStyle::Suggested),
-                (DENY, ButtonStyle::Destructive),
-                (SHORT_ALWAYS, ButtonStyle::Plain),
+                (APPROVE, ButtonStyle::Suggested, ButtonAction::Approve),
+                (DENY, ButtonStyle::Destructive, ButtonAction::Deny),
+                (SHORT_ALWAYS, ButtonStyle::Plain, ButtonAction::Always),
             ]
         );
         assert_eq!(requests[1].buttons[2].tooltip, "Sempre permitir: npm test");
