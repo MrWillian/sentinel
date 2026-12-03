@@ -165,17 +165,13 @@ fn present(
             ..
         } => {
             let child = if *pill {
-                view::build_pill(model, &idle_handlers())
+                loose_pill(&view::build_pill(model, &idle_handlers()))
             } else {
-                let scroll = gtk4::ScrolledWindow::builder()
+                gtk4::ScrolledWindow::builder()
                     .child(&view::build(model, &idle_handlers(), None))
-                    .hscrollbar_policy(gtk4::PolicyType::Never)
-                    .vscrollbar_policy(gtk4::PolicyType::Never)
-                    .propagate_natural_width(false)
-                    .propagate_natural_height(false)
-                    .build();
-                scroll.set_size_request(logical.width, logical.height);
-                scroll.upcast()
+                    .vexpand(true)
+                    .build()
+                    .upcast()
             };
             (*logical, *canvas, child)
         }
@@ -187,8 +183,10 @@ fn present(
             ..
         } => {
             let column = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
-            column.append(&view::build_pill(top, &idle_handlers()));
-            column.append(&view::build_pill(bottom, &idle_handlers()));
+            column.set_halign(gtk4::Align::Center);
+            column.set_valign(gtk4::Align::Center);
+            column.append(&loose_pill(&view::build_pill(top, &idle_handlers())));
+            column.append(&loose_pill(&view::build_pill(bottom, &idle_handlers())));
             (*logical, *canvas, column.upcast())
         }
     };
@@ -198,27 +196,42 @@ fn present(
         .title("Sentinel")
         .build();
     view::apply_window_icon(&window);
+    if matches!(
+        scene,
+        Fixture::Pills { .. } | Fixture::Window { pill: true, .. }
+    ) {
+        window.add_css_class("capture-stage");
+    }
     window.set_resizable(false);
     window.set_default_size(logical.width, logical.height);
     window.set_size_request(logical.width, logical.height);
+    let pills = matches!(
+        scene,
+        Fixture::Pills { .. } | Fixture::Window { pill: true, .. }
+    );
+    let subject = if pills {
+        child.clone()
+    } else {
+        window.clone().upcast()
+    };
     window.set_content(Some(&child));
     let failed = Rc::clone(failed);
     let path = path.to_string();
     let app = app.clone();
     let css = Rc::clone(&css);
     let started = std::time::Instant::now();
-    window.connect_map(move |window| {
-        let window = window.clone();
+    window.connect_map(move |_window| {
+        let subject = subject.clone();
         let failed = Rc::clone(&failed);
         let app = app.clone();
         let path = path.clone();
         let css = Rc::clone(&css);
         gtk4::glib::timeout_add_local(Duration::from_millis(50), move || {
             let _css = &css;
-            let width = window.width();
-            let height = window.height();
+            let width = subject.width();
+            let height = subject.height();
             if width > 0 && height > 0 {
-                match save_canvas(&window, canvas, &path) {
+                match save_canvas(&subject, canvas, &path) {
                     Ok(()) => {
                         app.quit();
                         return gtk4::glib::ControlFlow::Break;
@@ -244,15 +257,11 @@ fn present(
     window.present();
 }
 
-fn save_canvas(
-    window: &libadwaita::ApplicationWindow,
-    canvas: Size,
-    path: &str,
-) -> Result<(), String> {
-    let width = window.width();
-    let height = window.height();
-    let scale = window.scale_factor().max(1);
-    let paintable = gtk4::WidgetPaintable::new(Some(window));
+fn save_canvas(widget: &gtk4::Widget, canvas: Size, path: &str) -> Result<(), String> {
+    let width = widget.width();
+    let height = widget.height();
+    let scale = widget.scale_factor().max(1);
+    let paintable = gtk4::WidgetPaintable::new(Some(widget));
     let snapshot = gtk4::Snapshot::new();
     paintable.snapshot(
         &snapshot,
@@ -262,8 +271,20 @@ fn save_canvas(
     let node = snapshot
         .to_node()
         .ok_or_else(|| format!("snapshot sem nó ({width}x{height} @{scale})"))?;
-    let renderer = window.renderer().ok_or("sem renderer")?;
+    let renderer = widget
+        .native()
+        .and_then(|native| native.renderer())
+        .ok_or("sem renderer")?;
     let texture = renderer.render_texture(&node, None);
+    if texture.width() > canvas.width || texture.height() > canvas.height {
+        return Err(format!(
+            "bitmap {}x{} maior que o canvas {}x{} ({width}x{height} @{scale})",
+            texture.width(),
+            texture.height(),
+            canvas.width,
+            canvas.height
+        ));
+    }
     let composed = gtk4::Snapshot::new();
     let white = gtk4::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0);
     composed.append_color(
@@ -287,6 +308,14 @@ fn save_canvas(
     canvas_texture
         .save_to_png(path)
         .map_err(|err| format!("não gravei {path}: {err}"))
+}
+
+fn loose_pill(pill: &gtk4::Widget) -> gtk4::Widget {
+    pill.set_halign(gtk4::Align::Start);
+    pill.set_valign(gtk4::Align::Center);
+    pill.set_hexpand(false);
+    pill.set_vexpand(false);
+    pill.clone()
 }
 
 fn idle_handlers() -> Handlers {

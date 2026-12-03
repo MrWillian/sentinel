@@ -682,6 +682,34 @@ fn install_writes_icon_and_desktop_icon_line() {
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
+#[test]
+fn install_without_widget_removes_the_icons() {
+    let paths = home_with("icon-gone", Some(EXISTING));
+    let bin = paths.bin_file().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("sentinel-widget"), b"widget").unwrap();
+    let sys = ok_system();
+    install(&paths, &sys);
+    let svg = installer::autostart::icon_svg(&paths);
+    let png = installer::autostart::icon_png(&paths);
+    assert!(svg.is_file());
+    assert!(png.is_file());
+
+    std::fs::remove_file(bin.join("sentinel-widget")).unwrap();
+    let again = installer::install(&paths, &Config::default(), &source_bin(&paths), &sys).unwrap();
+    assert!(
+        again
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("widget não encontrado")),
+        "{:?}",
+        again.warnings
+    );
+    assert!(!svg.exists());
+    assert!(!png.exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
 fn file_mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }

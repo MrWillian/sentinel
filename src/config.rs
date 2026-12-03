@@ -147,6 +147,34 @@ mod tests {
     }
 
     #[test]
+    fn data_home_follows_xdg_data_home() {
+        let previous = std::env::var("XDG_DATA_HOME").ok();
+        let previous_home = std::env::var("HOME").ok();
+        unsafe {
+            std::env::set_var("HOME", "/home/u");
+            std::env::set_var("XDG_DATA_HOME", "/data");
+        }
+        assert_eq!(Paths::from_env().data_home, PathBuf::from("/data"));
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", "");
+        }
+        assert_eq!(
+            Paths::from_env().data_home,
+            PathBuf::from("/home/u/.local/share")
+        );
+        unsafe {
+            match previous {
+                Some(value) => std::env::set_var("XDG_DATA_HOME", value),
+                None => std::env::remove_var("XDG_DATA_HOME"),
+            }
+            match previous_home {
+                Some(value) => std::env::set_var("HOME", value),
+                None => std::env::remove_var("HOME"),
+            }
+        }
+    }
+
+    #[test]
     fn bin_file_is_home_local_bin_sentinel() {
         let d = Paths::from_vars(Some("/home/u"), None, None);
         assert_eq!(d.bin_file(), PathBuf::from("/home/u/.local/bin/sentinel"));
