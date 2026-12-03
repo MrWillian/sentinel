@@ -391,19 +391,29 @@ fn paint(
                 row.append(&gtk4::Label::new(Some(notice)));
             }
             let buttons = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-            for label in &request.buttons {
-                let button = gtk4::Button::with_label(label);
+            for action in &request.buttons {
+                let button = gtk4::Button::with_label(action.label);
+                button.set_tooltip_text(Some(&action.tooltip));
+                match action.style {
+                    model::ButtonStyle::Suggested => {
+                        button.add_css_class("suggested-action");
+                    }
+                    model::ButtonStyle::Destructive => {
+                        button.add_css_class("destructive-action");
+                    }
+                    model::ButtonStyle::Plain => {}
+                }
                 let id = request.id.clone();
                 let paths = paths.clone();
                 let cfg = cfg.clone();
                 let replies = replies.clone();
-                let action = match *label {
-                    model::ALWAYS => "always",
+                let decision = match action.label {
+                    model::SHORT_ALWAYS => "always",
                     model::DENY => "deny",
                     _ => "approve",
                 };
                 button.connect_clicked(move |_| {
-                    send_decision(&paths, &cfg, &replies, id.clone(), action);
+                    send_decision(&paths, &cfg, &replies, id.clone(), decision);
                 });
                 buttons.append(&button);
             }
@@ -422,7 +432,7 @@ fn paint(
         let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
         for action in &session.actions {
             let button = gtk4::Button::with_label(action.label);
-            button.set_tooltip_text(Some(action.tooltip));
+            button.set_tooltip_text(Some(&action.tooltip));
             let id = session.id.clone();
             let paths = paths.clone();
             let cfg = cfg.clone();

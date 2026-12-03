@@ -211,11 +211,11 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-04 | P1: Lista (UI-02) | Phase 2 | Done |
 | UIW-05 | P1: Lista (UI-01) | Phase 2 | Done |
 | UIW-06 | P1: Lista (UI-06) | - | Pending |
-| UIW-07 | P1: Pedido (UI-08) | - | Pending |
-| UIW-08 | P1: Pedido (AD-010) | - | Pending |
-| UIW-09 | P1: Pedido (UI-03) | - | Pending |
-| UIW-10 | P1: Pedido (AD-019) | - | Pending |
-| UIW-11 | P1: Pedido | - | Pending |
+| UIW-07 | P1: Pedido (UI-08) | Phase 2 | Done |
+| UIW-08 | P1: Pedido (AD-010) | Phase 2 | Done |
+| UIW-09 | P1: Pedido (UI-03) | Phase 2 | Done |
+| UIW-10 | P1: Pedido (AD-019) | Phase 2 | Done |
+| UIW-11 | P1: Pedido | Phase 2 | Done |
 | UIW-12 | P1: Pílula (UI-04) | - | Pending |
 | UIW-13 | P1: Pílula (UI-04) | - | Pending |
 | UIW-14 | P1: Pílula (AD-023) | - | Pending |
@@ -239,10 +239,10 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-32 | P1: Não regressão (RNF-02) | - | Pending |
 | UIW-33 | P1: Não regressão (RNF-04) | - | Pending |
 | UIW-34 | Edge cases | - | Pending |
-| UIW-35 | Edge cases | - | Pending |
-| UIW-36 | Edge cases | - | Pending |
+| UIW-35 | Edge cases | Phase 2 | Done |
+| UIW-36 | Edge cases | Phase 2 | Done |
 
-**Coverage:** 36 total, 8 done, 28 pending.
+**Coverage:** 36 total, 15 done, 21 pending.
 
 ---
 

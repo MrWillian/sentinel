@@ -150,8 +150,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: corpo de 1 e de 3 linhas; aviso de sandbox marcado; estilos e rótulos dos botões; `Sempre` ausente sem `can_always`; tooltip com a regra; dois pedidos em ordem; `Já resolvido`
-- [ ] Gate check passes: quick
+- [x] Testes: corpo de 1 e de 3 linhas; aviso de sandbox marcado; estilos e rótulos dos botões; `Sempre` ausente sem `can_always`; tooltip com a regra; dois pedidos em ordem; `Já resolvido`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick

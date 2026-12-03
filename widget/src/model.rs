@@ -10,6 +10,7 @@ pub const ALWAYS: &str = "Sempre permitir";
 pub const OPEN_SESSION: &str = "Abrir sessão";
 pub const DISMISS: &str = "Dispensar";
 pub const SHORT_OPEN: &str = "Abrir";
+pub const SHORT_ALWAYS: &str = "Sempre";
 pub const DISMISS_ICON: &str = "×";
 pub const EMPTY: &str = "Nenhuma sessão ativa";
 pub const RESOLVED: &str = "Já resolvido";
@@ -369,10 +370,25 @@ pub struct SessionView {
     since: SystemTime,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonStyle {
+    Suggested,
+    Destructive,
+    Plain,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionButton {
     pub label: &'static str,
-    pub tooltip: &'static str,
+    pub tooltip: String,
+    pub style: ButtonStyle,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeLine {
+    pub tool: Option<String>,
+    pub text: String,
+    pub warning: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,7 +396,10 @@ pub struct RequestView {
     pub id: String,
     pub title: String,
     pub body: String,
-    pub buttons: Vec<&'static str>,
+    pub lines: Vec<CodeLine>,
+    /// `Pede permissão · <tempo desde a chegada>`.
+    pub subtitle: String,
+    pub buttons: Vec<ActionButton>,
     /// `Já resolvido` for 2 seconds after a `409`.
     pub notice: Option<&'static str>,
 }
@@ -410,11 +429,11 @@ impl Model {
                 let mut requests: Vec<RequestView> = session
                     .pending
                     .iter()
-                    .map(|pending| RequestView::from_pending(pending, None))
+                    .map(|pending| RequestView::from_pending(pending, None, now))
                     .collect();
                 for held in &self.held {
                     if held.session_id == session.id && now < held.until {
-                        requests.push(RequestView::from_pending(&held.pending, Some(RESOLVED)));
+                        requests.push(RequestView::from_pending(&held.pending, Some(RESOLVED), now));
                     }
                 }
                 requests
@@ -428,22 +447,67 @@ impl Model {
 }
 
 impl RequestView {
-    fn from_pending(pending: &PendingInfo, notice: Option<&'static str>) -> RequestView {
-        let mut buttons = vec![APPROVE, DENY];
-        if pending.can_always {
-            buttons.push(ALWAYS);
-        }
-        if notice.is_some() {
-            buttons.clear();
-        }
+    fn from_pending(
+        pending: &PendingInfo,
+        notice: Option<&'static str>,
+        now: SystemTime,
+    ) -> RequestView {
+        let since = parse_time(&pending.created_at).unwrap_or(now);
         RequestView {
             id: pending.id.clone(),
             title: pending.title.clone(),
             body: pending.body.clone(),
-            buttons,
+            lines: code_lines(&pending.tool, &pending.body),
+            subtitle: format!("Pede permissão · {}", format_elapsed(since, now)),
+            buttons: request_buttons(pending, notice),
             notice,
         }
     }
+}
+
+fn code_lines(tool: &str, body: &str) -> Vec<CodeLine> {
+    if body.is_empty() {
+        return Vec::new();
+    }
+    body.lines()
+        .enumerate()
+        .map(|(index, line)| CodeLine {
+            tool: (index == 0).then(|| tool.to_string()),
+            text: line.to_string(),
+            warning: line == "\u{26a0} fora do sandbox",
+        })
+        .collect()
+}
+
+fn request_buttons(pending: &PendingInfo, notice: Option<&'static str>) -> Vec<ActionButton> {
+    if notice.is_some() {
+        return Vec::new();
+    }
+    let mut buttons = vec![
+        ActionButton {
+            label: APPROVE,
+            tooltip: APPROVE.to_string(),
+            style: ButtonStyle::Suggested,
+        },
+        ActionButton {
+            label: DENY,
+            tooltip: DENY.to_string(),
+            style: ButtonStyle::Destructive,
+        },
+    ];
+    if pending.can_always {
+        let rule = pending
+            .body
+            .lines()
+            .find_map(|line| line.strip_prefix("Sempre permitir: "))
+            .unwrap_or("");
+        buttons.push(ActionButton {
+            label: SHORT_ALWAYS,
+            tooltip: format!("{ALWAYS}: {rule}"),
+            style: ButtonStyle::Plain,
+        });
+    }
+    buttons
 }
 
 pub fn state_label(state: &str) -> String {
@@ -469,11 +533,13 @@ fn subtitle(state: &str, label: &str, elapsed: &str, snippet: &Option<String>) -
 fn session_actions(state: &str) -> Vec<ActionButton> {
     let open = ActionButton {
         label: SHORT_OPEN,
-        tooltip: OPEN_SESSION,
+        tooltip: OPEN_SESSION.to_string(),
+        style: ButtonStyle::Plain,
     };
     let dismiss = ActionButton {
         label: DISMISS_ICON,
-        tooltip: DISMISS,
+        tooltip: DISMISS.to_string(),
+        style: ButtonStyle::Plain,
     };
     match state {
         "esperando" => vec![open],
@@ -631,11 +697,14 @@ mod tests {
             sessions: vec![with, without],
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let labels = |buttons: &[ActionButton]| -> Vec<&str> {
+            buttons.iter().map(|button| button.label).collect()
+        };
         assert_eq!(
-            view.sessions[0].requests[0].buttons,
-            vec![APPROVE, DENY, ALWAYS]
+            labels(&view.sessions[0].requests[0].buttons),
+            vec![APPROVE, DENY, SHORT_ALWAYS]
         );
-        assert_eq!(view.sessions[1].requests[0].buttons, vec![APPROVE, DENY]);
+        assert_eq!(labels(&view.sessions[1].requests[0].buttons), vec![APPROVE, DENY]);
     }
 
     #[test]
@@ -673,13 +742,18 @@ mod tests {
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
         assert_eq!(
-            view.sessions[0].requests[0].buttons,
-            vec![APPROVE, DENY, ALWAYS]
+            view.sessions[0]
+                .requests[0]
+                .buttons
+                .iter()
+                .map(|button| button.label)
+                .collect::<Vec<_>>(),
+            vec![APPROVE, DENY, SHORT_ALWAYS]
         );
         let tooltips: Vec<&str> = view.sessions[1]
             .actions
             .iter()
-            .map(|action| action.tooltip)
+            .map(|action| action.tooltip.as_str())
             .collect();
         assert_eq!(tooltips, vec![OPEN_SESSION, DISMISS]);
     }
@@ -880,7 +954,8 @@ mod tests {
             row("wait").actions,
             vec![ActionButton {
                 label: SHORT_OPEN,
-                tooltip: OPEN_SESSION,
+                tooltip: OPEN_SESSION.to_string(),
+                style: ButtonStyle::Plain,
             }]
         );
         assert!(row("wait")
@@ -893,14 +968,73 @@ mod tests {
             vec![
                 ActionButton {
                     label: SHORT_OPEN,
-                    tooltip: OPEN_SESSION,
+                    tooltip: OPEN_SESSION.to_string(),
+                    style: ButtonStyle::Plain,
                 },
                 ActionButton {
                     label: DISMISS_ICON,
-                    tooltip: DISMISS,
+                    tooltip: DISMISS.to_string(),
+                    style: ButtonStyle::Plain,
                 },
             ]
         );
+    }
+
+    #[test]
+    fn request_card_lines_buttons_and_order() {
+        let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut single = pending("one", false);
+        single.body = "Bash: ls".into();
+        single.created_at = "2026-11-29T11:57:00.000Z".into();
+        let mut triple = pending("three", true);
+        triple.body = "Bash: npm test\n\u{26a0} fora do sandbox\nSempre permitir: npm test".into();
+        triple.created_at = "2026-11-29T11:58:00.000Z".into();
+        info.pending = vec![single, triple];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        let now = at("2026-11-29T12:00:00.000Z");
+        let view = model.view(now);
+        let requests = &view.sessions[0].requests;
+        assert_eq!(
+            requests.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            vec!["one", "three"]
+        );
+        assert_eq!(requests[0].lines.len(), 1);
+        assert_eq!(requests[0].lines[0].tool.as_deref(), Some("Bash"));
+        assert!(!requests[0].lines[0].warning);
+        assert_eq!(requests[0].subtitle, "Pede permissão · 3 min");
+        assert!(requests[0]
+            .buttons
+            .iter()
+            .all(|button| button.label != SHORT_ALWAYS));
+        assert_eq!(requests[1].lines.len(), 3);
+        assert_eq!(requests[1].lines[0].tool.as_deref(), Some("Bash"));
+        assert!(requests[1].lines[1].tool.is_none());
+        assert!(requests[1].lines[1].warning);
+        assert_eq!(requests[1].lines[1].text, "\u{26a0} fora do sandbox");
+        assert!(requests[1].lines[2].tool.is_none());
+        assert_eq!(
+            requests[1]
+                .buttons
+                .iter()
+                .map(|button| (button.label, button.style))
+                .collect::<Vec<_>>(),
+            vec![
+                (APPROVE, ButtonStyle::Suggested),
+                (DENY, ButtonStyle::Destructive),
+                (SHORT_ALWAYS, ButtonStyle::Plain),
+            ]
+        );
+        assert_eq!(requests[1].buttons[2].tooltip, "Sempre permitir: npm test");
+        model.mark_resolved("three", now);
+        let during = model.view(now);
+        let resolved = during.sessions[0]
+            .requests
+            .iter()
+            .find(|row| row.id == "three")
+            .unwrap();
+        assert_eq!(resolved.notice, Some(RESOLVED));
+        assert!(resolved.buttons.is_empty());
     }
 
     #[test]
