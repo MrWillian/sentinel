@@ -421,6 +421,26 @@ T14 → T15 → T16
 
 **Commit**: `fix(widget): centre the header and state icons`
 
+### T18: Pílula com largura própria e janela que redimensiona
+
+**What**: Dar à pílula a largura do próprio conteúdo (`halign` início, sem `hexpand`) e fazer a janela assumir a medida natural dela ao recolher, voltando a 340×620 ao expandir. Preservar x/y e o alfinete nos dois sentidos.
+**Where**: `widget/src/view.rs`, `widget/src/ui.rs`
+**Depends on**: T17
+**Reuses**: `build_pill`, `paint`
+**Requirement**: UIW-38
+
+**Done when**:
+
+- [x] Recolhido: janela com a largura e altura naturais da pílula, sem listras nem texto picado
+- [x] Expandido: janela de volta a 340×620 na mesma origem
+- [x] x/y e `pinned` iguais antes e depois de recolher/expandir
+- [x] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `fix(widget): size the window to the collapsed pill`
+
 ---
 
 ## Checks

@@ -60,6 +60,9 @@ pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk
 pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     pill.add_css_class("pill");
+    // The pill keeps the width of its own content; the window shrinks to it.
+    pill.set_halign(gtk4::Align::Start);
+    pill.set_hexpand(false);
     if vm.pill.tone == Tone::Warning {
         pill.add_css_class("warning");
     }

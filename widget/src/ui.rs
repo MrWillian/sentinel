@@ -301,7 +301,6 @@ fn paint(
     while let Some(child) = body.first_child() {
         body.remove(&child);
     }
-    window.set_default_size(340, if collapsed { 64 } else { 620 });
     let handlers = handlers_for(
         window,
         collapsed_flag,
@@ -314,9 +313,16 @@ fn paint(
         replies,
     );
     if collapsed {
-        body.append(&view::build_pill(view_model, &handlers));
+        let pill = view::build_pill(view_model, &handlers);
+        body.append(&pill);
+        // The window takes the pill's own width and height, so the collapsed
+        // state never keeps the 340 px column or a stretched pill.
+        let (_, natural_width, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
+        let (_, natural_height, _, _) = pill.measure(gtk4::Orientation::Vertical, -1);
+        window.set_default_size(natural_width.max(1), natural_height.max(1));
         return;
     }
+    window.set_default_size(340, 620);
     let selected = model.borrow().selected_id();
     let scroll = gtk4::ScrolledWindow::builder()
         .child(&view::build(view_model, &handlers, selected.as_deref()))
