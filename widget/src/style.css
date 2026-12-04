@@ -87,11 +87,23 @@
   border: 1px solid @warning_color;
 }
 
+/* A pinned pin keeps the accent colour, so the toggle is visible at a glance. */
+.flat.accent image {
+  color: @accent_color;
+}
+
 .capture-stage {
   background-color: alpha(@window_bg_color, 0);
 }
 
 .capture-stage .pill {
+  background-color: @window_bg_color;
+  border-radius: 999px;
+}
+
+/* The collapsed live window resizes in the same turn as the pill is drawn; this
+   opaque pill surface guarantees no earlier content shows through. */
+.pill-surface .pill {
   background-color: @window_bg_color;
   border-radius: 999px;
 }
