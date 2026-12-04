@@ -256,22 +256,27 @@ fn tone_icon(tone: Tone) -> gtk4::Box {
     square.add_css_class("tone-icon");
     square.add_css_class(tone_class(tone));
     square.set_size_request(40, 40);
-    // Keep the 40 px target exactly 40 px wide; the outer row places it.
+    // The target is fixed: it must neither expand (which would also lift
+    // `expand` into the row and the card and inflate them) nor shrink.
     square.set_halign(gtk4::Align::Center);
     square.set_valign(gtk4::Align::Center);
+    square.set_hexpand(false);
+    square.set_vexpand(false);
+    // A 40 px `CenterBox` centring the 16 px glyph. It fills the square, but the
+    // square keeps `expand` off, so the row and the card do not grow with it.
+    let centring = gtk4::CenterBox::new();
+    centring.set_orientation(gtk4::Orientation::Vertical);
+    centring.set_hexpand(true);
+    centring.set_vexpand(true);
     let image = gtk4::Image::builder()
         .icon_name(model::icon_name(tone))
         .pixel_size(16)
         .build();
     image.add_css_class(tone_class(tone));
-    // Centre the glyph in the target on both axes. A box hands its child the
-    // child's natural size, so the image expands first and the centre
-    // alignment then shrinks it back to 16 px in the middle.
     image.set_halign(gtk4::Align::Center);
     image.set_valign(gtk4::Align::Center);
-    image.set_hexpand(true);
-    image.set_vexpand(true);
-    square.append(&image);
+    centring.set_center_widget(Some(&image));
+    square.append(&centring);
     square
 }
 
@@ -353,7 +358,7 @@ fn code_line(line: &CodeLine) -> gtk4::Label {
         Some(tool) if !line.text.is_empty() => {
             let text = format!("{tool} · {}", line.text);
             let end = tool.len();
-            mono_label(&text, "monospace", true, &[(0, end, "accent")])
+            mono_label(&text, "monospace", true, &[(0, end, "accent_color")])
         }
         Some(tool) => mono_label(tool, "accent", false, &[]),
         None => mono_label(&line.text, "monospace", true, &[]),
@@ -367,20 +372,23 @@ fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str
     if tone != "monospace" {
         label.add_css_class(tone);
     }
-    label.set_halign(gtk4::Align::Start);
     label.set_valign(gtk4::Align::Start);
     label.set_hexpand(expand);
     if expand {
+        // Fill, not Start: a Start-aligned label only gets its natural width,
+        // so a wrapping line broke long before the block's edge.
+        label.set_halign(gtk4::Align::Fill);
         label.set_wrap(true);
         label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
         label.set_xalign(0.0);
-        // Keep the label from advertising an enormous minimum width, which
-        // would let the code block push the card out of the window.
-        label.set_max_width_chars(1);
+    } else {
+        label.set_halign(gtk4::Align::Start);
     }
     if !spans.is_empty() {
         // The theme colours only resolve once the label is attached to a
-        // displayed tree, so the span attributes are applied on `map`.
+        // displayed tree, so the span attributes are applied on `map`. A theme
+        // switch rebuilds the tree, which maps the label again, so the tool
+        // keeps its accent without a second hook here.
         let spans: Vec<(u32, u32, String)> = spans
             .iter()
             .map(|(start, end, color)| (*start as u32, *end as u32, (*color).to_string()))
@@ -388,7 +396,7 @@ fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str
         label.connect_map(move |label| {
             let attrs = gtk4::pango::AttrList::new();
             for (start, end, color) in &spans {
-                let rgba = theme_color(label, color);
+                let rgba = theme_color(label.upcast_ref(), color);
                 let mut attr = gtk4::pango::AttrColor::new_foreground(
                     (rgba.red() * 65535.0) as u16,
                     (rgba.green() * 65535.0) as u16,
@@ -405,12 +413,12 @@ fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str
 }
 
 /// Resolves a theme colour (`accent_color`, `warning_color`…) for Pango markup,
-/// falling back to the current foreground when the theme has no such colour.
-fn theme_color(widget: &impl IsA<gtk4::Widget>, name: &str) -> gtk4::gdk::RGBA {
-    widget
-        .style_context()
+/// falling back to the widget's current colour when the theme lacks that name.
+fn theme_color(widget: &gtk4::Widget, name: &str) -> gtk4::gdk::RGBA {
+    let context = widget.style_context();
+    context
         .lookup_color(name)
-        .unwrap_or_else(|| gtk4::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0))
+        .unwrap_or_else(|| gtk4::prelude::StyleContextExt::color(&context))
 }
 
 fn action_button(action: &ActionButton) -> gtk4::Button {
