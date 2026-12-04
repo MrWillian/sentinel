@@ -441,6 +441,26 @@ T14 → T15 → T16
 
 **Commit**: `fix(widget): size the window to the collapsed pill`
 
+### T19: Corpo grande no bloco mono, na largura útil
+
+**What**: Trocar a linha do bloco mono de uma `Box` horizontal (ferramenta + texto) por um único `Label` que quebra na largura útil do card, mantendo `WordChar`, sem elipse. Ferramenta em destaque por atributo Pango aplicado no `map`, quando as cores do tema já resolvem.
+**Where**: `widget/src/view.rs`
+**Depends on**: T18
+**Reuses**: `code_line`, `mono_label`
+**Requirement**: UIW-39
+
+**Done when**:
+
+- [x] JSON grande de `AskUserQuestion` ocupa 340 px menos o padding, quebrando por palavra e por caractere
+- [x] Card cresce na vertical; área com rolagem vertical
+- [x] Nada de reticências (AD-020)
+- [x] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `fix(widget): give the mono block the full card width`
+
 ---
 
 ## Checks

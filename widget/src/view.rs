@@ -325,33 +325,35 @@ fn request_card(
 fn code_block(lines: &[CodeLine]) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("code-block");
+    // Take the card's whole useful width; the card grows downwards instead.
+    block.set_hexpand(true);
     for line in lines {
         block.append(&code_line(line));
     }
     block
 }
 
-fn code_line(line: &CodeLine) -> gtk4::Box {
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+/// One body line. Tool and text share a single wrapping label so the tool can
+/// never take room from the text: the label always gets the full block width,
+/// breaks on word (and on character when a word does not fit) and never
+/// ellipsizes (AD-020).
+fn code_line(line: &CodeLine) -> gtk4::Label {
     if line.warning {
-        row.append(&mono_label(&line.text, "warning", true));
-        return row;
+        return mono_label(&line.text, "warning", true, &[]);
     }
-    if let Some(tool) = &line.tool {
-        row.append(&mono_label(tool, "accent", false));
-        if !line.text.is_empty() {
-            let separator = gtk4::Label::new(Some(" · "));
-            separator.set_valign(gtk4::Align::Start);
-            row.append(&separator);
-            row.append(&mono_label(&line.text, "monospace", true));
+    match &line.tool {
+        Some(tool) if !line.text.is_empty() => {
+            let text = format!("{tool} · {}", line.text);
+            let end = tool.len();
+            mono_label(&text, "monospace", true, &[(0, end, "accent")])
         }
-        return row;
+        Some(tool) => mono_label(tool, "accent", false, &[]),
+        None => mono_label(&line.text, "monospace", true, &[]),
     }
-    row.append(&mono_label(&line.text, "monospace", true));
-    row
 }
 
-fn mono_label(text: &str, tone: &str, expand: bool) -> gtk4::Label {
+/// `spans` are byte ranges painted with a theme colour name.
+fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str)]) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
     label.add_css_class("monospace");
     if tone != "monospace" {
@@ -364,8 +366,43 @@ fn mono_label(text: &str, tone: &str, expand: bool) -> gtk4::Label {
         label.set_wrap(true);
         label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
         label.set_xalign(0.0);
+        // Keep the label from advertising an enormous minimum width, which
+        // would let the code block push the card out of the window.
+        label.set_max_width_chars(1);
+    }
+    if !spans.is_empty() {
+        // The theme colours only resolve once the label is attached to a
+        // displayed tree, so the span attributes are applied on `map`.
+        let spans: Vec<(u32, u32, String)> = spans
+            .iter()
+            .map(|(start, end, color)| (*start as u32, *end as u32, (*color).to_string()))
+            .collect();
+        label.connect_map(move |label| {
+            let attrs = gtk4::pango::AttrList::new();
+            for (start, end, color) in &spans {
+                let rgba = theme_color(label, color);
+                let mut attr = gtk4::pango::AttrColor::new_foreground(
+                    (rgba.red() * 65535.0) as u16,
+                    (rgba.green() * 65535.0) as u16,
+                    (rgba.blue() * 65535.0) as u16,
+                );
+                attr.set_start_index(*start);
+                attr.set_end_index(*end);
+                attrs.insert(attr);
+            }
+            label.set_attributes(Some(&attrs));
+        });
     }
     label
+}
+
+/// Resolves a theme colour (`accent_color`, `warning_color`…) for Pango markup,
+/// falling back to the current foreground when the theme has no such colour.
+fn theme_color(widget: &impl IsA<gtk4::Widget>, name: &str) -> gtk4::gdk::RGBA {
+    widget
+        .style_context()
+        .lookup_color(name)
+        .unwrap_or_else(|| gtk4::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0))
 }
 
 fn action_button(action: &ActionButton) -> gtk4::Button {
