@@ -45,10 +45,18 @@ impl FocusEnv {
         } else {
             return None;
         };
+        self.tool(name).map(|p| (p, args))
+    }
+
+    /// `xdg-open` when it is on `PATH`; it hands a `claude://` link to the app.
+    fn opener(&self) -> Option<PathBuf> {
+        self.tool("xdg-open")
+    }
+
+    fn tool(&self, name: &str) -> Option<PathBuf> {
         std::env::split_paths(self.path.as_ref()?)
             .map(|dir| dir.join(name))
             .find(|p| is_executable(p))
-            .map(|p| (p, args))
     }
 }
 
@@ -60,6 +68,8 @@ fn is_executable(p: &std::path::Path) -> bool {
 /// The session to open.
 #[derive(Debug, Clone)]
 pub struct Target {
+    /// Session id as the daemon knows it, used to build a Claude deep link.
+    pub id: String,
     pub name: String,
     pub cwd: String,
     pub claude_pid: Option<u32>,
@@ -69,10 +79,32 @@ pub struct Target {
 pub enum FocusOutcome {
     /// The terminal window was activated (X11).
     Focused,
-    /// The directory went to the clipboard; "Diretório copiado: <dir>" shown.
+    /// The Claude app was asked to open this session (`claude://` deep link).
+    Opened,
+    /// The directory went to the clipboard, and the notice says the window
+    /// could not be opened.
     Copied,
     /// "Sessão em <dir>" shown.
     Shown,
+}
+
+/// Claude Desktop's own session ids. It resolves `claude://code/needs-input`
+/// against its session table by id, so only these shapes can be handed over;
+/// for anything else the link would merely open the app's home.
+fn claude_session_id(id: &str) -> Option<&str> {
+    let local = id
+        .strip_prefix("local_")
+        .is_some_and(|rest| !rest.is_empty() && rest.len() <= 64)
+        && id
+            .strip_prefix("local_")
+            .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    let cse = id.strip_prefix("cse_").is_some_and(|rest| {
+        !rest.is_empty()
+            && rest
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    });
+    (local || cse).then_some(id)
 }
 
 pub async fn open_session(
@@ -90,6 +122,18 @@ pub async fn open_session(
             }
         }
     }
+    // Wayland gives no way to focus another application's window. When the
+    // session id is one Claude Desktop knows, its URL scheme asks the app to
+    // open that session, which also raises its window.
+    if let (Some(id), Some(opener)) = (claude_session_id(&target.id), env.opener()) {
+        let url = format!("claude://code/needs-input?session={id}");
+        let opened = tokio::task::spawn_blocking(move || open_url(&opener, &url))
+            .await
+            .unwrap_or(false);
+        if opened {
+            return FocusOutcome::Opened;
+        }
+    }
     let copied = match env.clipboard() {
         Some((tool, args)) => {
             let dir = target.cwd.clone();
@@ -101,7 +145,10 @@ pub async fn open_session(
     };
     let (body, outcome) = if copied {
         (
-            format!("Diretório copiado: {}", target.cwd),
+            format!(
+                "Não foi possível abrir a janela do Claude; diretório copiado: {}",
+                target.cwd
+            ),
             FocusOutcome::Copied,
         )
     } else {
@@ -117,6 +164,17 @@ pub async fn open_session(
         })
         .await;
     outcome
+}
+
+/// Hands `url` to the desktop's default handler.
+fn open_url(opener: &std::path::Path, url: &str) -> bool {
+    Command::new(opener)
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// Pipes `dir` into the clipboard tool; true when it exits successfully.
@@ -230,6 +288,7 @@ mod tests {
 
     fn target() -> Target {
         Target {
+            id: "1f7801f3-701b-4bec-8e3c-f6da045d2370".into(),
             name: "alpha".into(),
             cwd: "/p/alpha & co".into(),
             claude_pid: Some(std::process::id()),
@@ -240,9 +299,76 @@ mod tests {
         fake.shown().last().unwrap().1.body.clone()
     }
 
+    /// A fake `xdg-open` that records the URL it was asked to open.
+    fn bin_with_opener(tag: &str, name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sentinel-open-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let tool = dir.join(name);
+        std::fs::write(
+            &tool,
+            "#!/bin/sh\nprintf '%s' \"$1\" > \"$(dirname \"$0\")/opened\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
+    fn target_with_id(id: &str) -> Target {
+        Target {
+            id: id.into(),
+            ..target()
+        }
+    }
+
+    #[tokio::test]
+    async fn wayland_opens_the_claude_deep_link_for_a_claude_session_id() {
+        let bin = bin_with_opener("wl-open", "xdg-open");
+        let fake = FakeNotifier::new();
+        let id = "cse_abc-123";
+        let out = open_session(
+            &target_with_id(id),
+            &env(Some(":0"), Some("wayland"), &bin),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Opened);
+        assert_eq!(
+            std::fs::read_to_string(bin.join("opened")).unwrap(),
+            format!("claude://code/needs-input?session={id}")
+        );
+        assert!(
+            fake.shown().is_empty(),
+            "opening the app should not also notify"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn wayland_does_not_build_a_deep_link_from_an_arbitrary_session_id() {
+        // A raw UUID is not one of Claude's session ids, so the link would only
+        // land on the Claude home; the honest fallback is used instead.
+        let bin = bin_with_opener("wl-open-uuid", "xdg-open");
+        let fake = FakeNotifier::new();
+        let id = "1f7801f3-701b-4bec-8e3c-f6da045d2370";
+        let out = open_session(
+            &target_with_id(id),
+            &env(Some(":0"), Some("wayland"), &bin),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert!(
+            !bin.join("opened").exists(),
+            "opened an unexpected deep link"
+        );
+        assert_eq!(last_body(&fake).await, "Sessão em /p/alpha &amp; co");
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
     #[tokio::test]
     async fn fallback_copies_dir_or_shows_session_path() {
-        // Wayland with wl-copy: copied + "Diretório copiado: <dir>".
+        // Wayland with wl-copy: copied, with a notice saying the window did not open.
         let bin = bin_with("wl", Some("wl-copy"));
         let fake = FakeNotifier::new();
         let out = open_session(&target(), &env(Some(":0"), Some("wayland"), &bin), &fake).await;
@@ -253,7 +379,7 @@ mod tests {
         );
         assert_eq!(
             last_body(&fake).await,
-            "Diretório copiado: /p/alpha &amp; co"
+            "Não foi possível abrir a janela do Claude; diretório copiado: /p/alpha &amp; co"
         );
         let _ = std::fs::remove_dir_all(&bin);
 
@@ -268,7 +394,7 @@ mod tests {
         );
         assert_eq!(
             last_body(&fake).await,
-            "Diretório copiado: /p/alpha &amp; co"
+            "Não foi possível abrir a janela do Claude; diretório copiado: /p/alpha &amp; co"
         );
         let _ = std::fs::remove_dir_all(&bin);
 
