@@ -245,6 +245,22 @@ async fn timeout_resolves() {
     d.stop().await;
 }
 
+/// A daemon must be able to stop while a widget keeps `GET /v1/stream` open:
+/// otherwise `SIGTERM` waits on the stream forever, the process stays up and the
+/// widget never sees the daemon leave, so its dot never turns to `Daemon parado`.
+#[tokio::test(flavor = "multi_thread")]
+async fn daemon_stops_with_an_open_stream() {
+    let d = Daemon::start("stream-stop", config(30)).await;
+    let mut sse = SseClient::open(d.addr).await;
+    let first = sse.next_event(Duration::from_secs(2)).await;
+    assert_eq!(first.event, "snapshot");
+    tokio::time::timeout(Duration::from_secs(5), d.stop())
+        .await
+        .expect("serve did not return while a stream was open");
+    // The server closed the stream: the widget reads end-of-stream and reports Down.
+    assert!(sse.read_to_end(Duration::from_secs(2)).await);
+}
+
 async fn next_request(sse: &mut SseClient, within: Duration) -> Value {
     let event = next_named(sse, "request", within).await;
     assert!(event["id"].is_string(), "{event}");
