@@ -204,8 +204,26 @@ fn take_end_chars(units: &[String], max: usize) -> String {
 /// "Sempre permitir" line and button only when the first allow rule fits
 /// in 120 visible characters (SEC-15, SEC-17, SEC-18).
 pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec {
+    let text = permission_text(body);
+    NotificationSpec {
+        title: visible(display_name).concat(),
+        // Only the notification is markup; `plain_body` is what the widget and
+        // the stream show, so an `&amp;` never reaches the screen.
+        body: escape(&text),
+        actions: permission_actions(body),
+        urgency: Urgency::Critical,
+        replaces_id: None,
+    }
+}
+
+/// The permission body without markup escaping: what the widget and the stream
+/// show. Same text the notification carries before `escape`.
+pub fn permission_plain(body: &PermissionBody) -> String {
+    permission_text(body)
+}
+
+fn permission_text(body: &PermissionBody) -> String {
     let subject = shown(&subject(&body.tool, &body.input), LIMIT);
-    let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
     let mut text = format!("{}: {}", body.tool, subject);
     let sandbox_off = body.tool == "Bash" && sandbox_disabled(&body.input);
     if sandbox_off {
@@ -223,17 +241,23 @@ pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec
                 text.push('\n');
                 text.push_str("Sempre permitir: ");
                 text.push_str(&vis);
+            }
+        }
+    }
+    text
+}
+
+fn permission_actions(body: &PermissionBody) -> Vec<(String, String)> {
+    let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
+    let sandbox_off = body.tool == "Bash" && sandbox_disabled(&body.input);
+    if !sandbox_off {
+        if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
+            if visible(&rule).concat().chars().count() <= 120 {
                 actions.push(action("always", "Sempre permitir"));
             }
         }
     }
-    NotificationSpec {
-        title: visible(display_name).concat(),
-        body: escape(&text),
-        actions,
-        urgency: Urgency::Critical,
-        replaces_id: None,
-    }
+    actions
 }
 
 /// `true` only for an `addRules`/`allow` suggestion on a request that is not
@@ -516,6 +540,27 @@ mod tests {
                 "printable ASCII {c:?} must not be escaped"
             );
         }
+    }
+
+    #[test]
+    fn permission_plain_body_keeps_the_shell_operators_unescaped() {
+        let body = perm(
+            "Bash",
+            json!({ "command": "ls > out.txt 2>&1 && cat out.txt" }),
+            vec![],
+        );
+        let spec = permission(&body, "demo");
+        // The notification is markup, so it is escaped...
+        assert!(spec.body.contains("&gt;"), "{}", spec.body);
+        assert!(spec.body.contains("&amp;&amp;"), "{}", spec.body);
+        // ...but the widget and the stream get the raw text.
+        let plain = permission_plain(&body);
+        assert!(
+            plain.contains("ls > out.txt 2>&1 && cat out.txt"),
+            "{plain}"
+        );
+        assert!(!plain.contains("&amp;"), "{plain}");
+        assert!(!plain.contains("&gt;"), "{plain}");
     }
 
     #[test]

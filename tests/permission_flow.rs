@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use sentinel::daemon::state::Resolution;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
@@ -175,6 +176,49 @@ async fn notification_shown_within_500ms() {
     assert!(t.elapsed() <= Duration::from_millis(500));
     d.fake.click(shown[0].0, "deny");
     assert_eq!(req.await.unwrap().1["decision"], "deny");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pending_body_reaches_the_widget_unescaped() {
+    let d = Daemon::start("pending-plain", config(30)).await;
+    let ask = ask(
+        d.addr,
+        permission_json(
+            "s-plain",
+            "/p/plain",
+            "ls > out.txt 2>&1 && cat out.txt",
+            false,
+        ),
+    );
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    // The notification is markup, so it is escaped there...
+    assert!(
+        shown[0].1.body.contains("&amp;&amp;"),
+        "{}",
+        shown[0].1.body
+    );
+    // ...but the stream and the widget, which draw no markup, get the raw text.
+    let (public_id, body) = {
+        let st = d.state.lock().await;
+        let p = st
+            .snapshot()
+            .sessions
+            .iter()
+            .flat_map(|s| s.pending.clone())
+            .next()
+            .unwrap();
+        (p.id, p.body)
+    };
+    assert!(!body.contains("&amp;"), "{body}");
+    assert!(!body.contains("&gt;"), "{body}");
+    // Decide so the blocked request ends now instead of waiting for its timeout.
+    {
+        let mut st = d.state.lock().await;
+        let id = st.find_public(&public_id).unwrap();
+        st.resolve(id, Resolution::Deny);
+    }
+    let _ = ask.await;
+    d.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
