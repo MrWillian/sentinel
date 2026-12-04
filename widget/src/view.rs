@@ -121,6 +121,8 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     let title = gtk4::Label::new(Some("Sentinel"));
     title.add_css_class("heading");
     title.set_halign(gtk4::Align::Start);
+    // The row is as tall as the buttons; centring the text keeps it on their line.
+    title.set_valign(gtk4::Align::Center);
     row.append(&title);
 
     let count = gtk4::Label::new(Some(&header.count_text));
@@ -138,6 +140,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
         .tooltip_text("Fixar no topo")
         .build();
     pin.add_css_class("flat");
+    pin.set_valign(gtk4::Align::Center);
     pin.update_property(&[Property::Label("Fixar no topo")]);
     if header.pinned {
         pin.add_css_class("accent");
@@ -151,6 +154,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
         .tooltip_text("Recolher")
         .build();
     collapse.add_css_class("flat");
+    collapse.set_valign(gtk4::Align::Center);
     collapse.update_property(&[Property::Label("Recolher")]);
     let on_collapse = Rc::clone(&handlers.collapse);
     collapse.connect_clicked(move |_| on_collapse());
@@ -241,12 +245,21 @@ fn tone_icon(tone: Tone) -> gtk4::Box {
     square.add_css_class("tone-icon");
     square.add_css_class(tone_class(tone));
     square.set_size_request(40, 40);
+    // Keep the 40 px target exactly 40 px wide; the outer row places it.
+    square.set_halign(gtk4::Align::Center);
     square.set_valign(gtk4::Align::Center);
     let image = gtk4::Image::builder()
         .icon_name(model::icon_name(tone))
         .pixel_size(16)
         .build();
     image.add_css_class(tone_class(tone));
+    // Centre the glyph in the target on both axes. A box hands its child the
+    // child's natural size, so the image expands first and the centre
+    // alignment then shrinks it back to 16 px in the middle.
+    image.set_halign(gtk4::Align::Center);
+    image.set_valign(gtk4::Align::Center);
+    image.set_hexpand(true);
+    image.set_vexpand(true);
     square.append(&image);
     square
 }

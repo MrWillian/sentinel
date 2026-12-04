@@ -402,6 +402,25 @@ T14 → T15 → T16
 
 **Commit**: `docs: widget interface redesign`
 
+### T17: Centralizar os ícones nos alvos
+
+**What**: Alinhar o alfinete e a seta ao centro vertical do cabeçalho, junto do título, e centralizar o ícone de estado (relógio, check, triângulo) dentro do quadrado de 40 px dos cards. Sem mudar o tamanho do alvo nem a grade de 4/8/12 px.
+**Where**: `widget/src/view.rs`
+**Depends on**: T16
+**Reuses**: `tone_icon`, `header`
+**Requirement**: UIW-37
+
+**Done when**:
+
+- [x] Ponto, título, contagem, alfinete e seta compartilham o mesmo centro vertical
+- [x] Ícone de estado a 16 px no centro exato do quadrado de 40 px, nos quatro tons
+- [x] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `fix(widget): centre the header and state icons`
+
 ---
 
 ## Checks
