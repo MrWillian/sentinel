@@ -174,6 +174,28 @@ fn build(app: &libadwaita::Application) {
         }
     });
     window.add_controller(focus);
+    // Mutter rewrites `_NET_WM_STATE` whenever the window changes focus, not
+    // only on mouse enter: re-assert "always on top" each time this window
+    // becomes active while the pin is on, so a rewrite cannot silently drop it.
+    window.connect_is_active_notify({
+        let pinned = Rc::clone(&pinned);
+        move |window| {
+            if !window.is_active() || !pinned.get() {
+                return;
+            }
+            for delay in [0, 60, 300] {
+                let window = window.clone();
+                let pinned = Rc::clone(&pinned);
+                gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
+                    if pinned.get() {
+                        if let Some(xid) = x11_xid(&window) {
+                            set_above(xid, true);
+                        }
+                    }
+                });
+            }
+        }
+    });
     window.connect_close_request({
         let window = window.clone();
         let paths = paths.clone();
