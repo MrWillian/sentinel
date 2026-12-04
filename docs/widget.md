@@ -149,6 +149,8 @@ Sempre no topo segue o AD-012 e liga ou desliga pelo alfinete (AD-021). O proces
 
 O binário `sentinel` de release não liga `libgtk` nem `libadwaita`. Em 2026-12-02, com a janela de 340 px aberta e ociosa, o widget de release mediu 178532 KiB (174 MB) e 0,8% de CPU. A fase 6 tinha medido 158 MB, com meta de 80 MB, então esta amostra fica acima daquela. O daemon ocioso mediu 6828 KiB (6,7 MB), dentro dos 30 MB. O detalhe está em `.specs/features/widget-interface/verification.md`.
 
+O clique no alfinete chega ao botão porque só o ponto, o título e a contagem ficam dentro de um `GtkWindowHandle` (que arrasta a janela); os dois botões ficam fora dele. O pedido de `_NET_WM_STATE_ABOVE` se repete logo depois do clique, porque o foco regrava o estado. Recolhida, a janela fica com a largura e a altura da pílula, não com 340 px; expandir volta a 340×620 na mesma origem e com o alfinete igual. O corpo grande de um pedido usa a largura útil do card e quebra, sem reticências.
+
 ## Depurar
 
 Pare o serviço (`systemctl --user stop sentinel`) e rode `sentinel daemon` para ver o stderr. O widget é o binário `sentinel-widget` no mesmo ambiente gráfico. `sentinel status` lista as sessões. O log é `~/.local/state/sentinel/events.jsonl`. Uma porta ocupada por outro uid deixa o widget em `Daemon parado` sem enviar o token.
