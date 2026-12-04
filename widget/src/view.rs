@@ -115,28 +115,36 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     block.add_css_class("sentinel-header");
 
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+
+    // The dot, title and count live inside a window handle: dragging them moves
+    // the window, and the handle is still the left half of the row. The buttons
+    // stay outside it, because a handle eats the press for the whole area it
+    // covers, which is what used to swallow the pin click.
+    let drag = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    drag.set_hexpand(true);
     let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     dot.add_css_class("dot");
     dot.add_css_class(if header.connected { "accent" } else { "dim" });
     dot.set_valign(gtk4::Align::Center);
-    row.append(&dot);
+    drag.append(&dot);
 
     let title = gtk4::Label::new(Some("Sentinel"));
     title.add_css_class("heading");
     title.set_halign(gtk4::Align::Start);
     // The row is as tall as the buttons; centring the text keeps it on their line.
     title.set_valign(gtk4::Align::Center);
-    row.append(&title);
+    drag.append(&title);
 
     let count = gtk4::Label::new(Some(&header.count_text));
     count.add_css_class("pill");
     count.add_css_class("dim-label");
     count.set_valign(gtk4::Align::Center);
-    row.append(&count);
+    drag.append(&count);
 
-    let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    row.append(&spacer);
+    let handle = gtk4::WindowHandle::new();
+    handle.set_hexpand(true);
+    handle.set_child(Some(&drag));
+    row.append(&handle);
 
     let pin = gtk4::Button::builder()
         .icon_name("view-pin-symbolic")

@@ -461,6 +461,25 @@ T14 → T15 → T16
 
 **Commit**: `fix(widget): give the mono block the full card width`
 
+### T20: Alfinete clicável e sempre no topo confiável
+
+**What**: Tirar o `GtkWindowHandle` que embrulhava o corpo inteiro (engolia o clique do alfinete) e deixar um handle só sobre o ponto, o título e a contagem. Repetir o pedido `_NET_WM_STATE_ABOVE` depois do foco que o clique provoca, porque o Mutter regrava o estado e a primeira mensagem se perde.
+**Where**: `widget/src/view.rs`, `widget/src/ui.rs`
+**Depends on**: T19
+**Reuses**: `header`, `set_above`, `connect_map`
+**Requirement**: UIW-40
+
+**Done when**:
+
+- [x] Clique no alfinete alterna o estado, grava `pinned` em `widget.json` e adiciona/remove `_NET_WM_STATE_ABOVE`
+- [x] Continua funcionando depois do redraw e depois de recolher/expandir
+- [x] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `fix(widget): keep the pin clickable and always-on-top`
+
 ---
 
 ## Checks

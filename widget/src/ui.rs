@@ -56,9 +56,10 @@ fn build(app: &libadwaita::Application) {
 
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     body.set_vexpand(true);
-    let handle = gtk4::WindowHandle::new();
-    handle.set_child(Some(&body));
-    window.set_content(Some(&handle));
+    // No `GtkWindowHandle` wraps the body: a handle takes the press for its
+    // whole width, which swallowed clicks meant for the header buttons. The
+    // header itself provides a handle for the empty gap between its widgets.
+    window.set_content(Some(&body));
 
     let redraw = {
         let model = Rc::clone(&model);
@@ -204,6 +205,9 @@ fn build(app: &libadwaita::Application) {
         move || {
             let _keep = &connection;
             let mut changed = refresh.replace(false);
+            // `down` starts true and only the stream changes it, so a paint is
+            // owed whenever it flips: the dot and `Daemon parado` follow it.
+            let was_down = down.get();
             while let Ok((id, outcome)) = replies_rx.borrow().try_recv() {
                 changed = true;
                 match outcome {
@@ -230,7 +234,7 @@ fn build(app: &libadwaita::Application) {
                     }
                 }
             }
-            if changed {
+            if changed || down.get() != was_down {
                 redraw();
             }
             gtk4::glib::ControlFlow::Continue
@@ -402,8 +406,16 @@ fn handlers_for(
                 let next = !pinned_flag.get();
                 pinned_flag.set(next);
                 save_placement(&window, &paths, &origin, collapsed_flag.get(), next);
-                if let Some(xid) = x11_xid(&window) {
-                    set_above(xid, next);
+                // Mutter rewrites `_NET_WM_STATE` when the click focuses the
+                // window, so the request is repeated after that, like the map
+                // path does; otherwise a single message is silently lost.
+                for delay in [0, 120, 500] {
+                    let window = window.clone();
+                    gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
+                        if let Some(xid) = x11_xid(&window) {
+                            set_above(xid, next);
+                        }
+                    });
                 }
                 refresh.set(true);
             }
