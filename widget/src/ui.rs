@@ -96,6 +96,13 @@ fn build(app: &libadwaita::Application) {
     };
     redraw();
 
+    // A light/dark switch rebuilds the theme colours the code block resolved on
+    // `map`; repainting the tree applies them again right away.
+    {
+        let redraw = Rc::clone(&redraw);
+        libadwaita::StyleManager::default().connect_dark_notify(move |_| redraw());
+    }
+
     let keys = gtk4::EventControllerKey::new();
     {
         let model = Rc::clone(&model);
@@ -318,7 +325,11 @@ fn paint(
     );
     if collapsed {
         let pill = view::build_pill(view_model, &handlers);
-        body.append(&pill);
+        // The collapsed window has no header, so the pill itself is the drag
+        // area (WID-42). Its click gesture still expands on release.
+        let handle = gtk4::WindowHandle::new();
+        handle.set_child(Some(&pill));
+        body.append(&handle);
         // The window takes the pill's own width and height, so the collapsed
         // state never keeps the 340 px column or a stretched pill.
         let (_, natural_width, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
@@ -408,12 +419,15 @@ fn handlers_for(
                 save_placement(&window, &paths, &origin, collapsed_flag.get(), next);
                 // Mutter rewrites `_NET_WM_STATE` when the click focuses the
                 // window, so the request is repeated after that, like the map
-                // path does; otherwise a single message is silently lost.
+                // path does; otherwise a single message is silently lost. Each
+                // timer reads the flag when it fires, so a fast second click is
+                // never overwritten by the earlier one's late request.
                 for delay in [0, 120, 500] {
                     let window = window.clone();
+                    let pinned_flag = Rc::clone(&pinned_flag);
                     gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
                         if let Some(xid) = x11_xid(&window) {
-                            set_above(xid, next);
+                            set_above(xid, pinned_flag.get());
                         }
                     });
                 }
