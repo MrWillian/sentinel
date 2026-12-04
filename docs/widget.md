@@ -151,6 +151,10 @@ O binário `sentinel` de release não liga `libgtk` nem `libadwaita`. Em 2026-12
 
 O clique no alfinete chega ao botão porque só o ponto, o título e a contagem ficam dentro de um `GtkWindowHandle` (que arrasta a janela); os dois botões ficam fora dele. O pedido de `_NET_WM_STATE_ABOVE` se repete logo depois do clique, porque o foco regrava o estado. Recolhida, a janela fica com a largura e a altura da pílula, não com 340 px; expandir volta a 340×620 na mesma origem e com o alfinete igual. O corpo grande de um pedido usa a largura útil do card e quebra, sem reticências.
 
+No Wayland o `Abrir` não consegue focar a janela de outra aplicação. Quando o id da sessão é um dos que o Claude Desktop conhece (`local_…`/`cse_…`), o widget abre `claude://code/needs-input?session=<id>`; fora isso, avisa que a janela não abriu e copia o diretório. As sessões de hoje chegam com um UUID, que o Claude Desktop não resolve, então na prática o aviso aparece até o hook passar o id do Claude.
+
+O clique num pedido decide no primeiro clique: selecionar o card não repinta mais a lista. O `pinned` acende o alfinete (`.flat.accent`) e o `_NET_WM_STATE_ABOVE` se reaplica quando a janela fica ativa.
+
 ## Depurar
 
 Pare o serviço (`systemctl --user stop sentinel`) e rode `sentinel daemon` para ver o stderr. O widget é o binário `sentinel-widget` no mesmo ambiente gráfico. `sentinel status` lista as sessões. O log é `~/.local/state/sentinel/events.jsonl`. Uma porta ocupada por outro uid deixa o widget em `Daemon parado` sem enviar o token.
