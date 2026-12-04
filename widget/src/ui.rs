@@ -495,13 +495,16 @@ fn handlers_for(
         }),
         select: Rc::new({
             let model = Rc::clone(model);
-            let refresh = Rc::clone(refresh);
             move |id| {
                 if model.borrow().selected_id().as_deref() == Some(id) {
                     return;
                 }
+                // Selection has no visual state of its own: it only decides which
+                // card Enter/Esc act on. Repainting here would rebuild the tree
+                // while a press is still in flight, destroying the button under
+                // the pointer before its release could emit `clicked`; that is
+                // why Approve needed a second click.
                 model.borrow_mut().select(Some(id.to_string()));
-                refresh.set(true);
             }
         }),
     }
