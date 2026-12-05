@@ -81,7 +81,14 @@ Com o widget focado e um pedido visível selecionado: Enter aprova, Esc nega, se
 
 ## Abrir sessão e Dispensar
 
-`Abrir` chama `POST /v1/sessions/{id}/open`. O tooltip e o nome acessível são `Abrir sessão`. O daemon faz o mesmo que a notificação de status: no X11 foca a janela, no Wayland copia o diretório (AD-003). A rota responde `202`, ou `404` se a sessão não existe. O botão aparece em Esperando você e em Terminou.
+`Abrir` chama `POST /v1/sessions/{id}/open`. O tooltip e o nome acessível são `Abrir sessão`. A rota responde `202`, ou `404` se a sessão não existe. O botão aparece em Esperando você e em Terminou.
+
+O daemon tenta, nesta ordem:
+
+1. **X11**: foca a janela cujo `_NET_WM_PID` é o processo do Claude ou um ancestral. Só vale quando a janela é X11; Claude Desktop e Orca são Wayland nativos e não aparecem na árvore X11.
+2. **Sessão dentro do Orca**: com o `claude_pid` do hook, lê `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` (e nos pais); sem PID, casa o diretório da sessão com os caminhos de `<CLI do Orca> worktree ps --json` (o mais profundo que contém o diretório). Achando o worktree, roda `<CLI do Orca> worktree activate --worktree id:<worktreeId> --json` com timeout de 5 s e considera sucesso quando a resposta tem `ok: true`. O CLI é resolvido por `ORCA_CLI_COMMAND`, `ORCA_CLI_BIN_DIR/orca` e `~/.config/orca/linux-orca-cli-shim/orca`, nessa ordem; um `orca` do `PATH` que seja binário ELF é o leitor de tela do GNOME e é recusado.
+3. **Terminal com `claude --resume`**: abre `gnome-terminal` (ou `x-terminal-emulator`) no diretório da sessão rodando `bash -lc 'cd "$1" && claude --resume "$2"'`, com o diretório e o id como argumentos separados (nunca colados no script). O id só entra se tiver apenas letras, dígitos, `.`, `_` e `-`; o processo é desanexado com `setsid` e sem stdio, para não morrer nem segurar o daemon.
+4. **Aviso**: sem terminal, sem worktree ou com diretório inexistente, copia o diretório para a área de transferência (`wl-copy`/`xclip`) e avisa que a sessão não abriu, ou mostra `Sessão em <dir>`.
 
 `×` chama `POST /v1/sessions/{id}/dismiss`. O tooltip e o nome acessível são `Dispensar`. O botão só aparece em Terminou (AD-019). Em `esperando` e `terminou` a rota passa a sessão a `dispensada` e a notificação de status fecha. Em `rodando` a rota responde `200` e não muda a fase. Sessão desconhecida: `404`.
 
@@ -145,13 +152,13 @@ O widget não grava trecho de mensagem.
 
 Sempre no topo segue o AD-012 e liga ou desliga pelo alfinete (AD-021). O processo pede `GDK_BACKEND=x11` e, com o alfinete ligado, manda `_NET_WM_STATE_ABOVE` depois do map. O Mutter regrava esse estado ao focar a janela, então o pedido se repete. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
 
-`Abrir sessão` no Wayland não foca a janela. Copia o diretório, como o AD-003.
+`Abrir sessão` no Wayland não foca a janela de outra aplicação pelo compositor. Em vez disso, ativa o worktree quando a sessão roda dentro do Orca e, fora do Orca, abre um terminal com `claude --resume <id>`; só cai na cópia do diretório se as duas coisas falharem.
 
 O binário `sentinel` de release não liga `libgtk` nem `libadwaita`. Em 2026-12-02, com a janela de 340 px aberta e ociosa, o widget de release mediu 178532 KiB (174 MB) e 0,8% de CPU. A fase 6 tinha medido 158 MB, com meta de 80 MB, então esta amostra fica acima daquela. O daemon ocioso mediu 6828 KiB (6,7 MB), dentro dos 30 MB. O detalhe está em `.specs/features/widget-interface/verification.md`.
 
 O clique no alfinete chega ao botão porque só o ponto, o título e a contagem ficam dentro de um `GtkWindowHandle` (que arrasta a janela); os dois botões ficam fora dele. O pedido de `_NET_WM_STATE_ABOVE` se repete logo depois do clique, porque o foco regrava o estado. Recolhida, a janela fica com a largura e a altura da pílula, não com 340 px; expandir volta a 340×620 na mesma origem e com o alfinete igual. O corpo grande de um pedido usa a largura útil do card e quebra, sem reticências.
 
-No Wayland o `Abrir` não consegue focar a janela de outra aplicação. Quando o id da sessão é um dos que o Claude Desktop conhece (`local_…`/`cse_…`), o widget abre `claude://code/needs-input?session=<id>`; fora isso, avisa que a janela não abriu e copia o diretório. As sessões de hoje chegam com um UUID, que o Claude Desktop não resolve, então na prática o aviso aparece até o hook passar o id do Claude.
+No Wayland o `Abrir` não consegue focar a janela de outra aplicação. Se a sessão roda dentro do Orca, ele ativa o worktree pelo CLI; fora do Orca, abre um terminal com `claude --resume <id>`; se as duas coisas falharem, avisa que a sessão não abriu e copia o diretório.
 
 O clique num pedido decide no primeiro clique: selecionar o card não repinta mais a lista. O `pinned` acende o alfinete (`.flat.accent`) e o `_NET_WM_STATE_ABOVE` se reaplica quando a janela fica ativa.
 
