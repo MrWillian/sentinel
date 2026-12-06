@@ -6,9 +6,11 @@
 # PSS every interval into a CSV and prints peak, slope (KiB/h) and the verdict.
 #
 # usage: dev/perf/soak.sh <widget> --minutes N --interval M [--malloc-arena-max 2]
-#                         [--sentinel <bin>] [--csv <path>] [--tick 4]
+#                         [--sentinel <bin>] [--csv <path>] [--tick 4] [--rotate 5]
 # --interval and --minutes are in minutes (fractions allowed); --tick is the seconds between
-# the events of the cycle. The widget opens a real window on $DISPLAY: use container.sh for a
+# the events of the cycle (4 ticks = one cycle through the 4 states). Three sessions stay alive;
+# every --rotate cycles one of them is replaced by a new id, and the temporary config sets
+# session_ttl_mins to 5, so the daemon prunes the dead ones many times in 2 h. The widget opens a real window on $DISPLAY: use container.sh for a
 # virtual one. Verdict (WPF-10): `estável` when the mean of the last 3 samples is within 5% of
 # the mean of the first 3, else `cresce`.
 set -euo pipefail
@@ -17,7 +19,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-widget="" minutes="" interval="" arena="" sentinel="" csv="" tick=4
+widget="" minutes="" interval="" arena="" sentinel="" csv="" tick=4 rotate=5
 while [ $# -gt 0 ]; do
   case $1 in
     --minutes) minutes=$2; shift 2 ;;
@@ -26,7 +28,8 @@ while [ $# -gt 0 ]; do
     --sentinel) sentinel=$2; shift 2 ;;
     --csv) csv=$2; shift 2 ;;
     --tick) tick=$2; shift 2 ;;
-    -h | --help) sed -n 2,13p "$0"; exit 0 ;;
+    --rotate) rotate=$2; shift 2 ;;
+    -h | --help) sed -n 2,16p "$0"; exit 0 ;;
     -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
     *) widget=$1; shift ;;
   esac
@@ -53,8 +56,8 @@ trap cleanup EXIT
 
 port=$(perf_free_port)
 perf_sandbox "$work/sb" "$port"
-# 15 s timeout: the requests left alone end by timeout inside the run.
-printf '{"port": %s, "timeout_secs": 15, "session_ttl_mins": 60}\n' "$port" >"$work/sb/config/sentinel/config.json"
+# 15 s timeout: the requests left alone end by timeout inside the run. 5 min TTL: idle sessions are pruned.
+printf '{"port": %s, "timeout_secs": 15, "session_ttl_mins": 5}\n' "$port" >"$work/sb/config/sentinel/config.json"
 perf_bus_start "$work/bus"
 xdg=(XDG_CONFIG_HOME="$work/sb/config" XDG_STATE_HOME="$work/sb/state" "${PERF_BUS_ENV[@]}")
 base="http://127.0.0.1:$port"
@@ -127,6 +130,7 @@ step=$(awk -v m="$interval" 'BEGIN {printf "%d", m * 60}')
 [ "$step" -ge 1 ] || step=1
 start=$(date +%s)
 next_sample=0 t=0
+ids=(soak-1 soak-2 soak-3) created=3
 while :; do
   t=$(($(date +%s) - start))
   if [ "$t" -ge "$next_sample" ]; then
@@ -135,8 +139,12 @@ while :; do
   fi
   [ "$t" -ge "$total" ] && break
   # One tick: every session moves one phase on; the three sit in different phases at each tick.
+  if [ "$events" -gt 0 ] && [ $((events % (4 * rotate))) -eq 0 ]; then
+    created=$((created + 1))
+    ids[$(((events / (4 * rotate)) % 3))]="soak-$created"
+  fi
   for idx in 0 1 2; do
-    sess="soak-$((idx + 1))"
+    sess=${ids[$idx]}
     case $(((events + idx) % 4)) in
       0)
         reqn=$((reqn + 1))
@@ -153,6 +161,7 @@ done
 
 echo "widget: $widget"
 echo "arena: ${arena:-padrão}"
+echo "sessões criadas no total: $created (3 vivas por vez, uma trocada a cada $rotate ciclos)"
 echo "ticks: $events (3 sessões cada); pedidos: $denied negados, $timed deixados ao timeout; aprovados: 0"
 echo "csv: $csv"
 # What the daemon itself logged for the permission requests (decision/source), as proof.
