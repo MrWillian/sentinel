@@ -1,6 +1,6 @@
 //! GTK window (WID-42 to WID-47, WID-49). Tests of the list stay in `model`.
 
-use crate::{api, model, persist, sse};
+use crate::{api, model, persist, sse, view};
 use gdk4_x11::X11Surface;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
@@ -28,7 +28,18 @@ fn build(app: &libadwaita::Application) {
     let model = Rc::new(RefCell::new(Model::new()));
     let down = Rc::new(Cell::new(true));
     let collapsed = Rc::new(Cell::new(placement.collapsed));
+    let pinned = Rc::new(Cell::new(placement.pinned));
     let refresh = Rc::new(Cell::new(false));
+    libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::Default);
+    let css = gtk4::CssProvider::new();
+    css.load_from_data(include_str!("style.css"));
+    if let Some(display) = gtk4::gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            &css,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
     let (replies_tx, replies_rx) = mpsc::channel::<(String, api::Outcome)>();
     let replies_rx = Rc::new(RefCell::new(replies_rx));
     let origin = Rc::new(Cell::new((placement.x, placement.y)));
@@ -36,41 +47,17 @@ fn build(app: &libadwaita::Application) {
     let window = libadwaita::ApplicationWindow::builder()
         .application(app)
         .decorated(false)
-        .default_width(310)
-        .default_height(if placement.collapsed { 48 } else { 420 })
+        .default_width(340)
+        .default_height(if placement.collapsed { 64 } else { 620 })
         .title("Sentinel")
         .build();
+    window.set_resizable(false);
 
-    let root = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    body.set_vexpand(true);
     let handle = gtk4::WindowHandle::new();
-    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    bar.set_margin_start(8);
-    bar.set_margin_end(8);
-    bar.set_margin_top(4);
-    bar.set_margin_bottom(4);
-    let title = gtk4::Label::new(Some("Sentinel"));
-    title.set_hexpand(true);
-    title.set_halign(gtk4::Align::Start);
-    let collapse = gtk4::Button::with_label(if placement.collapsed {
-        "Abrir"
-    } else {
-        "Recolher"
-    });
-    bar.append(&title);
-    bar.append(&collapse);
-    handle.set_child(Some(&bar));
-    root.append(&handle);
-
-    let body = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-    body.set_margin_start(8);
-    body.set_margin_end(8);
-    body.set_margin_bottom(8);
-    let scroll = gtk4::ScrolledWindow::builder()
-        .child(&body)
-        .vexpand(true)
-        .build();
-    root.append(&scroll);
-    window.set_content(Some(&root));
+    handle.set_child(Some(&body));
+    window.set_content(Some(&handle));
 
     let redraw = {
         let model = Rc::clone(&model);
@@ -78,7 +65,7 @@ fn build(app: &libadwaita::Application) {
         let collapsed = Rc::clone(&collapsed);
         let body = body.clone();
         let window = window.clone();
-        let collapse = collapse.clone();
+        let pinned = Rc::clone(&pinned);
         let paths = paths.clone();
         let cfg = cfg.clone();
         let origin = Rc::clone(&origin);
@@ -87,14 +74,15 @@ fn build(app: &libadwaita::Application) {
         Rc::new(move || {
             // The `Ref` from `borrow` lasts the whole statement. Drop it before
             // `paint`, which borrows the model again to mark requests seen.
-            let view = model.borrow().view(SystemTime::now());
+            let view = model
+                .borrow()
+                .view_with(SystemTime::now(), !down.get(), pinned.get());
             paint(
                 &body,
                 &window,
-                &collapse,
                 &view,
-                down.get(),
                 &collapsed,
+                &pinned,
                 &origin,
                 &paths,
                 &cfg,
@@ -105,29 +93,6 @@ fn build(app: &libadwaita::Application) {
         })
     };
     redraw();
-
-    {
-        let collapsed = Rc::clone(&collapsed);
-        let origin = Rc::clone(&origin);
-        let paths = paths.clone();
-        let window = window.clone();
-        let redraw = Rc::clone(&redraw);
-        collapse.connect_clicked(move |_| {
-            collapsed.set(!collapsed.get());
-            let (x, y) = current_origin(&window).unwrap_or(origin.get());
-            origin.set((x, y));
-            let _ = persist::save(
-                &paths,
-                &persist::Placement {
-                    x,
-                    y,
-                    collapsed: collapsed.get(),
-                    pinned: persist::load(&paths).pinned,
-                },
-            );
-            redraw();
-        });
-    }
 
     let keys = gtk4::EventControllerKey::new();
     {
@@ -162,19 +127,22 @@ fn build(app: &libadwaita::Application) {
     window.connect_map({
         let window = window.clone();
         let origin = Rc::clone(&origin);
+        let pinned = Rc::clone(&pinned);
         move |_| {
             let window = window.clone();
             let saved = origin.get();
+            let pinned = Rc::clone(&pinned);
             // Mutter replaces `_NET_WM_STATE` when it focuses the window. A
             // message sent before that is dropped, so the raise is repeated.
             for delay in [50, 400, 1200] {
                 let window = window.clone();
+                let pinned = Rc::clone(&pinned);
                 gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
                     if let Some(xid) = x11_xid(&window) {
                         if delay == 50 {
                             place(xid, saved);
                         }
-                        raise_above(xid);
+                        set_above(xid, pinned.get());
                     }
                 });
             }
@@ -183,11 +151,15 @@ fn build(app: &libadwaita::Application) {
     let focus = gtk4::EventControllerFocus::new();
     focus.connect_enter({
         let window = window.clone();
+        let pinned = Rc::clone(&pinned);
         move |_| {
             let window = window.clone();
+            let pinned = Rc::clone(&pinned);
             gtk4::glib::timeout_add_local_once(Duration::from_millis(50), move || {
-                if let Some(xid) = x11_xid(&window) {
-                    raise_above(xid);
+                if pinned.get() {
+                    if let Some(xid) = x11_xid(&window) {
+                        set_above(xid, true);
+                    }
                 }
             });
         }
@@ -221,6 +193,7 @@ fn build(app: &libadwaita::Application) {
     let connection = Rc::new(_connection);
     let rx = Rc::new(RefCell::new(rx));
     gtk4::glib::timeout_add_local(Duration::from_millis(50), {
+        let _css = css;
         let model = Rc::clone(&model);
         let down = Rc::clone(&down);
         let redraw = Rc::clone(&redraw);
@@ -313,10 +286,9 @@ fn send_decision(
 fn paint(
     body: &gtk4::Box,
     window: &libadwaita::ApplicationWindow,
-    collapse: &gtk4::Button,
-    view: &model::ViewModel,
-    down: bool,
+    view_model: &model::ViewModel,
     collapsed_flag: &Rc<Cell<bool>>,
+    pinned_flag: &Rc<Cell<bool>>,
     origin: &Rc<Cell<(i32, i32)>>,
     paths: &Paths,
     cfg: &Config,
@@ -328,155 +300,163 @@ fn paint(
     while let Some(child) = body.first_child() {
         body.remove(&child);
     }
-    collapse.set_label(if collapsed { "Abrir" } else { "Recolher" });
-    window.set_default_size(310, if collapsed { 48 } else { 420 });
+    window.set_default_size(340, if collapsed { 64 } else { 620 });
+    let handlers = handlers_for(
+        window,
+        collapsed_flag,
+        pinned_flag,
+        origin,
+        paths,
+        cfg,
+        model,
+        refresh,
+        replies,
+    );
     if collapsed {
-        let label = view
-            .pill
-            .text_parts
-            .iter()
-            .map(|(text, _)| text.as_str())
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let pill = gtk4::Button::with_label(&label);
-        let collapsed = Rc::clone(collapsed_flag);
-        let origin = Rc::clone(origin);
-        let paths = paths.clone();
-        let window = window.clone();
-        let refresh = Rc::clone(refresh);
-        pill.connect_clicked(move |_| {
-            collapsed.set(false);
-            let (x, y) = current_origin(&window).unwrap_or(origin.get());
-            origin.set((x, y));
-            let _ = persist::save(
-                &paths,
-                &persist::Placement {
-                    x,
-                    y,
-                    collapsed: false,
-                    pinned: persist::load(&paths).pinned,
-                },
-            );
-            refresh.set(true);
-        });
-        body.append(&pill);
+        body.append(&view::build_pill(view_model, &handlers));
         return;
     }
-    if down {
-        body.append(&gtk4::Label::new(Some("Daemon parado")));
-    }
-    if let Some(empty) = view.empty {
-        body.append(&gtk4::Label::new(Some(empty)));
-    }
-    for session in &view.sessions {
-        let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
-        let heading = format!("{} · {} · {}", session.name, session.label, session.elapsed);
-        block.append(
-            &gtk4::Label::builder()
-                .label(&heading)
-                .halign(gtk4::Align::Start)
-                .build(),
-        );
-        if let Some(snippet) = &session.snippet {
-            block.append(
-                &gtk4::Label::builder()
-                    .label(snippet)
-                    .halign(gtk4::Align::Start)
-                    .wrap(true)
-                    .build(),
+    let selected = model.borrow().selected_id();
+    let scroll = gtk4::ScrolledWindow::builder()
+        .child(&view::build(view_model, &handlers, selected.as_deref()))
+        .vexpand(true)
+        .build();
+    body.append(&scroll);
+    let _ = confirm_shown(paths, cfg, model, replies);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handlers_for(
+    window: &libadwaita::ApplicationWindow,
+    collapsed_flag: &Rc<Cell<bool>>,
+    pinned_flag: &Rc<Cell<bool>>,
+    origin: &Rc<Cell<(i32, i32)>>,
+    paths: &Paths,
+    cfg: &Config,
+    model: &Rc<RefCell<Model>>,
+    refresh: &Rc<Cell<bool>>,
+    replies: &mpsc::Sender<(String, api::Outcome)>,
+) -> view::Handlers {
+    let request_paths = paths.clone();
+    let request_cfg = cfg.clone();
+    let request_replies = replies.clone();
+    let session_paths = paths.clone();
+    let session_cfg = cfg.clone();
+    let session_replies = replies.clone();
+    view::Handlers {
+        request: Rc::new(move |id, action| {
+            let decision = match action.action {
+                model::ButtonAction::Approve => "approve",
+                model::ButtonAction::Deny => "deny",
+                model::ButtonAction::Always => "always",
+                model::ButtonAction::Open | model::ButtonAction::Dismiss => return,
+            };
+            send_decision(
+                &request_paths,
+                &request_cfg,
+                &request_replies,
+                id.to_string(),
+                decision,
             );
-        }
-        for request in &session.requests {
-            let row = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
-            let select = gtk4::Button::with_label(&request.title);
-            let id = request.id.clone();
-            let model = Rc::clone(model);
-            let refresh = Rc::clone(refresh);
-            select.connect_clicked(move |_| {
-                model.borrow_mut().select(Some(id.clone()));
-                refresh.set(true);
-            });
-            row.append(&select);
-            if let Some(notice) = request.notice {
-                row.append(&gtk4::Label::new(Some(notice)));
-            }
-            let buttons = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-            for action in &request.buttons {
-                let button = gtk4::Button::with_label(action.label);
-                button.set_tooltip_text(Some(&action.tooltip));
-                match action.style {
-                    model::ButtonStyle::Suggested => {
-                        button.add_css_class("suggested-action");
-                    }
-                    model::ButtonStyle::Destructive => {
-                        button.add_css_class("destructive-action");
-                    }
-                    model::ButtonStyle::Plain => {}
-                }
-                let id = request.id.clone();
-                let paths = paths.clone();
-                let cfg = cfg.clone();
-                let replies = replies.clone();
-                let decision = match action.action {
-                    model::ButtonAction::Approve => "approve",
-                    model::ButtonAction::Deny => "deny",
-                    model::ButtonAction::Always => "always",
-                    model::ButtonAction::Open | model::ButtonAction::Dismiss => continue,
-                };
-                button.connect_clicked(move |_| {
-                    send_decision(&paths, &cfg, &replies, id.clone(), decision);
-                });
-                buttons.append(&button);
-            }
-            row.append(&buttons);
-            if !request.body.is_empty() {
-                row.append(
-                    &gtk4::Label::builder()
-                        .label(&request.body)
-                        .halign(gtk4::Align::Start)
-                        .wrap(true)
-                        .build(),
-                );
-            }
-            block.append(&row);
-        }
-        let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-        for action in &session.actions {
-            let button = gtk4::Button::with_label(action.label);
-            button.set_tooltip_text(Some(&action.tooltip));
-            let id = session.id.clone();
-            let paths = paths.clone();
-            let cfg = cfg.clone();
-            let replies = replies.clone();
+        }),
+        session: Rc::new(move |id, action| {
             let open = match action.action {
                 model::ButtonAction::Open => true,
                 model::ButtonAction::Dismiss => false,
                 model::ButtonAction::Approve
                 | model::ButtonAction::Deny
-                | model::ButtonAction::Always => continue,
+                | model::ButtonAction::Always => return,
             };
-            button.connect_clicked(move |_| {
-                let paths = paths.clone();
-                let cfg = cfg.clone();
-                let id = id.clone();
-                let replies = replies.clone();
-                std::thread::spawn(move || {
-                    let outcome = if open {
-                        api::open(&paths, &cfg, &id)
-                    } else {
-                        api::dismiss(&paths, &cfg, &id)
-                    };
-                    if outcome == api::Outcome::Down {
-                        let _ = replies.send((id, outcome));
-                    }
-                });
+            let paths = session_paths.clone();
+            let cfg = session_cfg.clone();
+            let id = id.to_string();
+            let replies = session_replies.clone();
+            std::thread::spawn(move || {
+                let outcome = if open {
+                    api::open(&paths, &cfg, &id)
+                } else {
+                    api::dismiss(&paths, &cfg, &id)
+                };
+                if outcome == api::Outcome::Down {
+                    let _ = replies.send((id, outcome));
+                }
             });
-            actions.append(&button);
-        }
-        block.append(&actions);
-        body.append(&block);
+        }),
+        pin: Rc::new({
+            let window = window.clone();
+            let pinned_flag = Rc::clone(pinned_flag);
+            let collapsed_flag = Rc::clone(collapsed_flag);
+            let origin = Rc::clone(origin);
+            let paths = paths.clone();
+            let refresh = Rc::clone(refresh);
+            move || {
+                let next = !pinned_flag.get();
+                pinned_flag.set(next);
+                save_placement(&window, &paths, &origin, collapsed_flag.get(), next);
+                if let Some(xid) = x11_xid(&window) {
+                    set_above(xid, next);
+                }
+                refresh.set(true);
+            }
+        }),
+        collapse: Rc::new({
+            let window = window.clone();
+            let collapsed_flag = Rc::clone(collapsed_flag);
+            let pinned_flag = Rc::clone(pinned_flag);
+            let origin = Rc::clone(origin);
+            let paths = paths.clone();
+            let refresh = Rc::clone(refresh);
+            move || {
+                collapsed_flag.set(true);
+                save_placement(&window, &paths, &origin, true, pinned_flag.get());
+                refresh.set(true);
+            }
+        }),
+        expand: Rc::new({
+            let window = window.clone();
+            let collapsed_flag = Rc::clone(collapsed_flag);
+            let pinned_flag = Rc::clone(pinned_flag);
+            let origin = Rc::clone(origin);
+            let paths = paths.clone();
+            let refresh = Rc::clone(refresh);
+            move || {
+                collapsed_flag.set(false);
+                save_placement(&window, &paths, &origin, false, pinned_flag.get());
+                refresh.set(true);
+            }
+        }),
+        select: Rc::new({
+            let model = Rc::clone(model);
+            let refresh = Rc::clone(refresh);
+            move |id| {
+                if model.borrow().selected_id().as_deref() == Some(id) {
+                    return;
+                }
+                model.borrow_mut().select(Some(id.to_string()));
+                refresh.set(true);
+            }
+        }),
     }
-    let _ = confirm_shown(paths, cfg, model, replies);
+}
+
+fn save_placement(
+    window: &libadwaita::ApplicationWindow,
+    paths: &Paths,
+    origin: &Rc<Cell<(i32, i32)>>,
+    collapsed: bool,
+    pinned: bool,
+) {
+    let (x, y) = current_origin(window).unwrap_or(origin.get());
+    origin.set((x, y));
+    let _ = persist::save(
+        paths,
+        &persist::Placement {
+            x,
+            y,
+            collapsed,
+            pinned,
+        },
+    );
 }
 
 fn confirm_shown(
@@ -527,7 +507,7 @@ fn place(xid: u32, origin: (i32, i32)) {
     let _ = conn.flush();
 }
 
-fn raise_above(xid: u32) {
+fn set_above(xid: u32, on: bool) {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
     let Ok((conn, screen)) = x11rb::connect(None) else {
@@ -546,8 +526,9 @@ fn raise_above(xid: u32) {
     let (Some(state), Some(above)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_ABOVE")) else {
         return;
     };
-    // `_NET_WM_STATE_ADD` (1). The source field stays 0, which is what `wmctrl` sends.
-    let event = ClientMessageEvent::new(32, xid, state, [1, above, 0, 0, 0]);
+    // `_NET_WM_STATE_ADD` is 1 and `_NET_WM_STATE_REMOVE` is 0. The source stays 0.
+    let mode = if on { 1 } else { 0 };
+    let event = ClientMessageEvent::new(32, xid, state, [mode, above, 0, 0, 0]);
     let _ = conn.send_event(
         false,
         root,

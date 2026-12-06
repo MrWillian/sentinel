@@ -211,8 +211,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Teste do CSS passa e falharia com `color: #fff` ou `margin: 6px`
-- [ ] Gate check passes: quick
+- [x] Teste do CSS passa e falharia com `color: #fff` ou `margin: 6px`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -232,7 +232,7 @@ T14 → T15 → T16
 **Done when**:
 
 - [ ] Compila e é chamada pela T10; telas comparadas na T14
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -252,7 +252,7 @@ T14 → T15 → T16
 **Done when**:
 
 - [ ] Compila e é chamada pela T10; telas comparadas na T14
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -272,8 +272,8 @@ T14 → T15 → T16
 **Done when**:
 
 - [ ] Walk: alternar tema claro/escuro do GNOME com o widget aberto troca na hora; alfinete desligado deixa o navegador ficar por cima, ligado volta ao topo
-- [ ] Testes do endurecimento (`tests/widget_audit.rs`, `widget_fallback.rs`) sem mudança
-- [ ] Gate check passes: build
+- [x] Testes do endurecimento (`tests/widget_audit.rs`, `widget_fallback.rs`) sem mudança
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build

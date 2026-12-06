@@ -1,0 +1,341 @@
+//! GTK tree for a [`ViewModel`](crate::model::ViewModel). No display rules live here.
+
+use crate::model::{self, ActionButton, ButtonStyle, CodeLine, Tone, ViewModel};
+use gtk4::accessible::Property;
+use gtk4::prelude::*;
+use std::rc::Rc;
+
+pub type Click = Rc<dyn Fn(&str, &ActionButton)>;
+pub type Tap = Rc<dyn Fn()>;
+pub type Pick = Rc<dyn Fn(&str)>;
+
+/// Clicks the view reports. The caller decides what each click does.
+pub struct Handlers {
+    pub request: Click,
+    pub session: Click,
+    pub pin: Tap,
+    pub collapse: Tap,
+    pub expand: Tap,
+    pub select: Pick,
+}
+
+pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
+    let root = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    root.add_css_class("sentinel");
+    root.append(&header(&vm.header, handlers));
+    if let Some(title) = vm.empty {
+        root.append(&empty_page(title));
+    } else {
+        for group in &vm.groups {
+            root.append(&group_block(group, handlers, selected));
+        }
+    }
+    root.upcast()
+}
+
+pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
+    let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    pill.add_css_class("pill");
+    if vm.pill.tone == Tone::Warning {
+        pill.add_css_class("warning");
+    }
+    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    dot.add_css_class("dot");
+    dot.add_css_class(pill_dot(vm.pill.tone));
+    dot.set_valign(gtk4::Align::Center);
+    pill.append(&dot);
+
+    let text = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    text.set_valign(gtk4::Align::Center);
+    for (index, (part, bold)) in vm.pill.text_parts.iter().enumerate() {
+        if index > 0 {
+            text.append(&gtk4::Label::new(Some(" · ")));
+        }
+        let label = gtk4::Label::new(None);
+        if *bold {
+            label.set_markup(&format!("<b>{}</b>", escape_markup(part)));
+        } else {
+            label.set_text(part);
+        }
+        text.append(&label);
+    }
+    pill.append(&text);
+
+    let click = gtk4::GestureClick::new();
+    let on_expand = Rc::clone(&handlers.expand);
+    click.connect_released(move |_, _, _, _| on_expand());
+    pill.add_controller(click);
+    pill.upcast()
+}
+
+fn pill_dot(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Warning => "warning",
+        Tone::Success => "success",
+        Tone::Neutral => "dim",
+        Tone::Accent => "accent",
+    }
+}
+
+fn escape_markup(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
+    let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    block.add_css_class("sentinel-header");
+
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    dot.add_css_class("dot");
+    dot.add_css_class(if header.connected { "accent" } else { "dim" });
+    dot.set_valign(gtk4::Align::Center);
+    row.append(&dot);
+
+    let title = gtk4::Label::new(Some("Sentinel"));
+    title.add_css_class("heading");
+    title.set_halign(gtk4::Align::Start);
+    row.append(&title);
+
+    let count = gtk4::Label::new(Some(&header.count_text));
+    count.add_css_class("pill");
+    count.add_css_class("dim-label");
+    count.set_valign(gtk4::Align::Center);
+    row.append(&count);
+
+    let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    row.append(&spacer);
+
+    let pin = gtk4::Button::builder()
+        .icon_name("view-pin-symbolic")
+        .tooltip_text("Fixar no topo")
+        .build();
+    pin.add_css_class("flat");
+    pin.update_property(&[Property::Label("Fixar no topo")]);
+    if header.pinned {
+        pin.add_css_class("accent");
+    }
+    let on_pin = Rc::clone(&handlers.pin);
+    pin.connect_clicked(move |_| on_pin());
+    row.append(&pin);
+
+    let collapse = gtk4::Button::builder()
+        .icon_name("pan-down-symbolic")
+        .tooltip_text("Recolher")
+        .build();
+    collapse.add_css_class("flat");
+    collapse.update_property(&[Property::Label("Recolher")]);
+    let on_collapse = Rc::clone(&handlers.collapse);
+    collapse.connect_clicked(move |_| on_collapse());
+    row.append(&collapse);
+    block.append(&row);
+
+    if let Some(down) = header.down_text {
+        let label = gtk4::Label::new(Some(down));
+        label.add_css_class("warning");
+        label.set_halign(gtk4::Align::Start);
+        block.append(&label);
+    }
+    block
+}
+
+fn empty_page(title: &str) -> libadwaita::StatusPage {
+    libadwaita::StatusPage::builder()
+        .icon_name("sentinel")
+        .title(title)
+        .build()
+}
+
+fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
+    let block = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    block.add_css_class("group");
+    let title = gtk4::Label::new(Some(group.title));
+    title.add_css_class("caption-heading");
+    title.add_css_class(tone_class(group.tone));
+    title.set_halign(gtk4::Align::Start);
+    block.append(&title);
+    for session in &group.sessions {
+        block.append(&session_card(session, group.tone, handlers, selected));
+    }
+    block
+}
+
+fn session_card(
+    session: &model::SessionView,
+    tone: Tone,
+    handlers: &Handlers,
+    selected: Option<&str>,
+) -> gtk4::Box {
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    card.add_css_class("card");
+    card.add_css_class("session");
+
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    row.append(&tone_icon(tone));
+
+    let text = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    text.set_hexpand(true);
+    let name = gtk4::Label::new(Some(&session.name));
+    name.add_css_class("heading");
+    name.set_halign(gtk4::Align::Start);
+    name.set_hexpand(true);
+    name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    text.append(&name);
+    let subtitle = gtk4::Label::new(Some(&session.subtitle));
+    subtitle.add_css_class(if tone == Tone::Warning {
+        "warning"
+    } else {
+        "dim-label"
+    });
+    subtitle.set_halign(gtk4::Align::Start);
+    subtitle.set_hexpand(true);
+    subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    text.append(&subtitle);
+    row.append(&text);
+
+    for action in &session.actions {
+        let button = action_button(action);
+        let session_id = session.id.clone();
+        let action = action.clone();
+        let on_session = Rc::clone(&handlers.session);
+        button.connect_clicked(move |_| on_session(&session_id, &action));
+        row.append(&button);
+    }
+    card.append(&row);
+
+    for request in &session.requests {
+        card.append(&request_card(request, handlers, selected));
+    }
+    card
+}
+
+fn tone_icon(tone: Tone) -> gtk4::Box {
+    let square = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    square.add_css_class("tone-icon");
+    square.add_css_class(tone_class(tone));
+    square.set_size_request(40, 40);
+    square.set_valign(gtk4::Align::Center);
+    let image = gtk4::Image::builder()
+        .icon_name(model::icon_name(tone))
+        .pixel_size(16)
+        .build();
+    image.add_css_class(tone_class(tone));
+    square.append(&image);
+    square
+}
+
+fn request_card(
+    request: &model::RequestView,
+    handlers: &Handlers,
+    selected: Option<&str>,
+) -> gtk4::Box {
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    card.add_css_class("request-card");
+    card.set_focusable(true);
+    let id = request.id.clone();
+    let on_select = Rc::clone(&handlers.select);
+    let focus = gtk4::EventControllerFocus::new();
+    focus.connect_enter(move |_| on_select(&id));
+    card.add_controller(focus);
+    let id = request.id.clone();
+    let on_select = Rc::clone(&handlers.select);
+    let click = gtk4::GestureClick::new();
+    click.connect_released(move |_, _, _, _| on_select(&id));
+    card.add_controller(click);
+    if selected == Some(request.id.as_str()) {
+        card.connect_map(|card| {
+            card.grab_focus();
+        });
+    }
+    let subtitle = gtk4::Label::new(Some(&request.subtitle));
+    subtitle.add_css_class("dim-label");
+    subtitle.set_halign(gtk4::Align::Start);
+    card.append(&subtitle);
+    if let Some(notice) = request.notice {
+        let label = gtk4::Label::new(Some(notice));
+        label.set_halign(gtk4::Align::Start);
+        card.append(&label);
+    }
+    if !request.lines.is_empty() {
+        card.append(&code_block(&request.lines));
+    }
+    if !request.buttons.is_empty() {
+        let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        row.set_homogeneous(true);
+        for action in &request.buttons {
+            let button = action_button(action);
+            let request_id = request.id.clone();
+            let action = action.clone();
+            let on_request = Rc::clone(&handlers.request);
+            button.connect_clicked(move |_| on_request(&request_id, &action));
+            row.append(&button);
+        }
+        card.append(&row);
+    }
+    card
+}
+
+fn code_block(lines: &[CodeLine]) -> gtk4::Box {
+    let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    block.add_css_class("code-block");
+    for line in lines {
+        block.append(&code_line(line));
+    }
+    block
+}
+
+fn code_line(line: &CodeLine) -> gtk4::Box {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    if line.warning {
+        row.append(&mono_label(&line.text, "warning", true));
+        return row;
+    }
+    if let Some(tool) = &line.tool {
+        row.append(&mono_label(tool, "accent", false));
+        if !line.text.is_empty() {
+            row.append(&mono_label(&line.text, "monospace", true));
+        }
+        return row;
+    }
+    row.append(&mono_label(&line.text, "monospace", true));
+    row
+}
+
+fn mono_label(text: &str, tone: &str, expand: bool) -> gtk4::Label {
+    let label = gtk4::Label::new(Some(text));
+    label.add_css_class("monospace");
+    if tone != "monospace" {
+        label.add_css_class(tone);
+    }
+    label.set_halign(gtk4::Align::Start);
+    label.set_hexpand(expand);
+    label
+}
+
+fn action_button(action: &ActionButton) -> gtk4::Button {
+    let button = gtk4::Button::with_label(action.label);
+    button.set_tooltip_text(Some(&action.tooltip));
+    button.update_property(&[Property::Label(&action.tooltip)]);
+    match action.style {
+        ButtonStyle::Suggested => {
+            button.add_css_class("suggested-action");
+        }
+        ButtonStyle::Destructive => {
+            button.add_css_class("destructive-action");
+        }
+        ButtonStyle::Plain => {}
+    }
+    button
+}
+
+fn tone_class(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Warning => "warning",
+        Tone::Accent => "accent",
+        Tone::Success => "success",
+        Tone::Neutral => "dim-label",
+    }
+}
