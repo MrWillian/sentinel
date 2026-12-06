@@ -86,8 +86,8 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] `dev/cargo build --release --example minimal -p sentinel-widget` gera o binário e a janela abre no host
-- [ ] Gate check passes: build
+- [x] `dev/cargo build --release --example minimal -p sentinel-widget` gera o binário e a janela abre no host
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
