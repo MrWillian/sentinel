@@ -681,6 +681,9 @@ Phase 3:  T7 → T8 → T9 → T10
 Phase 4:  T11 → T12 → T13
 Phase 5:  T14 → T15 → T16
 Phase 6:  T17 → T18 → T19 → T20 → T21
+
+Phase 5 → Phase 6:
+T16 → T17
 ```
 
 Execution is strictly sequential. 21 tarefas em 6 fases; no fluxo do dono, um PR por fase (empilhados). A fase 6 reúne as correções do teste do dono na build de debug.
