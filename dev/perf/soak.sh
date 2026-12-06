@@ -118,11 +118,16 @@ permission() {
   done
 }
 
-echo "minuto,rss_kib,pss_kib" >"$csv"
+# Sessions the daemon holds right now, from /v1/sessions: with the short TTL the count stays
+# near 3 only if the daemon prunes the replaced ids.
+count_sessions() {
+  curl -fs -H "$auth" "$base/v1/sessions" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["sessions"]))' 2>/dev/null || echo -1
+}
+echo "minuto,rss_kib,pss_kib,sessoes" >"$csv"
 sample() { # elapsed-seconds
   kill -0 "$widget_pid" 2>/dev/null || { echo "o widget morreu durante o soak" >&2; tail -5 "$work/widget.err" >&2; exit 1; }
   read -r rss pss _ < <(perf_mem "$widget_pid")
-  awk -v t="$1" -v r="$rss" -v p="$pss" 'BEGIN {printf "%.2f,%d,%d\n", t / 60, r, p}' >>"$csv"
+  awk -v t="$1" -v r="$rss" -v p="$pss" -v n="$(count_sessions)" 'BEGIN {printf "%.2f,%d,%d,%d\n", t / 60, r, p, n}' >>"$csv"
 }
 
 total=$(awk -v m="$minutes" 'BEGIN {printf "%d", m * 60}')
@@ -130,6 +135,7 @@ step=$(awk -v m="$interval" 'BEGIN {printf "%d", m * 60}')
 [ "$step" -ge 1 ] || step=1
 start=$(date +%s)
 next_sample=0 t=0
+sess_start="" sess_mid=""
 ids=(soak-1 soak-2 soak-3) created=3
 while :; do
   t=$(($(date +%s) - start))
@@ -138,6 +144,8 @@ while :; do
     next_sample=$((next_sample + step))
   fi
   [ "$t" -ge "$total" ] && break
+  [ -z "$sess_start" ] && [ "$events" -ge 1 ] && sess_start=$(count_sessions)
+  [ -z "$sess_mid" ] && [ $((t * 2)) -ge "$total" ] && sess_mid=$(count_sessions)
   # One tick: every session moves one phase on; the three sit in different phases at each tick.
   if [ "$events" -gt 0 ] && [ $((events % (4 * rotate))) -eq 0 ]; then
     created=$((created + 1))
@@ -159,9 +167,11 @@ while :; do
   sleep "$tick"
 done
 
+sess_end=$(count_sessions)
 echo "widget: $widget"
 echo "arena: ${arena:-padrão}"
 echo "sessões criadas no total: $created (3 vivas por vez, uma trocada a cada $rotate ciclos)"
+echo "sessões no daemon (início/meio/fim): ${sess_start:-n/d}/${sess_mid:-n/d}/$sess_end (TTL de 5 min; sem poda o fim seria $created)"
 echo "ticks: $events (3 sessões cada); pedidos: $denied negados, $timed deixados ao timeout; aprovados: 0"
 echo "csv: $csv"
 # What the daemon itself logged for the permission requests (decision/source), as proof.
