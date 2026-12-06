@@ -5,9 +5,11 @@
 # median and the min–max as markdown.
 #
 # usage: dev/perf/measure.sh <binary> [--runs 5] [--renderer <name>] [--label <x>] [--settle 30]
-#                            [--size WxH]
+#                            [--size WxH] [--env VAR=VAL]...
 # --renderer sets GSK_RENDERER (cairo; gl on GTK < 4.14, ngl on GTK >= 4.14); the table records
 # it as forçado beside the renderer the run reports or the mapped libraries imply.
+# --env VAR=VAL (repeatable) adds an environment variable to the measured binary and the table
+# prints it above the table; for example GDK_DEBUG=gl-disable.
 # --size sets SENTINEL_MINIMAL_SIZE for examples/minimal; the janela column always records the
 # geometry the window really mapped with.
 # The binary opens a real window on $DISPLAY: use dev/perf/container.sh for a virtual one.
@@ -17,7 +19,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-bin="" runs=5 renderer="" label="" settle=30 size=""
+bin="" runs=5 renderer="" label="" settle=30 size="" extra_env=()
 while [ $# -gt 0 ]; do
   case $1 in
     --runs) runs=$2; shift 2 ;;
@@ -25,7 +27,8 @@ while [ $# -gt 0 ]; do
     --label) label=$2; shift 2 ;;
     --settle) settle=$2; shift 2 ;;
     --size) size=$2; shift 2 ;;
-    -h | --help) sed -n 2,12p "$0"; exit 0 ;;
+    --env) extra_env+=("$2"); shift 2 ;;
+    -h | --help) sed -n 2,14p "$0"; exit 0 ;;
     -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
     *) bin=$1; shift ;;
   esac
@@ -52,6 +55,7 @@ for ((n = 1; n <= runs; n++)); do
   env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state" "${PERF_BUS_ENV[@]}")
   [ -n "$renderer" ] && env_args+=(GSK_RENDERER="$renderer")
   [ -n "$size" ] && env_args+=(SENTINEL_MINIMAL_SIZE="$size")
+  [ ${#extra_env[@]} -gt 0 ] && env_args+=("${extra_env[@]}")
   env "${env_args[@]}" "$bin" >"$work/out$n" 2>"$work/err$n" &
   pid=$!
   perf_wait_mapped "$pid" 30 || { echo "run $n: a janela não mapeou em 30 s" >&2; cat "$work/err$n" >&2; exit 1; }
@@ -91,6 +95,7 @@ echo "## $label"
 echo
 echo "Monitores (escala por monitor; a janela abre em 0,0): $monitors"
 echo
+[ ${#extra_env[@]} -gt 0 ] && { echo "Variáveis de ambiente extras: ${extra_env[*]}"; echo; }
 echo "$runs execução(ões); valores em KiB: mediana (mín–máx)."
 echo
 echo "| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |"
