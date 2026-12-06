@@ -6,7 +6,7 @@ Os documentos de origem estão ao lado: [PRD Interface do widget](PRD%20Interfac
 
 ## Para que serve
 
-Mostra, numa janela de 340 px, cada sessão com nome, estado e tempo no estado. Um pedido pendente aparece com os botões `Aprovar`, `Negar` e, quando o daemon manda `can_always`, `Sempre`. O tooltip de `Sempre` é `Sempre permitir: <regra>` (AD-019). `Recolher` vira a pílula, que só cita contagens diferentes de zero (AD-023). A lista vazia diz `Nenhuma sessão ativa`.
+Mostra, numa janela de 340 px, cada sessão com nome, estado e tempo no estado. Um pedido pendente aparece com os botões `Aprovar`, `Negar` e, quando a regra couber, `Sempre`. O tooltip de `Sempre` é `Sempre permitir: <regra>` (AD-019). A linha, o botão e o `can_always` do daemon saem da mesma regra, `render::always_rule`: a primeira sugestão `addRules`/`allow`, com no máximo 120 caracteres visíveis, e nada quando o sandbox está desligado. Regra mais longa não ganha botão nem é aceita como permanente (AD-027). `Recolher` vira a pílula, que só cita contagens diferentes de zero (AD-023). A lista vazia diz `Nenhuma sessão ativa`.
 
 ## Visual
 

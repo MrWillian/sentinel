@@ -646,6 +646,17 @@ Proof: run unit | test daemon_stops_with_an_open_stream ... ok; walk - ponto mud
 
 ---
 
+## Dívidas
+
+Abertas no code review do Tech Lead do PR #24 (2026-12-06). Nenhuma bloqueia o merge; ficam registradas para uma rodada futura.
+
+1. **`worktree_by_path` aborta a lista por uma entrada sem `path`** — em `src/focus.rs`, o `?` em `worktree.get("path")?` sai da função inteira quando um item do `worktree ps --json` não tem `path`. Trocar por `continue`, como já é feito com o `worktreeId`, para uma entrada estranha não esconder as demais.
+2. **`x-terminal-emulator` recebe opções do `gnome-terminal`** — o fallback passa `--working-directory` e `--`, que só o `gnome-terminal` entende. Num `xterm` o spawn funciona, nada abre e o resultado ainda diz `Terminal`. Limitar o resume ao `gnome-terminal` ou tratar `x-terminal-emulator` como "sem terminal".
+3. **`set_above` e `place` abrem uma conexão X11 por chamada** — cada ativação agenda três, então são três conexões por evento. Guardar uma conexão reaproveitada. Conversa com o spike de memória da fase 6.
+4. **O timer do `resize` não é cancelado** — o `timeout_add_local_once` de 50 ms que desliga o `resizable` não tem o `SourceId` guardado; dois resizes seguidos deixam o timer do primeiro desligar o `resizable` no meio do segundo. Guardar o `SourceId` e cancelar o anterior antes de agendar o novo.
+
+---
+
 ## Phase Execution Map
 
 ```
