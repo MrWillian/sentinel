@@ -25,7 +25,7 @@ perf_smaps() {
       if (path ~ /^\[/) return "outro"
       n = path; sub(/.*\//, "", n)
       if (n == exe) return "binario"
-      if (path ~ /mesa|\/dri\/|llvmpipe|libLLVM|libGL|libEGL|libgallium|libvulkan|libdrm|swrast|libgbm|libwayland-egl|libxcb-dri|libglapi/) return "Mesa/driver"
+      if (path ~ /nvidia|mesa|\/dri\/|llvmpipe|libLLVM|libGL|libEGL|libgallium|libvulkan|libdrm|swrast|libgbm|libwayland-egl|libxcb-dri|libglapi/) return "Mesa/driver"
       if (n ~ /^(libgtk|libadwaita|libgdk|libgsk|libglib|libgobject|libgio|libgmodule|libpango|libcairo|libharfbuzz|libgraphene|libepoxy|libfontconfig|libfreetype|libfribidi|libX11|libxcb|libXi|libXext|libXrender|libXcursor|libXfixes|libXrandr|libXinerama|libXdamage|libXcomposite|libpixman|libpng|libjpeg|libtiff|libgdk_pixbuf|libcairo|librsvg|libatk|libat-spi|libdbus|libdconf|libjson|libsoup|libappstream|libxml2|libicu|libstdc|libz|libffi|libpcre|libmount|libselinux|libsystemd|libcap|libexpat)/) return "GTK"
       return "outro"
     }
