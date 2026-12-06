@@ -42,23 +42,60 @@ perf_smaps() {
   ' "/proc/$1/smaps" | sort -t$'\t' -k3,3nr
 }
 
-# perf_wait_mapped <pid> <timeout-secs>: waits for a visible X window of the pid.
-# Without xdotool (host without it) waits a fixed 5 s and says so on stderr.
+# perf_find_window <pid>: prints "<id> <W>x<H>" of the first viewable X window of the pid, or
+# nothing. Uses xdotool when present, else xwininfo + xprop (_NET_WM_PID), which every X session
+# with x11-utils has (XWayland included).
+perf_find_window() {
+  local pid=$1 id g
+  if command -v xdotool >/dev/null 2>&1; then
+    for id in $(xdotool search --onlyvisible --pid "$pid" 2>/dev/null); do
+      g=$(xdotool getwindowgeometry "$id" 2>/dev/null | sed -n 's/.*Geometry: //p')
+      echo "$id ${g:-n/d}"
+      return 0
+    done
+    return 1
+  fi
+  command -v xwininfo >/dev/null 2>&1 && command -v xprop >/dev/null 2>&1 || return 1
+  for id in $(xwininfo -root -tree 2>/dev/null | grep -oE '^ +0x[0-9a-f]+' | tr -d ' '); do
+    [ "$(xprop -id "$id" _NET_WM_PID 2>/dev/null | sed -n 's/.*= *//p')" = "$pid" ] || continue
+    xwininfo -id "$id" 2>/dev/null | grep -q 'Map State: IsViewable' || continue
+    g=$(xwininfo -id "$id" 2>/dev/null | awk '/^  Width:/ {w=$2} /^  Height:/ {h=$2} END {if (w) print w "x" h}')
+    echo "$id ${g:-n/d}"
+    return 0
+  done
+  return 1
+}
+
+# perf_wait_mapped <pid> <timeout-secs>: waits for a visible X window of the pid. Without any
+# way to see windows it waits a fixed 5 s and says so on stderr.
 perf_wait_mapped() {
   local pid=$1 limit=$2 i
-  if ! command -v xdotool >/dev/null 2>&1; then
-    echo "aviso: xdotool ausente; assumindo a janela mapeada após 5 s" >&2
+  if ! command -v xdotool >/dev/null 2>&1 && ! { command -v xwininfo >/dev/null 2>&1 && command -v xprop >/dev/null 2>&1; }; then
+    echo "aviso: sem xdotool nem xwininfo/xprop; assumindo a janela mapeada após 5 s" >&2
     sleep 5
     return 0
   fi
   for ((i = 0; i < limit * 5; i++)); do
     kill -0 "$pid" 2>/dev/null || return 1
-    if [ -n "$(xdotool search --onlyvisible --pid "$pid" 2>/dev/null)" ]; then
-      return 0
-    fi
+    [ -n "$(perf_find_window "$pid")" ] && return 0
     sleep 0.2
   done
   return 1
+}
+
+# perf_monitors: the scale of each monitor as GNOME reports it ("DP-1=1.0 HDMI-1=1.0"), plus
+# Xft.dpi; "n/d" outside GNOME. Compared between samples to see a scale or monitor change.
+perf_monitors() {
+  local m dpi
+  m=$(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig \
+    --method org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null | python3 -c '
+import re, sys
+t = sys.stdin.read()
+out = [f"{m.group(6)}@{m.group(1)},{m.group(2)}={m.group(3)}" for m in re.finditer(
+    r"\((-?\d+), (-?\d+), ([\d.]+), (?:uint32 )?(\d+), (true|false), \[\(\x27([^\x27]+)\x27", t)]
+print(" ".join(sorted(out)))' 2>/dev/null)
+  dpi=$(xrdb -query 2>/dev/null | sed -n 's/^Xft.dpi:[[:space:]]*//p')
+  echo "${m:-n/d} Xft.dpi=${dpi:-n/d}"
 }
 
 # perf_free_port: a TCP port nothing listens on.

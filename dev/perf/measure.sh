@@ -43,6 +43,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+monitors=$(perf_monitors)
 perf_bus_start "$work/bus"
 
 declare -a RSS PSS PRIV SHR ANON RENDERERS SCALES SIZES
@@ -71,16 +72,10 @@ for ((n = 1; n <= runs; n++)); do
   s=$(sed -n 's/^scale=//p' "$work/err$n" | head -1)
   if [ -z "$s" ]; then
     if [ -n "${GDK_SCALE:-}" ]; then s="$GDK_SCALE (GDK_SCALE)"
-    else s="n/d"; fi
+    else s=$(printf "%s\n" "$monitors" | sed -n 's/.*@0,0=\([0-9.]*\).*/\1 (GNOME, monitor em 0,0)/p'); s=${s:-n/d}; fi
   fi
   # Mapped window size, as X reports it (device pixels): the render surfaces scale with it.
-  sz=n/d
-  if command -v xdotool >/dev/null 2>&1; then
-    for w in $(xdotool search --onlyvisible --pid "$pid" 2>/dev/null); do
-      g=$(xdotool getwindowgeometry "$w" 2>/dev/null | sed -n 's/.*Geometry: //p')
-      [ -n "$g" ] && sz=$g && break
-    done
-  fi
+  read -r _ sz < <(perf_find_window "$pid" || echo "- n/d")
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   pid=""
@@ -93,6 +88,8 @@ fmt() { read -r m lo hi < <(perf_stats "$@"); printf '%s (%s–%s)' "$m" "$lo" "
 uniq_join() { printf '%s\n' "$@" | sort | uniq -c | sort -nr | awk '{c=$1; $1=""; sub(/^ /,""); printf "%s%s", (NR>1?", ":""), $0 (c<'"$runs"' ? " ×" c : "")}'; }
 
 echo "## $label"
+echo
+echo "Monitores (escala por monitor; a janela abre em 0,0): $monitors"
 echo
 echo "$runs execução(ões); valores em KiB: mediana (mín–máx)."
 echo

@@ -124,7 +124,11 @@ count_sessions() {
   curl -fs -H "$auth" "$base/v1/sessions" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["sessions"]))' 2>/dev/null || echo -1
 }
 echo "minuto,rss_kib,pss_kib,sessoes" >"$csv"
+# Window closed or scale/monitor changed during the run: checked at every sample.
+mon0=$(perf_monitors) win_lost="" mon_changed=""
 sample() { # elapsed-seconds
+  [ -n "$(perf_find_window "$widget_pid")" ] || win_lost=${win_lost:-"minuto $(awk -v t="$1" 'BEGIN {printf "%.1f", t / 60}')"}
+  [ "$(perf_monitors)" = "$mon0" ] || mon_changed=${mon_changed:-"minuto $(awk -v t="$1" 'BEGIN {printf "%.1f", t / 60}')"}
   kill -0 "$widget_pid" 2>/dev/null || { echo "o widget morreu durante o soak" >&2; tail -5 "$work/widget.err" >&2; exit 1; }
   read -r rss pss _ < <(perf_mem "$widget_pid")
   awk -v t="$1" -v r="$rss" -v p="$pss" -v n="$(count_sessions)" 'BEGIN {printf "%.2f,%d,%d,%d\n", t / 60, r, p, n}' >>"$csv"
@@ -168,6 +172,8 @@ while :; do
 done
 
 sess_end=$(count_sessions)
+echo "monitores: $mon0"
+echo "janela fechada durante a corrida: ${win_lost:-não}; escala/monitor mudou: ${mon_changed:-não}"
 echo "widget: $widget"
 echo "arena: ${arena:-padrão}"
 echo "sessões criadas no total: $created (3 vivas por vez, uma trocada a cada $rotate ciclos)"
