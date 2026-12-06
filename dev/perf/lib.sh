@@ -67,19 +67,16 @@ perf_free_port() {
 }
 
 # perf_sandbox <dir> <port>: XDG dirs for a widget or daemon that never touch the owner's files.
-# The real config dir is symlinked entry by entry (theme, fonts) except sentinel/.
+# Only gtk-4.0 and fontconfig (theme and fonts) are copied from the real config dir, and they
+# are copies, so nothing the process writes reaches the real config.
 perf_sandbox() {
-  local dir=$1 port=$2 real e
+  local dir=$1 port=$2 real d
   mkdir -p "$dir/config/sentinel" "$dir/state"
   printf '{"port": %s}\n' "$port" >"$dir/config/sentinel/config.json"
   real=${XDG_CONFIG_HOME:-$HOME/.config}
-  if [ -d "$real" ]; then
-    for e in "$real"/* "$real"/.[!.]*; do
-      [ -e "$e" ] || continue
-      [ "$(basename "$e")" = sentinel ] && continue
-      ln -s "$e" "$dir/config/$(basename "$e")" 2>/dev/null || true
-    done
-  fi
+  for d in gtk-4.0 fontconfig; do
+    [ -d "$real/$d" ] && cp -rL "$real/$d" "$dir/config/$d" 2>/dev/null || true
+  done
 }
 
 # perf_stats <values...>: prints "median min max" (integers).
