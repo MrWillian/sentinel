@@ -16,6 +16,7 @@ pub struct Handlers {
     pub pin: Tap,
     pub collapse: Tap,
     pub expand: Tap,
+    pub close: Tap,
     pub select: Pick,
 }
 
@@ -170,6 +171,19 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     let on_collapse = Rc::clone(&handlers.collapse);
     collapse.connect_clicked(move |_| on_collapse());
     row.append(&collapse);
+
+    // Ends the widget for good. Distinct from the session card's `×`, which
+    // only dismisses that session.
+    let close = gtk4::Button::builder()
+        .icon_name("window-close-symbolic")
+        .tooltip_text("Fechar o widget")
+        .build();
+    close.add_css_class("flat");
+    close.set_valign(gtk4::Align::Center);
+    close.update_property(&[Property::Label("Fechar o widget")]);
+    let on_close = Rc::clone(&handlers.close);
+    close.connect_clicked(move |_| on_close());
+    row.append(&close);
     block.append(&row);
 
     if let Some(down) = header.down_text {

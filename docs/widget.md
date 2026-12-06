@@ -10,13 +10,13 @@ Mostra, numa janela de 340 px, cada sessão com nome, estado e tempo no estado. 
 
 ## Visual
 
-A janela expandida tem 340×620 px. Recolhida, a janela tem a altura e a largura da própria pílula (AD-024): a medida vem do conteúdo, e o GTK aplica o tamanho com `set_default_size` e `queue_resize`, nunca por `ConfigureWindow` direto, porque uma janela redimensionada por baixo do toolkit desenha num buffer maior que a janela e o compositor mostra listras. O tema claro ou escuro é o do sistema, e o CSS usa só cores nomeadas do tema. O cabeçalho traz o ponto, o título Sentinel, o selo `1 sessão` ou `N sessões`, o alfinete e o botão de recolher.
+A janela expandida tem 340×620 px. Recolhida, a janela tem a altura e a largura da própria pílula (AD-024): a medida vem do conteúdo, e o GTK aplica o tamanho com `set_default_size` e `queue_resize`, nunca por `ConfigureWindow` direto, porque uma janela redimensionada por baixo do toolkit desenha num buffer maior que a janela e o compositor mostra listras. O tema claro ou escuro é o do sistema, e o CSS usa só cores nomeadas do tema. O cabeçalho traz o ponto, o título Sentinel, o selo `1 sessão` ou `N sessões`, o alfinete, o botão de recolher e o `×` que fecha o widget.
 
 Os grupos saem nesta ordem, e um grupo vazio não aparece: Pede permissão, Esperando você, Rodando, Terminou. O nome longo da sessão e o subtítulo cabem numa linha e terminam em `…`. O corpo do pedido sai inteiro no bloco mono, uma linha do corpo por linha do bloco, com a ferramenta em destaque e `⚠ fora do sandbox` na cor de aviso. Uma linha que não cabe quebra, não some atrás de reticências (AD-020).
 
 A pílula usa `1 pendente` ou `N pendentes`, e `N rodando` sem plural. Pendente pinta o tom de aviso. Só rodando pinta o tom de sucesso. Sem os dois, o texto é `Nenhuma sessão`, tom neutro. O clique na pílula expande (AD-023).
 
-O alfinete liga e desliga o sempre no topo. Ligado, o ícone usa a cor de destaque. O estado fica em `widget.json` e, sem valor gravado, começa ligado (AD-021). O ponto é azul com o daemon conectado e cinza com `Daemon parado` quando o stream cai (AD-022).
+O alfinete liga e desliga o sempre no topo. Ligado, o ícone usa a cor de destaque e a janela ganha `_NET_WM_STATE_ABOVE`; desligado, o ícone volta ao normal e o estado é removido. O valor gravado em `widget.json` e o `xprop -id <xid> _NET_WM_STATE` têm de concordar sempre: todo caminho que manda o estado (map, foco, `is-active` e o clique) parte do mesmo `pinned` vivo, e manda o modo REMOVE quando ele está desligado. Sem valor gravado, começa ligado (AD-021). O `×` à direita da seta, com tooltip e nome acessível `Fechar o widget`, grava posição, `collapsed` e `pinned` e encerra o processo do widget; o daemon continua rodando. Ele não é o `×` do card de sessão, que só dispensa aquela sessão (`Dispensar`). O ponto é azul com o daemon conectado e cinza com `Daemon parado` quando o stream cai (AD-022).
 
 `sentinel-widget --capture <estado> <arquivo.png>` grava um PNG em escala 2, com dados fixos e sem daemon. Os estados são `expandido-claro`, `expandido-escuro`, `recolhido-pendente`, `recolhido-rodando` e `recolhido-pilula`. A janela expandida vira um canvas de 760×1240. As pílulas viram um canvas de 520×280 (AD-025).
 
@@ -150,7 +150,9 @@ O widget não grava trecho de mensagem.
 
 ## Limites
 
-Sempre no topo segue o AD-012 e liga ou desliga pelo alfinete (AD-021). O processo pede `GDK_BACKEND=x11` e, com o alfinete ligado, manda `_NET_WM_STATE_ABOVE` depois do map. O Mutter regrava esse estado ao focar a janela, então o pedido se repete. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
+Sempre no topo segue o AD-012 e liga ou desliga pelo alfinete (AD-021). O processo pede `GDK_BACKEND=x11` e manda `_NET_WM_STATE_ABOVE` depois do map com o valor lido do `pinned` vivo, ADD quando ligado e REMOVE quando desligado. O Mutter regrava esse estado ao focar a janela, então o pedido se repete no map, no foco, no `is-active` e no clique, sempre a partir do mesmo `pinned`. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
+
+O widget é instância única: uma segunda execução só traz a janela existente para a frente (`activate` com janela ativa não reconstrói). Sem isso, a segunda execução criava uma segunda janela em cima da primeira, com o seu próprio `pinned`, e uma delas ficava sempre no topo enquanto o arquivo dizia outra coisa. O `×` do cabeçalho chama `window.close()`, que passa pelo `close_request`: grava `x`, `y`, `collapsed` e `pinned` e deixa o GTK destruir a janela; como o app é instância única, a última janela fechada encerra o processo, e o daemon, que é outro processo, continua.
 
 `Abrir sessão` no Wayland não foca a janela de outra aplicação pelo compositor. Em vez disso, ativa o worktree quando a sessão roda dentro do Orca e, fora do Orca, abre um terminal com `claude --resume <id>`; só cai na cópia do diretório se as duas coisas falharem.
 

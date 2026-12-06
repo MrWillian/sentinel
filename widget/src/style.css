@@ -38,6 +38,13 @@
   padding: 4px 8px;
 }
 
+/* The header packs a pin, a collapse arrow and a close `×`; keep each tight so
+   the row still fits the 340 px window instead of widening it. */
+.sentinel-header button {
+  min-width: 0;
+  padding: 4px;
+}
+
 .dot {
   min-width: 8px;
   min-height: 8px;
