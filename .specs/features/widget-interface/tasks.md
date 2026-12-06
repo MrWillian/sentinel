@@ -13,6 +13,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 **Approved**: 2026-12-02 - user: "Tasks aprovadas, pode repassar a spec e as instruções ao Dev II"
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
+**Run host**: `dev/cargo test --workspace --all-targets -- --ignored 2>&1` (precisa de display; roda no host, não no container)
 
 ---
 
@@ -576,7 +577,7 @@ Proof: run unit | test model::tests::header_reflects_connection ... ok
 **C21** - Alfinete alterna o topo e grava o estado (UIW-21, P1 Cabeçalho AC 5)
 Proof: walk - alfinete desligado: o navegador fica por cima e o ícone fica cinza; ligado: o widget volta ao topo e o ícone fica azul; `widget.json` muda `pinned`
 
-**C22** - Sem estado gravado, alfinete ligado (UIW-22, P1 Cabeçalho AC 6)
+**C22** - Sem estado gravado, alfinete ligado (UIW-22, P1 Cabeçalho AC 7)
 Proof: run unit | test persist::tests::pinned_defaults_to_true ... ok
 
 **C23** - Vazio mostra `Nenhuma sessão ativa` com o ícone (UIW-23, P2 AC 1)
@@ -585,10 +586,10 @@ Proof: run unit | test model::tests::empty_view_message ... ok
 **C24** - `Abrir` em Esperando você e Terminou (UIW-24, P2 AC 2)
 Proof: run unit | test model::tests::open_on_waiting_and_finished ... ok
 
-**C25** - `×` só em Terminou (UIW-25, P2 AC 3)
+**C25** - `×` só em Terminou (UIW-25, P2 AC 4)
 Proof: run unit | test model::tests::dismiss_only_on_finished ... ok
 
-**C26** - Tooltips `Dispensar` e `Abrir sessão` (UIW-26, P2 AC 4)
+**C26** - Tooltips `Dispensar` e `Abrir sessão` (UIW-26, P2 AC 5)
 Proof: run unit | test model::tests::session_action_tooltips ... ok
 
 **C27** - Ícone do app sem alteração no repositório (UIW-27, P2 Ícone AC 1)
@@ -636,6 +637,18 @@ Proof: walk - clique no alfinete grava `pinned`, muda `_NET_WM_STATE_ABOVE` (con
 **C41** - Ponto cai quando o daemon para (UIW-41, Fase 6 AC 5)
 Proof: run unit | test daemon_stops_with_an_open_stream ... ok; walk - ponto muda de tom e `Daemon parado` aparece em segundos após parar o daemon, e volta ao tom de conectado quando ele sobe
 
+**C42** - Alfinete ligado trava a posição (UIW-21, P1 Cabeçalho AC 6, AD-029)
+Proof: run host | test view::tests::a_pinned_header_has_no_window_handle --ignored ... ok (precisa de display; percorre a árvore do cabeçalho e reprova se achar `GtkWindowHandle` com o alfinete ligado); run unit | test view::tests::the_pin_locks_the_drag_area ... ok
+
+**C43** - `×` do cabeçalho grava a posição e encerra o widget (UIW-43, P1 Cabeçalho AC 8 e 9, AD-030)
+Proof: run unit | test ui::tests::closing_persists_the_three_fields_and_ends_the_widget ... ok — cobre o helper `close_widget` e não o caminho real do `close_request` (o handler passa um `end` vazio, então a ligação com a janela não é exercitada); tooltip e nome acessível `Fechar o widget` em `widget/src/view.rs:213-217`, distintos de `Dispensar` do card
+
+**C44** - Instância única: relançar apresenta a janela existente (UIW-44, P1 Cabeçalho AC 10, AD-031)
+Proof: walk - em 2026-12-06, Dev II, binário de debug de `e17328b`: com o widget aberto, um segundo `sentinel-widget` deixou `xwininfo -root -children | grep -c Sentinel` = 1 e `pgrep -f target/debug/sentinel-widget` = 1 PID; o guard `active_window()` é idêntico ao da `main` (`git diff e17328b origin/main -- widget/src/ui.rs` vazio nesse trecho). Detalhe e ressalvas em `verification.md`, seção "Instância única". O item do `xprop` contra o `widget.json` não foi medido nessa rodada
+
+**C45** - Abrir pelo worktree do Orca e resume só com o `claude` conhecido e ausente (UIW-42, P2 AC 3, AD-028)
+Proof: run unit | test focus::tests::a_live_claude_process_is_never_resumed_a_second_time ... ok; pendente do PR de acompanhamento - `focus::tests::a_short_lived_shell_pid_is_not_the_claude_pid` (cadeia sem `comm == "claude"` leva ao aviso, sem resume), `focus::tests::a_claude_gone_after_arrival_is_resumed` (`claude` achado na chegada e ausente no clique leva ao resume) e `focus::tests::a_reused_pid_is_not_a_live_claude` (mesmo PID, `comm` ou `starttime` diferente, não bloqueia o resume). Hoje o código ainda decide por `claude_pid.is_none_or(pid_is_gone)` sobre o PID cru do hook (`src/focus.rs:174`), e `a_gone_claude_process_may_be_resumed` prova esse comportamento antigo; os dois saem no acompanhamento
+
 ---
 
 ## Handoff
@@ -668,6 +681,9 @@ Phase 3:  T7 → T8 → T9 → T10
 Phase 4:  T11 → T12 → T13
 Phase 5:  T14 → T15 → T16
 Phase 6:  T17 → T18 → T19 → T20 → T21
+
+Phase 5 → Phase 6:
+T16 → T17
 ```
 
 Execution is strictly sequential. 21 tarefas em 6 fases; no fluxo do dono, um PR por fase (empilhados). A fase 6 reúne as correções do teste do dono na build de debug.

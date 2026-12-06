@@ -52,3 +52,38 @@ Medido em 2026-12-06 nesta máquina, GNOME 46 em Wayland com o widget em XWaylan
 | Pílula recolhida sai em listras verticais pretas | `paint` chamava `ConfigureWindow` cru pelo x11rb para mudar o tamanho da janela. A janela mudava por baixo do GTK, que continuava desenhando na alocação antiga: o compositor mostrava o buffer maior recortado nos 157×34 novos. Medido no portal: 16 px de conteúdo alternando com 16 px de preto puro, e nenhuma listra fora do retângulo da janela — ou seja, o defeito era só na superfície dessa janela, não no desktop nem no buffer do GTK (que o `import` mostrava perfeito) | `resize` usa `set_default_size` + `queue_resize` e `resizable` é reativado durante a negociação para não prender min=max no tamanho antigo, voltando a `false` 50 ms depois. Nenhuma chamada ao X11 |
 
 Prova pelo compositor: com a pílula, as colunas totalmente pretas dentro do retângulo de 157×34 são só a coluna 0 (o canto arredondado), e a luminância média fica em 56; antes, metade das colunas era preto puro. Conferido em três ciclos expandir/recolher e também abrindo já recolhido.
+
+## Instância única
+
+Medido em **2026-12-06** por **Dev II** (não pelo dono), na sexta rodada do teste do dono, com o binário de debug `target/debug/sentinel-widget` desta worktree no commit **`e17328b`**. Prova aceita pelo Dev III em 2026-12-06 com estas ressalvas registradas explicitamente.
+
+### Como foi feito
+
+1. Com um widget já aberto e mapeado (`xwininfo -root -children` mostrava a janela `Sentinel`), lancar de novo o mesmo binário: `./target/debug/sentinel-widget`.
+2. Esperar o segundo lançamento terminar (ele sai assim que entrega o `activate` ao processo existente) e repetir as duas contagens.
+
+### O que foi observado
+
+- `xwininfo -root -children` continuou mostrando **uma única** janela com o título `Sentinel`; não apareceu uma segunda.
+- `pgrep -f 'target/debug/sentinel-widget'` continuou listando **um único** PID: o segundo lançamento não criou processo próprio que ficasse vivo.
+
+Resultado: a segunda execução apresentou a janela existente em vez de empilhar outra, que é o que a AD-031 e a UIW-44 pedem.
+
+### Por que esta medição vale para a main
+
+O trecho que decide a instância única não mudou entre `e17328b` e a `main`: `git diff e17328b origin/main -- widget/src/ui.rs` não tem nenhuma diferença nas linhas do guard `app.active_window()` / `present()` nem no `ApplicationFlags::FLAGS_NONE`. O código medido é o que está na main.
+
+### Ressalvas
+
+- O estado do `pinned` no instante da medição não foi anotado. Para a instância única isso não muda a conclusão: a contagem de janelas e de processos é o que a prova mede. O item 4 abaixo, sobre o `_NET_WM_STATE`, **não** foi medido nesta rodada.
+- A medição foi de janela e de processo, não do empilhamento visual pelo compositor (a captura de tela inteira não funciona nesta sessão; ver a quinta rodada).
+- Não foi refeita depois, porque o spike de performance ocupa a sessão gráfica desde então.
+
+O que medir, se um dia for refeito com a tela livre:
+
+1. `xwininfo -root -children | grep -c Sentinel` conta as janelas cujo título é `Sentinel`; tem de ser 1.
+2. `pgrep -c sentinel-widget` conta os processos; tem de ser 1.
+3. Disparar um segundo `sentinel-widget` e repetir as duas contagens depois de 2 s: continuam 1 e 1, e a janela existente vem para a frente (o compositor mostra a mesma janela, não uma nova).
+4. `xprop -id <xid> _NET_WM_STATE` continua batendo com o `pinned` de `widget.json`: o segundo lançamento não muda o estado da janela que já existia.
+
+O código a conferir é o guard `app.active_window()` no começo de `widget::ui::build` (`widget/src/ui.rs:34`). Nenhum teste cobre esse caminho, porque `active_window()` só responde com um app mapeado.

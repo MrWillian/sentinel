@@ -17,12 +17,14 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 
 | Feature | Reason |
 | ------- | ------ |
-| Funcionalidade nova além do alfinete (AD-021) e do ponto de conexão (AD-022) | PRD: casca visual |
+| Funcionalidade nova além do que esta spec descreve | PRD: casca visual; o que entrou por pedido do dono na fase 6 está nas AD-028 a AD-031 |
 | Ícone de bandeja (tray) | Não existe hoje; o dono incluiu só o ícone do app (AD-026) |
 | Animações contínuas (spinner girando) | RNF-02 do PRD: CPU parada em repouso |
 | Outras ferramentas (passo 4) e responder ao agente (passo 5) | Roadmap |
-| Mudanças no daemon ou na API | PRD: não mexe em contrato |
+| Mudanças na API ou no contrato do daemon | PRD: não mexe em contrato; a rota `POST /v1/sessions/{id}/open` continua a mesma (AD-028 muda só o comportamento atrás dela) |
 | Biblioteca de UI nova | RNF-04 do PRD |
+
+Fora do escopo continua o acima: tray, animações, outras ferramentas, responder ao agente, biblioteca de UI nova e mudanças de contrato. Abrir com caminho de verdade, a trava de posição do alfinete, o `×` que fecha o widget e a instância única entraram por pedido do dono na fase 6, depois da aprovação desta spec, e estão registrados nas AD-028 a AD-031.
 
 ---
 
@@ -32,7 +34,7 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | --------------------- | -------------- | --------- | ---------- |
 | Rótulos dos botões | Como no mockup: `Aprovar`, `Negar`, `Sempre`, `Abrir` e um `×`; tooltip e nome acessível completos: `Sempre permitir: <regra>`, `Abrir sessão`, `Dispensar` | Dono: "Mockup + tooltip completo (Recommended)" (AD-019) | y |
 | Conteúdo do pedido | Bloco mono do mockup com todas as linhas do corpo atual (assunto, `Novo conteúdo:`, `⚠ fora do sandbox`); a linha de aviso com a cor de aviso | Dono: "Bloco mono com o corpo inteiro (Recommended)" (AD-020) | y |
-| Alfinete | Liga/desliga o sempre no topo de AD-012; estado persistido no `widget.json`; azul quando ligado | Dono: "Liga/desliga sempre no topo (Recommended)" (AD-021) | y |
+| Alfinete | Liga/desliga o sempre no topo de AD-012 e trava a posição da janela (AD-029); estado persistido no `widget.json`; azul quando ligado | Dono: "Liga/desliga sempre no topo (Recommended)" (AD-021) | y |
 | Ponto do cabeçalho | Azul conectado; cinza com `Daemon parado` quando o stream cai | Dono: "Conexão com o daemon (Recommended)" (AD-022) | y |
 | Texto da pílula | Só partes diferentes de zero, singular/plural (`1 pendente`, `2 pendentes`, `1 rodando`); `Nenhuma sessão` quando não há pendente nem rodando | Dono: "Regra do mockup (Recommended)" (AD-023) | y |
 | Largura | 340 px | Dono: "340 px como o mockup (Recommended)" (AD-024) | y |
@@ -112,7 +114,7 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 
 **User Story**: Como dono que alterna tema claro/escuro, quero que o widget acompanhe e mostre se está conectado e se está no topo.
 
-**Why P1**: Cenário 3 do PRD, UI-05, AD-021, AD-022.
+**Why P1**: Cenário 3 do PRD, UI-05, AD-021, AD-022, AD-029, AD-030, AD-031.
 
 **Acceptance Criteria**:
 
@@ -121,9 +123,13 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 3. The cabeçalho SHALL mostrar o ponto, `Sentinel` e o selo `N sessões` (`1 sessão` no singular) com o total de sessões visíveis (UIW-19).
 4. WHILE o stream está conectado the ponto SHALL ser azul (cor de destaque); WHILE está caído the ponto SHALL ser cinza e o cabeçalho SHALL mostrar `Daemon parado` (UIW-20).
 5. WHEN o usuário clica no alfinete THEN o widget SHALL alternar o sempre no topo (AD-012), mostrar o alfinete azul quando ligado e cinza quando desligado, e gravar o estado no `widget.json` (UIW-21).
-6. WHEN o widget abre THEN ele SHALL restaurar o estado do alfinete gravado; sem estado gravado, ligado (UIW-22).
+6. WHILE o alfinete está ligado the widget SHALL travar a posição da janela, sem alça de arraste no cabeçalho nem na pílula recolhida (UIW-21, AD-029).
+7. WHEN o widget abre THEN ele SHALL restaurar o estado do alfinete gravado; sem estado gravado, ligado (UIW-22).
+8. WHEN o usuário clica o `×` do cabeçalho THEN o widget SHALL gravar `x`, `y`, `collapsed` e `pinned` e encerrar o processo do widget, sem derrubar o daemon (UIW-43, AD-030).
+9. The `×` do cabeçalho SHALL ter o tooltip e o nome acessível `Fechar o widget`, distintos de `Dispensar` do card (UIW-43, AD-030).
+10. WHEN o widget é lançado de novo THEN ele SHALL apresentar a janela existente, sem abrir uma segunda com o seu próprio estado (UIW-44, AD-031).
 
-**Independent Test**: Teste unitário de `persist` com o campo novo; teste do `ViewModel` do cabeçalho conectado/caído.
+**Independent Test**: Teste unitário de `persist` com o campo novo; teste do `ViewModel` do cabeçalho conectado/caído; teste estrutural de `view::drag_area` (com o alfinete ligado, nenhum `GtkWindowHandle` no cabeçalho); teste de `close_widget` gravando `x`, `y`, `collapsed` e `pinned` antes de encerrar.
 
 ---
 
@@ -131,14 +137,15 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 
 **User Story**: Como dono, quero que o widget vazio pareça intencional e que abrir/dispensar seja direto.
 
-**Why P2**: Cenário 4 do PRD, UI-07.
+**Why P2**: Cenário 4 do PRD, UI-07, AD-028.
 
 **Acceptance Criteria**:
 
 1. WHEN não há sessão visível THEN o widget SHALL mostrar um `Adw.StatusPage` com o ícone do app e o título `Nenhuma sessão ativa` (UIW-23).
 2. WHEN o usuário clica `Abrir` numa sessão em Esperando você ou Terminou THEN o widget SHALL pedir ao daemon o mesmo `open` de hoje (WID-40) (UIW-24).
-3. WHEN o usuário clica `×` numa sessão em Terminou THEN o widget SHALL pedir ao daemon o mesmo `dismiss` de hoje (WID-41) (UIW-25).
-4. The `×` SHALL ter o tooltip e o nome acessível `Dispensar`, e `Abrir` SHALL ter `Abrir sessão` (UIW-26).
+3. WHEN o usuário clica `Abrir` THEN o daemon SHALL focar o worktree do Orca quando a sessão roda nele, SHALL abrir um terminal com `claude --resume <id>` só quando o processo original do Claude é conhecido e não existe mais, e SHALL cair no aviso com o diretório copiado nos demais casos (UIW-42, AD-028). O processo conta como vivo apenas se `/proc/<pid>` existe, `comm` é `claude` e o `starttime` é o guardado na chegada do hook; fora disso conta como terminado, e o resume é permitido.
+4. WHEN o usuário clica `×` numa sessão em Terminou THEN o widget SHALL pedir ao daemon o mesmo `dismiss` de hoje (WID-41) (UIW-25).
+5. The `×` SHALL ter o tooltip e o nome acessível `Dispensar`, e `Abrir` SHALL ter `Abrir sessão` (UIW-26).
 
 **Independent Test**: Teste do `ViewModel` vazio e dos botões por estado.
 
@@ -225,8 +232,8 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-18 | P1: Tema (RNF-03) | Phase 3 | Done |
 | UIW-19 | P1: Cabeçalho | Phase 2 | In progress |
 | UIW-20 | P1: Cabeçalho (AD-022) | Phase 2 | In progress |
-| UIW-21 | P1: Cabeçalho (AD-021) | - | Pending |
-| UIW-22 | P1: Cabeçalho (AD-021) | Phase 2 | In progress |
+| UIW-21 | P1: Cabeçalho (AD-021, AD-029) | Phase 6 | Done |
+| UIW-22 | P1: Cabeçalho (AD-021) | Phase 6 | Done |
 | UIW-23 | P2: Vazio (UI-07) | - | Pending |
 | UIW-24 | P2: Ações | Phase 2 | In progress |
 | UIW-25 | P2: Ações | Phase 2 | In progress |
@@ -241,8 +248,13 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-34 | Edge cases | - | Pending |
 | UIW-35 | Edge cases | Phase 2 | Done |
 | UIW-36 | Edge cases | Phase 2 | Done |
+| UIW-42 | P2: Ações (AD-028) | Phase 6 | In progress - a ordem do worktree e do terminal está no código; o resume só com o `claude` conhecido e ausente (`comm` + `starttime`) fica para o PR de acompanhamento |
+| UIW-43 | P1: Cabeçalho (AD-030) | Phase 6 | Done |
+| UIW-44 | P1: Cabeçalho (AD-031) | - | Done - o guard `active_window()` está no código e o walk de C44 foi registrado em `verification.md` (2026-12-06, Dev II, debug de `e17328b`; o trecho é idêntico ao da main) |
 
-**Coverage:** 36 total, 14 done, 10 in progress, 12 pending.
+**Coverage:** 39 total, 18 done, 10 in progress, 11 pending.
+
+Os critérios UIW-42 a UIW-44 entraram depois da aprovação, por pedido do dono na fase 6 (AD-028 a AD-031). Os checks estão em `tasks.md` (C42 a C45). A UIW-44 saiu de In progress com o walk de C44 registrado em `verification.md` (2026-12-06), porque nenhum teste de unidade exercita o `active_window()`: ele só responde com um app mapeado. Os IDs UIW-37 a UIW-41 pertencem às tarefas da fase 6 em `tasks.md` e não são citados nesta spec. As linhas de UIW-01 a UIW-36 mantêm o status que a tabela já tinha; só UIW-21 e UIW-22 foram revistas aqui, porque a fase 6 as entregou (C21 e C22 em `tasks.md`) e porque UIW-21 passou a incluir a trava de posição (AD-029).
 
 ---
 
@@ -267,7 +279,7 @@ As capturas do mockup são a fonte e valem como estão. O produto se afasta dela
 - ![recolhido-pilula](captures/recolhido-pilula.png) - binding - pílula com pendente (âmbar) e só rodando (verde)
 - ![icone-sentinel-128](captures/icone-sentinel-128.png) - binding - ícone do app, desenho do dono (fonte vetorial em `docs/assets/icone-sentinel.svg`)
 - `.specs/features/widget-flutuante/spec.md` - WID-01 a WID-54
-- `.specs/STATE.md` AD-006, AD-007, AD-009, AD-010, AD-012
+- `.specs/STATE.md` AD-006, AD-007, AD-009, AD-010, AD-012, AD-028 a AD-031
 - `widget/src/ui.rs`, `widget/src/model.rs` @ `5e67969`
 
 ---
