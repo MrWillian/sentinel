@@ -147,8 +147,8 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] `dev/perf/container.sh target/release/examples/minimal --runs 1` imprime a mesma tabela de T2, com o renderer de software
-- [ ] Gate check passes: quick
+- [x] `dev/perf/container.sh target/release/examples/minimal --runs 1` imprime a mesma tabela de T2, com o renderer de software
+- [x] Gate check passes: quick
 
 **Tests**: integration
 **Gate**: quick
