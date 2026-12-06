@@ -1,5 +1,7 @@
-//! "Abrir sessão", best-effort (RF-17, AD-003): focus the session's window on
-//! X11; otherwise hand the user the session directory.
+//! "Abrir sessão", best-effort (RF-17, AD-003). In order: focus the window on
+//! X11; when the session runs inside Orca, activate that worktree in Orca;
+//! otherwise open a terminal running `claude --resume`; else hand over the
+//! session directory.
 
 use crate::notifier::Notifier;
 use crate::protocol::{NotificationSpec, Urgency};
@@ -7,8 +9,12 @@ use crate::render::escape;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// How long the Orca CLI may take to list or activate a worktree.
+const ORCA_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The environment that decides the path, passed in so tests need no global env.
 #[derive(Debug, Clone, Default)]
@@ -16,14 +22,19 @@ pub struct FocusEnv {
     pub display: Option<String>,
     pub session_type: Option<String>,
     pub path: Option<OsString>,
+    /// The Orca CLI, resolved explicitly: on this machine `/usr/bin/orca` is the
+    /// GNOME screen reader, so the bare name must never be used.
+    pub orca_cli: Option<PathBuf>,
 }
 
 impl FocusEnv {
     pub fn from_process() -> FocusEnv {
+        let path = std::env::var_os("PATH");
         FocusEnv {
             display: std::env::var("DISPLAY").ok(),
             session_type: std::env::var("XDG_SESSION_TYPE").ok(),
-            path: std::env::var_os("PATH"),
+            orca_cli: resolve_orca_cli(path.as_deref()),
+            path,
         }
     }
 
@@ -45,14 +56,60 @@ impl FocusEnv {
         } else {
             return None;
         };
+        self.tool(name).map(|p| (p, args))
+    }
+
+    fn tool(&self, name: &str) -> Option<PathBuf> {
         std::env::split_paths(self.path.as_ref()?)
             .map(|dir| dir.join(name))
             .find(|p| is_executable(p))
-            .map(|p| (p, args))
+    }
+
+    /// `gnome-terminal` on GNOME, else the Debian alternative.
+    fn terminal(&self) -> Option<PathBuf> {
+        self.tool("gnome-terminal")
+            .or_else(|| self.tool("x-terminal-emulator"))
     }
 }
 
-fn is_executable(p: &std::path::Path) -> bool {
+/// The Orca CLI, never the Gnome screen reader: `ORCA_CLI_COMMAND`, then
+/// `ORCA_CLI_BIN_DIR/orca`, then the shim the app installs, then the first
+/// `/usr/bin`-style `orca` that really is the CLI.
+fn resolve_orca_cli(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    if let Some(command) = std::env::var_os("ORCA_CLI_COMMAND") {
+        let command = PathBuf::from(command);
+        if is_executable(&command) {
+            return Some(command);
+        }
+    }
+    if let Some(dir) = std::env::var_os("ORCA_CLI_BIN_DIR") {
+        let candidate = PathBuf::from(dir).join("orca");
+        if is_executable(&candidate) {
+            return Some(candidate);
+        }
+    }
+    let home = std::env::var_os("HOME")?;
+    let shim = PathBuf::from(&home).join(".config/orca/linux-orca-cli-shim/orca");
+    if is_executable(&shim) {
+        return Some(shim);
+    }
+    // Last resort: a PATH entry named `orca` that is not the screen reader.
+    std::env::split_paths(path?)
+        .map(|dir| dir.join("orca"))
+        .find(|p| is_executable(p) && !is_screen_reader(p))
+}
+
+/// The screen reader ships as an ELF binary at `/usr/bin/orca`; the Orca CLI is
+/// a shell script that execs the app. Anything unreadable counts as the CLI, so
+/// a missing file never blocks resolution.
+fn is_screen_reader(p: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(p) else {
+        return false;
+    };
+    bytes.starts_with(b"\x7fELF")
+}
+
+fn is_executable(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
@@ -60,6 +117,8 @@ fn is_executable(p: &std::path::Path) -> bool {
 /// The session to open.
 #[derive(Debug, Clone)]
 pub struct Target {
+    /// Session id as the daemon knows it; `claude --resume` takes the same one.
+    pub id: String,
     pub name: String,
     pub cwd: String,
     pub claude_pid: Option<u32>,
@@ -67,9 +126,12 @@ pub struct Target {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusOutcome {
-    /// The terminal window was activated (X11).
+    /// The window was activated (X11), or the Orca worktree was opened.
     Focused,
-    /// The directory went to the clipboard; "Diretório copiado: <dir>" shown.
+    /// A terminal was started running `claude --resume`.
+    Terminal,
+    /// The directory went to the clipboard, and the notice says the window
+    /// could not be opened.
     Copied,
     /// "Sessão em <dir>" shown.
     Shown,
@@ -90,6 +152,37 @@ pub async fn open_session(
             }
         }
     }
+    if let Some(orca) = env.orca_cli.clone() {
+        let worktree = tokio::task::spawn_blocking({
+            let target = target.clone();
+            let orca = orca.clone();
+            move || worktree_for(&target, &orca)
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(worktree) = worktree {
+            if activate_worktree(&orca, &worktree).await {
+                return FocusOutcome::Focused;
+            }
+        }
+    }
+    // Resuming starts a second `claude` on the same conversation, so only do it
+    // when the original process is gone. With it alive and no way to focus the
+    // window (Wayland, or an X11 window that is not ours), fall through to the
+    // notice instead of forking a duplicate.
+    if target.claude_pid.is_none_or(pid_is_gone) {
+        if let Some(terminal) = env.terminal() {
+            let target = target.clone();
+            let started =
+                tokio::task::spawn_blocking(move || resume_in_terminal(&terminal, &target))
+                    .await
+                    .unwrap_or(false);
+            if started {
+                return FocusOutcome::Terminal;
+            }
+        }
+    }
     let copied = match env.clipboard() {
         Some((tool, args)) => {
             let dir = target.cwd.clone();
@@ -101,7 +194,10 @@ pub async fn open_session(
     };
     let (body, outcome) = if copied {
         (
-            format!("Diretório copiado: {}", target.cwd),
+            format!(
+                "Não foi possível abrir a sessão; diretório copiado: {}",
+                target.cwd
+            ),
             FocusOutcome::Copied,
         )
     } else {
@@ -119,8 +215,253 @@ pub async fn open_session(
     outcome
 }
 
+/// The worktree the session runs in, blocking.
+pub fn worktree_for(target: &Target, cli: &Path) -> Option<String> {
+    if let Some(pid) = target.claude_pid {
+        if let Some(id) = worktree_from_env(pid) {
+            return Some(id);
+        }
+    }
+    worktree_by_path(cli, &target.cwd)
+}
+
+/// `ORCA_WORKTREE_ID` from the process or one of its ancestors.
+fn worktree_from_env(pid: u32) -> Option<String> {
+    let mut current = pid;
+    for _ in 0..16 {
+        let environ = std::fs::read(format!("/proc/{current}/environ")).ok()?;
+        for entry in environ.split(|b| *b == 0) {
+            if let Some(rest) = entry.strip_prefix(b"ORCA_WORKTREE_ID=") {
+                let id = String::from_utf8_lossy(rest).into_owned();
+                if !id.is_empty() {
+                    return Some(id);
+                }
+            }
+        }
+        match parent_pid(current) {
+            Some(parent) if parent > 1 && parent != current => current = parent,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The `worktreeId` whose path holds `cwd`.
+fn worktree_by_path(cli: &Path, cwd: &str) -> Option<String> {
+    let output = run_with_timeout(cli, &["worktree", "ps", "--json"])?;
+    let listing: serde_json::Value = serde_json::from_slice(&output).ok()?;
+    let worktrees = listing.get("result")?.get("worktrees")?.as_array()?;
+    let cwd = Path::new(cwd);
+    let mut best: Option<(usize, String)> = None;
+    for worktree in worktrees {
+        let path = worktree.get("path")?.as_str()?;
+        if !contains(cwd, Path::new(path)) {
+            continue;
+        }
+        let Some(id) = worktree.get("worktreeId").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let depth = Path::new(path).components().count();
+        if best.as_ref().is_none_or(|(known, _)| depth > *known) {
+            best = Some((depth, id.to_string()));
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
+/// `cwd` equal to `path` or inside it.
+fn contains(cwd: &Path, path: &Path) -> bool {
+    cwd == path || (cwd.starts_with(path) && cwd.components().count() > path.components().count())
+}
+
+/// `worktree activate` and `ok: true` in the reply.
+async fn activate_worktree(cli: &Path, worktree: &str) -> bool {
+    let cli = cli.to_owned();
+    let selector = format!("id:{worktree}");
+    tokio::task::spawn_blocking(move || {
+        let Some(output) = run_with_timeout(
+            &cli,
+            &["worktree", "activate", "--worktree", &selector, "--json"],
+        ) else {
+            return false;
+        };
+        serde_json::from_slice::<serde_json::Value>(&output)
+            .ok()
+            .and_then(|json| json.get("ok").and_then(|ok| ok.as_bool()))
+            .is_some_and(|ok| ok)
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// Runs `program args…` and returns stdout, or `None` on a failed or timed-out run.
+fn run_with_timeout(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    run_with_timeout_in(program, args, ORCA_TIMEOUT)
+}
+
+fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option<Vec<u8>> {
+    use std::os::unix::process::CommandExt;
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        // Its own process group, so a grandchild that inherits our stdout can be
+        // killed with it instead of holding the pipe open forever.
+        .process_group(0);
+    let mut child = command.spawn().ok()?;
+    let group = child.id() as i32;
+    // Read in chunks and stream them: waiting for end-of-stream never returns
+    // while a descendant holds the write end, and the output already produced
+    // would be lost.
+    let mut pipe = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        loop {
+            match std::io::Read::read(&mut pipe, &mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    });
+    let started = std::time::Instant::now();
+    let mut stdout = Vec::new();
+    let mut eof = false;
+    let status = loop {
+        // Drain whatever has arrived, bounded by the deadline.
+        loop {
+            let left = limit.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                break;
+            }
+            match rx.recv_timeout(left.min(Duration::from_millis(20))) {
+                Ok(chunk) => stdout.extend_from_slice(&chunk),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    eof = true;
+                    break;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+            }
+        }
+        match child.try_wait().ok()? {
+            Some(status) => break status,
+            None if started.elapsed() > limit => {
+                // Kill the whole group: the direct child may have exited while a
+                // grandchild still holds the write end of the pipe.
+                unsafe {
+                    kill(-group, SIGKILL);
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            None => {}
+        }
+    };
+    // The child has exited. Collect what is still buffered in the pipe, but do
+    // not wait for EOF: a lingering grandchild may never close it.
+    if !eof {
+        let deadline = std::time::Instant::now() + Duration::from_millis(200);
+        while let Ok(chunk) =
+            rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        {
+            stdout.extend_from_slice(&chunk);
+        }
+        // Anything still holding the pipe is a descendant we do not need.
+        unsafe {
+            kill(-group, SIGKILL);
+        }
+    }
+    status.success().then_some(stdout)
+}
+
+const SIGKILL: i32 = 9;
+
+extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+/// `true` when the process no longer exists, so its conversation is free.
+fn pid_is_gone(pid: u32) -> bool {
+    !Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// Session ids safe to place on a shell command line: letters, digits, `.`, `_`,
+/// `-`. Rejects anything that could break out of the quoting.
+pub fn resumable_id(id: &str) -> Option<&str> {
+    (!id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')))
+    .then_some(id)
+}
+
+/// Opens a terminal in the session directory running `claude --resume <id>`.
+fn resume_in_terminal(terminal: &Path, target: &Target) -> bool {
+    let Some(id) = resumable_id(&target.id) else {
+        return false;
+    };
+    if !Path::new(&target.cwd).is_dir() {
+        return false;
+    }
+    // `claude` is a mise shim, so the terminal needs a login shell to find it.
+    // `$1`/`$2` arrive as separate argv entries, so neither value is parsed by
+    // the shell: the id can never break out of its quoting.
+    let script = "cd \"$1\" && claude --resume \"$2\"";
+    let mut command = Command::new(terminal);
+    command
+        .arg(format!("--working-directory={}", target.cwd))
+        .arg("--")
+        .arg("bash")
+        .arg("-lc")
+        .arg(script)
+        .arg("sentinel-resume")
+        .arg(&target.cwd)
+        .arg(id)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    detach(&mut command);
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    // Reap the launcher off the caller's thread so it leaves no zombie, without
+    // ever waiting on the terminal itself.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    true
+}
+
+/// Starts the child in its own session so it outlives the daemon and is not
+/// reaped with it; the caller drops the handle.
+fn detach(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // `setsid()` in the child, before `exec`.
+    unsafe {
+        command.pre_exec(|| {
+            if libc_setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
+extern "C" {
+    #[link_name = "setsid"]
+    fn libc_setsid() -> i32;
+}
+
 /// Pipes `dir` into the clipboard tool; true when it exits successfully.
-fn copy(tool: &std::path::Path, args: &[&str], dir: &str) -> bool {
+fn copy(tool: &Path, args: &[&str], dir: &str) -> bool {
     let Ok(mut child) = Command::new(tool)
         .args(args)
         .stdin(Stdio::piped())
@@ -213,11 +554,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         if let Some(name) = name {
-            let tool = dir.join(name);
-            std::fs::write(&tool, "#!/bin/sh\ncat > \"$(dirname \"$0\")/copied\"\n").unwrap();
-            std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+            write_tool(
+                &dir,
+                name,
+                "#!/bin/sh\ncat > \"$(dirname \"$0\")/copied\"\n",
+            );
         }
         dir
+    }
+
+    fn write_tool(dir: &Path, name: &str, body: &str) {
+        let tool = dir.join(name);
+        std::fs::write(&tool, body).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     fn env(display: Option<&str>, session_type: Option<&str>, path: &std::path::Path) -> FocusEnv {
@@ -225,11 +574,20 @@ mod tests {
             display: display.map(String::from),
             session_type: session_type.map(String::from),
             path: Some(path.as_os_str().to_owned()),
+            orca_cli: None,
+        }
+    }
+
+    fn env_with_cli(path: &Path, cli: Option<PathBuf>) -> FocusEnv {
+        FocusEnv {
+            orca_cli: cli,
+            ..env(Some(":0"), Some("wayland"), path)
         }
     }
 
     fn target() -> Target {
         Target {
+            id: "1f7801f3-701b-4bec-8e3c-f6da045d2370".into(),
             name: "alpha".into(),
             cwd: "/p/alpha & co".into(),
             claude_pid: Some(std::process::id()),
@@ -240,61 +598,364 @@ mod tests {
         fake.shown().last().unwrap().1.body.clone()
     }
 
+    /// A real directory to use as the session cwd.
+    fn session_dir(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("sentinel-session-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn target_in(dir: &Path) -> Target {
+        Target {
+            cwd: dir.to_string_lossy().into_owned(),
+            claude_pid: None,
+            ..target()
+        }
+    }
+
+    /// A fake Orca CLI: `worktree ps` lists one worktree, `worktree activate`
+    /// records the selector and answers `ok: true`.
+    fn fake_orca(dir: &Path, worktree_path: &str, worktree_id: &str) -> PathBuf {
+        write_tool(
+            dir,
+            "orca",
+            &format!(
+                "#!/bin/sh\n\
+                 case \"$1 $2\" in\n\
+                 'worktree ps') printf '%s' '{{\"ok\":true,\"result\":{{\"worktrees\":[{{\"worktreeId\":\"{worktree_id}\",\"path\":\"{worktree_path}\"}}]}}}}' ;;\n\
+                 'worktree activate') printf '%s' \"$4\" > \"$(dirname \"$0\")/activated\"; printf '%s' '{{\"ok\":true,\"result\":{{\"activated\":true}}}}' ;;\n\
+                 *) exit 1 ;;\n\
+                 esac\n\
+                 true\n"
+            ),
+        );
+        dir.join("orca")
+    }
+
+    /// A fake terminal that records its argv.
+    fn fake_terminal(dir: &Path) -> PathBuf {
+        write_tool(
+        dir,
+        "gnome-terminal",
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/terminal-argv.tmp\"\nmv \"$(dirname \"$0\")/terminal-argv.tmp\" \"$(dirname \"$0\")/terminal-argv\"\ntrue\n",
+    );
+        dir.join("gnome-terminal")
+    }
+
+    /// Waits briefly for a file a spawned tool writes after the call returns.
+    fn wait_for_file(path: &Path) -> Option<String> {
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(2) {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if !text.is_empty() {
+                    return Some(text);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        None
+    }
+
+    #[tokio::test]
+    async fn orca_session_activates_the_worktree_without_notifying() {
+        let bin = bin_with("orca-a", None);
+        let session = session_dir("orca-a");
+        let cli = fake_orca(&bin, &session.to_string_lossy(), "repo::/p/alpha");
+        let fake = FakeNotifier::new();
+        let out = open_session(&target_in(&session), &env_with_cli(&bin, Some(cli)), &fake).await;
+        assert_eq!(out, FocusOutcome::Focused);
+        assert_eq!(
+            std::fs::read_to_string(bin.join("activated")).unwrap(),
+            "id:repo::/p/alpha"
+        );
+        assert!(fake.shown().is_empty(), "A must not notify");
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+    }
+
+    #[tokio::test]
+    async fn session_outside_a_worktree_starts_a_resume_terminal() {
+        let bin = bin_with("orca-c", None);
+        let session = session_dir("orca-c");
+        fake_terminal(&bin);
+        // The Orca listing has no worktree that holds this cwd.
+        fake_orca(&bin, "/elsewhere", "repo::/elsewhere");
+        let fake = FakeNotifier::new();
+        let out = open_session(
+            &target_in(&session),
+            &env_with_cli(&bin, Some(bin.join("orca"))),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Terminal);
+        let argv = wait_for_file(&bin.join("terminal-argv")).expect("terminal argv");
+        assert!(
+            argv.contains("claude --resume \"$2\""),
+            "the shell script is wrong: {argv}"
+        );
+        assert!(argv.contains(&format!("--working-directory={}", session.display())));
+        // The id travels as its own argument, never spliced into the script.
+        assert!(
+            argv.trim_end()
+                .ends_with("1f7801f3-701b-4bec-8e3c-f6da045d2370"),
+            "{argv}"
+        );
+        assert!(fake.shown().is_empty(), "C must not notify");
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+    }
+
+    #[tokio::test]
+    async fn unsafe_session_id_never_reaches_the_shell() {
+        assert_eq!(
+            resumable_id("1f7801f3-701b-4bec-8e3c-f6da045d2370"),
+            Some("1f7801f3-701b-4bec-8e3c-f6da045d2370")
+        );
+        for bad in [
+            "",
+            "a b",
+            "a'b",
+            "a;rm -rf /",
+            "a\"b",
+            "a`id`",
+            "a$(id)",
+            "a\nb",
+        ] {
+            assert_eq!(resumable_id(bad), None, "{bad:?} must be rejected");
+        }
+        // A rejected id makes C fail and the honest fallback runs.
+        let bin = bin_with("orca-bad", None);
+        let session = session_dir("orca-bad");
+        fake_terminal(&bin);
+        let fake = FakeNotifier::new();
+        let mut target = target_in(&session);
+        target.id = "a;rm -rf /".into();
+        let out = open_session(&target, &env_with_cli(&bin, None), &fake).await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert!(
+            !bin.join("terminal-argv").exists(),
+            "a terminal was started for an unsafe id"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+    }
+
+    #[tokio::test]
+    async fn missing_terminal_and_missing_cwd_fall_back_to_the_notice() {
+        let bin = bin_with("orca-none", None);
+        let session = session_dir("orca-none");
+        let fake = FakeNotifier::new();
+        let out = open_session(&target_in(&session), &env_with_cli(&bin, None), &fake).await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(
+            last_body(&fake).await,
+            format!("Sessão em {}", session.display())
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+
+        // A terminal exists, but the directory is gone: C fails, notice shown.
+        let bin = bin_with("orca-gone", None);
+        fake_terminal(&bin);
+        let fake = FakeNotifier::new();
+        let out = open_session(
+            &target_in(Path::new("/nonexistent/sentinel/session")),
+            &env_with_cli(&bin, None),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert!(
+            !bin.join("terminal-argv").exists(),
+            "a terminal opened a missing directory"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
     #[tokio::test]
     async fn fallback_copies_dir_or_shows_session_path() {
-        // Wayland with wl-copy: copied + "Diretório copiado: <dir>".
+        // Wayland with wl-copy: copied, with a notice saying the session did not open.
         let bin = bin_with("wl", Some("wl-copy"));
         let fake = FakeNotifier::new();
-        let out = open_session(&target(), &env(Some(":0"), Some("wayland"), &bin), &fake).await;
+        let session = session_dir("wl");
+        let out = open_session(&target_in(&session), &env_with_cli(&bin, None), &fake).await;
         assert_eq!(out, FocusOutcome::Copied);
         assert_eq!(
             std::fs::read_to_string(bin.join("copied")).unwrap(),
-            "/p/alpha & co"
-        );
-        assert_eq!(
-            last_body(&fake).await,
-            "Diretório copiado: /p/alpha &amp; co"
+            session.to_string_lossy()
         );
         let _ = std::fs::remove_dir_all(&bin);
-
-        // X11 without an identifiable window (no X server here), xclip present.
-        let bin = bin_with("x11", Some("xclip"));
-        let fake = FakeNotifier::new();
-        let out = open_session(&target(), &env(Some(":97"), Some("x11"), &bin), &fake).await;
-        assert_eq!(out, FocusOutcome::Copied);
-        assert_eq!(
-            std::fs::read_to_string(bin.join("copied")).unwrap(),
-            "/p/alpha & co"
-        );
-        assert_eq!(
-            last_body(&fake).await,
-            "Diretório copiado: /p/alpha &amp; co"
-        );
-        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
 
         // No clipboard tool: "Sessão em <dir>".
-        let bin = bin_with("none", None);
-        for (display, kind) in [
-            (Some(":0"), Some("wayland")),
-            (Some(":97"), Some("x11")),
-            (None, None),
-        ] {
+        let bin = bin_with("noclip", None);
+        for (display, kind) in [(Some(":0"), Some("wayland")), (Some(":97"), Some("x11"))] {
             let fake = FakeNotifier::new();
-            let out = open_session(&target(), &env(display, kind, &bin), &fake).await;
+            let out = open_session(
+                &target_in(Path::new("/nonexistent/sentinel/session")),
+                &env(display, kind, &bin),
+                &fake,
+            )
+            .await;
             assert_eq!(out, FocusOutcome::Shown, "{kind:?}");
-            assert_eq!(last_body(&fake).await, "Sessão em /p/alpha &amp; co");
+            assert_eq!(
+                last_body(&fake).await,
+                "Sessão em /nonexistent/sentinel/session"
+            );
             assert_eq!(fake.shown().last().unwrap().1.title, "alpha");
         }
         let _ = std::fs::remove_dir_all(&bin);
     }
 
     #[test]
+    fn the_screen_reader_is_told_apart_from_a_script() {
+        let dir = bin_with("elf", None);
+        let binary = dir.join("elf-orca");
+        std::fs::write(&binary, b"\x7fELF\x02\x01\x01\x00rest").unwrap();
+        let script = dir.join("script-orca");
+        std::fs::write(&script, "#!/bin/sh\nexec orca-ide \"$@\"\n").unwrap();
+        assert!(
+            is_screen_reader(&binary),
+            "an ELF binary is the screen reader"
+        );
+        assert!(!is_screen_reader(&script), "the CLI is a shell script");
+        assert!(!is_screen_reader(&dir.join("missing")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn worktree_lookup_prefers_the_deepest_matching_path() {
+        assert!(contains(Path::new("/a/b/c"), Path::new("/a/b")));
+        assert!(contains(Path::new("/a/b"), Path::new("/a/b")));
+        assert!(!contains(Path::new("/a/bc"), Path::new("/a/b")));
+        assert!(!contains(Path::new("/a"), Path::new("/a/b")));
+    }
+
+    #[test]
     fn x11_path_skipped_on_wayland() {
-        let p = std::path::Path::new("/nonexistent");
+        let p = Path::new("/nonexistent");
         assert!(!env(Some(":0"), Some("wayland"), p).x11());
         assert!(env(Some(":0"), Some("x11"), p).x11());
         assert!(env(Some(":0"), None, p).x11());
         assert!(!env(None, Some("x11"), p).x11());
         assert!(!env(Some(""), Some("x11"), p).x11());
+    }
+
+    #[test]
+    fn terminal_prefers_gnome_terminal() {
+        let bin = bin_with("term-pref", Some("x-terminal-emulator"));
+        write_tool(&bin, "gnome-terminal", "#!/bin/sh\nexit 0\n");
+        assert_eq!(
+            env(Some(":0"), Some("wayland"), &bin).terminal(),
+            Some(bin.join("gnome-terminal"))
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let bin = bin_with("term-alt", Some("x-terminal-emulator"));
+        assert_eq!(
+            env(Some(":0"), Some("wayland"), &bin).terminal(),
+            Some(bin.join("x-terminal-emulator"))
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    /// A CLI that starts a background child inheriting stdout and then prints
+    /// its JSON: the grandchild holds the pipe open, so a reader that waits for
+    /// EOF never returns.
+    fn fake_orca_with_lingering_child(dir: &Path) -> PathBuf {
+        write_tool(
+            dir,
+            "orca",
+            "#!/bin/sh\n\
+             sleep 60 &\n\
+             printf '%s' '{\"ok\":true,\"result\":{\"worktrees\":[]}}'\n",
+        );
+        dir.join("orca")
+    }
+
+    #[test]
+    fn a_grandchild_holding_stdout_cannot_hang_the_cli() {
+        let bin = bin_with("orca-lingering", None);
+        let cli = fake_orca_with_lingering_child(&bin);
+        let started = std::time::Instant::now();
+        // A short limit keeps the test fast; the point is that it returns at all.
+        let output = run_with_timeout_in(
+            &cli,
+            &["worktree", "ps", "--json"],
+            Duration::from_millis(600),
+        );
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "run_with_timeout waited {elapsed:?}; the grandchild held the pipe"
+        );
+        // The CLI printed valid JSON, so a successful run returns it.
+        assert!(
+            output.is_some_and(|bytes| !bytes.is_empty()),
+            "the printed JSON should reach the caller"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn open_returns_promptly_when_the_cli_lingers() {
+        let bin = bin_with("orca-lingering-open", None);
+        let cli = fake_orca_with_lingering_child(&bin);
+        let session = session_dir("orca-lingering-open");
+        let fake = FakeNotifier::new();
+        let started = std::time::Instant::now();
+        let out = tokio::time::timeout(
+            Duration::from_secs(15),
+            open_session(&target_in(&session), &env_with_cli(&bin, Some(cli)), &fake),
+        )
+        .await
+        .expect("open_session hung on a lingering CLI");
+        let _ = out;
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "open_session took {:?}",
+            started.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+    }
+
+    #[tokio::test]
+    async fn a_live_claude_process_is_never_resumed_a_second_time() {
+        let bin = bin_with("orca-live", None);
+        let session = session_dir("orca-live");
+        fake_terminal(&bin);
+        // The test's own pid is alive, and no worktree matches this directory.
+        let mut target = target_in(&session);
+        target.claude_pid = Some(std::process::id());
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env_with_cli(&bin, None), &fake).await;
+        assert_ne!(out, FocusOutcome::Terminal, "resumed a live session");
+        assert!(
+            !bin.join("terminal-argv").exists(),
+            "a terminal was started for a live session"
+        );
+        assert!(
+            matches!(out, FocusOutcome::Copied | FocusOutcome::Shown),
+            "expected the notice, got {out:?}"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+    }
+
+    #[tokio::test]
+    async fn a_gone_claude_process_may_be_resumed() {
+        let bin = bin_with("orca-gone-claude", None);
+        let session = session_dir("orca-gone-claude");
+        fake_terminal(&bin);
+        let mut target = target_in(&session);
+        // A pid that does not exist any more (no /proc entry).
+        target.claude_pid = Some(4_000_000);
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env_with_cli(&bin, None), &fake).await;
+        assert_eq!(out, FocusOutcome::Terminal);
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
     }
 }

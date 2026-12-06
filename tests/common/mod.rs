@@ -241,6 +241,29 @@ impl SseClient {
         }
     }
 
+    /// Reads until the server closes the stream; `true` when it closed within `within`.
+    pub async fn read_to_end(&mut self, within: Duration) -> bool {
+        let deadline = Instant::now() + within;
+        let mut buf = [0u8; 4096];
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            match tokio::time::timeout(left, self.sock.read(&mut buf)).await {
+                Ok(Ok(0)) => return true,
+                Ok(Ok(n)) => {
+                    self.raw.extend_from_slice(&buf[..n]);
+                    if self.headers_done {
+                        self.drain_body();
+                    }
+                }
+                Ok(Err(_)) => return true,
+                Err(_) => return false,
+            }
+        }
+    }
+
     async fn read_headers(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {

@@ -45,7 +45,9 @@ pub(crate) async fn handle(
             started,
             PendingRender {
                 title: spec.title.clone(),
-                body: spec.body.clone(),
+                // The stream and the widget render no markup, so they get the
+                // unescaped body; `spec.body` stays escaped for the notification.
+                body: render::permission_plain(&body),
                 can_always: render::can_always(&body),
                 created_at: std::time::SystemTime::now(),
             },
