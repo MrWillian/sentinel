@@ -221,21 +221,24 @@
 ### AD-028
 - **Decision**: "Abrir" (RF-17, `POST /v1/sessions/{id}/open`) tenta, nesta ordem: (1) no X11, foca a janela do processo pelo `_NET_WM_PID`; (2) quando a sessão roda dentro do Orca, ativa o worktree, lendo `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` ou casando o diretório da sessão com os caminhos de `worktree ps --json`; (3) abre um terminal com `claude --resume <id>`, **apenas quando o processo original do Claude é conhecido e não existe mais**; (4) nos demais casos, avisa que a sessão não abriu e copia o diretório. Estende AD-003.
 - **Reason**: Pedido do dono em 2026-12-06 (`b26021c`, `5df4004`): o botão tinha que abrir de verdade, não só entregar o diretório. No Wayland o compositor não deixa um app focar janela de outro; o deep link `claude://` não serve porque o Claude Desktop só resolve ids `local_*`/`cse_*` e as sessões chegam como UUID.
-- **Como o processo do Claude é conhecido (passo 3)**: o hook manda o PID do pai, que costuma ser o shell que rodou o hook, não o `claude`. Na chegada do hook, e não no clique, o daemon sobe a cadeia de pais desse PID até achar um processo com `comm == "claude"` e guarda na sessão esse PID e a hora de início dele (`starttime`, campo 22 de `/proc/<pid>/stat`). A busca roda na chegada porque, no clique, o shell do hook já morreu e o `/proc` dele sumiu; o `Abrir` usa o valor guardado.
-- **Quando o processo conta como vivo**: apenas se `/proc/<pid>` existe, `comm` é `claude` e o `starttime` é o guardado. O `starttime` cobre o reuso de PID: mesmo número com outro processo não é a sessão. Fora disso, o processo conta como terminado, e o resume é permitido. Sem PID conhecido (nada com `comm == "claude"` na cadeia), não há resume: cai no aviso com o diretório copiado. PID do shell, vivo ou morto, não prova nada; é só o ponto de partida da busca.
-- **Estado do código (d027951)**: o `src/focus.rs` ainda decide por `claude_pid.is_none_or(pid_is_gone)` sobre o PID cru do hook, e o teste `a_gone_claude_process_may_be_resumed` prova esse comportamento antigo. O PR de acompanhamento troca pela busca do `comm == "claude"` com `starttime`, com os três testes da seção do Abrir em `design.md`.
+- **Como o processo do Claude é conhecido (passo 3)**: o hook é descendente do `claude`, então a cadeia de ancestrais existe com certeza enquanto ele roda. O hook sobe a própria cadeia, no máximo 16 níveis, até o primeiro processo com `comm == "claude"` (critério positivo: `env`, `timeout` e `mise` também não são shell, então "primeiro não-shell" erra) e manda esse PID e o `starttime` (campo 22 de `/proc/<pid>/stat`). O daemon não confia no que recebe: na chegada relê `/proc/<pid>/stat`, confere `comm == "claude"` e o `starttime`, e só então guarda os dois na sessão. Divergência ou PID ausente deixa a sessão sem PID. Um hook antigo, que manda o PID do shell, falha na conferência e cai em sem PID, o lado seguro. A busca roda na chegada porque, no clique, o shell do hook já morreu; o `Abrir` usa o valor guardado. Conferido no host pelo Dev II em 2026-12-06: o Claude Code é um binário ELF nativo (o `claude.exe` do pacote npm), os processos aparecem com `comm == "claude"` e o `starttime` é legível no campo 22 de `/proc/<pid>/stat`. Para uma instalação via `node`, em que o `comm` seria `node`, o fallback documentado é o basename de `/proc/<pid>/exe` ou `argv[0] == claude`; ele só entra no código com uma emenda desta AD.
+- **Quando o processo conta como vivo**: apenas se `/proc/<pid>` existe, `comm` é `claude` e o `starttime` é o guardado. O `starttime` cobre o reuso de PID: mesmo número com outro processo não é a sessão. Fora disso, o processo conta como terminado, e o resume é permitido. Sem PID guardado, não há resume: cai no aviso com o diretório copiado. O PID do shell não prova nada e nunca é guardado.
+- **Estado do código (d027951)**: o hook ainda manda `parent_id()` (`src/hook.rs`), e o `src/focus.rs` decide por `claude_pid.is_none_or(pid_is_gone)` sobre esse PID cru; o teste `a_gone_claude_process_may_be_resumed` prova esse comportamento antigo. O PR de acompanhamento implementa a regra acima (subida no hook, conferência no daemon) com os testes da seção do Abrir em `design.md`.
+- **Decisão do Tech Lead (2026-12-06) — regra do resume, forma b**: o hook sobe a cadeia e manda o PID do `claude` com o `starttime`; o daemon confere e só então guarda. Escolhida sobre a forma a (o daemon sobe a cadeia do PID do hook) porque na forma a o daemon dependeria de o hook ainda estar vivo; o hook, descendente do `claude`, sempre tem a cadeia. Sem PID ou sem certeza não há resume.
+- **Limites do passo 3**: o terminal é só o `gnome-terminal`; o `x-terminal-emulator` não entende as opções usadas (dívida 2 do `tasks.md`). O id só entra com `[A-Za-z0-9._-]` e o diretório e o id vão como argumentos separados.
+- **Decisão do Tech Lead (2026-12-06) — processos do CLI do Orca**: quando o CLI sai, o daemon não mata nada: para de ler depois de 200 ms e solta a thread leitora. No timeout de 5 s, mata só o filho direto (o PID do CLI), não o grupo; o `process_group(0)` sai de `src/focus.rs`. Motivo: o CLI pode abrir o app do Orca, e o `kill` do grupo arriscava derrubá-lo ou nunca o alcançava. Efeito aceito: um neto que segure o stdout (o `sleep 60` do teste) pode sobreviver. O teste do neto continua: o `Abrir` volta no prazo.
 - **Trade-off**: Uma sessão viva fora do Orca não abre por clique; ela cai no aviso. O caminho do terminal precisa do `gnome-terminal`.
 - **Scope**: widget-interface — UIW-42; estende AD-003 (RF-17).
 - **Date**: 2026-12-06
-- **Status**: active (AD-028)
+- **Status**: active (AD-028); aprovada pelo Tech Lead em 2026-12-06
 
 ### AD-029
 - **Decision**: Com o alfinete ligado, o widget também trava a posição da janela: a região arrastável do cabeçalho e a pílula recolhida não têm `GtkWindowHandle` e não respondem ao arraste. O sempre no topo de AD-021 continua.
 - **Reason**: Pedido do dono em 2026-12-06 (`e17328b`, `1447b9f`): o alfinete devia fixar a janela onde ela está, não só mantê-la por cima. Estende AD-021.
-- **Trade-off**: Com o alfinete ligado a janela não se move; a pílula recolhida arrasta só com ele desligado. Como o alfinete começa ligado (AD-021), numa instalação nova a janela começa travada.
+- **Trade-off**: Com o alfinete ligado a janela não se move; a pílula recolhida arrasta só com ele desligado. Como o alfinete começa ligado (AD-021), numa instalação nova a janela começa travada. Efeito: numa instalação nova o widget não arrasta até o dono desligar o alfinete, e o WID-42 do `widget-flutuante` (arrastar a pílula) passa a valer só com o alfinete desligado.
 - **Scope**: widget-interface — UIW-21; estende AD-021.
 - **Date**: 2026-12-06
-- **Status**: active (AD-029)
+- **Status**: active (AD-029); aprovada pelo Tech Lead em 2026-12-06
 
 ### AD-030
 - **Decision**: O `×` do cabeçalho encerra o processo do widget e, antes de sair, grava `x`, `y`, `collapsed` e `pinned` no `widget.json`. Ele não derruba o daemon nem o serviço, que são outro processo. Fica distinto do `×` do card, que só dispensa a sessão (Dispensar, WID-41).
@@ -243,7 +246,7 @@
 - **Trade-off**: Duas janelas com um `×` cada exigem tooltip e nome acessível distintos: `Fechar o widget` no cabeçalho e `Dispensar` no card.
 - **Scope**: widget-interface — UIW-43; AD-019 continua valendo para o `×` do card.
 - **Date**: 2026-12-06
-- **Status**: active (AD-030)
+- **Status**: active (AD-030); aprovada pelo Tech Lead em 2026-12-06
 
 ### AD-031
 - **Decision**: O widget é instância única: uma janela por processo. Relançar o binário apresenta a janela existente (`active_window().present()`) em vez de abrir uma segunda.
@@ -251,7 +254,7 @@
 - **Trade-off**: Não há duas janelas na mesma sessão gráfica; quem quiser ver duas sessões usa uma janela só.
 - **Scope**: widget-interface — a janela e o ciclo de vida em `widget/src/ui.rs`; AD-021 e AD-029 passam a ter um único dono do estado.
 - **Date**: 2026-12-06
-- **Status**: active (AD-031)
+- **Status**: active (AD-031); aprovada pelo Tech Lead em 2026-12-06
 
 ## Handoff
 

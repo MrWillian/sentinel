@@ -143,7 +143,7 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 
 1. WHEN não há sessão visível THEN o widget SHALL mostrar um `Adw.StatusPage` com o ícone do app e o título `Nenhuma sessão ativa` (UIW-23).
 2. WHEN o usuário clica `Abrir` numa sessão em Esperando você ou Terminou THEN o widget SHALL pedir ao daemon o mesmo `open` de hoje (WID-40) (UIW-24).
-3. WHEN o usuário clica `Abrir` THEN o daemon SHALL focar o worktree do Orca quando a sessão roda nele, SHALL abrir um terminal com `claude --resume <id>` só quando o processo original do Claude é conhecido e não existe mais, e SHALL cair no aviso com o diretório copiado nos demais casos (UIW-42, AD-028). O processo conta como vivo apenas se `/proc/<pid>` existe, `comm` é `claude` e o `starttime` é o guardado na chegada do hook; fora disso conta como terminado, e o resume é permitido.
+3. WHEN o usuário clica `Abrir` THEN o daemon SHALL focar o worktree do Orca quando a sessão roda nele, SHALL abrir um terminal com `claude --resume <id>` só quando o processo original do Claude é conhecido e não existe mais, e SHALL cair no aviso com o diretório copiado nos demais casos (UIW-42, AD-028). O processo conta como vivo apenas se `/proc/<pid>` existe, `comm` é `claude` e o `starttime` é o guardado na chegada do hook; fora disso conta como terminado, e o resume é permitido. O PID e o `starttime` guardados vêm do hook, que sobe a própria cadeia de ancestrais (no máximo 16 níveis) até o primeiro processo com `comm == "claude"`; o daemon os confere em `/proc` na chegada e, divergindo ou sem PID, a sessão fica sem PID e não há resume.
 4. WHEN o usuário clica `×` numa sessão em Terminou THEN o widget SHALL pedir ao daemon o mesmo `dismiss` de hoje (WID-41) (UIW-25).
 5. The `×` SHALL ter o tooltip e o nome acessível `Dispensar`, e `Abrir` SHALL ter `Abrir sessão` (UIW-26).
 
@@ -248,7 +248,7 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 | UIW-34 | Edge cases | - | Pending |
 | UIW-35 | Edge cases | Phase 2 | Done |
 | UIW-36 | Edge cases | Phase 2 | Done |
-| UIW-42 | P2: Ações (AD-028) | Phase 6 | In progress - a ordem do worktree e do terminal está no código; o resume só com o `claude` conhecido e ausente (`comm` + `starttime`) fica para o PR de acompanhamento |
+| UIW-42 | P2: Ações (AD-028) | Phase 6 | In progress - a ordem do worktree e do terminal está no código; o resume só com o `claude` conhecido (hook sobe a cadeia, daemon confere) e ausente (`comm` + `starttime`) fica para o PR de acompanhamento |
 | UIW-43 | P1: Cabeçalho (AD-030) | Phase 6 | Done |
 | UIW-44 | P1: Cabeçalho (AD-031) | - | Done - o guard `active_window()` está no código e o walk de C44 foi registrado em `verification.md` (2026-12-06, Dev II, debug de `e17328b`; o trecho é idêntico ao da main) |
 
