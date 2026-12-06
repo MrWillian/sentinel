@@ -1,6 +1,7 @@
 //! Floating widget. GTK stays in the binary; this library is the testable layer.
 
 pub mod api;
+pub mod capture;
 pub mod model;
 pub mod persist;
 pub mod sse;

@@ -52,6 +52,7 @@ fn build(app: &libadwaita::Application) {
         .title("Sentinel")
         .build();
     window.set_resizable(false);
+    view::apply_window_icon(&window);
 
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     body.set_vexpand(true);
@@ -320,6 +321,8 @@ fn paint(
     let scroll = gtk4::ScrolledWindow::builder()
         .child(&view::build(view_model, &handlers, selected.as_deref()))
         .vexpand(true)
+        .hexpand(true)
+        .hscrollbar_policy(gtk4::PolicyType::Never)
         .build();
     body.append(&scroll);
     let _ = confirm_shown(paths, cfg, model, replies);

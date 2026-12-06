@@ -1,5 +1,5 @@
 .sentinel {
-  padding: 16px;
+  padding: 16px 12px;
 }
 
 .sentinel-header,
@@ -14,6 +14,12 @@
   margin-top: 12px;
 }
 
+.group,
+.request-card {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
 .code-block {
   margin-top: 8px;
   padding: 8px;
@@ -25,6 +31,11 @@
   border-radius: 12px;
   border: 1px solid @warning_color;
   background-color: @card_bg_color;
+}
+
+.request-card button {
+  min-width: 0;
+  padding: 4px 8px;
 }
 
 .dot {
@@ -57,7 +68,7 @@
 }
 
 .session {
-  padding: 12px;
+  padding: 12px 4px;
 }
 
 .dot.warning {
@@ -74,6 +85,15 @@
 
 .pill.warning {
   border: 1px solid @warning_color;
+}
+
+.capture-stage {
+  background-color: alpha(@window_bg_color, 0);
+}
+
+.capture-stage .pill {
+  background-color: @window_bg_color;
+  border-radius: 999px;
 }
 
 .code-line.warning {

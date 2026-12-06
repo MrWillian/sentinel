@@ -231,10 +231,10 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-24 | P2: Ações | Phase 2 | In progress |
 | UIW-25 | P2: Ações | Phase 2 | In progress |
 | UIW-26 | P2: Ações (AD-019) | Phase 2 | Done |
-| UIW-27 | P2: Ícone (AD-026) | - | Pending |
-| UIW-28 | P2: Ícone (AD-026) | - | Pending |
+| UIW-27 | P2: Ícone (AD-026) | Phase 4 | Done |
+| UIW-28 | P2: Ícone (AD-026) | Phase 4 | Done |
 | UIW-29 | P2: Ícone (AD-026) | - | Pending |
-| UIW-30 | P1: Captura (AD-025) | - | Pending |
+| UIW-30 | P1: Captura (AD-025) | Phase 4 | Done |
 | UIW-31 | P1: Não regressão (RNF-01) | - | Pending |
 | UIW-32 | P1: Não regressão (RNF-02) | - | Pending |
 | UIW-33 | P1: Não regressão (RNF-04) | - | Pending |
@@ -242,7 +242,7 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | UIW-35 | Edge cases | Phase 2 | Done |
 | UIW-36 | Edge cases | Phase 2 | Done |
 
-**Coverage:** 36 total, 10 done, 10 in progress, 16 pending.
+**Coverage:** 36 total, 13 done, 10 in progress, 13 pending.
 
 ---
 

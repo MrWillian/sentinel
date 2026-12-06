@@ -19,9 +19,33 @@ pub struct Handlers {
     pub select: Pick,
 }
 
+pub fn app_icon() -> gtk4::gdk::Texture {
+    gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_static(include_bytes!(
+        "../assets/sentinel-128.png"
+    )))
+    .expect("ícone do app")
+}
+
+pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
+    let icon = app_icon();
+    let apply = {
+        let icon = icon.clone();
+        move |window: &libadwaita::ApplicationWindow| {
+            if let Some(surface) = window.surface() {
+                if let Ok(toplevel) = surface.downcast::<gtk4::gdk::Toplevel>() {
+                    toplevel.set_icon_list(std::slice::from_ref(&icon));
+                }
+            }
+        }
+    };
+    apply(window);
+    window.connect_realize(apply);
+}
+
 pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
     root.add_css_class("sentinel");
+    root.set_hexpand(true);
     root.append(&header(&vm.header, handlers));
     if let Some(title) = vm.empty {
         root.append(&empty_page(title));
@@ -144,7 +168,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
 
 fn empty_page(title: &str) -> libadwaita::StatusPage {
     libadwaita::StatusPage::builder()
-        .icon_name("sentinel")
+        .paintable(&app_icon())
         .title(title)
         .build()
 }
@@ -253,6 +277,8 @@ fn request_card(
     let subtitle = gtk4::Label::new(Some(&request.subtitle));
     subtitle.add_css_class("dim-label");
     subtitle.set_halign(gtk4::Align::Start);
+    subtitle.set_hexpand(true);
+    subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     card.append(&subtitle);
     if let Some(notice) = request.notice {
         let label = gtk4::Label::new(Some(notice));
@@ -311,7 +337,13 @@ fn mono_label(text: &str, tone: &str, expand: bool) -> gtk4::Label {
         label.add_css_class(tone);
     }
     label.set_halign(gtk4::Align::Start);
+    label.set_valign(gtk4::Align::Start);
     label.set_hexpand(expand);
+    if expand {
+        label.set_wrap(true);
+        label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+        label.set_xalign(0.0);
+    }
     label
 }
 

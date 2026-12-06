@@ -404,9 +404,9 @@ pub struct SessionView {
     /// `<Estado> · <tempo>`, or `"<snippet>"` on waiting and finished sessions.
     pub subtitle: String,
     pub actions: Vec<ActionButton>,
-    running: bool,
-    rank: u8,
-    since: SystemTime,
+    pub(crate) running: bool,
+    pub(crate) rank: u8,
+    pub(crate) since: SystemTime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -292,9 +292,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: cada fixture existe, tem o tema e o tamanho da captura correspondente e os textos do mockup (`api-server`, `npm run test -- --coverage`, `12 min`…); nome desconhecido → `None`
-- [ ] No host, `--capture` grava o PNG e sai 0 sem daemon rodando
-- [ ] Gate check passes: quick
+- [x] Testes: cada fixture existe, tem o tema e o tamanho da captura correspondente e os textos do mockup (`api-server`, `npm run test -- --coverage`, `12 min`…); nome desconhecido → `None`
+- [x] No host, `--capture` grava o PNG e sai 0 sem daemon rodando
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -313,8 +313,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] `cmp` dos dois arquivos com os de `docs/assets/` sem diferença
-- [ ] Gate check passes: build
+- [x] `cmp` dos dois arquivos com os de `docs/assets/` sem diferença
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -333,8 +333,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: install cria os dois arquivos e a linha `Icon=sentinel`; segundo install não duplica; uninstall remove
-- [ ] Gate check passes: full
+- [x] Testes: install cria os dois arquivos e a linha `Icon=sentinel`; segundo install não duplica; uninstall remove
+- [x] Gate check passes: full
 
 **Tests**: integration
 **Gate**: full
