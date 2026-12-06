@@ -5,8 +5,11 @@
 # median and the min–max as markdown.
 #
 # usage: dev/perf/measure.sh <binary> [--runs 5] [--renderer <name>] [--label <x>] [--settle 30]
-# --renderer sets GSK_RENDERER (cairo; gl on GTK < 4.14, ngl on GTK >= 4.14) and the table
-# records it as forçado beside the renderer the run reports or the mapped libraries imply.
+#                            [--size WxH]
+# --renderer sets GSK_RENDERER (cairo; gl on GTK < 4.14, ngl on GTK >= 4.14); the table records
+# it as forçado beside the renderer the run reports or the mapped libraries imply.
+# --size sets SENTINEL_MINIMAL_SIZE for examples/minimal; the janela column always records the
+# geometry the window really mapped with.
 # The binary opens a real window on $DISPLAY: use dev/perf/container.sh for a virtual one.
 # Only release binaries belong here (WPF-14).
 set -euo pipefail
@@ -14,19 +17,20 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-bin="" runs=5 renderer="" label="" settle=30
+bin="" runs=5 renderer="" label="" settle=30 size=""
 while [ $# -gt 0 ]; do
   case $1 in
     --runs) runs=$2; shift 2 ;;
     --renderer) renderer=$2; shift 2 ;;
     --label) label=$2; shift 2 ;;
     --settle) settle=$2; shift 2 ;;
-    -h | --help) sed -n 2,11p "$0"; exit 0 ;;
+    --size) size=$2; shift 2 ;;
+    -h | --help) sed -n 2,12p "$0"; exit 0 ;;
     -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
     *) bin=$1; shift ;;
   esac
 done
-[ -n "$bin" ] && [ -x "$bin" ] || { echo "uso: measure.sh <binário> [--runs N] [--renderer R] [--label X] [--settle S]" >&2; exit 2; }
+[ -n "$bin" ] && [ -x "$bin" ] || { echo "uso: measure.sh <binário> [--runs N] [--renderer R] [--label X] [--settle S] [--size WxH]" >&2; exit 2; }
 [ -n "${DISPLAY:-}" ] || { echo "DISPLAY vazio: sem servidor X (use dev/perf/container.sh)" >&2; exit 2; }
 label=${label:-$(basename "$bin")}
 exe=$(basename "$bin")
@@ -46,6 +50,7 @@ for ((n = 1; n <= runs; n++)); do
   perf_sandbox "$work/sb$n" "$(perf_free_port)"
   env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state" "${PERF_BUS_ENV[@]}")
   [ -n "$renderer" ] && env_args+=(GSK_RENDERER="$renderer")
+  [ -n "$size" ] && env_args+=(SENTINEL_MINIMAL_SIZE="$size")
   env "${env_args[@]}" "$bin" >"$work/out$n" 2>"$work/err$n" &
   pid=$!
   perf_wait_mapped "$pid" 30 || { echo "run $n: a janela não mapeou em 30 s" >&2; cat "$work/err$n" >&2; exit 1; }

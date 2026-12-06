@@ -242,7 +242,7 @@ T10 → T11 → T12 → T13
 
 ### T14: Coluna do redesenho no desktop
 
-**What**: Só depois que o redesenho estiver mergeado na main. Compilar a main pós-merge num git worktree próprio, com o perfil de release original (o mesmo da T5); medir 5 vezes com o renderer padrão; acrescentar a coluna do redesenho à tabela do desktop em `verification.md` (RSS, PSS, decomposição, renderer, escala), com o SHA da main pós-merge.
+**What**: Só depois que o redesenho estiver mergeado na main. Compilar a main pós-merge num git worktree próprio, com o perfil de release original (o mesmo da T5); medir 5 vezes com o renderer padrão; medir também o mínimo em 340x620, o tamanho do redesenho (`--size 340x620`); acrescentar a coluna do redesenho e a do mínimo em 340x620 à tabela do desktop em `verification.md` (RSS, PSS, decomposição, renderer, escala), com o SHA da main pós-merge.
 **Where**: `.specs/features/widget-performance/verification.md`
 **Depends on**: T9
 **Reuses**: T2, T5
