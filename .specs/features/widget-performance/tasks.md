@@ -159,7 +159,7 @@ T10 → T11 → T12 → T13
 
 ### T5: Tabela do desktop
 
-**What**: No host, compilar a main num git worktree próprio, no SHA congelado no início da fase 2a e com o perfil de release original; medir mínimo e main, cada um 5 vezes com o renderer padrão e também com `GSK_RENDERER=cairo`; registrar RSS, PSS, decomposição, renderer e escala em `verification.md`. A coluna do redesenho entra na T14.
+**What**: No host, compilar a main num git worktree próprio, no SHA congelado no início da fase 2a e com o perfil de release original; medir mínimo e main, cada um 5 vezes com o renderer padrão e também com `GSK_RENDERER=cairo`; registrar RSS, PSS, decomposição, renderer, escala e tamanho da janela em `verification.md`. Para o widget real (main), medir mais 5 vezes com o renderer padrão forçado (`--renderer ngl`, ou `gl` em GTK < 4.14): se as medianas e o renderer coincidirem com a execução padrão, a inferência pelos mapeamentos fica validada; senão registrar o forçado como o renderer válido e dizer por quê. A coluna do redesenho entra na T14.
 **Where**: `.specs/features/widget-performance/verification.md`
 **Depends on**: T2, T4
 **Reuses**: T2, T4
@@ -168,6 +168,7 @@ T10 → T11 → T12 → T13
 **Done when**:
 
 - [ ] Tabela do desktop com mínimo e main, o SHA de cada binário, os dois renderers, mediana e mín–máx, e a decomposição
+- [ ] Linha da main com o renderer padrão forçado e o veredito da inferência (validada ou forçado registrado)
 - [ ] Gate check passes: build
 
 **Tests**: none

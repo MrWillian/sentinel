@@ -5,6 +5,8 @@
 # median and the min–max as markdown.
 #
 # usage: dev/perf/measure.sh <binary> [--runs 5] [--renderer <name>] [--label <x>] [--settle 30]
+# --renderer sets GSK_RENDERER (cairo; gl on GTK < 4.14, ngl on GTK >= 4.14) and the table
+# records it as forçado beside the renderer the run reports or the mapped libraries imply.
 # The binary opens a real window on $DISPLAY: use dev/perf/container.sh for a virtual one.
 # Only release binaries belong here (WPF-14).
 set -euo pipefail
@@ -19,7 +21,7 @@ while [ $# -gt 0 ]; do
     --renderer) renderer=$2; shift 2 ;;
     --label) label=$2; shift 2 ;;
     --settle) settle=$2; shift 2 ;;
-    -h | --help) sed -n 2,9p "$0"; exit 0 ;;
+    -h | --help) sed -n 2,11p "$0"; exit 0 ;;
     -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
     *) bin=$1; shift ;;
   esac
@@ -51,14 +53,16 @@ for ((n = 1; n <= runs; n++)); do
   kill -0 "$pid" 2>/dev/null || { echo "run $n: o processo morreu" >&2; cat "$work/err$n" >&2; exit 1; }
   read -r rss pss priv shr anon < <(perf_mem "$pid")
   perf_smaps "$pid" "$exe" >"$work/smaps$n"
-  # Renderer: the binary's own report, else the forced one, else inferred from the mapped libraries.
+  # Renderer: the binary's own report, else inferred from the mapped libraries. A forced renderer
+  # (--renderer, GSK_RENDERER) is always recorded beside it, so the inference can be checked
+  # against a forced run of the same binary.
   r=$(sed -n 's/^renderer=//p' "$work/err$n" | head -1)
   if [ -z "$r" ]; then
-    if [ -n "$renderer" ]; then r="$renderer (GSK_RENDERER)"
-    elif grep -qE 'libvulkan|vulkan' "/proc/$pid/maps"; then r="vulkan (inferido)"
+    if grep -qE 'libvulkan|vulkan' "/proc/$pid/maps"; then r="vulkan (inferido)"
     elif grep -qE 'libEGL|libGL|/dri/' "/proc/$pid/maps"; then r="gl (inferido)"
     else r="cairo (inferido)"; fi
   fi
+  [ -n "$renderer" ] && r="$r [forçado: GSK_RENDERER=$renderer]"
   s=$(sed -n 's/^scale=//p' "$work/err$n" | head -1)
   if [ -z "$s" ]; then
     if [ -n "${GDK_SCALE:-}" ]; then s="$GDK_SCALE (GDK_SCALE)"
