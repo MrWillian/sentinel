@@ -20,10 +20,11 @@ sha256 dos binários: `sentinel-widget` da main `767a6b90c822…`, `minimal` `f4
 
 **Leitura.**
 
-- **A main não custa mais que o mínimo.** Pss da main contra o do mínimo: ngl 65954 contra 66132 (−0,2 MB), padrão 67812 (+1,7 MB, execuções altas), cairo 52993 contra 52374 (+0,6 MB). O código do widget não aparece na memória ociosa; o que se mede é GTK, libadwaita e o renderer.
-- **O renderer pesa 27 MB de RSS (14 MB de Pss).** De ngl para cairo o mínimo cai de 162 MB para 136 MB de RSS e de 66 MB para 52 MB de Pss; a main, de 161 MB para 137 MB e de 66 MB para 53 MB.
-- **Rss e Pss divergem muito** (Shared de ~104 MB): as bibliotecas compartilhadas contam inteiras no Rss e divididas no Pss. Para comparar com a meta de memória, o Pss é a medida certa.
-- **Decomposição (execução de RSS mediano, abaixo).** Na main com ngl: libLLVM 41 MB, pilha NVIDIA (libnvidia-gpucomp 22 MB, /dev/nvidiactl 11 MB, libnvidia-eglcore 11 MB), libgtk 8 MB. O classificador desta tabela contou `libnvidia*` e `/dev/nvidia*` como `outro`; foi corrigido em seguida (`fix(perf): classify nvidia driver mappings as driver`) e vale para as tabelas seguintes. Somando-os à classe Mesa/driver, o driver gráfico é a maior parte do RSS.
+- **Métrica: Private (USS)**, a memória só do widget; Rss e Pss são contexto (contam as bibliotecas compartilhadas inteiras ou divididas com os outros processos da máquina, Shared de ~104 MB). A meta e as comparações do spike usam a Private.
+- **A main não custa mais que o mínimo.** Private da main contra a do mínimo: ngl 46120 contra 46640 KiB (−0,5 MB), padrão 48052 (+1,4 MB, execuções altas), cairo 33724 contra 33460 (+0,3 MB). O código do widget não aparece na memória ociosa; o que se mede é GTK, libadwaita e o renderer. Em Rss e Pss o quadro é o mesmo (Rss ngl 160812 contra 162216; Pss 65954 contra 66132).
+- **O renderer pesa 13 MB de Private (27 MB de Rss, 14 MB de Pss).** De ngl para cairo o mínimo cai de 46,6 MB para 33,5 MB de Private e a main de 46,1 MB para 33,7 MB.
+- **A Private também varia entre blocos de medida** quando outros processos da máquina mudam o que compartilham (ver a T7, onde o mesmo binário foi de 56 a 70 MB de Private entre blocos): o número invariante é a Anonymous (31,8 MB na main em ngl). Os valores da T5 valem para a comparação dentro desta tabela, medida num bloco só.
+- **Decomposição (execução de RSS mediano, abaixo).** Na main com ngl: libLLVM 41 MB, pilha NVIDIA (libnvidia-gpucomp 22 MB, /dev/nvidiactl 11 MB, libnvidia-eglcore 11 MB), libgtk 8 MB. O classificador desta tabela contou `libnvidia-*` e `/dev/nvidia*` como `outro`; foi corrigido em seguida (`fix(perf): classify nvidia driver mappings as driver`) e vale para as tabelas seguintes. Somando-os à classe Mesa/driver, o driver gráfico é a maior parte do RSS.
 - Escala e monitor não mudaram durante as medidas (a escala é lida no início de cada um dos cinco blocos de medida, e os cinco leram o mesmo valor). Nenhuma janela foi fechada.
 
 ### Saída completa do measure.sh no desktop
@@ -235,8 +236,8 @@ Binários: `minimal` e `sentinel-widget` de release, compilados no container de 
 
 **Leitura.**
 
-- A main custa **+2,6 MB** de RSS sobre o mínimo no renderer padrão (184804 contra 182224, 1,4%) e **+1,6 MB** no cairo (84932 contra 83372, 1,9%). Neste caminho, quase tudo é o framework e o renderer, não o código do widget.
-- O renderer pesa mais que o widget: do padrão (GL/llvmpipe) para o cairo o RSS cai de 182 MB para 83 MB no mínimo e de 185 MB para 85 MB na main. A diferença é o heap (85 MB contra 6 MB) e a libLLVM (53 MB contra 41 MB).
+- **Métrica: Private**; Rss e Pss são contexto. A main custa **+1,9 MB** de Private sobre o mínimo no renderer padrão (140052 contra 138180 KiB, 1,4%) e **+1,9 MB** no cairo (43372 contra 41460, 4,6%); em Rss, +2,6 MB e +1,6 MB. Neste caminho, quase tudo é o framework e o renderer, não o código do widget.
+- O renderer pesa mais que o widget: do padrão (GL/llvmpipe) para o cairo a Private cai de 138 MB para 41 MB no mínimo e de 140 MB para 43 MB na main (Rss: de 182 MB para 83 MB e de 185 MB para 85 MB). A diferença é o heap (85 MB contra 6 MB) e a libLLVM (53 MB contra 41 MB).
 - Com `GSK_RENDERER=cairo` a libLLVM e o swrast ainda aparecem mapeados (41 MB de RSS): o mais provável é que o GDK abra um contexto GL no display X mesmo quando o GSK renderiza em cairo (hipótese, não verificada). Em desktop com GPU esse peso não existe da mesma forma, por isso a T5 decide.
 - A inferência de renderer pelos mapeamentos não distingue `cairo` forçado de GL: o widget com `GSK_RENDERER=cairo` ainda sai como `gl (inferido)`, porque a Mesa está mapeada nos dois. Onde o renderer foi forçado, o forçado é o válido. A T5 confere a inferência no desktop.
 - Nenhum binário foi morto pelo limite de 4 GB; todos abriram a janela no Xvfb (WPF-20, WPF-21).
@@ -401,27 +402,28 @@ não representa desktop nem notebook com GPU integrada.
 
 **Binário original.** `4701168` bytes (4.5 MiB), ELF 64-bit PIE x86-64, dinamicamente ligado, `not stripped`. Seções `.debug_*`: **0** (o perfil de release padrão não gera informação de depuração); a `.symtab` está presente (a tabela de símbolos é o que o `strip` remove).
 
-| Variante | Tamanho | Símbolos | Seções `.debug_*` | `.symtab` | Rss mediana (mín–máx) KiB | Variação mín–máx | Mediana contra o original | Pss mediana (mín–máx) KiB | Passa na regra |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| original (sem variante) | 4591 KiB (4701168) | not stripped | 0 | 1 | 159416 (158548–159800) | 0.8% | +0.00% | 73907 (73086–74253) | não |
-| strip = true | 3470 KiB (3553048) | stripped | 0 | 0 | 159828 (159808–159984) | 0.1% | +0.26% | 74485 (74351–74588) | não |
-| lto = true | 2989 KiB (3060560) | not stripped | 0 | 1 | 159964 (159848–160000) | 0.1% | +0.34% | 74419 (74393–74513) | não |
-| panic = "abort" | 3330 KiB (3410136) | not stripped | 0 | 1 | 159548 (159448–159660) | 0.1% | +0.08% | 74193 (73390–81125) | não |
-| strip + lto | 2631 KiB (2694560) | stripped | 0 | 0 | 160112 (159892–160272) | 0.2% | +0.44% | 81692 (81611–81832) | não |
-| strip + lto + panic = "abort" | 2451 KiB (2509728) | stripped | 0 | 0 | 159648 (159428–159960) | 0.3% | +0.15% | 81915 (80979–82062) | não |
+| Variante | Tamanho | Símbolos | Seções `.debug_*` | `.symtab` | **Private** mediana (mín–máx) KiB | Variação mín–máx | Private contra o original | Anonymous mediana (mín–máx) KiB | Rss (contexto) | Pss (contexto) | Passa na regra |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| original (sem variante) | 4591 KiB (4701168) | not stripped | 0 | 1 | 56536 (55720–56880) | 2.1% | +0.00% | 31820 (31760–31876) | 159416 (158548–159800) | 73907 (73086–74253) | não |
+| strip = true | 3470 KiB (3553048) | stripped | 0 | 0 | 57164 (57032–57248) | 0.4% | +1.11% | 31836 (31816–31884) | 159828 (159808–159984) | 74485 (74351–74588) | não |
+| lto = true | 2989 KiB (3060560) | not stripped | 0 | 1 | 57064 (57048–57168) | 0.2% | +0.93% | 31820 (31792–31844) | 159964 (159848–160000) | 74419 (74393–74513) | não |
+| panic = "abort" | 3330 KiB (3410136) | not stripped | 0 | 1 | 56856 (55492–69156) | 24.0% | +0.57% | 31836 (31768–31860) | 159548 (159448–159660) | 74193 (73390–81125) | não |
+| strip + lto | 2631 KiB (2694560) | stripped | 0 | 0 | 69748 (69660–69908) | 0.4% | +23.37% | 31820 (31744–31848) | 160112 (159892–160272) | 81692 (81611–81832) | não |
+| strip + lto + panic = "abort" | 2451 KiB (2509728) | stripped | 0 | 0 | 70552 (69016–70660) | 2.3% | +24.79% | 31816 (31748–31860) | 159648 (159428–159960) | 81915 (80979–82062) | não |
 
 **Leitura.**
 
-- **Nenhuma variante mexe no RSS ocioso**: a mediana fica a ±0,44% do original (todas dentro do ruído, variação de 0,1% a 0,8%), muito abaixo dos 5% da regra. O ganho das variantes é de **tamanho em disco** (`strip` −24%, `lto` −35%, `strip + lto` −43%, as três juntas −47%), não de memória: o que o processo mantém residente é o GTK, o libadwaita e o driver, não o binário do widget (cerca de 1,2 MB de RSS na classe "binário").
-- **A Pss varia entre 74 e 82 MB sem relação com as variantes**: a Pss divide as páginas compartilhadas com os outros processos abertos na máquina, e o conjunto de processos abertos mudou entre as execuções (hipótese, não verificada). O Rss é o número estável; a Pss do T5 (66 MB) e a daqui (74 MB, mesmo binário) diferem pelo mesmo motivo.
-- **Veredito para a T8**: nenhuma variante passa na regra; `panic = "abort"` nunca é aplicado (WPF-06).
+- **Métrica: Private (USS).** A regra de aplicação (WPF-05) usa a Private (memória só deste processo); Rss e Pss ficam como contexto. Nenhuma variante reduz a Private: `strip` +1,1%, `lto` +0,9%, `panic = "abort"` +0,6%, todas dentro do ruído e na direção contrária da redução. O ganho das variantes é de **tamanho em disco** (`strip` −24%, `lto` −35%, `strip + lto` −43%, as três juntas −47%), não de memória: o que o processo mantém é o GTK, o libadwaita e o driver, não o binário do widget (cerca de 1,2 MB de RSS na classe "binário").
+- **A Private não é estável entre blocos de medida na mesma sessão do desktop.** Ela foi de 56,5 MB no original e 57 MB em `strip`, `lto` e `panic`, e passou a 69,7 MB em `strip + lto` e 70,6 MB nas três juntas (+23% e +25%), embora esses dois binários sejam os menores; `panic = "abort"` teve uma execução alta (variação de 24%). Dentro de cada bloco de 5 execuções a variação é de 0,2% a 2,3% (exceto `panic`), então a mudança é entre blocos, no tempo: páginas de arquivo (libLLVM, libgallium, libnvidia-*) contam como Private quando nenhum outro processo as mantém mapeadas e como Shared quando outro processo as mantém, e o conjunto de processos da máquina mudou durante a sessão (hipótese, não verificada). O mesmo explica a Private de 46,1 MB da T5, medida antes, para o mesmo binário. A comparação entre variantes só vale dentro do mesmo bloco; entre blocos, o número invariante é a **Anonymous**: 31,8 MB nas seis variantes (±0,1%) e 31,8 MB na T5. Os +23% e +25% da coluna Private não são efeito de `strip`, `lto` nem `panic`.
+- **Rss e Pss** também se deslocam entre blocos (Pss de 74 a 82 MB); o Rss ficou em 159 a 160 MB nas seis variantes e confirma que nenhuma delas muda o que o processo mapeia.
+- **Veredito para a T8**: nenhuma variante passa na regra (a Private não cai ≥ 5% em nenhuma); `panic = "abort"` nunca é aplicado (WPF-06).
 - Nada ficou aplicado: o `Cargo.toml` está igual ao de antes.
 
 ## T9: Soak de 2 h da main
 
 **Como.** `dev/perf/soak.sh ../perf-main/target/release/sentinel-widget --sentinel target/release/sentinel --minutes 120 --interval 5` no desktop do dono (início 14:08, fim 16:10, GTK 4.14.5, renderer padrão = ngl, GPU NVIDIA). Widget: `sentinel-widget` da main, SHA do código `910e8d8` (sha256 `767a6b90c822…`, perfil de release original). Daemon: `sentinel` compilado da branch `feat/widget-performance-fase-2a`, cujo `src/` é idêntico ao da main `910e8d8` (`git diff 910e8d8 -- src widget/src` vazio), sha256 `6fc149276883…`. Daemon e widget do sandbox do script (XDG temporários, porta livre, barramento D-Bus privado), nunca os de debug do Dev II. Três sessões vivas, uma trocada por id novo a cada 5 ciclos (20 s por ciclo de 4 ticks), `session_ttl_mins = 5`, timeout de pedido 15 s. Os pedidos terminam em `deny` (POST `/decision`) ou timeout; nenhum foi aprovado.
 
-**Veredito: `estável`** pela regra de 5% (média das 3 últimas amostras 165604 KiB contra 160564 das 3 primeiras, +3,1%). Pico 165844 KiB de RSS (minuto 35). Inclinação +2900 KiB/h de RSS e +2323 KiB/h de Pss, **causada por um degrau único de +5,2 MB entre os minutos 30 e 35, sem causa identificada, e não por crescimento contínuo** (ver a janela e o monitor, abaixo).
+**Veredito: `estável`**, pela regra de 5% sobre o **RSS** (esta corrida é anterior à coluna Private do CSV, então só há RSS e Pss; as corridas da fase 2b decidem pela Private; média das 3 últimas amostras 165604 KiB contra 160564 das 3 primeiras, +3,1%). Pico 165844 KiB de RSS (minuto 35). Inclinação +2900 KiB/h de RSS e +2323 KiB/h de Pss, **causada por um degrau único de +5,2 MB entre os minutos 30 e 35, sem causa identificada, e não por crescimento contínuo** (ver a janela e o monitor, abaixo).
 
 ```
 monitores: DP-1@0,0=1.0 HDMI-1@1366,0=1.0 Xft.dpi=96
@@ -447,9 +449,9 @@ veredito: estável
 - **A janela não foi fechada** durante a corrida (verificada em cada amostra; o processo e a janela estavam vivos nas 25 amostras).
 - **O monitor mudou no minuto 40** (a leitura de cada amostra detectou a mudança entre os minutos 35 e 40): o monitor DP-1 (1366x768, em 0,0) deixou de estar na lista do GNOME e o HDMI-1 passou a ocupar 0,0. A escala continuou 1.0 e o `Xft.dpi` 96; o que mudou foi a lista de monitores (antes `DP-1@0,0=1.0 HDMI-1@1366,0=1.0`, depois `HDMI-1@0,0=1.0`). O widget (janela em 0,0) passou do monitor menor para o HDMI-1.
 - **O RSS teve um degrau de +5,2 MB (160612 → 165844 KiB) entre os minutos 30 e 35 e ficou plano depois.** A mudança de monitor só aparece na amostra do minuto 40 (a do minuto 35 ainda lia a lista original), então o degrau veio **antes** da mudança detectada e não pode ser atribuído a ela; a causa é desconhecida (o desktop estava em uso pelo dono, e a máquina pode ter mudado de monitor, de tema ou de configuração gráfica entre as amostras). Fora do degrau o RSS é plano: inclinação do RSS de **+168 KiB/h** antes dele (minutos 0 a 30) e de **−54 KiB/h** depois (minutos 40 a 120). Por isso a inclinação de +2900 KiB/h do resumo é o degrau, não um crescimento contínuo; o veredito `estável` vale (+3,1% contra o limite de 5%), mas o degrau fica registrado como não explicado.
-- A Pss tem dois degraus (82,7 → 78,0 → 85,3 MB, minutos 35 e 50) que seguem o mesmo padrão de ruído da T7: a Pss depende do que outros processos mantêm das mesmas páginas compartilhadas; o Rss é o número estável.
+- A Pss tem dois degraus (82,7 → 78,0 → 85,3 MB, minutos 35 e 50) que seguem o mesmo padrão de ruído da T7: a Pss (e a Private, como a T7 mostrou) depende do que outros processos mantêm das mesmas páginas compartilhadas, então o Rss foi o número usado nesta corrida por ser o único estável entre amostras; a Private e a Anonymous não foram gravadas.
 
-**Sessões e poda.** O daemon criou **92 sessões** ao todo e tinha **3 / 6 / 6** no início, meio e fim (o início conta só as três vivas; no meio e no fim, as três vivas mais as já trocadas que o TTL de 5 min ainda não podou). Ao longo de toda a corrida a contagem ficou entre 6 e 7 (coluna `sessoes` do CSV), contra 92 sem poda: a poda pelo TTL aconteceu continuamente, e o RSS do widget não acompanhou o número de sessões criadas.
+**Sessões e poda.** O "3" do resumo é a contagem lida depois do primeiro ciclo de hooks; a primeira linha do CSV (minuto 0, 0 sessões) foi amostrada antes do primeiro hook, e o `soak.sh` agora espera o primeiro ciclo (`78b8189`). O daemon criou **92 sessões** ao todo e tinha **3 / 6 / 6** no início, meio e fim (o início conta só as três vivas; no meio e no fim, as três vivas mais as já trocadas que o TTL de 5 min ainda não podou). Ao longo de toda a corrida a contagem ficou entre 6 e 7 (coluna `sessoes` do CSV), contra 92 sem poda: a poda pelo TTL aconteceu continuamente, e o RSS do widget não acompanhou o número de sessões criadas.
 
 **Pedidos.** 898 negados pelo widget (`deny/widget`) e 448 deixados ao timeout (`None/timeout`) no log do daemon, **0 aprovados**.
 
