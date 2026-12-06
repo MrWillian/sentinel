@@ -91,3 +91,25 @@ perf_stats() {
       printf "%d %d %d\n", m, v[1], v[NR]
     }'
 }
+
+# perf_bus_start <dir>: a private session bus, so a measured widget never meets the owner's
+# bus (the same application id would hand the launch to an already open widget, and the
+# daemon would raise real notifications). Sets PERF_BUS_ENV (env assignments for `env`) and
+# PERF_BUS_PID. Without dbus-daemon the bus is cut off instead (what GTK sees in the container).
+perf_bus_start() {
+  local dir=$1 out
+  mkdir -p "$dir/run"
+  PERF_BUS_PID=""
+  if command -v dbus-daemon >/dev/null 2>&1 &&
+    out=$(dbus-daemon --session --fork --print-address=1 --print-pid=1 --address="unix:tmpdir=$dir" 2>/dev/null); then
+    PERF_BUS_PID=$(printf '%s\n' "$out" | sed -n 2p)
+    PERF_BUS_ENV=(DBUS_SESSION_BUS_ADDRESS="$(printf '%s\n' "$out" | sed -n 1p)" XDG_RUNTIME_DIR="$dir/run")
+  else
+    echo "aviso: dbus-daemon ausente; o processo roda sem barramento de sessão" >&2
+    PERF_BUS_ENV=(DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent XDG_RUNTIME_DIR="$dir/run")
+  fi
+}
+
+perf_bus_stop() {
+  [ -n "${PERF_BUS_PID:-}" ] && kill "$PERF_BUS_PID" 2>/dev/null || true
+}

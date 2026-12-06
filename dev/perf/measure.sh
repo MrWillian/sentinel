@@ -33,14 +33,16 @@ work=$(mktemp -d)
 pid=""
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  perf_bus_stop
   rm -rf "$work"
 }
 trap cleanup EXIT
+perf_bus_start "$work/bus"
 
 declare -a RSS PSS PRIV SHR ANON RENDERERS SCALES
 for ((n = 1; n <= runs; n++)); do
   perf_sandbox "$work/sb$n" "$(perf_free_port)"
-  env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state")
+  env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state" "${PERF_BUS_ENV[@]}")
   [ -n "$renderer" ] && env_args+=(GSK_RENDERER="$renderer")
   env "${env_args[@]}" "$bin" >"$work/out$n" 2>"$work/err$n" &
   pid=$!
