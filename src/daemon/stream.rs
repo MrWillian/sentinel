@@ -163,8 +163,19 @@ pub(crate) async fn handle(
             if let Some(event) = live.queued.pop_front() {
                 return Some((Ok(event), live));
             }
-            if live.versions.changed().await.is_err() {
-                return None;
+            // A daemon stops by closing its streams: without this the graceful
+            // shutdown waits on an open `GET /v1/stream` forever, so the widget
+            // never sees the daemon leave and its dot never turns to `Daemon parado`.
+            let mut shutdown = live.app.shutdown.clone();
+            tokio::select! {
+                changed = live.versions.changed() => {
+                    if changed.is_err() {
+                        return None;
+                    }
+                }
+                _ = shutdown.wait_for(|stopped| *stopped) => {
+                    return None;
+                }
             }
             let after = live.app.ctx.state.lock().await.snapshot();
             for event in diff(&live.before, &after) {

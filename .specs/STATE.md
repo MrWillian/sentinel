@@ -146,6 +146,78 @@
 - **Date**: 2026-11-29
 - **Status**: active
 
+### AD-019
+- **Decision**: Botões do widget com rótulos curtos do mockup: `Aprovar`, `Negar`, `Sempre`, `Abrir` e `×`; tooltip e nome acessível completos (`Sempre permitir: <regra>`, `Abrir sessão`, `Dispensar`). `×` só em Terminou.
+- **Reason**: Pergunta (2026-11-30/12-02) sobre o mockup do redesenho do widget: "Mockup + tooltip completo (Recommended)"; e "Como o mockup (Recommended)" para o `×` em Esperando você.
+- **Trade-off**: O texto completo só aparece no tooltip; Esperando você deixa de ter Dispensar.
+- **Scope**: widget-interface — UIW-09, UIW-10, UIW-25, UIW-26; substitui os rótulos de WID-49 e o Dispensar em Esperando você de WID-41.
+- **Date**: 2026-12-02
+- **Status**: active (AD-019)
+
+### AD-020
+- **Decision**: O card do pedido mostra todas as linhas do corpo atual (escapes e cortes de AD-006, `Novo conteúdo:`, `⚠ fora do sandbox`) num bloco monoespaçado.
+- **Reason**: Pergunta (2026-11-30/12-02) sobre o mockup do redesenho do widget: "Bloco mono com o corpo inteiro (Recommended)".
+- **Trade-off**: Edit/Write ocupam mais altura que o mockup.
+- **Scope**: widget-interface — UIW-07, UIW-08.
+- **Date**: 2026-12-02
+- **Status**: active (AD-020)
+
+### AD-021
+- **Decision**: O alfinete do cabeçalho liga e desliga o sempre no topo de AD-012; o estado fica no `widget.json` e começa ligado.
+- **Reason**: Pergunta (2026-11-30/12-02) sobre o mockup do redesenho do widget: "Liga/desliga sempre no topo (Recommended)".
+- **Trade-off**: Um campo a mais no `widget.json`.
+- **Scope**: widget-interface — UIW-21, UIW-22.
+- **Date**: 2026-12-02
+- **Status**: active (AD-021)
+
+### AD-022
+- **Decision**: O ponto do cabeçalho mostra a conexão com o daemon: azul conectado; cinza com `Daemon parado` quando cai.
+- **Reason**: Pergunta (2026-11-30/12-02) sobre o mockup do redesenho do widget: "Conexão com o daemon (Recommended)".
+- **Trade-off**: Nenhum.
+- **Scope**: widget-interface — UIW-20.
+- **Date**: 2026-12-02
+- **Status**: active (AD-022)
+
+### AD-023
+- **Decision**: A pílula mostra só as contagens diferentes de zero, com singular/plural, e `Nenhuma sessão` quando não há pendente nem rodando.
+- **Reason**: Pergunta (2026-11-30/12-02) sobre o mockup do redesenho do widget: "Regra do mockup (Recommended)".
+- **Trade-off**: Muda o texto de WID-44.
+- **Scope**: widget-interface — UIW-14, UIW-15; substitui o texto de WID-44.
+- **Date**: 2026-12-02
+- **Status**: active (AD-023)
+
+### AD-024
+- **Decision**: A janela expandida tem 340 px de largura.
+- **Reason**: Pergunta (2026-11-30/12-02) sobre o mockup do redesenho do widget: "340 px como o mockup (Recommended)".
+- **Trade-off**: 30 px a mais na tela.
+- **Scope**: widget-interface — Substitui os ~310 px de WID-42.
+- **Date**: 2026-12-02
+- **Status**: active (AD-024)
+
+### AD-025
+- **Decision**: `sentinel-widget --capture <estado> <arquivo.png>` renderiza a janela com dados fixos num PNG em escala 2, sem daemon, para comparar com o mockup.
+- **Reason**: Pergunta (2026-11-30/12-02) sobre o mockup do redesenho do widget: "Modo de captura no widget (Recommended)". A captura de tela do Wayland foi recusada no spike de AD-012.
+- **Trade-off**: Código de teste dentro do binário do widget.
+- **Scope**: widget-interface — UIW-30.
+- **Date**: 2026-12-02
+- **Status**: active (AD-025)
+
+### AD-026
+- **Decision**: O widget e o `.desktop` do autostart usam o ícone desenhado pelo dono (`docs/assets/icone-sentinel.svg` e `icone-sentinel-128.png`), sem redesenho. Não há ícone de bandeja.
+- **Reason**: Pergunta (2026-11-30/12-02) sobre o mockup do redesenho do widget: "Incluir ícone do app"; o dono enviou o desenho em 2026-12-02.
+- **Trade-off**: Ícone colorido, não simbólico.
+- **Scope**: widget-interface — UIW-27 a UIW-29.
+- **Date**: 2026-12-02
+- **Status**: active (AD-026)
+
+### AD-027
+- **Decision**: O "Sempre permitir" (linha na notificação, botão e `can_always` do daemon) usa uma única regra, `render::always_rule`, que exige a primeira sugestão `addRules`/`allow` e no máximo 120 caracteres visíveis. O daemon não aceita `always` para uma regra que a notificação não mostrou inteira.
+- **Reason**: Code review do Tech Lead no PR #24 (2026-12-06): a regra estava em três cópias e `can_always` não aplicava o limite de 120, então o botão o daemon podiam aceitar o que a linha não mostrava (SEC-15/17/18).
+- **Trade-off**: "Sempre permitir" deixa de existir para regras longas; o dono decide caso a caso com Aprovar.
+- **Scope**: widget-interface — SEC-15, SEC-17, SEC-18, PR #24.
+- **Date**: 2026-12-06
+- **Status**: active (AD-027)
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)

@@ -1,0 +1,559 @@
+//! GTK tree for a [`ViewModel`](crate::model::ViewModel). No display rules live here.
+
+use crate::model::{self, ActionButton, ButtonStyle, CodeLine, Tone, ViewModel};
+use gtk4::accessible::Property;
+use gtk4::prelude::*;
+use std::rc::Rc;
+
+pub type Click = Rc<dyn Fn(&str, &ActionButton)>;
+pub type Tap = Rc<dyn Fn()>;
+pub type Pick = Rc<dyn Fn(&str)>;
+
+/// Clicks the view reports. The caller decides what each click does.
+pub struct Handlers {
+    pub request: Click,
+    pub session: Click,
+    pub pin: Tap,
+    pub collapse: Tap,
+    pub expand: Tap,
+    pub close: Tap,
+    pub select: Pick,
+}
+
+pub fn app_icon() -> gtk4::gdk::Texture {
+    gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_static(include_bytes!(
+        "../assets/sentinel-128.png"
+    )))
+    .expect("ícone do app")
+}
+
+pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
+    let icon = app_icon();
+    let apply = {
+        let icon = icon.clone();
+        move |window: &libadwaita::ApplicationWindow| {
+            if let Some(surface) = window.surface() {
+                if let Ok(toplevel) = surface.downcast::<gtk4::gdk::Toplevel>() {
+                    toplevel.set_icon_list(std::slice::from_ref(&icon));
+                }
+            }
+        }
+    };
+    apply(window);
+    window.connect_realize(apply);
+}
+
+pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
+    let root = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    root.add_css_class("sentinel");
+    root.set_hexpand(true);
+    root.append(&header(&vm.header, handlers));
+    if let Some(title) = vm.empty {
+        root.append(&empty_page(title));
+    } else {
+        for group in &vm.groups {
+            root.append(&group_block(group, handlers, selected));
+        }
+    }
+    root.upcast()
+}
+
+pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
+    let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    pill.add_css_class("pill");
+    // The pill keeps the width of its own content; the window shrinks to it.
+    pill.set_halign(gtk4::Align::Start);
+    pill.set_hexpand(false);
+    if vm.pill.tone == Tone::Warning {
+        pill.add_css_class("warning");
+    }
+    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    dot.add_css_class("dot");
+    dot.add_css_class(pill_dot(vm.pill.tone));
+    dot.set_valign(gtk4::Align::Center);
+    pill.append(&dot);
+
+    let text = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    text.set_valign(gtk4::Align::Center);
+    for (index, (part, bold)) in vm.pill.text_parts.iter().enumerate() {
+        if index > 0 {
+            text.append(&gtk4::Label::new(Some(" · ")));
+        }
+        let label = gtk4::Label::new(None);
+        if *bold {
+            label.set_markup(&format!("<b>{}</b>", escape_markup(part)));
+        } else {
+            label.set_text(part);
+        }
+        text.append(&label);
+    }
+    pill.append(&text);
+
+    let click = gtk4::GestureClick::new();
+    let on_expand = Rc::clone(&handlers.expand);
+    click.connect_released(move |_, _, _, _| on_expand());
+    pill.add_controller(click);
+    pill.upcast()
+}
+
+fn pill_dot(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Warning => "warning",
+        Tone::Success => "success",
+        Tone::Neutral => "dim",
+        Tone::Accent => "accent",
+    }
+}
+
+fn escape_markup(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Whether a region can be dragged to move the window. A pinned widget stays
+/// locked where it is, so no drag area is wrapped in a `WindowHandle`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drag {
+    Moves,
+    Locked,
+}
+
+/// The pin does two things: it keeps the window above others
+/// (`_NET_WM_STATE_ABOVE`, in `ui.rs`) and it locks its position, so this
+/// decides which widget wraps the draggable region.
+pub fn drag(pinned: bool) -> Drag {
+    if pinned {
+        Drag::Locked
+    } else {
+        Drag::Moves
+    }
+}
+
+/// Wraps `child` in a drag area, or in a plain box when the pin locks the
+/// window. Both look the same; only the unpinned one responds to a drag.
+pub fn drag_area(child: &gtk4::Widget, pinned: bool) -> gtk4::Widget {
+    match drag(pinned) {
+        Drag::Moves => {
+            let handle = gtk4::WindowHandle::new();
+            handle.set_hexpand(true);
+            handle.set_child(Some(child));
+            handle.upcast()
+        }
+        Drag::Locked => {
+            let boxed = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            boxed.set_hexpand(true);
+            boxed.append(child);
+            boxed.upcast()
+        }
+    }
+}
+
+fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
+    let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    block.add_css_class("sentinel-header");
+
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+
+    // The dot, title and count are the drag area. A handle takes the press for
+    // the whole width it covers, so the buttons stay outside it. With the pin on
+    // this is a plain box instead, which keeps the window where it is.
+    let drag = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    drag.set_hexpand(true);
+    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    dot.add_css_class("dot");
+    dot.add_css_class(if header.connected { "accent" } else { "dim" });
+    dot.set_valign(gtk4::Align::Center);
+    drag.append(&dot);
+
+    let title = gtk4::Label::new(Some("Sentinel"));
+    title.add_css_class("heading");
+    title.set_halign(gtk4::Align::Start);
+    // The row is as tall as the buttons; centring the text keeps it on their line.
+    title.set_valign(gtk4::Align::Center);
+    drag.append(&title);
+
+    let count = gtk4::Label::new(Some(&header.count_text));
+    count.add_css_class("pill");
+    count.add_css_class("dim-label");
+    count.set_valign(gtk4::Align::Center);
+    drag.append(&count);
+
+    row.append(&drag_area(drag.upcast_ref(), header.pinned));
+
+    let pin = gtk4::Button::builder()
+        .icon_name("view-pin-symbolic")
+        .tooltip_text("Fixar: trava a posição e mantém no topo")
+        .build();
+    pin.add_css_class("flat");
+    pin.set_valign(gtk4::Align::Center);
+    pin.update_property(&[Property::Label("Fixar: trava a posição e mantém no topo")]);
+    if header.pinned {
+        pin.add_css_class("accent");
+    }
+    let on_pin = Rc::clone(&handlers.pin);
+    pin.connect_clicked(move |_| on_pin());
+    row.append(&pin);
+
+    let collapse = gtk4::Button::builder()
+        .icon_name("pan-down-symbolic")
+        .tooltip_text("Recolher")
+        .build();
+    collapse.add_css_class("flat");
+    collapse.set_valign(gtk4::Align::Center);
+    collapse.update_property(&[Property::Label("Recolher")]);
+    let on_collapse = Rc::clone(&handlers.collapse);
+    collapse.connect_clicked(move |_| on_collapse());
+    row.append(&collapse);
+
+    // Ends the widget for good. Distinct from the session card's `×`, which
+    // only dismisses that session.
+    let close = gtk4::Button::builder()
+        .icon_name("window-close-symbolic")
+        .tooltip_text("Fechar o widget")
+        .build();
+    close.add_css_class("flat");
+    close.set_valign(gtk4::Align::Center);
+    close.update_property(&[Property::Label("Fechar o widget")]);
+    let on_close = Rc::clone(&handlers.close);
+    close.connect_clicked(move |_| on_close());
+    row.append(&close);
+    block.append(&row);
+
+    if let Some(down) = header.down_text {
+        let label = gtk4::Label::new(Some(down));
+        label.add_css_class("warning");
+        label.set_halign(gtk4::Align::Start);
+        block.append(&label);
+    }
+    block
+}
+
+fn empty_page(title: &str) -> libadwaita::StatusPage {
+    libadwaita::StatusPage::builder()
+        .paintable(&app_icon())
+        .title(title)
+        .build()
+}
+
+fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
+    let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    block.add_css_class("group");
+    let title = gtk4::Label::new(Some(group.title));
+    title.add_css_class("caption-heading");
+    title.add_css_class(tone_class(group.tone));
+    title.set_halign(gtk4::Align::Start);
+    block.append(&title);
+    for session in &group.sessions {
+        block.append(&session_card(session, group.tone, handlers, selected));
+    }
+    block
+}
+
+fn session_card(
+    session: &model::SessionView,
+    tone: Tone,
+    handlers: &Handlers,
+    selected: Option<&str>,
+) -> gtk4::Box {
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    card.add_css_class("card");
+    card.add_css_class("session");
+
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    row.append(&tone_icon(tone));
+
+    let text = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    text.set_hexpand(true);
+    let name = gtk4::Label::new(Some(&session.name));
+    name.add_css_class("heading");
+    name.set_halign(gtk4::Align::Start);
+    name.set_hexpand(true);
+    name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    text.append(&name);
+    let subtitle = gtk4::Label::new(Some(&session.subtitle));
+    subtitle.add_css_class(if tone == Tone::Warning {
+        "warning"
+    } else {
+        "dim-label"
+    });
+    subtitle.set_halign(gtk4::Align::Start);
+    subtitle.set_hexpand(true);
+    subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    text.append(&subtitle);
+    row.append(&text);
+
+    for action in &session.actions {
+        let button = action_button(action);
+        let session_id = session.id.clone();
+        let action = action.clone();
+        let on_session = Rc::clone(&handlers.session);
+        button.connect_clicked(move |_| on_session(&session_id, &action));
+        row.append(&button);
+    }
+    card.append(&row);
+
+    for request in &session.requests {
+        card.append(&request_card(request, handlers, selected));
+    }
+    card
+}
+
+fn tone_icon(tone: Tone) -> gtk4::Box {
+    let square = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    square.add_css_class("tone-icon");
+    square.add_css_class(tone_class(tone));
+    square.set_size_request(40, 40);
+    // The target is fixed: it must neither expand (which would also lift
+    // `expand` into the row and the card and inflate them) nor shrink.
+    square.set_halign(gtk4::Align::Center);
+    square.set_valign(gtk4::Align::Center);
+    square.set_hexpand(false);
+    square.set_vexpand(false);
+    // A 40 px `CenterBox` centring the 16 px glyph. It fills the square, but the
+    // square keeps `expand` off, so the row and the card do not grow with it.
+    let centring = gtk4::CenterBox::new();
+    centring.set_orientation(gtk4::Orientation::Vertical);
+    centring.set_hexpand(true);
+    centring.set_vexpand(true);
+    let image = gtk4::Image::builder()
+        .icon_name(model::icon_name(tone))
+        .pixel_size(16)
+        .build();
+    image.add_css_class(tone_class(tone));
+    image.set_halign(gtk4::Align::Center);
+    image.set_valign(gtk4::Align::Center);
+    centring.set_center_widget(Some(&image));
+    square.append(&centring);
+    square
+}
+
+fn request_card(
+    request: &model::RequestView,
+    handlers: &Handlers,
+    selected: Option<&str>,
+) -> gtk4::Box {
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    card.add_css_class("request-card");
+    card.set_focusable(true);
+    let id = request.id.clone();
+    let on_select = Rc::clone(&handlers.select);
+    let focus = gtk4::EventControllerFocus::new();
+    focus.connect_enter(move |_| on_select(&id));
+    card.add_controller(focus);
+    let id = request.id.clone();
+    let on_select = Rc::clone(&handlers.select);
+    let click = gtk4::GestureClick::new();
+    click.connect_released(move |_, _, _, _| on_select(&id));
+    card.add_controller(click);
+    if selected == Some(request.id.as_str()) {
+        card.connect_map(|card| {
+            card.grab_focus();
+        });
+    }
+    if !request.subtitle.is_empty() {
+        let subtitle = gtk4::Label::new(Some(&request.subtitle));
+        subtitle.add_css_class("dim-label");
+        subtitle.set_halign(gtk4::Align::Start);
+        subtitle.set_hexpand(true);
+        subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        card.append(&subtitle);
+    }
+    if let Some(notice) = request.notice {
+        let label = gtk4::Label::new(Some(notice));
+        label.set_halign(gtk4::Align::Start);
+        card.append(&label);
+    }
+    if !request.lines.is_empty() {
+        card.append(&code_block(&request.lines));
+    }
+    if !request.buttons.is_empty() {
+        let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        row.set_homogeneous(true);
+        for action in &request.buttons {
+            let button = action_button(action);
+            let request_id = request.id.clone();
+            let action = action.clone();
+            let on_request = Rc::clone(&handlers.request);
+            button.connect_clicked(move |_| on_request(&request_id, &action));
+            row.append(&button);
+        }
+        card.append(&row);
+    }
+    card
+}
+
+fn code_block(lines: &[CodeLine]) -> gtk4::Box {
+    let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    block.add_css_class("code-block");
+    // Take the card's whole useful width; the card grows downwards instead.
+    block.set_hexpand(true);
+    for line in lines {
+        block.append(&code_line(line));
+    }
+    block
+}
+
+/// One body line. Tool and text share a single wrapping label so the tool can
+/// never take room from the text: the label always gets the full block width,
+/// breaks on word (and on character when a word does not fit) and never
+/// ellipsizes (AD-020).
+fn code_line(line: &CodeLine) -> gtk4::Label {
+    if line.warning {
+        return mono_label(&line.text, "warning", true, &[]);
+    }
+    match &line.tool {
+        Some(tool) if !line.text.is_empty() => {
+            let text = format!("{tool} · {}", line.text);
+            let end = tool.len();
+            mono_label(&text, "monospace", true, &[(0, end, "accent_color")])
+        }
+        Some(tool) => mono_label(tool, "accent", false, &[]),
+        None => mono_label(&line.text, "monospace", true, &[]),
+    }
+}
+
+/// `spans` are byte ranges painted with a theme colour name.
+fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str)]) -> gtk4::Label {
+    let label = gtk4::Label::new(Some(text));
+    label.add_css_class("monospace");
+    if tone != "monospace" {
+        label.add_css_class(tone);
+    }
+    label.set_valign(gtk4::Align::Start);
+    label.set_hexpand(expand);
+    if expand {
+        // Fill, not Start: a Start-aligned label only gets its natural width,
+        // so a wrapping line broke long before the block's edge.
+        label.set_halign(gtk4::Align::Fill);
+        label.set_wrap(true);
+        label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+        label.set_xalign(0.0);
+    } else {
+        label.set_halign(gtk4::Align::Start);
+    }
+    if !spans.is_empty() {
+        // The theme colours only resolve once the label is attached to a
+        // displayed tree, so the span attributes are applied on `map`. A theme
+        // switch rebuilds the tree, which maps the label again, so the tool
+        // keeps its accent without a second hook here.
+        let spans: Vec<(u32, u32, String)> = spans
+            .iter()
+            .map(|(start, end, color)| (*start as u32, *end as u32, (*color).to_string()))
+            .collect();
+        label.connect_map(move |label| {
+            let attrs = gtk4::pango::AttrList::new();
+            for (start, end, color) in &spans {
+                let rgba = theme_color(label.upcast_ref(), color);
+                let mut attr = gtk4::pango::AttrColor::new_foreground(
+                    (rgba.red() * 65535.0) as u16,
+                    (rgba.green() * 65535.0) as u16,
+                    (rgba.blue() * 65535.0) as u16,
+                );
+                attr.set_start_index(*start);
+                attr.set_end_index(*end);
+                attrs.insert(attr);
+            }
+            label.set_attributes(Some(&attrs));
+        });
+    }
+    label
+}
+
+/// Resolves a theme colour (`accent_color`, `warning_color`…) for Pango markup,
+/// falling back to the widget's current colour when the theme lacks that name.
+fn theme_color(widget: &gtk4::Widget, name: &str) -> gtk4::gdk::RGBA {
+    let context = widget.style_context();
+    context
+        .lookup_color(name)
+        .unwrap_or_else(|| gtk4::prelude::StyleContextExt::color(&context))
+}
+
+fn action_button(action: &ActionButton) -> gtk4::Button {
+    let button = gtk4::Button::with_label(action.label);
+    button.set_tooltip_text(Some(&action.tooltip));
+    button.update_property(&[Property::Label(&action.tooltip)]);
+    match action.style {
+        ButtonStyle::Suggested => {
+            button.add_css_class("suggested-action");
+        }
+        ButtonStyle::Destructive => {
+            button.add_css_class("destructive-action");
+        }
+        ButtonStyle::Plain => {}
+    }
+    button
+}
+
+fn tone_class(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Warning => "warning",
+        Tone::Accent => "accent",
+        Tone::Success => "success",
+        Tone::Neutral => "dim-label",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pin_locks_the_drag_area() {
+        assert_eq!(drag(true), Drag::Locked);
+        assert_eq!(drag(false), Drag::Moves);
+    }
+
+    /// Walks the tree built for a header and reports whether it holds a
+    /// `GtkWindowHandle`. This is the structural proof for the screen test:
+    /// with the pin on the widget has no drag handle at all.
+    fn has_window_handle(widget: &gtk4::Widget) -> bool {
+        if widget.type_().name() == "GtkWindowHandle" {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if has_window_handle(&current) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
+    }
+
+    fn header_for(pinned: bool) -> gtk4::Widget {
+        let header = model::HeaderView {
+            connected: true,
+            count_text: "1 sessão".into(),
+            down_text: None,
+            pinned,
+        };
+        let handlers = Handlers {
+            request: Rc::new(|_, _| {}),
+            session: Rc::new(|_, _| {}),
+            pin: Rc::new(|| {}),
+            collapse: Rc::new(|| {}),
+            expand: Rc::new(|| {}),
+            close: Rc::new(|| {}),
+            select: Rc::new(|_| {}),
+        };
+        super::header(&header, &handlers).upcast()
+    }
+
+    /// Building a widget tree needs an initialised GTK and a display, so this
+    /// cannot run in the container build; on the host it is the check that the
+    /// tree really drops the handle when the pin is on.
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn a_pinned_header_has_no_window_handle() {
+        gtk4::init().expect("gtk init");
+        assert!(
+            has_window_handle(&header_for(false)),
+            "the unpinned header must be draggable"
+        );
+        assert!(
+            !has_window_handle(&header_for(true)),
+            "the pinned header must not be draggable"
+        );
+    }
+}
