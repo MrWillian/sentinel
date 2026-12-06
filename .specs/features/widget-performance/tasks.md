@@ -46,15 +46,27 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 T1 → T2 → T3 → T4
 ```
 
-### Phase 2: Medidas
+### Phase 2a: Medidas (mínimo e main)
+
+Roda agora. Mede só mínimo e main, todos com o perfil de release original.
 
 ```
 T2 → T5
-T4 → T5 → T6 → T7 → T8
-T7 → T9 → T10
+T4 → T5 → T6 → T7 → T9
+```
+
+### Phase 2b: Medidas (redesenho) e perfil
+
+Só depois que o redesenho estiver mergeado na main. A coluna do redesenho e o soak dele são medidos no SHA da main pós-merge. T8 vem por último entre as medidas, para que todas as anteriores usem o mesmo perfil de release.
+
+```
+T9 → T14 → T15 → T16 → T8 → T10
+T7 → T8
 ```
 
 ### Phase 3: Conclusão
+
+Depois da Fase 2b.
 
 ```
 T10 → T11 → T12 → T13
@@ -147,7 +159,7 @@ T10 → T11 → T12 → T13
 
 ### T5: Tabela do desktop
 
-**What**: No host, compilar main e redesenho (`feat/widget-interface-fase-6`) cada um num git worktree próprio, no SHA congelado no início da fase 2 e com o mesmo perfil de release; medir mínimo, main e redesenho, cada um 5 vezes com o renderer padrão; mínimo e main também com `GSK_RENDERER=cairo`; registrar RSS, PSS, decomposição, renderer e escala em `verification.md`.
+**What**: No host, compilar a main num git worktree próprio, no SHA congelado no início da fase 2a e com o perfil de release original; medir mínimo e main, cada um 5 vezes com o renderer padrão e também com `GSK_RENDERER=cairo`; registrar RSS, PSS, decomposição, renderer e escala em `verification.md`. A coluna do redesenho entra na T14.
 **Where**: `.specs/features/widget-performance/verification.md`
 **Depends on**: T2, T4
 **Reuses**: T2, T4
@@ -155,19 +167,19 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela do desktop com os três binários, o SHA de cada binário, os dois renderers onde pedido, mediana e mín–máx, e a decomposição
+- [ ] Tabela do desktop com mínimo e main, o SHA de cada binário, os dois renderers, mediana e mín–máx, e a decomposição
 - [ ] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
 
-**Commit**: `docs(perf): desktop memory table`
+**Commit**: `docs(perf): desktop memory table for minimal and main`
 
 ---
 
 ### T6: Tabela do container
 
-**What**: Mesmas medidas da T5 no container sem GPU (renderer padrão de lá), com a ressalva escrita de que mede o caminho sem GPU.
+**What**: Mesmas medidas da T5 (mínimo e main) no container sem GPU (renderer padrão de lá), com a ressalva escrita de que mede o caminho sem GPU. A coluna do redesenho entra na T15.
 **Where**: `.specs/features/widget-performance/verification.md`
 **Depends on**: T5
 **Reuses**: T4
@@ -181,13 +193,13 @@ T10 → T11 → T12 → T13
 **Tests**: none
 **Gate**: build
 
-**Commit**: `docs(perf): no-gpu container memory table`
+**Commit**: `docs(perf): no-gpu container memory table for minimal and main`
 
 ---
 
 ### T7: Binário de release e variantes
 
-**What**: Registrar tamanho, `file` e seções `.debug_*` do `sentinel-widget` de release; compilar e medir (5 execuções) as variantes `strip = true`, `lto = true`, `panic = "abort"`, isoladas e juntas, sem deixar nada aplicado.
+**What**: Registrar tamanho, `file` e seções `.debug_*` do `sentinel-widget` de release; compilar e medir (5 execuções) as variantes `strip = true`, `lto = true`, `panic = "abort"`, isoladas e juntas, sem deixar nada aplicado (o `Cargo.toml` e o perfil usado nas outras medidas ficam intactos).
 **Where**: `.specs/features/widget-performance/verification.md`
 **Depends on**: T6
 **Reuses**: T2
@@ -205,11 +217,93 @@ T10 → T11 → T12 → T13
 
 ---
 
+### T9: Soak de 2 h da main
+
+**What**: Avisar o dono do horário antes de começar e pedir que não feche a janela nem mude escala ou monitor durante a corrida. Rodar o soak de 2 h (intervalo 5 min) só da main, com o binário da T5 (SHA congelado, perfil de release original); se der `cresce`, rodar de novo com `--malloc-arena-max 2`; registrar CSV, pico, inclinação e veredito.
+**Where**: `.specs/features/widget-performance/verification.md`
+**Depends on**: T7
+**Reuses**: T3, binário da main da T5
+**Requirement**: WPF-10, WPF-11, WPF-26
+
+**Done when**:
+
+- [ ] Corrida de 2 h da main registrada (mais a de `MALLOC_ARENA_MAX=2` se houver `cresce`), com veredito e SHA do binário
+- [ ] Registrado se a janela foi fechada ou a escala/monitor mudou durante a corrida
+- [ ] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `docs(perf): two-hour soak of main`
+
+---
+
+### T14: Coluna do redesenho no desktop
+
+**What**: Só depois que o redesenho estiver mergeado na main. Compilar a main pós-merge num git worktree próprio, com o perfil de release original (o mesmo da T5); medir 5 vezes com o renderer padrão; acrescentar a coluna do redesenho à tabela do desktop em `verification.md` (RSS, PSS, decomposição, renderer, escala), com o SHA da main pós-merge.
+**Where**: `.specs/features/widget-performance/verification.md`
+**Depends on**: T9
+**Reuses**: T2, T5
+**Requirement**: WPF-01, WPF-13, WPF-14, WPF-22, WPF-23, WPF-24, WPF-25
+
+**Done when**:
+
+- [ ] Tabela do desktop com a coluna do redesenho, o SHA da main pós-merge, mediana e mín–máx, e a decomposição
+- [ ] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `docs(perf): desktop memory column for the redesign`
+
+---
+
+### T15: Coluna do redesenho no container
+
+**What**: Mesma medida da T14 no container sem GPU, acrescentada à tabela do container, no mesmo SHA da main pós-merge.
+**Where**: `.specs/features/widget-performance/verification.md`
+**Depends on**: T14
+**Reuses**: T4, T6
+**Requirement**: WPF-01, WPF-13, WPF-20, WPF-21
+
+**Done when**:
+
+- [ ] Tabela do container com a coluna do redesenho; bloqueio ou morte por limite registrados se houver
+- [ ] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `docs(perf): no-gpu container memory column for the redesign`
+
+---
+
+### T16: Soak de 2 h do redesenho
+
+**What**: Avisar o dono do horário antes de começar e pedir que não feche a janela nem mude escala ou monitor. Rodar o soak de 2 h (intervalo 5 min) do redesenho, com o binário da T14 (SHA da main pós-merge, perfil de release original, antes da T8); se der `cresce`, rodar de novo com `--malloc-arena-max 2`; registrar CSV, pico, inclinação e veredito.
+**Where**: `.specs/features/widget-performance/verification.md`
+**Depends on**: T15
+**Reuses**: T3, binário da T14
+**Requirement**: WPF-10, WPF-11, WPF-26
+
+**Done when**:
+
+- [ ] Corrida de 2 h do redesenho registrada (mais a de `MALLOC_ARENA_MAX=2` se houver `cresce`), com veredito e SHA do binário
+- [ ] Registrado se a janela foi fechada ou a escala/monitor mudou durante a corrida
+- [ ] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `docs(perf): two-hour soak of the redesign`
+
+---
+
 ### T8: Aplicar strip e LTO pela regra
 
 **What**: Aplicar ao `[profile.release]` do workspace só `strip` e/ou `lto` que reduziram a mediana do RSS em ≥ 5% com variação ≤ 5% na T7; nunca `panic = "abort"`. Se nenhum passar na regra, registrar isso e não mudar nada.
 **Where**: `Cargo.toml`
-**Depends on**: T7
+**Depends on**: T7, T16
 **Reuses**: -
 **Requirement**: WPF-05, WPF-06, WPF-07
 
@@ -217,7 +311,7 @@ T10 → T11 → T12 → T13
 
 - [ ] `Cargo.toml` muda só no que passou na regra (ou não muda, com o motivo registrado)
 - [ ] `grep -q 'panic *= *"abort"' Cargo.toml` não acha nada
-- [ ] Se algo foi aplicado, uma medida ociosa extra de main com o perfil novo (5 execuções) registrada ao lado da T5
+- [ ] Se algo foi aplicado, uma medida ociosa extra de main com o perfil novo (5 execuções) registrada ao lado da T5 (mesmo SHA, perfil novo)
 - [ ] Gate check passes: full
 
 **Tests**: none
@@ -227,32 +321,11 @@ T10 → T11 → T12 → T13
 
 ---
 
-### T9: Soak de 2 h
-
-**What**: Avisar o dono do horário antes de começar e pedir que não feche a janela nem mude escala ou monitor durante a corrida. Rodar o soak de 2 h (intervalo 5 min) para main e redesenho com os binários da T5 (SHA congelado, perfil de release original, sem o que a T8 aplicou); se algum `cresce`, rodar de novo com `--malloc-arena-max 2`; registrar CSV, pico, inclinação e veredito.
-**Where**: `.specs/features/widget-performance/verification.md`
-**Depends on**: T7
-**Reuses**: T3, binários da T5
-**Requirement**: WPF-10, WPF-11, WPF-26
-
-**Done when**:
-
-- [ ] Duas corridas de 2 h registradas (mais a de `MALLOC_ARENA_MAX=2` se houver `cresce`), com veredito e SHA de cada binário
-- [ ] Registrado se a janela foi fechada ou a escala/monitor mudou durante a corrida
-- [ ] Gate check passes: build
-
-**Tests**: none
-**Gate**: build
-
-**Commit**: `docs(perf): two-hour soak results`
-
----
-
 ### T10: Checagem no desktop do dono
 
 **What**: O dono usa o widget por 10–15 min no dia a dia; registrar o RSS e PSS no início e no fim e comparar com o soak.
 **Where**: `.specs/features/widget-performance/verification.md`
-**Depends on**: T9
+**Depends on**: T8
 **Reuses**: T2
 **Requirement**: WPF-12
 
@@ -423,12 +496,12 @@ Proof: run soak | inclinação
 ## Phase Execution Map
 
 ```
-Phase 1 → Phase 2 → Phase 3
+Phase 1 → Phase 2a → (redesenho mergeado na main) → Phase 2b → Phase 3
 
-Phase 1:  T1 → T2 → T3 → T4
-Phase 2:  T5 → T6 → T7 → T8
-          T7 → T9 → T10
-Phase 3:  T11 → T12 → T13
+Phase 1:   T1 → T2 → T3 → T4
+Phase 2a:  T5 → T6 → T7 → T9
+Phase 2b:  T14 → T15 → T16 → T8 → T10
+Phase 3:   T11 → T12 → T13
 ```
 
-13 tarefas em 3 fases; no fluxo do dono, um PR por fase. T10 e T12 dependem do dono.
+16 tarefas em 4 fases (1, 2a, 2b, 3); no fluxo do dono, um PR por fase. T9, T16, T10 e T12 dependem do dono.
