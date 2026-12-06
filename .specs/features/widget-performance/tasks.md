@@ -167,9 +167,9 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela do desktop com mínimo e main, o SHA de cada binário, os dois renderers, mediana e mín–máx, e a decomposição
-- [ ] Linha da main com o renderer padrão forçado e o veredito da inferência (validada ou forçado registrado)
-- [ ] Gate check passes: build
+- [x] Tabela do desktop com mínimo e main, o SHA de cada binário, os dois renderers, mediana e mín–máx, e a decomposição
+- [x] Linha da main com o renderer padrão forçado e o veredito da inferência (validada ou forçado registrado)
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
