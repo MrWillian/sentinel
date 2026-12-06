@@ -180,7 +180,7 @@ T10 → T11 → T12 → T13
 
 ### T6: Tabela do container
 
-**What**: Mesmas medidas da T5 (mínimo e main) no container sem GPU (renderer padrão de lá), com a ressalva escrita de que mede o caminho sem GPU. A coluna do redesenho entra na T15.
+**What**: Mesmas medidas da T5 (mínimo e main) no container sem GPU, com o renderer padrão de lá (`GskGLRenderer` sobre llvmpipe, que carrega a libLLVM) e também com `GSK_RENDERER=cairo`; registrar a ressalva escrita de que o caminho GL por llvmpipe (libLLVM) é à parte e não representa um desktop nem um notebook com GPU integrada. A coluna do redesenho entra na T15.
 **Where**: `.specs/features/widget-performance/verification.md`
 **Depends on**: T5
 **Reuses**: T4
@@ -188,7 +188,8 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela do container e a ressalva; bloqueio ou morte por limite registrados se houver
+- [ ] Tabela do container com mínimo e main, cada um no renderer padrão e com `GSK_RENDERER=cairo`
+- [ ] Ressalva escrita: o caminho GL por llvmpipe (libLLVM) é à parte e não representa desktop nem notebook com GPU integrada; bloqueio ou morte por limite registrados se houver
 - [ ] Gate check passes: build
 
 **Tests**: none
@@ -443,7 +444,7 @@ Proof: walk - se algum soak deu `cresce`, verification.md tem a segunda corrida 
 Proof: walk - verification.md tem RSS/PSS de início e fim do uso real do dono e a comparação com o soak
 
 **C13** - Tabela 3 × 2 com renderer e ressalva do container (WPF-13, P1 Builds AC 1)
-Proof: `grep -qi 'sem GPU' .specs/features/widget-performance/verification.md`
+Proof: `grep -qi 'sem GPU' .specs/features/widget-performance/verification.md && grep -qi 'llvmpipe' .specs/features/widget-performance/verification.md && grep -qi 'notebook' .specs/features/widget-performance/verification.md`
 
 **C14** - Só binários de release (WPF-14, P1 Builds AC 2)
 Proof: `! grep -q 'target/debug' dev/perf/*.sh`

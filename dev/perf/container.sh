@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs measure.sh inside a container with no GPU: a virtual X server (Xvfb) and software
-# rendering, limited to 2 CPUs and 4 GB. Prints the same table as measure.sh, so the numbers
-# say what the widget costs on the no-GPU path, not on the owner's desktop.
+# rendering, limited to 2 CPUs and 4 GB. Prints the measure.sh table twice, with the default
+# renderer (GL over llvmpipe, which maps libLLVM) and with GSK_RENDERER=cairo; with --renderer
+# in the args it runs only that one. The numbers are the no-GPU path: the llvmpipe GL path is
+# a case of its own and does not represent a desktop or a laptop with an integrated GPU.
 #
 # usage: dev/perf/container.sh <binary> [measure.sh args...]   e.g. --runs 1
 # Only the binary's directory is mounted (read-only), so binaries built in other worktrees work.
@@ -31,7 +33,19 @@ docker run --name "$name" --cpus 2 --memory 4g -u "$(id -u):$(id -g)" \
     mkdir -p /tmp/home
     Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
     for _ in $(seq 50); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
-    DISPLAY=:99 /perf/measure.sh "/perf-bin/$(basename "$1")" "${@:2}"
+    b="/perf-bin/$(basename "$1")"; shift
+    export DISPLAY=:99
+    case " $* " in
+      *" --renderer "*) /perf/measure.sh "$b" "$@" ;;
+      *)
+        echo "### Contêiner sem GPU: renderer padrão"; echo
+        /perf/measure.sh "$b" "$@"
+        echo; echo "### Contêiner sem GPU: GSK_RENDERER=cairo"; echo
+        /perf/measure.sh "$b" "$@" --renderer cairo ;;
+    esac
+    echo
+    echo "Ressalva: medido em contêiner sem GPU. O caminho GL por llvmpipe (libLLVM) é à parte e"
+    echo "não representa desktop nem notebook com GPU integrada."
   ' -- "$bin" "$@" 2> >(grep -v '^Fontconfig error' >&2) || rc=$?
 oom=$(docker inspect -f '{{.State.OOMKilled}}' "$name" 2>/dev/null || echo false)
 docker rm "$name" >/dev/null 2>&1 || true
