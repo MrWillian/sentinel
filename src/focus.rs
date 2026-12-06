@@ -167,13 +167,20 @@ pub async fn open_session(
             }
         }
     }
-    if let Some(terminal) = env.terminal() {
-        let target = target.clone();
-        let started = tokio::task::spawn_blocking(move || resume_in_terminal(&terminal, &target))
-            .await
-            .unwrap_or(false);
-        if started {
-            return FocusOutcome::Terminal;
+    // Resuming starts a second `claude` on the same conversation, so only do it
+    // when the original process is gone. With it alive and no way to focus the
+    // window (Wayland, or an X11 window that is not ours), fall through to the
+    // notice instead of forking a duplicate.
+    if target.claude_pid.is_none_or(pid_is_gone) {
+        if let Some(terminal) = env.terminal() {
+            let target = target.clone();
+            let started =
+                tokio::task::spawn_blocking(move || resume_in_terminal(&terminal, &target))
+                    .await
+                    .unwrap_or(false);
+            if started {
+                return FocusOutcome::Terminal;
+            }
         }
     }
     let copied = match env.clipboard() {
@@ -289,36 +296,100 @@ async fn activate_worktree(cli: &Path, worktree: &str) -> bool {
 
 /// Runs `program args…` and returns stdout, or `None` on a failed or timed-out run.
 fn run_with_timeout(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let mut child = Command::new(program)
+    run_with_timeout_in(program, args, ORCA_TIMEOUT)
+}
+
+fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option<Vec<u8>> {
+    use std::os::unix::process::CommandExt;
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    // Drain stdout on its own thread: `worktree ps --json` is large enough to
-    // fill the pipe, and reading only after exit would deadlock.
+        // Its own process group, so a grandchild that inherits our stdout can be
+        // killed with it instead of holding the pipe open forever.
+        .process_group(0);
+    let mut child = command.spawn().ok()?;
+    let group = child.id() as i32;
+    // Read in chunks and stream them: waiting for end-of-stream never returns
+    // while a descendant holds the write end, and the output already produced
+    // would be lost.
     let mut pipe = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
-        buf
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        loop {
+            match std::io::Read::read(&mut pipe, &mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
     });
     let started = std::time::Instant::now();
+    let mut stdout = Vec::new();
+    let mut eof = false;
     let status = loop {
+        // Drain whatever has arrived, bounded by the deadline.
+        loop {
+            let left = limit.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                break;
+            }
+            match rx.recv_timeout(left.min(Duration::from_millis(20))) {
+                Ok(chunk) => stdout.extend_from_slice(&chunk),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    eof = true;
+                    break;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+            }
+        }
         match child.try_wait().ok()? {
             Some(status) => break status,
-            None if started.elapsed() > ORCA_TIMEOUT => {
+            None if started.elapsed() > limit => {
+                // Kill the whole group: the direct child may have exited while a
+                // grandchild still holds the write end of the pipe.
+                unsafe {
+                    kill(-group, SIGKILL);
+                }
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = reader.join();
                 return None;
             }
-            None => std::thread::sleep(Duration::from_millis(20)),
+            None => {}
         }
     };
-    let stdout = reader.join().ok()?;
+    // The child has exited. Collect what is still buffered in the pipe, but do
+    // not wait for EOF: a lingering grandchild may never close it.
+    if !eof {
+        let deadline = std::time::Instant::now() + Duration::from_millis(200);
+        while let Ok(chunk) =
+            rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        {
+            stdout.extend_from_slice(&chunk);
+        }
+        // Anything still holding the pipe is a descendant we do not need.
+        unsafe {
+            kill(-group, SIGKILL);
+        }
+    }
     status.success().then_some(stdout)
+}
+
+const SIGKILL: i32 = 9;
+
+extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+/// `true` when the process no longer exists, so its conversation is free.
+fn pid_is_gone(pid: u32) -> bool {
+    !Path::new(&format!("/proc/{pid}")).exists()
 }
 
 /// Session ids safe to place on a shell command line: letters, digits, `.`, `_`,
@@ -787,5 +858,104 @@ mod tests {
             Some(bin.join("x-terminal-emulator"))
         );
         let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    /// A CLI that starts a background child inheriting stdout and then prints
+    /// its JSON: the grandchild holds the pipe open, so a reader that waits for
+    /// EOF never returns.
+    fn fake_orca_with_lingering_child(dir: &Path) -> PathBuf {
+        write_tool(
+            dir,
+            "orca",
+            "#!/bin/sh\n\
+             sleep 60 &\n\
+             printf '%s' '{\"ok\":true,\"result\":{\"worktrees\":[]}}'\n",
+        );
+        dir.join("orca")
+    }
+
+    #[test]
+    fn a_grandchild_holding_stdout_cannot_hang_the_cli() {
+        let bin = bin_with("orca-lingering", None);
+        let cli = fake_orca_with_lingering_child(&bin);
+        let started = std::time::Instant::now();
+        // A short limit keeps the test fast; the point is that it returns at all.
+        let output = run_with_timeout_in(
+            &cli,
+            &["worktree", "ps", "--json"],
+            Duration::from_millis(600),
+        );
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "run_with_timeout waited {elapsed:?}; the grandchild held the pipe"
+        );
+        // The CLI printed valid JSON, so a successful run returns it.
+        assert!(
+            output.is_some_and(|bytes| !bytes.is_empty()),
+            "the printed JSON should reach the caller"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn open_returns_promptly_when_the_cli_lingers() {
+        let bin = bin_with("orca-lingering-open", None);
+        let cli = fake_orca_with_lingering_child(&bin);
+        let session = session_dir("orca-lingering-open");
+        let fake = FakeNotifier::new();
+        let started = std::time::Instant::now();
+        let out = tokio::time::timeout(
+            Duration::from_secs(15),
+            open_session(&target_in(&session), &env_with_cli(&bin, Some(cli)), &fake),
+        )
+        .await
+        .expect("open_session hung on a lingering CLI");
+        let _ = out;
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "open_session took {:?}",
+            started.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+    }
+
+    #[tokio::test]
+    async fn a_live_claude_process_is_never_resumed_a_second_time() {
+        let bin = bin_with("orca-live", None);
+        let session = session_dir("orca-live");
+        fake_terminal(&bin);
+        // The test's own pid is alive, and no worktree matches this directory.
+        let mut target = target_in(&session);
+        target.claude_pid = Some(std::process::id());
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env_with_cli(&bin, None), &fake).await;
+        assert_ne!(out, FocusOutcome::Terminal, "resumed a live session");
+        assert!(
+            !bin.join("terminal-argv").exists(),
+            "a terminal was started for a live session"
+        );
+        assert!(
+            matches!(out, FocusOutcome::Copied | FocusOutcome::Shown),
+            "expected the notice, got {out:?}"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+    }
+
+    #[tokio::test]
+    async fn a_gone_claude_process_may_be_resumed() {
+        let bin = bin_with("orca-gone-claude", None);
+        let session = session_dir("orca-gone-claude");
+        fake_terminal(&bin);
+        let mut target = target_in(&session);
+        // A pid that does not exist any more (no /proc entry).
+        target.claude_pid = Some(4_000_000);
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env_with_cli(&bin, None), &fake).await;
+        assert_eq!(out, FocusOutcome::Terminal);
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
     }
 }
