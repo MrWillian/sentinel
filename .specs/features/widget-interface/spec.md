@@ -250,11 +250,11 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 | UIW-36 | Edge cases | Phase 2 | Done |
 | UIW-42 | P2: Ações (AD-028) | Phase 6 | In progress - a ordem do worktree e do terminal está no código; o resume só com o `claude` conhecido e ausente (`comm` + `starttime`) fica para o PR de acompanhamento |
 | UIW-43 | P1: Cabeçalho (AD-030) | Phase 6 | Done |
-| UIW-44 | P1: Cabeçalho (AD-031) | - | In progress - o guard `active_window()` está no código, mas sem teste e sem walk registrado (C44) |
+| UIW-44 | P1: Cabeçalho (AD-031) | - | Done - o guard `active_window()` está no código e o walk de C44 foi registrado em `verification.md` (2026-12-06, Dev II, debug de `e17328b`; o trecho é idêntico ao da main) |
 
-**Coverage:** 39 total, 17 done, 11 in progress, 11 pending.
+**Coverage:** 39 total, 18 done, 10 in progress, 11 pending.
 
-Os critérios UIW-42 a UIW-44 entraram depois da aprovação, por pedido do dono na fase 6 (AD-028 a AD-031). Os checks estão em `tasks.md` (C42 a C45). UIW-44 fica In progress até existir a prova de walk de C44, porque nada no código exercita o `active_window()`. Os IDs UIW-37 a UIW-41 pertencem às tarefas da fase 6 em `tasks.md` e não são citados nesta spec. As linhas de UIW-01 a UIW-36 mantêm o status que a tabela já tinha; só UIW-21 e UIW-22 foram revistas aqui, porque a fase 6 as entregou (C21 e C22 em `tasks.md`) e porque UIW-21 passou a incluir a trava de posição (AD-029).
+Os critérios UIW-42 a UIW-44 entraram depois da aprovação, por pedido do dono na fase 6 (AD-028 a AD-031). Os checks estão em `tasks.md` (C42 a C45). A UIW-44 saiu de In progress com o walk de C44 registrado em `verification.md` (2026-12-06), porque nenhum teste de unidade exercita o `active_window()`: ele só responde com um app mapeado. Os IDs UIW-37 a UIW-41 pertencem às tarefas da fase 6 em `tasks.md` e não são citados nesta spec. As linhas de UIW-01 a UIW-36 mantêm o status que a tabela já tinha; só UIW-21 e UIW-22 foram revistas aqui, porque a fase 6 as entregou (C21 e C22 em `tasks.md`) e porque UIW-21 passou a incluir a trava de posição (AD-029).
 
 ---
 

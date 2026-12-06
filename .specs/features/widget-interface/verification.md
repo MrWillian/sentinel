@@ -53,11 +53,33 @@ Medido em 2026-12-06 nesta máquina, GNOME 46 em Wayland com o widget em XWaylan
 
 Prova pelo compositor: com a pílula, as colunas totalmente pretas dentro do retângulo de 157×34 são só a coluna 0 (o canto arredondado), e a luminância média fica em 56; antes, metade das colunas era preto puro. Conferido em três ciclos expandir/recolher e também abrindo já recolhido.
 
-## Instância única (prova pendente)
+## Instância única
 
-Ainda não medido. O check C44 de `tasks.md` (UIW-44, AD-031) pede este walk, e até ele existir a linha da UIW-44 fica `In progress` na rastreabilidade da spec. O spike de performance está medindo nesta máquina, então o walk não roda agora.
+Medido em **2026-12-06** por **Dev II** (não pelo dono), na sexta rodada do teste do dono, com o binário de debug `target/debug/sentinel-widget` desta worktree no commit **`e17328b`**. Prova aceita pelo Dev III em 2026-12-06 com estas ressalvas registradas explicitamente.
 
-O que medir, com o widget aberto e mapeado:
+### Como foi feito
+
+1. Com um widget já aberto e mapeado (`xwininfo -root -children` mostrava a janela `Sentinel`), lancar de novo o mesmo binário: `./target/debug/sentinel-widget`.
+2. Esperar o segundo lançamento terminar (ele sai assim que entrega o `activate` ao processo existente) e repetir as duas contagens.
+
+### O que foi observado
+
+- `xwininfo -root -children` continuou mostrando **uma única** janela com o título `Sentinel`; não apareceu uma segunda.
+- `pgrep -f 'target/debug/sentinel-widget'` continuou listando **um único** PID: o segundo lançamento não criou processo próprio que ficasse vivo.
+
+Resultado: a segunda execução apresentou a janela existente em vez de empilhar outra, que é o que a AD-031 e a UIW-44 pedem.
+
+### Por que esta medição vale para a main
+
+O trecho que decide a instância única não mudou entre `e17328b` e a `main`: `git diff e17328b origin/main -- widget/src/ui.rs` não tem nenhuma diferença nas linhas do guard `app.active_window()` / `present()` nem no `ApplicationFlags::FLAGS_NONE`. O código medido é o que está na main.
+
+### Ressalvas
+
+- O estado do `pinned` no instante da medição não foi anotado. Para a instância única isso não muda a conclusão: a contagem de janelas e de processos é o que a prova mede. O item 4 abaixo, sobre o `_NET_WM_STATE`, **não** foi medido nesta rodada.
+- A medição foi de janela e de processo, não do empilhamento visual pelo compositor (a captura de tela inteira não funciona nesta sessão; ver a quinta rodada).
+- Não foi refeita depois, porque o spike de performance ocupa a sessão gráfica desde então.
+
+O que medir, se um dia for refeito com a tela livre:
 
 1. `xwininfo -root -children | grep -c Sentinel` conta as janelas cujo título é `Sentinel`; tem de ser 1.
 2. `pgrep -c sentinel-widget` conta os processos; tem de ser 1.
