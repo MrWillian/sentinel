@@ -188,9 +188,9 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela do container com mínimo e main, cada um no renderer padrão e com `GSK_RENDERER=cairo`
-- [ ] Ressalva escrita: o caminho GL por llvmpipe (libLLVM) é à parte e não representa desktop nem notebook com GPU integrada; bloqueio ou morte por limite registrados se houver
-- [ ] Gate check passes: build
+- [x] Tabela do container com mínimo e main, cada um no renderer padrão e com `GSK_RENDERER=cairo`
+- [x] Ressalva escrita: o caminho GL por llvmpipe (libLLVM) é à parte e não representa desktop nem notebook com GPU integrada; bloqueio ou morte por limite registrados se houver
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
