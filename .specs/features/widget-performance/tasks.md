@@ -365,7 +365,7 @@ T10 → T11 → T12 → T13
 
 ### T12: Decisão do dono
 
-**What**: Levar a proposta ao dono e registrar a decisão como AD-027 em `.specs/STATE.md`.
+**What**: Levar a proposta ao dono e registrar a decisão como a próxima AD livre no `.specs/STATE.md` da main quando a T12 rodar (não um número fixo); o campo `Decision` começa com "Meta de memória do widget:".
 **Where**: `.specs/STATE.md`
 **Depends on**: T11
 **Reuses**: -
@@ -373,7 +373,7 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] AD-027 com a pergunta e a opção escolhida pelo dono
+- [ ] AD (a próxima livre) com a pergunta e a opção escolhida pelo dono, cujo `Decision` começa com "Meta de memória do widget:"
 - [ ] Gate check passes: build
 
 **Tests**: none
@@ -459,7 +459,7 @@ Proof: walk - a Conclusão cita linhas da tabela de decomposição como evidênc
 Proof: `grep -q '80 MB' .specs/features/widget-performance/measurements.md && grep -q '160 MB' .specs/features/widget-performance/measurements.md`
 
 **C18** - Decisão do dono como AD (WPF-18, P2 AC 3)
-Proof: `grep -q '### AD-027' .specs/STATE.md`
+Proof: `grep -qE '^- \*\*Decision\*\*: Meta de memória do widget:' .specs/STATE.md`
 
 **C19** - Nenhuma mudança de comportamento (WPF-19, P2 AC 4)
 Proof: `git diff --exit-code origin/main -- src/ widget/src/ tests/`
