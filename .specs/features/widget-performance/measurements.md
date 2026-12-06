@@ -440,6 +440,8 @@ inclinação: +2900 KiB/h (RSS), +2323 KiB/h (PSS)
 veredito: estável
 ```
 
+**Eventos da corrida, em ordem.** (1) Entre os minutos 30 e 35: degrau de +5,2 MB de RSS (160612 → 165844 KiB), **causa não identificada**. (2) Entre os minutos 35 e 40: o monitor DP-1 saiu da lista do GNOME (detectado na amostra do minuto 40). O degrau é anterior à saída do monitor, então não é atribuível a ela. O veredito `estável` continua, com esta anotação.
+
 **Janela e monitor.**
 
 - **A janela não foi fechada** durante a corrida (verificada em cada amostra; o processo e a janela estavam vivos nas 25 amostras).
