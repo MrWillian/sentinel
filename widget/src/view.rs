@@ -111,16 +111,53 @@ fn escape_markup(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// Whether a region can be dragged to move the window. A pinned widget stays
+/// locked where it is, so no drag area is wrapped in a `WindowHandle`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drag {
+    Moves,
+    Locked,
+}
+
+/// The pin does two things: it keeps the window above others
+/// (`_NET_WM_STATE_ABOVE`, in `ui.rs`) and it locks its position, so this
+/// decides which widget wraps the draggable region.
+pub fn drag(pinned: bool) -> Drag {
+    if pinned {
+        Drag::Locked
+    } else {
+        Drag::Moves
+    }
+}
+
+/// Wraps `child` in a drag area, or in a plain box when the pin locks the
+/// window. Both look the same; only the unpinned one responds to a drag.
+pub fn drag_area(child: &gtk4::Widget, pinned: bool) -> gtk4::Widget {
+    match drag(pinned) {
+        Drag::Moves => {
+            let handle = gtk4::WindowHandle::new();
+            handle.set_hexpand(true);
+            handle.set_child(Some(child));
+            handle.upcast()
+        }
+        Drag::Locked => {
+            let boxed = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            boxed.set_hexpand(true);
+            boxed.append(child);
+            boxed.upcast()
+        }
+    }
+}
+
 fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("sentinel-header");
 
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
 
-    // The dot, title and count live inside a window handle: dragging them moves
-    // the window, and the handle is still the left half of the row. The buttons
-    // stay outside it, because a handle eats the press for the whole area it
-    // covers, which is what used to swallow the pin click.
+    // The dot, title and count are the drag area. A handle takes the press for
+    // the whole width it covers, so the buttons stay outside it. With the pin on
+    // this is a plain box instead, which keeps the window where it is.
     let drag = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     drag.set_hexpand(true);
     let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -142,18 +179,15 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     count.set_valign(gtk4::Align::Center);
     drag.append(&count);
 
-    let handle = gtk4::WindowHandle::new();
-    handle.set_hexpand(true);
-    handle.set_child(Some(&drag));
-    row.append(&handle);
+    row.append(&drag_area(drag.upcast_ref(), header.pinned));
 
     let pin = gtk4::Button::builder()
         .icon_name("view-pin-symbolic")
-        .tooltip_text("Fixar no topo")
+        .tooltip_text("Fixar: trava a posição e mantém no topo")
         .build();
     pin.add_css_class("flat");
     pin.set_valign(gtk4::Align::Center);
-    pin.update_property(&[Property::Label("Fixar no topo")]);
+    pin.update_property(&[Property::Label("Fixar: trava a posição e mantém no topo")]);
     if header.pinned {
         pin.add_css_class("accent");
     }
@@ -457,5 +491,69 @@ fn tone_class(tone: Tone) -> &'static str {
         Tone::Accent => "accent",
         Tone::Success => "success",
         Tone::Neutral => "dim-label",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pin_locks_the_drag_area() {
+        assert_eq!(drag(true), Drag::Locked);
+        assert_eq!(drag(false), Drag::Moves);
+    }
+
+    /// Walks the tree built for a header and reports whether it holds a
+    /// `GtkWindowHandle`. This is the structural proof for the screen test:
+    /// with the pin on the widget has no drag handle at all.
+    fn has_window_handle(widget: &gtk4::Widget) -> bool {
+        if widget.type_().name() == "GtkWindowHandle" {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if has_window_handle(&current) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
+    }
+
+    fn header_for(pinned: bool) -> gtk4::Widget {
+        let header = model::HeaderView {
+            connected: true,
+            count_text: "1 sessão".into(),
+            down_text: None,
+            pinned,
+        };
+        let handlers = Handlers {
+            request: Rc::new(|_, _| {}),
+            session: Rc::new(|_, _| {}),
+            pin: Rc::new(|| {}),
+            collapse: Rc::new(|| {}),
+            expand: Rc::new(|| {}),
+            close: Rc::new(|| {}),
+            select: Rc::new(|_| {}),
+        };
+        super::header(&header, &handlers).upcast()
+    }
+
+    /// Building a widget tree needs an initialised GTK and a display, so this
+    /// cannot run in the container build; on the host it is the check that the
+    /// tree really drops the handle when the pin is on.
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn a_pinned_header_has_no_window_handle() {
+        gtk4::init().expect("gtk init");
+        assert!(
+            has_window_handle(&header_for(false)),
+            "the unpinned header must be draggable"
+        );
+        assert!(
+            !has_window_handle(&header_for(true)),
+            "the pinned header must not be draggable"
+        );
     }
 }
