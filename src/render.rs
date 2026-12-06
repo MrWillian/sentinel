@@ -222,6 +222,26 @@ pub fn permission_plain(body: &PermissionBody) -> String {
     permission_text(body)
 }
 
+/// The longest allow-rule, in visible characters, that the notification offers
+/// as "Sempre permitir". The line, the button and the daemon's answer all use
+/// this one rule so they can never disagree (SEC-15, SEC-17, SEC-18).
+pub const ALWAYS_RULE_LIMIT: usize = 120;
+
+/// The allow rule for "Sempre permitir", when the request may offer it at all.
+///
+/// `None` for Bash with the sandbox switched off, and for a rule longer than
+/// [`ALWAYS_RULE_LIMIT`]: the daemon must not accept something the button never
+/// showed. The single rule behind [`permission_text`], [`permission_actions`]
+/// and [`can_always`].
+pub fn always_rule(body: &PermissionBody) -> Option<String> {
+    if body.tool == "Bash" && sandbox_disabled(&body.input) {
+        return None;
+    }
+    let (_, rule) = first_allow_rule(&body.permission_suggestions)?;
+    let vis = visible(&rule).concat();
+    (vis.chars().count() <= ALWAYS_RULE_LIMIT).then_some(vis)
+}
+
 fn permission_text(body: &PermissionBody) -> String {
     let subject = shown(&subject(&body.tool, &body.input), LIMIT);
     let mut text = format!("{}: {}", body.tool, subject);
@@ -234,37 +254,26 @@ fn permission_text(body: &PermissionBody) -> String {
         text.push('\n');
         text.push_str(&content);
     }
-    if !sandbox_off {
-        if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
-            let vis = visible(&rule).concat();
-            if vis.chars().count() <= 120 {
-                text.push('\n');
-                text.push_str("Sempre permitir: ");
-                text.push_str(&vis);
-            }
-        }
+    if let Some(rule) = always_rule(body) {
+        text.push('\n');
+        text.push_str("Sempre permitir: ");
+        text.push_str(&rule);
     }
     text
 }
 
 fn permission_actions(body: &PermissionBody) -> Vec<(String, String)> {
     let mut actions = vec![action("approve", "Aprovar"), action("deny", "Negar")];
-    let sandbox_off = body.tool == "Bash" && sandbox_disabled(&body.input);
-    if !sandbox_off {
-        if let Some((_, rule)) = first_allow_rule(&body.permission_suggestions) {
-            if visible(&rule).concat().chars().count() <= 120 {
-                actions.push(action("always", "Sempre permitir"));
-            }
-        }
+    if always_rule(body).is_some() {
+        actions.push(action("always", "Sempre permitir"));
     }
     actions
 }
 
-/// `true` only for an `addRules`/`allow` suggestion on a request that is not
-/// Bash with the sandbox switched off (WID-12).
+/// `true` only when the notification offered "Sempre permitir" (WID-12), by the
+/// same rule as the line and the button.
 pub(crate) fn can_always(body: &PermissionBody) -> bool {
-    first_allow_rule(&body.permission_suggestions).is_some()
-        && !(body.tool == "Bash" && sandbox_disabled(&body.input))
+    always_rule(body).is_some()
 }
 
 /// `Notification` types that tell the user a session waits for them (RF-12).
@@ -540,6 +549,63 @@ mod tests {
                 "printable ASCII {c:?} must not be escaped"
             );
         }
+    }
+
+    #[test]
+    fn the_always_line_the_button_and_can_always_agree() {
+        // The three places must never disagree: a line without a button or a
+        // button the daemon refuses is a security decision going wrong.
+        let agree = |body: &PermissionBody| {
+            let text = permission_text(body);
+            let actions = permission_actions(body);
+            let line = text.contains("Sempre permitir: ");
+            let button = actions.iter().any(|(key, _)| key == "always");
+            assert_eq!(line, button, "line and button disagree: {text:?}");
+            assert_eq!(button, can_always(body), "button and can_always disagree");
+        };
+
+        // 1. A normal request with a short rule: all three offer it.
+        let ok = perm("Bash", json!({ "command": "npm test" }), vec![suggestion()]);
+        agree(&ok);
+        assert!(can_always(&ok), "a short rule should be offered");
+
+        // 2. Bash with the sandbox switched off: none of the three offers it,
+        //    even though a suggestion is present.
+        let sandbox_off = perm(
+            "Bash",
+            json!({ "command": "npm test", "dangerouslyDisableSandbox": true }),
+            vec![suggestion()],
+        );
+        agree(&sandbox_off);
+        assert!(!can_always(&sandbox_off), "sandbox off must refuse always");
+
+        // 3. A rule longer than the limit: none of the three offers it. The
+        //    daemon must not accept what the button never showed.
+        let long = "x".repeat(ALWAYS_RULE_LIMIT + 1);
+        let long_rule = json!({
+            "type": "addRules",
+            "rules": [{ "toolName": "Bash", "ruleContent": long }],
+            "behavior": "allow",
+            "destination": "localSettings"
+        });
+        let too_long = perm("Bash", json!({ "command": "npm test" }), vec![long_rule]);
+        agree(&too_long);
+        assert!(!can_always(&too_long), "an over-long rule must be refused");
+
+        // 4. No suggestion at all: none of the three offers it.
+        let none = perm("Bash", json!({ "command": "npm test" }), vec![]);
+        agree(&none);
+        assert!(!can_always(&none));
+    }
+
+    #[test]
+    fn the_always_rule_reports_the_exact_rule_shown() {
+        let body = perm("Bash", json!({ "command": "npm test" }), vec![suggestion()]);
+        let rule = always_rule(&body).expect("a short rule");
+        assert!(
+            permission_text(&body).contains(&rule),
+            "the line must show it"
+        );
     }
 
     #[test]
