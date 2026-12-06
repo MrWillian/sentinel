@@ -126,9 +126,9 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] `dev/perf/soak.sh target/release/sentinel-widget --minutes 3 --interval 1` gera CSV com ≥ 3 amostras, pico, inclinação e veredito
-- [ ] `grep -nE 'approve|always' dev/perf/soak.sh` não acha nenhuma decisão de aprovar
-- [ ] Gate check passes: quick
+- [x] `dev/perf/soak.sh target/release/sentinel-widget --minutes 3 --interval 1` gera CSV com ≥ 3 amostras, pico, inclinação e veredito
+- [x] `grep -nE 'approve|always' dev/perf/soak.sh` não acha nenhuma decisão de aprovar
+- [x] Gate check passes: quick
 
 **Tests**: integration
 **Gate**: quick
