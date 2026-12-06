@@ -353,8 +353,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Três PNGs gerados pelo `--capture`, com o tamanho exato da captura correspondente
-- [ ] Gate check passes: build
+- [x] Três PNGs gerados pelo `--capture`, com o tamanho exato da captura correspondente
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -374,7 +374,7 @@ T14 → T15 → T16
 **Done when**:
 
 - [ ] RSS e CPU antes/depois registrados; diferença dentro da medida da fase 6
-- [ ] Gate check passes: build
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -393,9 +393,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] `docs/widget.md` descreve o novo visual e cita AD-019 a AD-026, com uma das capturas `.running.png`
-- [ ] PRD, mockups e ícone em `docs/` idênticos aos de origem
-- [ ] Gate check passes: build
+- [x] `docs/widget.md` descreve o novo visual e cita AD-019 a AD-026, com uma das capturas `.running.png`
+- [x] PRD, mockups e ícone em `docs/` idênticos aos de origem
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build

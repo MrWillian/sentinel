@@ -43,7 +43,7 @@ pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
 }
 
 pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
-    let root = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    let root = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     root.add_css_class("sentinel");
     root.set_hexpand(true);
     root.append(&header(&vm.header, handlers));
@@ -174,7 +174,7 @@ fn empty_page(title: &str) -> libadwaita::StatusPage {
 }
 
 fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
-    let block = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("group");
     let title = gtk4::Label::new(Some(group.title));
     title.add_css_class("caption-heading");
@@ -193,7 +193,7 @@ fn session_card(
     handlers: &Handlers,
     selected: Option<&str>,
 ) -> gtk4::Box {
-    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     card.add_css_class("card");
     card.add_css_class("session");
 
@@ -256,7 +256,7 @@ fn request_card(
     handlers: &Handlers,
     selected: Option<&str>,
 ) -> gtk4::Box {
-    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     card.add_css_class("request-card");
     card.set_focusable(true);
     let id = request.id.clone();
@@ -274,12 +274,14 @@ fn request_card(
             card.grab_focus();
         });
     }
-    let subtitle = gtk4::Label::new(Some(&request.subtitle));
-    subtitle.add_css_class("dim-label");
-    subtitle.set_halign(gtk4::Align::Start);
-    subtitle.set_hexpand(true);
-    subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    card.append(&subtitle);
+    if !request.subtitle.is_empty() {
+        let subtitle = gtk4::Label::new(Some(&request.subtitle));
+        subtitle.add_css_class("dim-label");
+        subtitle.set_halign(gtk4::Align::Start);
+        subtitle.set_hexpand(true);
+        subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        card.append(&subtitle);
+    }
     if let Some(notice) = request.notice {
         let label = gtk4::Label::new(Some(notice));
         label.set_halign(gtk4::Align::Start);
@@ -322,6 +324,9 @@ fn code_line(line: &CodeLine) -> gtk4::Box {
     if let Some(tool) = &line.tool {
         row.append(&mono_label(tool, "accent", false));
         if !line.text.is_empty() {
+            let separator = gtk4::Label::new(Some(" · "));
+            separator.set_valign(gtk4::Align::Start);
+            row.append(&separator);
             row.append(&mono_label(&line.text, "monospace", true));
         }
         return row;
