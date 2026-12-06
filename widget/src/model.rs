@@ -9,6 +9,9 @@ pub const DENY: &str = "Negar";
 pub const ALWAYS: &str = "Sempre permitir";
 pub const OPEN_SESSION: &str = "Abrir sessão";
 pub const DISMISS: &str = "Dispensar";
+pub const SHORT_OPEN: &str = "Abrir";
+pub const SHORT_ALWAYS: &str = "Sempre";
+pub const DISMISS_ICON: &str = "×";
 pub const EMPTY: &str = "Nenhuma sessão ativa";
 pub const RESOLVED: &str = "Já resolvido";
 
@@ -137,6 +140,11 @@ impl Model {
     }
 
     pub fn view(&self, now: SystemTime) -> ViewModel {
+        self.view_with(now, true, true)
+    }
+
+    /// `connected` paints the header dot and `Daemon parado`. `pinned` is the pin.
+    pub fn view_with(&self, now: SystemTime, connected: bool, pinned: bool) -> ViewModel {
         let mut rows: Vec<SessionView> = self
             .sessions
             .iter()
@@ -150,10 +158,27 @@ impl Model {
             .count();
         let running = rows.iter().filter(|row| row.running).count();
         let empty = rows.is_empty().then_some(EMPTY);
+        let count = rows.len();
+        let count_text = if count == 1 {
+            "1 sessão".to_string()
+        } else {
+            format!("{count} sessões")
+        };
         ViewModel {
+            header: HeaderView {
+                connected,
+                count_text,
+                down_text: if connected {
+                    None
+                } else {
+                    Some("Daemon parado")
+                },
+                pinned,
+            },
+            groups: group_views(&rows),
             sessions: rows,
             empty,
-            pill: format!("{pending} pendentes · {running} rodando"),
+            pill: pill_view(pending, running),
         }
     }
 
@@ -244,16 +269,127 @@ impl Model {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct ViewModel {
-    pub sessions: Vec<SessionView>,
-    /// `Nenhuma sessão ativa` when nothing is left to show.
-    pub empty: Option<&'static str>,
-    /// `N pendentes · M rodando`.
-    pub pill: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Tone {
+    Warning,
+    Accent,
+    Success,
+    Neutral,
+}
+
+pub fn icon_name(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Warning => "dialog-warning-symbolic",
+        Tone::Accent => "dialog-question-symbolic",
+        Tone::Success => "process-working-symbolic",
+        Tone::Neutral => "object-select-symbolic",
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct HeaderView {
+    pub connected: bool,
+    /// `1 sessão` or `N sessões`, counting visible sessions.
+    pub count_text: String,
+    /// `Daemon parado` while the stream is down.
+    pub down_text: Option<&'static str>,
+    pub pinned: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct GroupView {
+    pub title: &'static str,
+    pub tone: Tone,
+    pub sessions: Vec<SessionView>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ViewModel {
+    pub header: HeaderView,
+    pub groups: Vec<GroupView>,
+    pub sessions: Vec<SessionView>,
+    /// `Nenhuma sessão ativa` when nothing is left to show.
+    pub empty: Option<&'static str>,
+    pub pill: PillView,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PillView {
+    /// Each part is `(texto, negrito)`. Zero counts are omitted. Pending is bold.
+    pub text_parts: Vec<(String, bool)>,
+    pub tone: Tone,
+}
+
+fn pill_view(pending: usize, running: usize) -> PillView {
+    if pending == 0 && running == 0 {
+        return PillView {
+            text_parts: vec![("Nenhuma sessão".to_string(), false)],
+            tone: Tone::Neutral,
+        };
+    }
+    let mut text_parts = Vec::new();
+    if pending > 0 {
+        let word = if pending == 1 {
+            "pendente"
+        } else {
+            "pendentes"
+        };
+        text_parts.push((format!("{pending} {word}"), true));
+    }
+    if running > 0 {
+        text_parts.push((format!("{running} rodando"), false));
+    }
+    PillView {
+        text_parts,
+        tone: if pending > 0 {
+            Tone::Warning
+        } else {
+            Tone::Success
+        },
+    }
+}
+
+fn group_views(rows: &[SessionView]) -> Vec<GroupView> {
+    const ORDER: [&str; 4] = ["pede_permissao", "esperando", "rodando", "terminou"];
+    ORDER
+        .into_iter()
+        .filter_map(|state| {
+            let sessions: Vec<SessionView> = rows
+                .iter()
+                .filter(|row| row.rank == state_rank(state))
+                .cloned()
+                .collect();
+            if sessions.is_empty() {
+                return None;
+            }
+            Some(GroupView {
+                title: group_title(state),
+                tone: tone_of(state),
+                sessions,
+            })
+        })
+        .collect()
+}
+
+fn group_title(state: &str) -> &'static str {
+    match state {
+        "pede_permissao" => "PEDE PERMISSÃO",
+        "esperando" => "ESPERANDO VOCÊ",
+        "rodando" => "RODANDO",
+        _ => "TERMINOU",
+    }
+}
+
+fn tone_of(state: &str) -> Tone {
+    match state {
+        "pede_permissao" => Tone::Warning,
+        "esperando" => Tone::Accent,
+        "rodando" => Tone::Success,
+        _ => Tone::Neutral,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionView {
     pub id: String,
     pub name: String,
@@ -261,19 +397,55 @@ pub struct SessionView {
     pub elapsed: String,
     pub snippet: Option<String>,
     pub requests: Vec<RequestView>,
-    /// `Abrir sessão`, and `Dispensar` on a finished or waiting session.
-    pub actions: Vec<&'static str>,
+    /// `<Estado> · <tempo>`, or `"<snippet>"` on waiting and finished sessions.
+    pub subtitle: String,
+    pub actions: Vec<ActionButton>,
     running: bool,
     rank: u8,
     since: SystemTime,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonStyle {
+    Suggested,
+    Destructive,
+    Plain,
+}
+
+/// What a click sends. Separate from [`Action`], which is the keyboard command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonAction {
+    Approve,
+    Deny,
+    Always,
+    Open,
+    Dismiss,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionButton {
+    pub label: &'static str,
+    pub tooltip: String,
+    pub style: ButtonStyle,
+    pub action: ButtonAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeLine {
+    pub tool: Option<String>,
+    pub text: String,
+    pub warning: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestView {
     pub id: String,
     pub title: String,
     pub body: String,
-    pub buttons: Vec<&'static str>,
+    pub lines: Vec<CodeLine>,
+    /// `Pede permissão · <tempo desde a chegada>`.
+    pub subtitle: String,
+    pub buttons: Vec<ActionButton>,
     /// `Já resolvido` for 2 seconds after a `409`.
     pub notice: Option<&'static str>,
 }
@@ -289,21 +461,29 @@ impl Model {
             return None;
         }
         let since = parse_time(&session.state_since).unwrap_or(now);
+        let label = state_label(state);
+        let elapsed = format_elapsed(since, now);
+        let subtitle = subtitle(state, &label, &elapsed, &session.snippet);
         Some(SessionView {
             id: session.id.clone(),
             name: session.name.clone(),
-            label: state_label(state),
-            elapsed: format_elapsed(since, now),
+            label,
+            elapsed,
             snippet: session.snippet.clone(),
+            subtitle,
             requests: {
                 let mut requests: Vec<RequestView> = session
                     .pending
                     .iter()
-                    .map(|pending| RequestView::from_pending(pending, None))
+                    .map(|pending| RequestView::from_pending(pending, None, now))
                     .collect();
                 for held in &self.held {
                     if held.session_id == session.id && now < held.until {
-                        requests.push(RequestView::from_pending(&held.pending, Some(RESOLVED)));
+                        requests.push(RequestView::from_pending(
+                            &held.pending,
+                            Some(RESOLVED),
+                            now,
+                        ));
                     }
                 }
                 requests
@@ -317,22 +497,76 @@ impl Model {
 }
 
 impl RequestView {
-    fn from_pending(pending: &PendingInfo, notice: Option<&'static str>) -> RequestView {
-        let mut buttons = vec![APPROVE, DENY];
-        if pending.can_always {
-            buttons.push(ALWAYS);
-        }
-        if notice.is_some() {
-            buttons.clear();
-        }
+    fn from_pending(
+        pending: &PendingInfo,
+        notice: Option<&'static str>,
+        now: SystemTime,
+    ) -> RequestView {
+        let since = parse_time(&pending.created_at).unwrap_or(now);
         RequestView {
             id: pending.id.clone(),
             title: pending.title.clone(),
             body: pending.body.clone(),
-            buttons,
+            lines: code_lines(&pending.tool, &pending.body),
+            subtitle: format!("Pede permissão · {}", format_elapsed(since, now)),
+            buttons: request_buttons(pending, notice),
             notice,
         }
     }
+}
+
+fn code_lines(tool: &str, body: &str) -> Vec<CodeLine> {
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let prefix = format!("{tool}: ");
+    body.lines()
+        .map(|line| {
+            let (marked, text) = line
+                .strip_prefix(&prefix)
+                .map(|rest| (Some(tool.to_string()), rest.to_string()))
+                .unwrap_or_else(|| (None, line.to_string()));
+            CodeLine {
+                tool: marked,
+                text,
+                warning: line == "\u{26a0} fora do sandbox",
+            }
+        })
+        .collect()
+}
+
+fn request_buttons(pending: &PendingInfo, notice: Option<&'static str>) -> Vec<ActionButton> {
+    if notice.is_some() {
+        return Vec::new();
+    }
+    let mut buttons = vec![
+        ActionButton {
+            label: APPROVE,
+            tooltip: APPROVE.to_string(),
+            style: ButtonStyle::Suggested,
+            action: ButtonAction::Approve,
+        },
+        ActionButton {
+            label: DENY,
+            tooltip: DENY.to_string(),
+            style: ButtonStyle::Destructive,
+            action: ButtonAction::Deny,
+        },
+    ];
+    if pending.can_always {
+        let rule = pending
+            .body
+            .lines()
+            .find_map(|line| line.strip_prefix("Sempre permitir: "))
+            .unwrap_or("");
+        buttons.push(ActionButton {
+            label: SHORT_ALWAYS,
+            tooltip: format!("{ALWAYS}: {rule}"),
+            style: ButtonStyle::Plain,
+            action: ButtonAction::Always,
+        });
+    }
+    buttons
 }
 
 pub fn state_label(state: &str) -> String {
@@ -346,12 +580,33 @@ pub fn state_label(state: &str) -> String {
     .to_string()
 }
 
-fn session_actions(state: &str) -> Vec<&'static str> {
-    let mut actions = vec![OPEN_SESSION];
-    if state == "esperando" || state == "terminou" {
-        actions.push(DISMISS);
+fn subtitle(state: &str, label: &str, elapsed: &str, snippet: &Option<String>) -> String {
+    if matches!(state, "esperando" | "terminou") {
+        if let Some(text) = snippet.as_deref().filter(|text| !text.is_empty()) {
+            return format!("\"{text}\"");
+        }
     }
-    actions
+    format!("{label} · {elapsed}")
+}
+
+fn session_actions(state: &str) -> Vec<ActionButton> {
+    let open = ActionButton {
+        label: SHORT_OPEN,
+        tooltip: OPEN_SESSION.to_string(),
+        style: ButtonStyle::Plain,
+        action: ButtonAction::Open,
+    };
+    let dismiss = ActionButton {
+        label: DISMISS_ICON,
+        tooltip: DISMISS.to_string(),
+        style: ButtonStyle::Plain,
+        action: ButtonAction::Dismiss,
+    };
+    match state {
+        "esperando" => vec![open],
+        "terminou" => vec![open, dismiss],
+        _ => Vec::new(),
+    }
 }
 
 fn state_rank(state: &str) -> u8 {
@@ -503,11 +758,17 @@ mod tests {
             sessions: vec![with, without],
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let labels = |buttons: &[ActionButton]| -> Vec<&str> {
+            buttons.iter().map(|button| button.label).collect()
+        };
         assert_eq!(
-            view.sessions[0].requests[0].buttons,
-            vec![APPROVE, DENY, ALWAYS]
+            labels(&view.sessions[0].requests[0].buttons),
+            vec![APPROVE, DENY, SHORT_ALWAYS]
         );
-        assert_eq!(view.sessions[1].requests[0].buttons, vec![APPROVE, DENY]);
+        assert_eq!(
+            labels(&view.sessions[1].requests[0].buttons),
+            vec![APPROVE, DENY]
+        );
     }
 
     #[test]
@@ -544,9 +805,20 @@ mod tests {
             ],
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
-        let mut labels: Vec<&str> = view.sessions[0].requests[0].buttons.clone();
-        labels.extend(view.sessions[1].actions.iter().copied());
-        assert_eq!(labels, vec![APPROVE, DENY, ALWAYS, OPEN_SESSION, DISMISS]);
+        assert_eq!(
+            view.sessions[0].requests[0]
+                .buttons
+                .iter()
+                .map(|button| button.label)
+                .collect::<Vec<_>>(),
+            vec![APPROVE, DENY, SHORT_ALWAYS]
+        );
+        let tooltips: Vec<&str> = view.sessions[1]
+            .actions
+            .iter()
+            .map(|action| action.tooltip.as_str())
+            .collect();
+        assert_eq!(tooltips, vec![OPEN_SESSION, DISMISS]);
     }
 
     #[test]
@@ -601,6 +873,84 @@ mod tests {
     }
 
     #[test]
+    fn pill_tone_success_when_only_running() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z")],
+        }));
+        let one = model.view(at("2026-11-29T12:00:00.000Z"));
+        assert_eq!(one.pill.tone, Tone::Success);
+        assert_eq!(one.pill.text_parts, vec![("1 rodando".to_string(), false)]);
+        model.apply(StreamEvent::Session(session(
+            "s2",
+            "b",
+            "rodando",
+            "2026-11-29T12:01:00.000Z",
+        )));
+        let two = model.view(at("2026-11-29T12:02:00.000Z"));
+        assert_eq!(two.pill.tone, Tone::Success);
+        assert_eq!(two.pill.text_parts, vec![("2 rodando".to_string(), false)]);
+    }
+
+    #[test]
+    fn pill_text_omits_zero_and_pluralizes() {
+        let one_and_one = pill_case(1, 1);
+        assert_eq!(one_and_one.pill.tone, Tone::Warning);
+        assert_eq!(
+            one_and_one.pill.text_parts,
+            vec![
+                ("1 pendente".to_string(), true),
+                ("1 rodando".to_string(), false),
+            ]
+        );
+        let two_pending = pill_case(2, 0);
+        assert_eq!(two_pending.pill.tone, Tone::Warning);
+        assert_eq!(
+            two_pending.pill.text_parts,
+            vec![("2 pendentes".to_string(), true)]
+        );
+    }
+
+    #[test]
+    fn pill_without_pending_or_running() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(session(
+            "s1",
+            "a",
+            "terminou",
+            "2026-11-29T12:00:00.000Z",
+        )));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        assert_eq!(view.pill.tone, Tone::Neutral);
+        assert_eq!(
+            view.pill.text_parts,
+            vec![("Nenhuma sessão".to_string(), false)]
+        );
+    }
+
+    fn pill_case(pending_count: usize, running: usize) -> ViewModel {
+        let mut sessions = Vec::new();
+        if pending_count > 0 {
+            let mut asking = session("ask", "ask", "rodando", "2026-11-29T12:00:00.000Z");
+            for index in 0..pending_count {
+                asking.pending.push(pending(&format!("r{index}"), false));
+            }
+            sessions.push(asking);
+        }
+        for index in 0..running {
+            sessions.push(session(
+                &format!("run{index}"),
+                &format!("run{index}"),
+                "rodando",
+                "2026-11-29T12:01:00.000Z",
+            ));
+        }
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse { sessions }));
+        model.view(at("2026-11-29T12:02:00.000Z"))
+    }
+
+    #[test]
     fn pill_counts_pending_and_running() {
         let mut asking = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
         asking.pending.push(pending("r1", false));
@@ -611,7 +961,16 @@ mod tests {
             sessions: vec![asking, running],
         }));
         let view = model.view(at("2026-11-29T12:02:00.000Z"));
-        assert_eq!(view.pill, "2 pendentes · 1 rodando");
+        assert_eq!(
+            view.pill,
+            PillView {
+                text_parts: vec![
+                    ("2 pendentes".to_string(), true),
+                    ("1 rodando".to_string(), false),
+                ],
+                tone: Tone::Warning,
+            }
+        );
     }
 
     #[test]
@@ -719,6 +1078,233 @@ mod tests {
             sessions: vec![gone],
         }));
         assert!(model.unseen().is_empty());
+    }
+
+    #[test]
+    fn subtitle_and_actions_follow_the_state() {
+        let mut asking = session("ask", "ask", "rodando", "2026-11-29T12:00:00.000Z");
+        asking.pending.push(pending("r1", false));
+        let mut waiting = session("wait", "wait", "esperando", "2026-11-29T12:00:00.000Z");
+        waiting.snippet = Some("precisa de você".into());
+        let mut finished = session("done", "done", "terminou", "2026-11-29T12:00:00.000Z");
+        finished.snippet = Some("pronto".into());
+        let running = session("run", "run", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![asking, waiting, running, finished],
+        }));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let row = |name: &str| view.sessions.iter().find(|row| row.name == name).unwrap();
+        assert_eq!(row("ask").subtitle, "Pede permissão · agora");
+        assert!(row("ask").actions.is_empty());
+        assert_eq!(row("run").subtitle, "Rodando · agora");
+        assert!(row("run").actions.is_empty());
+        assert_eq!(row("wait").subtitle, "\"precisa de você\"");
+        assert_eq!(
+            row("wait").actions,
+            vec![ActionButton {
+                label: SHORT_OPEN,
+                tooltip: OPEN_SESSION.to_string(),
+                style: ButtonStyle::Plain,
+                action: ButtonAction::Open,
+            }]
+        );
+        assert!(row("wait")
+            .actions
+            .iter()
+            .all(|action| action.label != DISMISS_ICON));
+        assert_eq!(row("done").subtitle, "\"pronto\"");
+        assert_eq!(
+            row("done").actions,
+            vec![
+                ActionButton {
+                    label: SHORT_OPEN,
+                    tooltip: OPEN_SESSION.to_string(),
+                    style: ButtonStyle::Plain,
+                    action: ButtonAction::Open,
+                },
+                ActionButton {
+                    label: DISMISS_ICON,
+                    tooltip: DISMISS.to_string(),
+                    style: ButtonStyle::Plain,
+                    action: ButtonAction::Dismiss,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn subtitle_falls_back_when_the_snippet_is_missing() {
+        let waiting = session("wait", "wait", "esperando", "2026-11-29T12:00:00.000Z");
+        let mut finished = session("done", "done", "terminou", "2026-11-29T12:00:00.000Z");
+        finished.snippet = Some(String::new());
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![waiting, finished],
+        }));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let row = |name: &str| view.sessions.iter().find(|row| row.name == name).unwrap();
+        assert_eq!(row("wait").subtitle, "Esperando você · agora");
+        assert_eq!(row("done").subtitle, "Terminou · agora");
+    }
+
+    #[test]
+    fn code_line_keeps_text_when_it_does_not_start_with_the_tool() {
+        let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut bare = pending("bare", false);
+        bare.body = "só o comando".into();
+        info.pending = vec![bare];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let line = &view.sessions[0].requests[0].lines[0];
+        assert!(line.tool.is_none());
+        assert_eq!(line.text, "só o comando");
+    }
+
+    #[test]
+    fn request_card_lines_buttons_and_order() {
+        let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut single = pending("one", false);
+        single.body = "Bash: ls".into();
+        single.created_at = "2026-11-29T11:57:00.000Z".into();
+        let mut triple = pending("three", true);
+        triple.body = "Bash: npm test\n\u{26a0} fora do sandbox\nSempre permitir: npm test".into();
+        triple.created_at = "2026-11-29T11:58:00.000Z".into();
+        info.pending = vec![single, triple];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        let now = at("2026-11-29T12:00:00.000Z");
+        let view = model.view(now);
+        let requests = &view.sessions[0].requests;
+        assert_eq!(
+            requests
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["one", "three"]
+        );
+        assert_eq!(requests[0].lines.len(), 1);
+        assert_eq!(requests[0].lines[0].tool.as_deref(), Some("Bash"));
+        assert_eq!(requests[0].lines[0].text, "ls");
+        assert!(!requests[0].lines[0].warning);
+        assert_eq!(requests[0].subtitle, "Pede permissão · 3 min");
+        assert!(requests[0]
+            .buttons
+            .iter()
+            .all(|button| button.label != SHORT_ALWAYS));
+        assert_eq!(requests[1].lines.len(), 3);
+        assert_eq!(requests[1].lines[0].tool.as_deref(), Some("Bash"));
+        assert_eq!(requests[1].lines[0].text, "npm test");
+        assert!(requests[1].lines[1].tool.is_none());
+        assert!(requests[1].lines[1].warning);
+        assert_eq!(requests[1].lines[1].text, "\u{26a0} fora do sandbox");
+        assert!(requests[1].lines[2].tool.is_none());
+        assert_eq!(
+            requests[1]
+                .buttons
+                .iter()
+                .map(|button| (button.label, button.style, button.action))
+                .collect::<Vec<_>>(),
+            vec![
+                (APPROVE, ButtonStyle::Suggested, ButtonAction::Approve),
+                (DENY, ButtonStyle::Destructive, ButtonAction::Deny),
+                (SHORT_ALWAYS, ButtonStyle::Plain, ButtonAction::Always),
+            ]
+        );
+        assert_eq!(requests[1].buttons[2].tooltip, "Sempre permitir: npm test");
+        model.mark_resolved("three", now);
+        let during = model.view(now);
+        let resolved = during.sessions[0]
+            .requests
+            .iter()
+            .find(|row| row.id == "three")
+            .unwrap();
+        assert_eq!(resolved.notice, Some(RESOLVED));
+        assert!(resolved.buttons.is_empty());
+    }
+
+    #[test]
+    fn groups_follow_state_order_and_skip_empty() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![
+                session("done", "done", "terminou", "2026-11-29T08:00:00.000Z"),
+                session("run", "run", "rodando", "2026-11-29T09:00:00.000Z"),
+                session("wait", "wait", "esperando", "2026-11-29T10:00:00.000Z"),
+            ],
+        }));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let titles: Vec<_> = view.groups.iter().map(|group| group.title).collect();
+        assert_eq!(titles, vec!["ESPERANDO VOCÊ", "RODANDO", "TERMINOU"]);
+        assert!(view.groups.iter().all(|group| !group.sessions.is_empty()));
+    }
+
+    #[test]
+    fn four_states_use_four_tones_and_icons() {
+        let mut asking = session("ask", "ask", "rodando", "2026-11-29T08:00:00.000Z");
+        asking.pending.push(pending("r1", false));
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![
+                asking,
+                session("wait", "wait", "esperando", "2026-11-29T09:00:00.000Z"),
+                session("run", "run", "rodando", "2026-11-29T10:00:00.000Z"),
+                session("done", "done", "terminou", "2026-11-29T11:00:00.000Z"),
+            ],
+        }));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let tones: Vec<_> = view.groups.iter().map(|group| group.tone).collect();
+        assert_eq!(
+            tones,
+            vec![Tone::Warning, Tone::Accent, Tone::Success, Tone::Neutral]
+        );
+        let icons: Vec<_> = tones.into_iter().map(icon_name).collect();
+        assert_eq!(
+            icons,
+            vec![
+                "dialog-warning-symbolic",
+                "dialog-question-symbolic",
+                "process-working-symbolic",
+                "object-select-symbolic",
+            ]
+        );
+        assert_eq!(
+            icons.iter().collect::<std::collections::HashSet<_>>().len(),
+            4
+        );
+    }
+
+    #[test]
+    fn header_counts_sessions_and_reports_the_daemon() {
+        let one = Model::new();
+        let mut alone = Model::new();
+        alone.apply(StreamEvent::Session(session(
+            "s1",
+            "a",
+            "rodando",
+            "2026-11-29T12:00:00.000Z",
+        )));
+        let mut three = Model::new();
+        three.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![
+                session("s1", "a", "rodando", "2026-11-29T10:00:00.000Z"),
+                session("s2", "b", "esperando", "2026-11-29T11:00:00.000Z"),
+                session("s3", "c", "terminou", "2026-11-29T12:00:00.000Z"),
+            ],
+        }));
+        let now = at("2026-11-29T12:00:00.000Z");
+        assert_eq!(one.view(now).header.count_text, "0 sessões");
+        assert_eq!(alone.view(now).header.count_text, "1 sessão");
+        let up = three.view_with(now, true, true);
+        assert!(up.header.connected);
+        assert_eq!(up.header.down_text, None);
+        assert!(up.header.pinned);
+        assert_eq!(up.header.count_text, "3 sessões");
+        let down = three.view_with(now, false, false);
+        assert!(!down.header.connected);
+        assert_eq!(down.header.down_text, Some("Daemon parado"));
+        assert!(!down.header.pinned);
     }
 
     fn resolved(id: &str) -> StreamEvent {

@@ -122,6 +122,7 @@ fn build(app: &libadwaita::Application) {
                     x,
                     y,
                     collapsed: collapsed.get(),
+                    pinned: persist::load(&paths).pinned,
                 },
             );
             redraw();
@@ -205,6 +206,7 @@ fn build(app: &libadwaita::Application) {
                     x,
                     y,
                     collapsed: collapsed.get(),
+                    pinned: persist::load(&paths).pinned,
                 },
             );
             gtk4::glib::Propagation::Proceed
@@ -329,7 +331,14 @@ fn paint(
     collapse.set_label(if collapsed { "Abrir" } else { "Recolher" });
     window.set_default_size(310, if collapsed { 48 } else { 420 });
     if collapsed {
-        let pill = gtk4::Button::with_label(&view.pill);
+        let label = view
+            .pill
+            .text_parts
+            .iter()
+            .map(|(text, _)| text.as_str())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let pill = gtk4::Button::with_label(&label);
         let collapsed = Rc::clone(collapsed_flag);
         let origin = Rc::clone(origin);
         let paths = paths.clone();
@@ -345,6 +354,7 @@ fn paint(
                     x,
                     y,
                     collapsed: false,
+                    pinned: persist::load(&paths).pinned,
                 },
             );
             refresh.set(true);
@@ -391,19 +401,30 @@ fn paint(
                 row.append(&gtk4::Label::new(Some(notice)));
             }
             let buttons = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-            for label in &request.buttons {
-                let button = gtk4::Button::with_label(label);
+            for action in &request.buttons {
+                let button = gtk4::Button::with_label(action.label);
+                button.set_tooltip_text(Some(&action.tooltip));
+                match action.style {
+                    model::ButtonStyle::Suggested => {
+                        button.add_css_class("suggested-action");
+                    }
+                    model::ButtonStyle::Destructive => {
+                        button.add_css_class("destructive-action");
+                    }
+                    model::ButtonStyle::Plain => {}
+                }
                 let id = request.id.clone();
                 let paths = paths.clone();
                 let cfg = cfg.clone();
                 let replies = replies.clone();
-                let action = match *label {
-                    model::ALWAYS => "always",
-                    model::DENY => "deny",
-                    _ => "approve",
+                let decision = match action.action {
+                    model::ButtonAction::Approve => "approve",
+                    model::ButtonAction::Deny => "deny",
+                    model::ButtonAction::Always => "always",
+                    model::ButtonAction::Open | model::ButtonAction::Dismiss => continue,
                 };
                 button.connect_clicked(move |_| {
-                    send_decision(&paths, &cfg, &replies, id.clone(), action);
+                    send_decision(&paths, &cfg, &replies, id.clone(), decision);
                 });
                 buttons.append(&button);
             }
@@ -420,13 +441,20 @@ fn paint(
             block.append(&row);
         }
         let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-        for label in &session.actions {
-            let button = gtk4::Button::with_label(label);
+        for action in &session.actions {
+            let button = gtk4::Button::with_label(action.label);
+            button.set_tooltip_text(Some(&action.tooltip));
             let id = session.id.clone();
             let paths = paths.clone();
             let cfg = cfg.clone();
             let replies = replies.clone();
-            let open = *label == model::OPEN_SESSION;
+            let open = match action.action {
+                model::ButtonAction::Open => true,
+                model::ButtonAction::Dismiss => false,
+                model::ButtonAction::Approve
+                | model::ButtonAction::Deny
+                | model::ButtonAction::Always => continue,
+            };
             button.connect_clicked(move |_| {
                 let paths = paths.clone();
                 let cfg = cfg.clone();

@@ -108,9 +108,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: ordem dos grupos com os quatro estados; grupo vazio omitido; quatro tons e quatro ícones distintos; `1 sessão`/`3 sessões`; conectado e caído
-- [ ] Testes atuais de ordem (WID-06) sem mudança
-- [ ] Gate check passes: quick
+- [x] Testes: ordem dos grupos com os quatro estados; grupo vazio omitido; quatro tons e quatro ícones distintos; `1 sessão`/`3 sessões`; conectado e caído
+- [x] Testes atuais de ordem (WID-06) sem mudança
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -129,9 +129,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes por estado: subtítulo e botões; Esperando você sem `×`; tooltips
-- [ ] Asserções antigas de `Abrir sessão`/`Dispensar` como rótulo atualizadas para tooltip (AD-019), e nenhuma outra
-- [ ] Gate check passes: quick
+- [x] Testes por estado: subtítulo e botões; Esperando você sem `×`; tooltips
+- [x] Asserções antigas de `Abrir sessão`/`Dispensar` como rótulo atualizadas para tooltip (AD-019), e nenhuma outra
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -150,8 +150,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: corpo de 1 e de 3 linhas; aviso de sandbox marcado; estilos e rótulos dos botões; `Sempre` ausente sem `can_always`; tooltip com a regra; dois pedidos em ordem; `Já resolvido`
-- [ ] Gate check passes: quick
+- [x] Testes: corpo de 1 e de 3 linhas; aviso de sandbox marcado; estilos e rótulos dos botões; `Sempre` ausente sem `can_always`; tooltip com a regra; dois pedidos em ordem; `Já resolvido`
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -170,9 +170,9 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes para (1,1), (2,0), (0,1), (0,2), (0,0)
-- [ ] Asserção antiga `N pendentes · M rodando` atualizada (AD-023), e nenhuma outra
-- [ ] Gate check passes: quick
+- [x] Testes para (1,1), (2,0), (0,1), (0,2), (0,0)
+- [x] Asserção antiga `N pendentes · M rodando` atualizada (AD-023), e nenhuma outra
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -191,8 +191,8 @@ T14 → T15 → T16
 
 **Done when**:
 
-- [ ] Testes: ida e volta com `pinned: false`; arquivo antigo sem o campo → `true`; testes de arquivo corrompido (WSEC-21) sem mudança
-- [ ] Gate check passes: quick
+- [x] Testes: ida e volta com `pinned: false`; arquivo antigo sem o campo → `true`; testes de arquivo corrompido (WSEC-21) sem mudança
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
