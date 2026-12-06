@@ -34,7 +34,7 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 | --------------------- | -------------- | --------- | ---------- |
 | Rótulos dos botões | Como no mockup: `Aprovar`, `Negar`, `Sempre`, `Abrir` e um `×`; tooltip e nome acessível completos: `Sempre permitir: <regra>`, `Abrir sessão`, `Dispensar` | Dono: "Mockup + tooltip completo (Recommended)" (AD-019) | y |
 | Conteúdo do pedido | Bloco mono do mockup com todas as linhas do corpo atual (assunto, `Novo conteúdo:`, `⚠ fora do sandbox`); a linha de aviso com a cor de aviso | Dono: "Bloco mono com o corpo inteiro (Recommended)" (AD-020) | y |
-| Alfinete | Liga/desliga o sempre no topo de AD-012; estado persistido no `widget.json`; azul quando ligado | Dono: "Liga/desliga sempre no topo (Recommended)" (AD-021) | y |
+| Alfinete | Liga/desliga o sempre no topo de AD-012 e trava a posição da janela (AD-029); estado persistido no `widget.json`; azul quando ligado | Dono: "Liga/desliga sempre no topo (Recommended)" (AD-021) | y |
 | Ponto do cabeçalho | Azul conectado; cinza com `Daemon parado` quando o stream cai | Dono: "Conexão com o daemon (Recommended)" (AD-022) | y |
 | Texto da pílula | Só partes diferentes de zero, singular/plural (`1 pendente`, `2 pendentes`, `1 rodando`); `Nenhuma sessão` quando não há pendente nem rodando | Dono: "Regra do mockup (Recommended)" (AD-023) | y |
 | Largura | 340 px | Dono: "340 px como o mockup (Recommended)" (AD-024) | y |
