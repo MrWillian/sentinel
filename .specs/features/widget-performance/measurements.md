@@ -417,3 +417,69 @@ não representa desktop nem notebook com GPU integrada.
 - **Veredito para a T8**: nenhuma variante passa na regra; `panic = "abort"` nunca é aplicado (WPF-06).
 - Nada ficou aplicado: o `Cargo.toml` está igual ao de antes.
 
+## T9: Soak de 2 h da main
+
+**Como.** `dev/perf/soak.sh ../perf-main/target/release/sentinel-widget --sentinel target/release/sentinel --minutes 120 --interval 5` no desktop do dono (início 14:08, fim 16:10, GTK 4.14.5, renderer padrão = ngl, GPU NVIDIA). Widget: `sentinel-widget` da main, SHA do código `910e8d8` (sha256 `767a6b90c822…`, perfil de release original). Daemon: `sentinel` compilado da branch `feat/widget-performance-fase-2a`, cujo `src/` é idêntico ao da main `910e8d8` (`git diff 910e8d8 -- src widget/src` vazio), sha256 `6fc149276883…`. Daemon e widget do sandbox do script (XDG temporários, porta livre, barramento D-Bus privado), nunca os de debug do Dev II. Três sessões vivas, uma trocada por id novo a cada 5 ciclos (20 s por ciclo de 4 ticks), `session_ttl_mins = 5`, timeout de pedido 15 s. Os pedidos terminam em `deny` (POST `/decision`) ou timeout; nenhum foi aprovado.
+
+**Veredito: `estável`** pela regra de 5% (média das 3 últimas amostras 165604 KiB contra 160564 das 3 primeiras, +3,1%). Pico 165844 KiB de RSS (minuto 35). Inclinação +2900 KiB/h de RSS e +2323 KiB/h de Pss, **causada por um degrau único de +5,2 MB entre os minutos 30 e 35, sem causa identificada, e não por crescimento contínuo** (ver a janela e o monitor, abaixo).
+
+```
+monitores: DP-1@0,0=1.0 HDMI-1@1366,0=1.0 Xft.dpi=96
+janela fechada durante a corrida: não; escala/monitor mudou: minuto 40.0
+widget: ../perf-main/target/release/sentinel-widget
+arena: padrão
+sessões criadas no total: 92 (3 vivas por vez, uma trocada a cada 5 ciclos)
+sessões no daemon (início/meio/fim): 3/6/6 (TTL de 5 min; sem poda o fim seria 92)
+ticks: 1795 (3 sessões cada); pedidos: 898 negados, 448 deixados ao timeout; aprovados: 0
+csv: /home/will-cavern/orca/workspaces/sentinel/widget-performance/target/perf/soak-main-910e8d8.csv
+log do daemon (decisão/origem): {'deny/widget': 898, 'None/timeout': 448}
+amostras: 25
+pico: 165844 KiB RSS (minuto 35.0)
+média das 3 primeiras: 160564 KiB; das 3 últimas: 165604 KiB; diferença +3.1%
+inclinação: +2900 KiB/h (RSS), +2323 KiB/h (PSS)
+veredito: estável
+```
+
+**Janela e monitor.**
+
+- **A janela não foi fechada** durante a corrida (verificada em cada amostra; o processo e a janela estavam vivos nas 25 amostras).
+- **O monitor mudou no minuto 40** (a leitura de cada amostra detectou a mudança entre os minutos 35 e 40): o monitor DP-1 (1366x768, em 0,0) deixou de estar na lista do GNOME e o HDMI-1 passou a ocupar 0,0. A escala continuou 1.0 e o `Xft.dpi` 96; o que mudou foi a lista de monitores (antes `DP-1@0,0=1.0 HDMI-1@1366,0=1.0`, depois `HDMI-1@0,0=1.0`). O widget (janela em 0,0) passou do monitor menor para o HDMI-1.
+- **O RSS teve um degrau de +5,2 MB (160612 → 165844 KiB) entre os minutos 30 e 35 e ficou plano depois.** A mudança de monitor só aparece na amostra do minuto 40 (a do minuto 35 ainda lia a lista original), então o degrau veio **antes** da mudança detectada e não pode ser atribuído a ela; a causa é desconhecida (o desktop estava em uso pelo dono, e a máquina pode ter mudado de monitor, de tema ou de configuração gráfica entre as amostras). Fora do degrau o RSS é plano: inclinação do RSS de **+168 KiB/h** antes dele (minutos 0 a 30) e de **−54 KiB/h** depois (minutos 40 a 120). Por isso a inclinação de +2900 KiB/h do resumo é o degrau, não um crescimento contínuo; o veredito `estável` vale (+3,1% contra o limite de 5%), mas o degrau fica registrado como não explicado.
+- A Pss tem dois degraus (82,7 → 78,0 → 85,3 MB, minutos 35 e 50) que seguem o mesmo padrão de ruído da T7: a Pss depende do que outros processos mantêm das mesmas páginas compartilhadas; o Rss é o número estável.
+
+**Sessões e poda.** O daemon criou **92 sessões** ao todo e tinha **3 / 6 / 6** no início, meio e fim (o início conta só as três vivas; no meio e no fim, as três vivas mais as já trocadas que o TTL de 5 min ainda não podou). Ao longo de toda a corrida a contagem ficou entre 6 e 7 (coluna `sessoes` do CSV), contra 92 sem poda: a poda pelo TTL aconteceu continuamente, e o RSS do widget não acompanhou o número de sessões criadas.
+
+**Pedidos.** 898 negados pelo widget (`deny/widget`) e 448 deixados ao timeout (`None/timeout`) no log do daemon, **0 aprovados**.
+
+**MALLOC_ARENA_MAX=2.** Não houve veredito `cresce`, então a segunda corrida não foi necessária (WPF-11): nenhum achado P0 de crescimento.
+
+**Amostras (CSV completo, `target/perf/soak-main-910e8d8.csv`).**
+
+```
+minuto,rss_kib,pss_kib,sessoes
+0.00,160492,82662,0
+5.02,160596,82754,6
+10.03,160604,82765,7
+15.05,160604,82762,7
+20.00,160604,82762,6
+25.02,160612,82771,6
+30.02,160612,82771,7
+35.03,165844,78219,7
+40.05,165844,78017,6
+45.00,165600,77772,7
+50.02,165600,85340,7
+55.03,165600,85340,7
+60.03,165600,85340,6
+65.05,165604,85344,7
+70.00,165604,85344,7
+75.02,165604,85344,7
+80.03,165604,85344,6
+85.05,165604,85344,7
+90.00,165604,85346,7
+95.00,165604,85346,7
+100.02,165604,85346,6
+105.03,165604,85346,7
+110.05,165604,85347,7
+115.00,165604,85347,6
+120.02,165604,85347,6
+```

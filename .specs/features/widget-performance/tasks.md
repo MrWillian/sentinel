@@ -229,9 +229,9 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Corrida de 2 h da main registrada (mais a de `MALLOC_ARENA_MAX=2` se houver `cresce`), com veredito e SHA do binário
-- [ ] Registrado se a janela foi fechada ou a escala/monitor mudou durante a corrida
-- [ ] Gate check passes: build
+- [x] Corrida de 2 h da main registrada (mais a de `MALLOC_ARENA_MAX=2` se houver `cresce`), com veredito e SHA do binário
+- [x] Registrado se a janela foi fechada ou a escala/monitor mudou durante a corrida
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
