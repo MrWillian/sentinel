@@ -327,6 +327,7 @@ fn idle_handlers() -> Handlers {
         pin: Rc::new(|| {}),
         collapse: Rc::new(|| {}),
         expand: Rc::new(|| {}),
+        close: Rc::new(|| {}),
         select: Rc::new(|_| {}),
     }
 }

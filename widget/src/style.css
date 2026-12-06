@@ -38,6 +38,13 @@
   padding: 4px 8px;
 }
 
+/* The header packs a pin, a collapse arrow and a close `×`; keep each tight so
+   the row still fits the 340 px window instead of widening it. */
+.sentinel-header button {
+  min-width: 0;
+  padding: 4px;
+}
+
 .dot {
   min-width: 8px;
   min-height: 8px;
@@ -87,11 +94,23 @@
   border: 1px solid @warning_color;
 }
 
+/* A pinned pin keeps the accent colour, so the toggle is visible at a glance. */
+.flat.accent image {
+  color: @accent_color;
+}
+
 .capture-stage {
   background-color: alpha(@window_bg_color, 0);
 }
 
 .capture-stage .pill {
+  background-color: @window_bg_color;
+  border-radius: 999px;
+}
+
+/* The collapsed live window resizes in the same turn as the pill is drawn; this
+   opaque pill surface guarantees no earlier content shows through. */
+.pill-surface .pill {
   background-color: @window_bg_color;
   border-radius: 999px;
 }

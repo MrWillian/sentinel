@@ -210,6 +210,14 @@
 - **Date**: 2026-12-02
 - **Status**: active (AD-026)
 
+### AD-027
+- **Decision**: O "Sempre permitir" (linha na notificação, botão e `can_always` do daemon) usa uma única regra, `render::always_rule`, que exige a primeira sugestão `addRules`/`allow` e no máximo 120 caracteres visíveis. O daemon não aceita `always` para uma regra que a notificação não mostrou inteira.
+- **Reason**: Code review do Tech Lead no PR #24 (2026-12-06): a regra estava em três cópias e `can_always` não aplicava o limite de 120, então o botão o daemon podiam aceitar o que a linha não mostrava (SEC-15/17/18).
+- **Trade-off**: "Sempre permitir" deixa de existir para regras longas; o dono decide caso a caso com Aprovar.
+- **Scope**: widget-interface — SEC-15, SEC-17, SEC-18, PR #24.
+- **Date**: 2026-12-06
+- **Status**: active (AD-027)
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)

@@ -6,17 +6,17 @@ Os documentos de origem estão ao lado: [PRD Interface do widget](PRD%20Interfac
 
 ## Para que serve
 
-Mostra, numa janela de 340 px, cada sessão com nome, estado e tempo no estado. Um pedido pendente aparece com os botões `Aprovar`, `Negar` e, quando o daemon manda `can_always`, `Sempre`. O tooltip de `Sempre` é `Sempre permitir: <regra>` (AD-019). `Recolher` vira a pílula, que só cita contagens diferentes de zero (AD-023). A lista vazia diz `Nenhuma sessão ativa`.
+Mostra, numa janela de 340 px, cada sessão com nome, estado e tempo no estado. Um pedido pendente aparece com os botões `Aprovar`, `Negar` e, quando a regra couber, `Sempre`. O tooltip de `Sempre` é `Sempre permitir: <regra>` (AD-019). A linha, o botão e o `can_always` do daemon saem da mesma regra, `render::always_rule`: a primeira sugestão `addRules`/`allow`, com no máximo 120 caracteres visíveis, e nada quando o sandbox está desligado. Regra mais longa não ganha botão nem é aceita como permanente (AD-027). `Recolher` vira a pílula, que só cita contagens diferentes de zero (AD-023). A lista vazia diz `Nenhuma sessão ativa`.
 
 ## Visual
 
-A janela expandida tem 340×620 px e a recolhida tem 64 px de altura (AD-024). O tema claro ou escuro é o do sistema, e o CSS usa só cores nomeadas do tema. O cabeçalho traz o ponto, o título Sentinel, o selo `1 sessão` ou `N sessões`, o alfinete e o botão de recolher.
+A janela expandida tem 340×620 px. Recolhida, a janela tem a altura e a largura da própria pílula (AD-024): a medida vem do conteúdo, e o GTK aplica o tamanho com `set_default_size` e `queue_resize`, nunca por `ConfigureWindow` direto, porque uma janela redimensionada por baixo do toolkit desenha num buffer maior que a janela e o compositor mostra listras. O tema claro ou escuro é o do sistema, e o CSS usa só cores nomeadas do tema. O cabeçalho traz o ponto, o título Sentinel, o selo `1 sessão` ou `N sessões`, o alfinete, o botão de recolher e o `×` que fecha o widget.
 
 Os grupos saem nesta ordem, e um grupo vazio não aparece: Pede permissão, Esperando você, Rodando, Terminou. O nome longo da sessão e o subtítulo cabem numa linha e terminam em `…`. O corpo do pedido sai inteiro no bloco mono, uma linha do corpo por linha do bloco, com a ferramenta em destaque e `⚠ fora do sandbox` na cor de aviso. Uma linha que não cabe quebra, não some atrás de reticências (AD-020).
 
 A pílula usa `1 pendente` ou `N pendentes`, e `N rodando` sem plural. Pendente pinta o tom de aviso. Só rodando pinta o tom de sucesso. Sem os dois, o texto é `Nenhuma sessão`, tom neutro. O clique na pílula expande (AD-023).
 
-O alfinete liga e desliga o sempre no topo. Ligado, o ícone usa a cor de destaque. O estado fica em `widget.json` e, sem valor gravado, começa ligado (AD-021). O ponto é azul com o daemon conectado e cinza com `Daemon parado` quando o stream cai (AD-022).
+O alfinete faz duas coisas: trava a posição da janela e a mantém por cima das outras. Travada, a região arrastável do cabeçalho e a pílula recolhida não têm `GtkWindowHandle`, então o mouse não move a janela; o resto do cabeçalho continua igual (foco, botões). Ligado, o ícone usa a cor de destaque e a janela ganha `_NET_WM_STATE_ABOVE`; desligado, o ícone volta ao normal, a janela volta a arrastar e o estado é removido. O tooltip é `Fixar: trava a posição e mantém no topo`. O valor gravado em `widget.json` e o `xprop -id <xid> _NET_WM_STATE` têm de concordar sempre: todo caminho que manda o estado (map, foco, `is-active` e o clique) parte do mesmo `pinned` vivo, e manda o modo REMOVE quando ele está desligado. Sem valor gravado, começa ligado (AD-021). O `×` à direita da seta, com tooltip e nome acessível `Fechar o widget`, grava posição, `collapsed` e `pinned` e encerra o processo do widget; o daemon continua rodando. Ele não é o `×` do card de sessão, que só dispensa aquela sessão (`Dispensar`). O ponto é azul com o daemon conectado e cinza com `Daemon parado` quando o stream cai (AD-022).
 
 `sentinel-widget --capture <estado> <arquivo.png>` grava um PNG em escala 2, com dados fixos e sem daemon. Os estados são `expandido-claro`, `expandido-escuro`, `recolhido-pendente`, `recolhido-rodando` e `recolhido-pilula`. A janela expandida vira um canvas de 760×1240. As pílulas viram um canvas de 520×280 (AD-025).
 
@@ -81,7 +81,14 @@ Com o widget focado e um pedido visível selecionado: Enter aprova, Esc nega, se
 
 ## Abrir sessão e Dispensar
 
-`Abrir` chama `POST /v1/sessions/{id}/open`. O tooltip e o nome acessível são `Abrir sessão`. O daemon faz o mesmo que a notificação de status: no X11 foca a janela, no Wayland copia o diretório (AD-003). A rota responde `202`, ou `404` se a sessão não existe. O botão aparece em Esperando você e em Terminou.
+`Abrir` chama `POST /v1/sessions/{id}/open`. O tooltip e o nome acessível são `Abrir sessão`. A rota responde `202`, ou `404` se a sessão não existe. O botão aparece em Esperando você e em Terminou.
+
+O daemon tenta, nesta ordem:
+
+1. **X11**: foca a janela cujo `_NET_WM_PID` é o processo do Claude ou um ancestral. Só vale quando a janela é X11; Claude Desktop e Orca são Wayland nativos e não aparecem na árvore X11.
+2. **Sessão dentro do Orca**: com o `claude_pid` do hook, lê `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` (e nos pais); sem PID, casa o diretório da sessão com os caminhos de `<CLI do Orca> worktree ps --json` (o mais profundo que contém o diretório). Achando o worktree, roda `<CLI do Orca> worktree activate --worktree id:<worktreeId> --json` com timeout de 5 s e considera sucesso quando a resposta tem `ok: true`. O CLI é resolvido por `ORCA_CLI_COMMAND`, `ORCA_CLI_BIN_DIR/orca` e `~/.config/orca/linux-orca-cli-shim/orca`, nessa ordem; um `orca` do `PATH` que seja binário ELF é o leitor de tela do GNOME e é recusado.
+3. **Terminal com `claude --resume`**: abre `gnome-terminal` (ou `x-terminal-emulator`) no diretório da sessão rodando `bash -lc 'cd "$1" && claude --resume "$2"'`, com o diretório e o id como argumentos separados (nunca colados no script). O id só entra se tiver apenas letras, dígitos, `.`, `_` e `-`; o processo é desanexado com `setsid` e sem stdio, para não morrer nem segurar o daemon.
+4. **Aviso**: sem terminal, sem worktree ou com diretório inexistente, copia o diretório para a área de transferência (`wl-copy`/`xclip`) e avisa que a sessão não abriu, ou mostra `Sessão em <dir>`.
 
 `×` chama `POST /v1/sessions/{id}/dismiss`. O tooltip e o nome acessível são `Dispensar`. O botão só aparece em Terminou (AD-019). Em `esperando` e `terminou` a rota passa a sessão a `dispensada` e a notificação de status fecha. Em `rodando` a rota responde `200` e não muda a fase. Sessão desconhecida: `404`.
 
@@ -143,11 +150,21 @@ O widget não grava trecho de mensagem.
 
 ## Limites
 
-Sempre no topo segue o AD-012 e liga ou desliga pelo alfinete (AD-021). O processo pede `GDK_BACKEND=x11` e, com o alfinete ligado, manda `_NET_WM_STATE_ABOVE` depois do map. O Mutter regrava esse estado ao focar a janela, então o pedido se repete. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
+Sempre no topo segue o AD-012 e vem do alfinete junto com a trava de posição (AD-021). O processo pede `GDK_BACKEND=x11` e manda `_NET_WM_STATE_ABOVE` depois do map com o valor lido do `pinned` vivo, ADD quando ligado e REMOVE quando desligado. Com o alfinete ligado, a região arrastável é um `gtk4::Box` comum em vez de um `GtkWindowHandle`, então o arraste não acontece nem no cabeçalho nem na pílula recolhida. O Mutter regrava esse estado ao focar a janela, então o pedido se repete no map, no foco, no `is-active` e no clique, sempre a partir do mesmo `pinned`. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
 
-`Abrir sessão` no Wayland não foca a janela. Copia o diretório, como o AD-003.
+O widget é instância única: uma segunda execução só traz a janela existente para a frente (`activate` com janela ativa não reconstrói). Sem isso, a segunda execução criava uma segunda janela em cima da primeira, com o seu próprio `pinned`, e uma delas ficava sempre no topo enquanto o arquivo dizia outra coisa. O `×` do cabeçalho chama `window.close()`, que passa pelo `close_request`: grava `x`, `y`, `collapsed` e `pinned` e deixa o GTK destruir a janela; como o app é instância única, a última janela fechada encerra o processo, e o daemon, que é outro processo, continua.
+
+`Abrir sessão` no Wayland não foca a janela de outra aplicação pelo compositor. Em vez disso, ativa o worktree quando a sessão roda dentro do Orca e, fora do Orca, abre um terminal com `claude --resume <id>`; só cai na cópia do diretório se as duas coisas falharem.
 
 O binário `sentinel` de release não liga `libgtk` nem `libadwaita`. Em 2026-12-02, com a janela de 340 px aberta e ociosa, o widget de release mediu 178532 KiB (174 MB) e 0,8% de CPU. A fase 6 tinha medido 158 MB, com meta de 80 MB, então esta amostra fica acima daquela. O daemon ocioso mediu 6828 KiB (6,7 MB), dentro dos 30 MB. O detalhe está em `.specs/features/widget-interface/verification.md`.
+
+O clique no alfinete chega ao botão porque só o ponto, o título e a contagem ficam dentro de um `GtkWindowHandle` (que arrasta a janela); os dois botões ficam fora dele. O pedido de `_NET_WM_STATE_ABOVE` se repete logo depois do clique, porque o foco regrava o estado. Recolhida, a janela fica com a largura e a altura da pílula, não com 340 px; expandir volta a 340×620 na mesma origem e com o alfinete igual. O corpo grande de um pedido usa a largura útil do card e quebra, sem reticências.
+
+A verificação do recolhido tem de ser feita pelo que o compositor mostra, não por `import -window`: a captura do X11 lê o buffer do GTK, que sempre esteve certo mesmo quando a tela mostrava listras. O caminho que funciona nesta sessão Wayland é o portal `org.freedesktop.portal.Screenshot`; `grim`, `import -root` e `org.gnome.Shell.Screenshot` não servem.
+
+No Wayland o `Abrir` não consegue focar a janela de outra aplicação. Se a sessão roda dentro do Orca, ele ativa o worktree pelo CLI; fora do Orca, abre um terminal com `claude --resume <id>`; se as duas coisas falharem, avisa que a sessão não abriu e copia o diretório.
+
+O clique num pedido decide no primeiro clique: selecionar o card não repinta mais a lista. O `pinned` acende o alfinete (`.flat.accent`) e o `_NET_WM_STATE_ABOVE` se reaplica quando a janela fica ativa.
 
 ## Depurar
 

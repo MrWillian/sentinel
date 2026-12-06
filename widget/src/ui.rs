@@ -16,12 +16,25 @@ pub fn run() {
     std::env::set_var("GDK_BACKEND", "x11");
     let app = libadwaita::Application::builder()
         .application_id("com.sentinel.Widget")
+        // One window, one widget: without this a second launch re-runs
+        // `activate` in the same process and builds a second window on top of
+        // the first, each with its own `pinned` cell writing `_NET_WM_STATE`.
+        // The visible window then disagrees with `widget.json`.
+        .flags(gtk4::gio::ApplicationFlags::FLAGS_NONE)
         .build();
     app.connect_activate(build);
     app.run();
 }
 
 fn build(app: &libadwaita::Application) {
+    // A second launch forwards `activate` to this same process. Without this
+    // guard, `build` would run again and stack a second window with its own
+    // `pinned` cell, so one of them kept `_NET_WM_STATE_ABOVE` while
+    // `widget.json` said otherwise. Re-activation just raises the one window.
+    if let Some(existing) = app.active_window() {
+        existing.present();
+        return;
+    }
     let paths = Paths::from_env();
     let cfg = Config::load(&paths);
     let placement = persist::load(&paths);
@@ -53,12 +66,12 @@ fn build(app: &libadwaita::Application) {
         .build();
     window.set_resizable(false);
     view::apply_window_icon(&window);
-
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     body.set_vexpand(true);
-    let handle = gtk4::WindowHandle::new();
-    handle.set_child(Some(&body));
-    window.set_content(Some(&handle));
+    // No `GtkWindowHandle` wraps the body: a handle takes the press for its
+    // whole width, which swallowed clicks meant for the header buttons. The
+    // header itself provides a handle for the empty gap between its widgets.
+    window.set_content(Some(&body));
 
     let redraw = {
         let model = Rc::clone(&model);
@@ -94,6 +107,13 @@ fn build(app: &libadwaita::Application) {
         })
     };
     redraw();
+
+    // A light/dark switch rebuilds the theme colours the code block resolved on
+    // `map`; repainting the tree applies them again right away.
+    {
+        let redraw = Rc::clone(&redraw);
+        libadwaita::StyleManager::default().connect_dark_notify(move |_| redraw());
+    }
 
     let keys = gtk4::EventControllerKey::new();
     {
@@ -134,16 +154,21 @@ fn build(app: &libadwaita::Application) {
             let saved = origin.get();
             let pinned = Rc::clone(&pinned);
             // Mutter replaces `_NET_WM_STATE` when it focuses the window. A
-            // message sent before that is dropped, so the raise is repeated.
+            // message sent before that is dropped, so the request is repeated.
             for delay in [50, 400, 1200] {
                 let window = window.clone();
                 let pinned = Rc::clone(&pinned);
                 gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
-                    if let Some(xid) = x11_xid(&window) {
-                        if delay == 50 {
-                            place(xid, saved);
-                        }
-                        set_above(xid, pinned.get());
+                    let Some(xid) = x11_xid(&window) else {
+                        return;
+                    };
+                    if delay == 50 {
+                        place(xid, saved);
+                    }
+                    // Always sent, so a `false` flag actively removes the state
+                    // instead of leaving a stale "above" from an earlier run.
+                    if let Some(above) = above_for(true, pinned.get()) {
+                        set_above(xid, above);
                     }
                 });
             }
@@ -157,30 +182,57 @@ fn build(app: &libadwaita::Application) {
             let window = window.clone();
             let pinned = Rc::clone(&pinned);
             gtk4::glib::timeout_add_local_once(Duration::from_millis(50), move || {
-                if pinned.get() {
-                    if let Some(xid) = x11_xid(&window) {
-                        set_above(xid, true);
-                    }
+                let Some(xid) = x11_xid(&window) else {
+                    return;
+                };
+                if let Some(above) = above_for(true, pinned.get()) {
+                    set_above(xid, above);
                 }
             });
         }
     });
     window.add_controller(focus);
+    // Mutter rewrites `_NET_WM_STATE` whenever the window changes focus, not
+    // only on mouse enter: re-state the pin each time this window becomes
+    // active, on or off, so a rewrite cannot leave the two out of step.
+    window.connect_is_active_notify({
+        let pinned = Rc::clone(&pinned);
+        move |window| {
+            if !window.is_active() {
+                return;
+            }
+            for delay in [0, 60, 300] {
+                let window = window.clone();
+                let pinned = Rc::clone(&pinned);
+                gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
+                    let Some(xid) = x11_xid(&window) else {
+                        return;
+                    };
+                    if let Some(above) = above_for(true, pinned.get()) {
+                        set_above(xid, above);
+                    }
+                });
+            }
+        }
+    });
     window.connect_close_request({
         let window = window.clone();
         let paths = paths.clone();
         let collapsed = Rc::clone(&collapsed);
+        let pinned = Rc::clone(&pinned);
         let origin = Rc::clone(&origin);
         move |_| {
             let (x, y) = current_origin(&window).unwrap_or(origin.get());
-            let _ = persist::save(
+            // One path for both the header's `×` and any other close: save x/y,
+            // `collapsed` and `pinned`, then let the default handler destroy the
+            // window. With a single-instance app, the last window gone ends the
+            // process; the daemon is separate and keeps running.
+            close_widget(
                 &paths,
-                &persist::Placement {
-                    x,
-                    y,
-                    collapsed: collapsed.get(),
-                    pinned: persist::load(&paths).pinned,
-                },
+                (x, y),
+                collapsed.get(),
+                pinned.get(),
+                Box::new(|| {}),
             );
             gtk4::glib::Propagation::Proceed
         }
@@ -204,6 +256,9 @@ fn build(app: &libadwaita::Application) {
         move || {
             let _keep = &connection;
             let mut changed = refresh.replace(false);
+            // `down` starts true and only the stream changes it, so a paint is
+            // owed whenever it flips: the dot and `Daemon parado` follow it.
+            let was_down = down.get();
             while let Ok((id, outcome)) = replies_rx.borrow().try_recv() {
                 changed = true;
                 match outcome {
@@ -230,7 +285,7 @@ fn build(app: &libadwaita::Application) {
                     }
                 }
             }
-            if changed {
+            if changed || down.get() != was_down {
                 redraw();
             }
             gtk4::glib::ControlFlow::Continue
@@ -301,7 +356,6 @@ fn paint(
     while let Some(child) = body.first_child() {
         body.remove(&child);
     }
-    window.set_default_size(340, if collapsed { 64 } else { 620 });
     let handlers = handlers_for(
         window,
         collapsed_flag,
@@ -314,9 +368,21 @@ fn paint(
         replies,
     );
     if collapsed {
-        body.append(&view::build_pill(view_model, &handlers));
+        let pill = view::build_pill(view_model, &handlers);
+        // The collapsed window has no header, so the pill itself is the drag
+        // area (WID-42). Its click gesture still expands on release. While the
+        // window is pinned there is no drag area, so it cannot be moved.
+        let area = view::drag_area(pill.upcast_ref(), pinned_flag.get());
+        area.add_css_class("pill-surface");
+        body.append(&area);
+        // The window takes the pill's own width and height, so the collapsed
+        // state never keeps the 340 px column or a stretched pill.
+        let (_, natural_width, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
+        let (_, natural_height, _, _) = pill.measure(gtk4::Orientation::Vertical, -1);
+        resize(window, natural_width.max(1), natural_height.max(1));
         return;
     }
+    resize(window, 340, 620);
     let selected = model.borrow().selected_id();
     let scroll = gtk4::ScrolledWindow::builder()
         .child(&view::build(view_model, &handlers, selected.as_deref()))
@@ -396,8 +462,22 @@ fn handlers_for(
                 let next = !pinned_flag.get();
                 pinned_flag.set(next);
                 save_placement(&window, &paths, &origin, collapsed_flag.get(), next);
-                if let Some(xid) = x11_xid(&window) {
-                    set_above(xid, next);
+                // Mutter rewrites `_NET_WM_STATE` when the click focuses the
+                // window, so the request is repeated after that, like the map
+                // path does; otherwise a single message is silently lost. Each
+                // timer reads the flag when it fires, so a fast second click is
+                // never overwritten by the earlier one's late request.
+                for delay in [0, 120, 500] {
+                    let window = window.clone();
+                    let pinned_flag = Rc::clone(&pinned_flag);
+                    gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
+                        let Some(xid) = x11_xid(&window) else {
+                            return;
+                        };
+                        if let Some(above) = above_for(true, pinned_flag.get()) {
+                            set_above(xid, above);
+                        }
+                    });
                 }
                 refresh.set(true);
             }
@@ -428,15 +508,29 @@ fn handlers_for(
                 refresh.set(true);
             }
         }),
+        close: Rc::new({
+            let window = window.clone();
+            move || {
+                // Persist and quit through the one path the window already has:
+                // `close_request` saves x/y, `collapsed` and `pinned`, and
+                // returning `Proceed` lets the default handler destroy the
+                // window. The app is single-instance, so the last window gone
+                // ends the process; the daemon is a separate process and stays.
+                window.close();
+            }
+        }),
         select: Rc::new({
             let model = Rc::clone(model);
-            let refresh = Rc::clone(refresh);
             move |id| {
                 if model.borrow().selected_id().as_deref() == Some(id) {
                     return;
                 }
+                // Selection has no visual state of its own: it only decides which
+                // card Enter/Esc act on. Repainting here would rebuild the tree
+                // while a press is still in flight, destroying the button under
+                // the pointer before its release could emit `clicked`; that is
+                // why Approve needed a second click.
                 model.borrow_mut().select(Some(id.to_string()));
-                refresh.set(true);
             }
         }),
     }
@@ -495,6 +589,61 @@ fn x11_xid(window: &libadwaita::ApplicationWindow) -> Option<u32> {
     let surface = window.surface()?;
     let x11 = surface.downcast::<X11Surface>().ok()?;
     Some(x11.xid() as u32)
+}
+
+/// Whether the window should ask the WM to stay above others. `None` while the
+/// window has no X11 surface yet, so the caller can skip the message.
+///
+/// The pin flag is the single source of truth; every caller (map, focus,
+/// `notify::is-active`, the pin click) routes through here so no path can
+/// re-assert "on" from a stale read.
+fn above_for(has_surface: bool, pinned: bool) -> Option<bool> {
+    has_surface.then_some(pinned)
+}
+
+/// Resizes the X11 window in this turn, so the frame that already holds the new
+/// content is presented at the new size instead of the previous allocation.
+/// Resizes through GTK so the toolkit's buffer and the X11 window never
+/// disagree. A raw `ConfigureWindow` changed the window under GTK's feet: GTK
+/// kept drawing at the previous allocation and the compositor showed that
+/// larger buffer inside the new window as vertical stripes.
+///
+/// `resizable` is toggled around the resize because it pins the WM's min and
+/// max size: leaving it off while the new size is negotiated would clamp the
+/// window to the previous one. It is restored one main-loop turn later, after
+/// GTK has applied and drawn the new allocation.
+fn resize(window: &libadwaita::ApplicationWindow, width: i32, height: i32) {
+    window.set_resizable(true);
+    window.set_default_size(width, height);
+    window.queue_resize();
+    let window = window.clone();
+    gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
+        window.set_resizable(false);
+    });
+}
+
+/// Saves the placement and then ends the widget.
+///
+/// `end` is what terminates the process (closing the window, whose
+/// `close_request` handler returns `Proceed`); it is a parameter so the
+/// sequence is testable without a display.
+fn close_widget(
+    paths: &Paths,
+    origin: (i32, i32),
+    collapsed: bool,
+    pinned: bool,
+    end: Box<dyn FnOnce()>,
+) {
+    let _ = persist::save(
+        paths,
+        &persist::Placement {
+            x: origin.0,
+            y: origin.1,
+            collapsed,
+            pinned,
+        },
+    );
+    end();
 }
 
 fn place(xid: u32, origin: (i32, i32)) {
@@ -634,6 +783,64 @@ mod tests {
         );
         let raw = server.join().unwrap();
         assert!(raw.starts_with("POST /v1/requests/r-1/seen "), "{raw}");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn the_pin_flag_is_the_only_source_of_the_x11_state() {
+        // Every path (map, focus, is-active, click) asks this function, so a
+        // pinned=false window can never be asked to stay above.
+        assert_eq!(above_for(true, true), Some(true));
+        assert_eq!(above_for(true, false), Some(false));
+        assert_eq!(above_for(false, true), None, "no surface yet");
+        assert_eq!(above_for(false, false), None);
+    }
+
+    #[test]
+    fn closing_persists_the_three_fields_and_ends_the_widget() {
+        let home = std::env::temp_dir().join(format!(
+            "sentinel-ui-close-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".config/sentinel")).unwrap();
+        let paths = Paths::from_vars(Some(home.to_str().unwrap()), None, None);
+        // A stale value on disk must not survive the close.
+        persist::save(
+            &paths,
+            &persist::Placement {
+                x: 1,
+                y: 2,
+                collapsed: false,
+                pinned: true,
+            },
+        )
+        .unwrap();
+
+        let ended = Rc::new(Cell::new(false));
+        let flag = Rc::clone(&ended);
+        close_widget(
+            &paths,
+            (11, 22),
+            true,
+            false,
+            Box::new(move || flag.set(true)),
+        );
+        let saved = persist::load(&paths);
+        assert_eq!(
+            saved,
+            persist::Placement {
+                x: 11,
+                y: 22,
+                collapsed: true,
+                pinned: false,
+            }
+        );
+        assert!(ended.get(), "the close must end the widget");
         let _ = std::fs::remove_dir_all(&home);
     }
 }

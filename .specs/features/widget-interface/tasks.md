@@ -404,6 +404,113 @@ T14 → T15 → T16
 
 ---
 
+### T17: Centralizar os ícones nos alvos
+
+**What**: Alinhar o alfinete e a seta ao centro vertical do cabeçalho, junto do título, e centralizar o ícone de estado (relógio, check, triângulo) dentro do quadrado de 40 px dos cards. Sem mudar o tamanho do alvo nem a grade de 4/8/12 px.
+**Where**: `widget/src/view.rs`
+**Depends on**: T16
+**Reuses**: `tone_icon`, `header`
+**Requirement**: UIW-37
+
+**Done when**:
+
+- [x] Ponto, título, contagem, alfinete e seta compartilham o mesmo centro vertical
+- [x] Ícone de estado a 16 px no centro exato do quadrado de 40 px, nos quatro tons
+- [x] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `fix(widget): centre the header and state icons`
+
+---
+
+### T18: Pílula com largura própria e janela que redimensiona
+
+**What**: Dar à pílula a largura do próprio conteúdo (`halign` início, sem `hexpand`) e fazer a janela assumir a medida natural dela ao recolher, voltando a 340×620 ao expandir. Preservar x/y e o alfinete nos dois sentidos.
+**Where**: `widget/src/view.rs`, `widget/src/ui.rs`
+**Depends on**: T17
+**Reuses**: `build_pill`, `paint`
+**Requirement**: UIW-38
+
+**Done when**:
+
+- [x] Recolhido: janela com a largura e altura naturais da pílula, sem listras nem texto picado
+- [x] Expandido: janela de volta a 340×620 na mesma origem
+- [x] x/y e `pinned` iguais antes e depois de recolher/expandir
+- [x] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `fix(widget): size the window to the collapsed pill`
+
+---
+
+### T19: Corpo grande no bloco mono, na largura útil
+
+**What**: Trocar a linha do bloco mono de uma `Box` horizontal (ferramenta + texto) por um único `Label` que quebra na largura útil do card, mantendo `WordChar`, sem elipse. Ferramenta em destaque por atributo Pango aplicado no `map`, quando as cores do tema já resolvem.
+**Where**: `widget/src/view.rs`
+**Depends on**: T18
+**Reuses**: `code_line`, `mono_label`
+**Requirement**: UIW-39
+
+**Done when**:
+
+- [x] JSON grande de `AskUserQuestion` ocupa 340 px menos o padding, quebrando por palavra e por caractere
+- [x] Card cresce na vertical; área com rolagem vertical
+- [x] Nada de reticências (AD-020)
+- [x] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `fix(widget): give the mono block the full card width`
+
+---
+
+### T20: Alfinete clicável e sempre no topo confiável
+
+**What**: Tirar o `GtkWindowHandle` que embrulhava o corpo inteiro (engolia o clique do alfinete) e deixar um handle só sobre o ponto, o título e a contagem. Repetir o pedido `_NET_WM_STATE_ABOVE` depois do foco que o clique provoca, porque o Mutter regrava o estado e a primeira mensagem se perde.
+**Where**: `widget/src/view.rs`, `widget/src/ui.rs`
+**Depends on**: T19
+**Reuses**: `header`, `set_above`, `connect_map`
+**Requirement**: UIW-40
+
+**Done when**:
+
+- [x] Clique no alfinete alterna o estado, grava `pinned` em `widget.json` e adiciona/remove `_NET_WM_STATE_ABOVE`
+- [x] Continua funcionando depois do redraw e depois de recolher/expandir
+- [x] Gate check passes: build
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: `fix(widget): keep the pin clickable and always-on-top`
+
+---
+
+### T21: Ponto do daemon cai quando o daemon para
+
+**What**: Fazer o `GET /v1/stream` terminar no shutdown do daemon (`watch` de parada no `select!`), porque o shutdown gracioso esperava a stream aberta e o processo não morria. Repintar quando `down` muda, para o ponto e `Daemon parado` acompanharem o stream.
+**Where**: `src/daemon/stream.rs`, `widget/src/ui.rs`, `tests/widget_stream.rs`, `tests/common/mod.rs`
+**Depends on**: T20
+**Reuses**: `App::shutdown`, `ClientGuard`
+**Requirement**: UIW-41
+
+**Done when**:
+
+- [x] Daemon com stream aberta sai no `SIGTERM`; teste de integração falha sem a correção
+- [x] Stream aberta: ponto na cor de conectado; daemon morto: tom de desconectado e `Daemon parado` em segundos
+- [x] Gate check passes: full
+
+**Tests**: integration
+**Gate**: full
+
+**Commit**: `fix(daemon): close the stream on shutdown`
+
+---
+
 ## Checks
 
 **C1** - Tema claro com Pede permissão e Rodando bate com o mockup (UIW-01, P1 Lista AC 1)
@@ -514,6 +621,21 @@ Proof: run unit | test model::tests::one_card_per_request_in_arrival_order ... o
 **C36** - `Já resolvido` no lugar dos botões (UIW-36, Edge 3)
 Proof: run unit | test model::tests::resolved_notice_replaces_buttons ... ok
 
+**C37** - Alfinete, seta e ícone de estado centrados (UIW-37, Fase 6 AC 1)
+Proof: browser captures/expandido-escuro.running.png - o alfinete, a seta, o ponto e o título dividem o centro vertical; o ícone de estado fica no centro do quadrado
+
+**C38** - Pílula recolhida limpa e com largura própria (UIW-38, Fase 6 AC 2)
+Proof: walk - recolher pela seta deixa a janela com a largura da pílula, texto inteiro e sem listras; expandir volta a 340×620 na mesma origem, com o alfinete igual
+
+**C39** - Corpo grande ocupa a largura útil (UIW-39, Fase 6 AC 3)
+Proof: walk - pedido `AskUserQuestion` com JSON grande aparece em toda a largura do card, quebrando por palavra e por caractere, sem espremer a coluna
+
+**C40** - Alfinete funciona depois do redraw e do recolher (UIW-40, Fase 6 AC 4)
+Proof: walk - clique no alfinete grava `pinned`, muda `_NET_WM_STATE_ABOVE` (conferido com `xprop`) e continua valendo depois de um redraw e de recolher/expandir
+
+**C41** - Ponto cai quando o daemon para (UIW-41, Fase 6 AC 5)
+Proof: run unit | test daemon_stops_with_an_open_stream ... ok; walk - ponto muda de tom e `Daemon parado` aparece em segundos após parar o daemon, e volta ao tom de conectado quando ele sobe
+
 ---
 
 ## Handoff
@@ -524,16 +646,28 @@ Proof: run unit | test model::tests::resolved_notice_replaces_buttons ... ok
 
 ---
 
+## Dívidas
+
+Abertas no code review do Tech Lead do PR #24 (2026-12-06). Nenhuma bloqueia o merge; ficam registradas para uma rodada futura.
+
+1. **`worktree_by_path` aborta a lista por uma entrada sem `path`** — em `src/focus.rs`, o `?` em `worktree.get("path")?` sai da função inteira quando um item do `worktree ps --json` não tem `path`. Trocar por `continue`, como já é feito com o `worktreeId`, para uma entrada estranha não esconder as demais.
+2. **`x-terminal-emulator` recebe opções do `gnome-terminal`** — o fallback passa `--working-directory` e `--`, que só o `gnome-terminal` entende. Num `xterm` o spawn funciona, nada abre e o resultado ainda diz `Terminal`. Limitar o resume ao `gnome-terminal` ou tratar `x-terminal-emulator` como "sem terminal".
+3. **`set_above` e `place` abrem uma conexão X11 por chamada** — cada ativação agenda três, então são três conexões por evento. Guardar uma conexão reaproveitada. Conversa com o spike de memória da fase 6.
+4. **O timer do `resize` não é cancelado** — o `timeout_add_local_once` de 50 ms que desliga o `resizable` não tem o `SourceId` guardado; dois resizes seguidos deixam o timer do primeiro desligar o `resizable` no meio do segundo. Guardar o `SourceId` e cancelar o anterior antes de agendar o novo.
+
+---
+
 ## Phase Execution Map
 
 ```
-Phase 1 → Phase 2 → Phase 3 → Phase 4 → Phase 5
+Phase 1 → Phase 2 → Phase 3 → Phase 4 → Phase 5 → Phase 6
 
 Phase 1:  T1
 Phase 2:  T2 → T3 → T4 → T5 → T6
 Phase 3:  T7 → T8 → T9 → T10
 Phase 4:  T11 → T12 → T13
 Phase 5:  T14 → T15 → T16
+Phase 6:  T17 → T18 → T19 → T20 → T21
 ```
 
-Execution is strictly sequential. 16 tarefas em 5 fases; no fluxo do dono, um PR por fase (empilhados).
+Execution is strictly sequential. 21 tarefas em 6 fases; no fluxo do dono, um PR por fase (empilhados). A fase 6 reúne as correções do teste do dono na build de debug.
