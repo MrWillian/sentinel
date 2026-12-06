@@ -242,7 +242,7 @@ T10 → T11 → T12 → T13
 
 ### T14: Coluna do redesenho no desktop
 
-**What**: Só depois que o redesenho estiver mergeado na main. Compilar a main pós-merge num git worktree próprio, com o perfil de release original (o mesmo da T5); medir 5 vezes com o renderer padrão; medir também o mínimo em 340x620, o tamanho do redesenho (`--size 340x620`); acrescentar a coluna do redesenho e a do mínimo em 340x620 à tabela do desktop em `measurements.md` (Private como métrica, Rss e Pss como contexto, decomposição, renderer, escala), com o SHA da main pós-merge. Duas medidas extras do mínimo (310x420, 5 execuções cada, com `measure.sh --env`): (a) com `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json`, para ver se a Mesa (libLLVM, libgallium) sai do mapa num desktop NVIDIA; (b) com `GSK_RENDERER=cairo` e o GL do GDK desligado (`GDK_DEBUG=gl-disable`), como piso real da stack; se o GTK 4.14 não aceitar a variável, registrar a recusa. Todas as tabelas da 2b usam o classificador corrigido (`libnvidia*` e `/dev/nvidia*` como Mesa/driver, commit `fix(perf): classify nvidia driver mappings as driver`); a tabela da T5 já leva a nota.
+**What**: Só depois que o redesenho estiver mergeado na main. Compilar a main pós-merge num git worktree próprio, com o perfil de release original (o mesmo da T5); medir 5 vezes com o renderer padrão; medir também o mínimo em 340x620, o tamanho do redesenho (`--size 340x620`); acrescentar a coluna do redesenho e a do mínimo em 340x620 à tabela do desktop em `measurements.md` (Anonymous como métrica, Rss como contexto, Private e Pss como dado bruto, decomposição, renderer, escala), com o SHA da main pós-merge. Duas medidas extras do mínimo (310x420, 5 execuções cada, com `measure.sh --env`): (a) com `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json`, para ver se a Mesa (libLLVM, libgallium) sai do mapa num desktop NVIDIA; (b) com `GSK_RENDERER=cairo` e o GL do GDK desligado (`GDK_DEBUG=gl-disable`), como piso real da stack, registrando Anonymous e Rss; se o GTK 4.14 não aceitar a variável, registrar a recusa. Depois de (b), abrir também o widget do redesenho (o binário da main pós-merge) com as duas variáveis, no sandbox do `soak.sh` (daemon e sessões falsas, nunca o daemon do Dev II) e **conferir que ele funciona normalmente assim**: transparência, cantos arredondados e animações, com uma captura de tela de cada configuração (padrão e cairo + `gl-disable`) lado a lado; registrar o que difere. Medir o widget do redesenho nessa configuração (Anonymous e Rss, 5 execuções). Todas as tabelas da 2b usam o classificador corrigido (`libnvidia*` e `/dev/nvidia*` como Mesa/driver, commit `fix(perf): classify nvidia driver mappings as driver`); a tabela da T5 já leva a nota.
 **Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T9
 **Reuses**: T2, T5
@@ -250,9 +250,10 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela do desktop com a coluna do redesenho, o SHA da main pós-merge, mediana e mín–máx, e a decomposição, com Private como métrica
+- [ ] Tabela do desktop com a coluna do redesenho, o SHA da main pós-merge, mediana e mín–máx, e a decomposição, com Anonymous como métrica
 - [ ] Mínimo com `__EGL_VENDOR_LIBRARY_FILENAMES` apontando o `10_nvidia.json`, com a resposta sobre a Mesa (libLLVM, libgallium) sair ou não do mapa
-- [ ] Mínimo com `GSK_RENDERER=cairo` e `GDK_DEBUG=gl-disable` como piso da stack (ou a recusa registrada)
+- [ ] Mínimo com `GSK_RENDERER=cairo` e `GDK_DEBUG=gl-disable` como piso da stack, com Anonymous e Rss (ou a recusa registrada)
+- [ ] Widget do redesenho com cairo + `gl-disable`: Anonymous e Rss, e o registro de transparência, cantos arredondados e animações (funciona normalmente: sim ou não, com as capturas)
 - [ ] Decomposição com `libnvidia*` e `/dev/nvidia*` na classe Mesa/driver
 - [ ] Gate check passes: build
 
@@ -265,7 +266,7 @@ T10 → T11 → T12 → T13
 
 ### T15: Coluna do redesenho no container
 
-**What**: Mesma medida da T14 (redesenho e mínimo em 340x620) no container sem GPU, acrescentada à tabela do container, no mesmo SHA da main pós-merge, com Private como métrica e o classificador corrigido.
+**What**: Mesma medida da T14 (redesenho e mínimo em 340x620) no container sem GPU, acrescentada à tabela do container, no mesmo SHA da main pós-merge, com Anonymous como métrica e o classificador corrigido.
 **Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T14
 **Reuses**: T4, T6
@@ -273,7 +274,7 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela do container com a coluna do redesenho (Private, Rss e Pss); bloqueio ou morte por limite registrados se houver
+- [ ] Tabela do container com a coluna do redesenho (Anonymous e Rss; Private e Pss como dado bruto); bloqueio ou morte por limite registrados se houver
 - [ ] Gate check passes: build
 
 **Tests**: none
@@ -348,7 +349,7 @@ T10 → T11 → T12 → T13
 
 ### T11: Conclusão e proposta
 
-**What**: Seção "Conclusão" em `measurements.md`: quanto do redesenho é framework, main e redesenho; causa provável tirada da decomposição; proposta de meta revisada (piso = Private do mínimo medido) ou plano de correção com tarefas, comparada com 80 MB e com a proposta do PM. A conclusão e a meta usam a **Private** como métrica; Rss e Pss entram como contexto, e a comparação com os 80 MB e os 160/100 MB (que eram em RSS) é mostrada nas duas métricas.
+**What**: Seção "Conclusão" em `measurements.md`: quanto da Anonymous do redesenho é framework, main e redesenho, e quanto do Rss é biblioteca compartilhada; causa provável tirada da decomposição; proposta de meta revisada (piso = Anonymous do mínimo medido) ou plano de correção com tarefas, comparada com 80 MB e com a proposta do PM (que eram em RSS: a comparação é mostrada em Anonymous e em Rss). A conclusão e a meta usam a **Anonymous** como métrica; o Rss entra como contexto em toda tabela; Pss e Private ficam como dado bruto. Se o mínimo com `GSK_RENDERER=cairo` e `GDK_DEBUG=gl-disable` (T14) mostrar o widget funcionando normalmente, o plano de correção traz essa configuração como a **primeira opção**, porque não mexe no código do Sentinel.
 **Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T10
 **Reuses**: T5–T10
@@ -496,6 +497,9 @@ Proof: `grep -q 'GDK_DEBUG=gl-disable' .specs/features/widget-performance/measur
 
 **C29** - Tabelas da 2b com o classificador corrigido: nenhum `libnvidia*` nem `/dev/nvidia*` na classe `outro` depois do início da T14 (WPF-22, T14, T15)
 Proof: `! awk '/^## T14/{f=1} f' .specs/features/widget-performance/measurements.md | grep -qE '^\| outro \| [^|]*(libnvidia|/dev/nvidia)'`
+
+**C30** - Widget do redesenho com cairo e GL desligado conferido (transparência, cantos arredondados, animações) (WPF-16, T14)
+Proof: `grep -qi 'transparência' .specs/features/widget-performance/measurements.md && grep -qi 'cantos arredondados' .specs/features/widget-performance/measurements.md && grep -qi 'animações' .specs/features/widget-performance/measurements.md`
 
 ---
 
