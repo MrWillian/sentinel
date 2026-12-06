@@ -486,3 +486,349 @@ minuto,rss_kib,pss_kib,sessoes
 115.00,165604,85347,6
 120.02,165604,85347,6
 ```
+
+## T14: Redesenho no desktop
+
+**Como.** Mesmo desktop da T5 (GTK 4.14.5, libadwaita 1.5.0, GPU NVIDIA 595.99.02, GNOME/Wayland com `GDK_BACKEND=x11`), `dev/perf/measure.sh --runs 5` num bloco só (19:14 às 19:41), renderer forçado, classificador corrigido (`libnvidia*` e `/dev/nvidia*` na classe Mesa/driver). Redesenho: `sentinel-widget` de um worktree próprio em `28077a3` (SHA congelado pelo Tech Lead; `src/`, `widget/src/`, assets e `Cargo.toml` idênticos aos da main atual), perfil de release original, sha256 `eed80bb44b2d…`; mede-se sem daemon, como na T5. Main: o binário da T5 (`910e8d8`, `767a6b90c822…`). Minimal: o mesmo binário da T5 (`f4ebee0fdcce…`; as features de `gtk4`/`libadwaita` não mudaram no redesenho). **O redesenho mapeia em 340x620**, como esperado.
+
+**Eventos do bloco.** Um único monitor, HDMI-1 em 0,0 com escala 1.0 e `Xft.dpi=96`, nos oito blocos (o DP-1 que existia na T5 não está mais ligado). Nenhuma janela fechada.
+
+| Configuração | SHA do código | Janela | Renderer | **Anonymous** KiB, mediana (mín–máx) | Rss (contexto) | Private (bruto) | Pss (bruto) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| minimal 310x420 | `5d81085` | 310x420 | ngl | **30912 (30904–30960)** | 161216 (157096–161256) | 56652 (54672–56720) | 74187 (72177–74246) |
+| minimal 340x620 | idem | 340x620 | ngl | **30928 (30904–30960)** | 157132 (157084–161172) | 54740 (54668–56756) | 72261 (72188–74267) |
+| main (antes do redesenho) | `910e8d8` | 310x420 | ngl | **31812 (31776–31868)** | 159888 (159740–159988) | 56252 (55196–56372) | 73842 (73267–73999) |
+| **redesenho** | `28077a3` | 340x620 | ngl | **35484 (35400–36168)** | 179184 (178764–179660) | 66820 (65984–80164) | 85476 (84656–93048) |
+| minimal 310x420, EGL só NVIDIA | `5d81085` | 310x420 | ngl | **21736 (21724–21788)** | 110576 (110548–110644) | 56220 (56176–56248) | 62869 (62810–62888) |
+| minimal 310x420, GL desligado | idem | 310x420 | cairo + `GDK_DEBUG=gl-disable` | **11108 (11100–11116)** | 49956 (49856–49980) | 18052 (18016–18072) | 22441 (22413–22454) |
+| minimal 340x620, GL desligado | idem | 340x620 | cairo + `GDK_DEBUG=gl-disable` | **11372 (11112–11376)** | 50144 (49640–50216) | 18324 (18004–18376) | 22695 (22357–22716) |
+| **redesenho**, GL desligado | `28077a3` | 340x620 | cairo + `GDK_DEBUG=gl-disable` | **14028 (13968–14820)** | 61836 (61540–62316) | 23828 (23692–24548) | 29304 (29193–30004) |
+
+**Leitura (Anonymous, mesmo bloco).**
+
+- **Framework, main e redesenho:** o mínimo (310x420 ou 340x620) tem 30,9 MB; a main antiga acrescenta **+0,9 MB** (31,8 MB); o redesenho acrescenta **+3,7 MB** sobre a main (35,5 MB), ou +4,6 MB sobre o mínimo no tamanho dele. O tamanho da janela não pesa na Anonymous (30,9 MB nos dois).
+- **Quanto do Rss é biblioteca compartilhada:** no redesenho, Rss 179 MB contra Anonymous 35,5 MB: **144 MB (80%) são páginas de arquivo** (bibliotecas e driver).
+- **A Mesa sai do mapa com o EGL só da NVIDIA** (`__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json`): em `/proc/<pid>/maps` não aparece nenhuma biblioteca da Mesa (`libEGL_mesa`, `libgallium`, `libLLVM`), que o mínimo padrão mapeia (a libLLVM sozinha com 41 MB de RSS). O mínimo cai de 30,9 para **21,7 MB de Anonymous (−9,2 MB)** e de 161 para **111 MB de Rss (−51 MB)**, com o mesmo renderer `GskNglRenderer`. Medido só no mínimo; o efeito no redesenho não foi medido.
+- **Piso da stack com o GL desligado** (`GSK_RENDERER=cairo` + `GDK_DEBUG=gl-disable`; o GTK 4.14 aceita a variável): o mínimo fica em **11,1 MB de Anonymous e 50 MB de Rss**; o redesenho em **14,0 MB de Anonymous e 62 MB de Rss**. Contra o ngl, no redesenho: **−21,5 MB de Anonymous e −117 MB de Rss**, abaixo da meta original de 80 MB de RSS. Uma execução do redesenho nesta configuração deu 14,8 MB (faixa 13,97 a 14,82 MB, 6% de variação).
+
+**O redesenho funciona com o GL desligado?** Widget do redesenho em sandbox (daemon do próprio worktree, 4 sessões falsas: pede permissão, esperando você, rodando e terminou), capturado com `import`/`xwd` no padrão e em cairo + `gl-disable`, expandido (340x620) e recolhido (pílula 117x34). Capturas: `captures/t14-redesenho-padrao-vs-cairo-gl-disable.png` e `captures/t14-cantos-padrao-vs-cairo-gl-disable.png` (fundo magenta mostra o que é transparente).
+
+- **Transparência:** funciona igual. A janela é de 32 bits nos dois casos, com os cantos em alpha 23 a 33 de 255 (sombra sobre transparente) e o centro opaco, com os mesmos valores.
+- **Cantos arredondados:** iguais, expandido e recolhido (ver o recorte ampliado).
+- **Aparência:** indistinguível a olho; diferem 106 de 210800 pixels (0,05%) no expandido e 51 de 3978 (1,3%) na pílula, em mais de 8/255.
+- **Animações: não conferidas.** O widget não tem animação própria (sem `@keyframes`, `Revealer`, `Spinner` nem transição no código); restam as transições do tema Adwaita (hover e clique nos botões, barra de rolagem, dica de ferramenta), que dependem de ponteiro e não foram disparadas. Fica para o uso real do dono (T10), junto com arrastar, recolher e expandir pelo clique.
+- **Não medido:** CPU e suavidade com o renderer de software.
+
+### Saída completa do measure.sh no bloco da T14
+
+#### minimal 310x420
+
+##### min310-ngl
+
+Monitores (escala por monitor; a janela abre em 0,0): HDMI-1@0,0=1.0 Xft.dpi=96
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 161216 (157096–161256) | 74187 (72177–74246) | 56652 (54672–56720) | 93488 (93420–93560) | 30912 (30904–30960) | GskNglRenderer [forçado: GSK_RENDERER=ngl] | 1 | 310x420 |
+
+Decomposição da execução 3 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| Mesa/driver | 92016 |
+| GTK | 23024 |
+| outro | 19560 |
+| anonimo | 8620 |
+| heap | 6580 |
+| binario | 372 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libLLVM.so.20.1 | 41296 | 4 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-gpucomp.so.595.99.02 | 22152 | 6 |
+| Mesa/driver | /dev/nvidiactl | 10908 | 21 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-eglcore.so.595.99.02 | 10316 | 5 |
+| anonimo | [anon] | 8620 | 83 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.1400.5 | 7820 | 5 |
+| heap | [heap] | 6580 | 1 |
+| outro | /var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9 | 3368 | 1 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libgallium-25.2.8-0ubuntu0.24.04.4.so | 3268 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1756 | 5 |
+
+#### minimal 340x620
+
+##### min340-ngl
+
+Monitores (escala por monitor; a janela abre em 0,0): HDMI-1@0,0=1.0 Xft.dpi=96
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 157132 (157084–161172) | 72261 (72188–74267) | 54740 (54668–56756) | 93388 (93344–93456) | 30928 (30904–30960) | GskNglRenderer [forçado: GSK_RENDERER=ngl] | 1 | 340x620 |
+
+Decomposição da execução 4 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| Mesa/driver | 89952 |
+| GTK | 23024 |
+| outro | 19568 |
+| anonimo | 8620 |
+| heap | 6600 |
+| binario | 372 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libLLVM.so.20.1 | 41296 | 4 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-gpucomp.so.595.99.02 | 22152 | 6 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-eglcore.so.595.99.02 | 10316 | 5 |
+| Mesa/driver | /dev/nvidiactl | 8860 | 20 |
+| anonimo | [anon] | 8620 | 81 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.1400.5 | 7820 | 5 |
+| heap | [heap] | 6600 | 1 |
+| outro | /var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9 | 3368 | 1 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libgallium-25.2.8-0ubuntu0.24.04.4.so | 3268 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1756 | 5 |
+
+#### main (antes do redesenho)
+
+##### main-ngl
+
+Monitores (escala por monitor; a janela abre em 0,0): HDMI-1@0,0=1.0 Xft.dpi=96
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 159888 (159740–159988) | 73842 (73267–73999) | 56252 (55196–56372) | 94620 (94512–95712) | 31812 (31776–31868) | vulkan (inferido) [forçado: GSK_RENDERER=ngl] | 1.0 (GNOME, monitor em 0,0) | 310x420 |
+
+Decomposição da execução 2 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| Mesa/driver | 89912 |
+| GTK | 23024 |
+| outro | 20712 |
+| anonimo | 9200 |
+| heap | 6832 |
+| binario | 1212 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libLLVM.so.20.1 | 41296 | 4 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-gpucomp.so.595.99.02 | 22152 | 6 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-eglcore.so.595.99.02 | 10316 | 5 |
+| anonimo | [anon] | 9200 | 89 |
+| Mesa/driver | /dev/nvidiactl | 8860 | 20 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.1400.5 | 7820 | 5 |
+| heap | [heap] | 6832 | 1 |
+| outro | /var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9 | 3368 | 1 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libgallium-25.2.8-0ubuntu0.24.04.4.so | 3268 | 5 |
+| outro | /usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf | 2028 | 4 |
+
+#### redesenho
+
+##### red-ngl
+
+Monitores (escala por monitor; a janela abre em 0,0): HDMI-1@0,0=1.0 Xft.dpi=96
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 179184 (178764–179660) | 85476 (84656–93048) | 66820 (65984–80164) | 99684 (86404–99700) | 35484 (35400–36168) | vulkan (inferido) [forçado: GSK_RENDERER=ngl] | 1.0 (GNOME, monitor em 0,0) | 340x620 |
+
+Decomposição da execução 5 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| Mesa/driver | 94088 |
+| GTK | 28192 |
+| outro | 23436 |
+| anonimo | 9656 |
+| heap | 9432 |
+| binario | 1288 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libLLVM.so.20.1 | 41296 | 4 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-gpucomp.so.595.99.02 | 22152 | 6 |
+| Mesa/driver | /dev/nvidiactl | 12956 | 22 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-eglcore.so.595.99.02 | 10316 | 5 |
+| anonimo | [anon] | 9656 | 94 |
+| heap | [heap] | 9432 | 1 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.1400.5 | 7884 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/librsvg-2.so.2.50.0 | 4032 | 5 |
+| outro | /var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9 | 3368 | 1 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libgallium-25.2.8-0ubuntu0.24.04.4.so | 3268 | 5 |
+
+#### minimal 310x420, EGL só NVIDIA
+
+##### min310-egl-nvidia
+
+Monitores (escala por monitor; a janela abre em 0,0): HDMI-1@0,0=1.0 Xft.dpi=96
+
+Variáveis de ambiente extras: __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 110576 (110548–110644) | 62869 (62810–62888) | 56220 (56176–56248) | 45364 (45304–45420) | 21736 (21724–21788) | GskNglRenderer [forçado: GSK_RENDERER=ngl] | 1 | 310x420 |
+
+Decomposição da execução 3 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| Mesa/driver | 44976 |
+| GTK | 22860 |
+| outro | 19208 |
+| anonimo | 7936 |
+| heap | 6180 |
+| binario | 420 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-gpucomp.so.595.99.02 | 22152 | 6 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libnvidia-eglcore.so.595.99.02 | 10316 | 5 |
+| Mesa/driver | /dev/nvidiactl | 8860 | 20 |
+| anonimo | [anon] | 7936 | 82 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.1400.5 | 7820 | 5 |
+| heap | [heap] | 6180 | 1 |
+| outro | /var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9 | 3368 | 1 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1756 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.8000.0 | 1624 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libcrypto.so.3 | 1416 | 5 |
+
+#### minimal 310x420, GL desligado
+
+##### min310-cairo-nogl
+
+Monitores (escala por monitor; a janela abre em 0,0): HDMI-1@0,0=1.0 Xft.dpi=96
+
+Variáveis de ambiente extras: GDK_DEBUG=gl-disable
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 49956 (49856–49980) | 22441 (22413–22454) | 18052 (18016–18072) | 31904 (31840–31916) | 11108 (11100–11116) | GskCairoRenderer [forçado: GSK_RENDERER=cairo] | 1 | 310x420 |
+
+Decomposição da execução 5 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| GTK | 21268 |
+| outro | 18912 |
+| anonimo | 4052 |
+| heap | 3768 |
+| Mesa/driver | 1532 |
+| binario | 424 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.1400.5 | 6804 | 5 |
+| anonimo | [anon] | 4052 | 67 |
+| heap | [heap] | 3768 | 1 |
+| outro | /var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9 | 3368 | 1 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1664 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.8000.0 | 1624 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libcrypto.so.3 | 1416 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libadwaita-1.so.0 | 1360 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33 | 1348 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8000.0 | 1012 | 5 |
+
+#### minimal 340x620, GL desligado
+
+##### min340-cairo-nogl
+
+Monitores (escala por monitor; a janela abre em 0,0): HDMI-1@0,0=1.0 Xft.dpi=96
+
+Variáveis de ambiente extras: GDK_DEBUG=gl-disable
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 50144 (49640–50216) | 22695 (22357–22716) | 18324 (18004–18376) | 31820 (31636–31840) | 11372 (11112–11376) | GskCairoRenderer [forçado: GSK_RENDERER=cairo] | 1 | 340x620 |
+
+Decomposição da execução 3 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| GTK | 21304 |
+| outro | 18872 |
+| anonimo | 4052 |
+| heap | 4040 |
+| Mesa/driver | 1508 |
+| binario | 368 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.1400.5 | 6804 | 5 |
+| anonimo | [anon] | 4052 | 64 |
+| heap | [heap] | 4040 | 1 |
+| outro | /var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9 | 3368 | 1 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1664 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.8000.0 | 1624 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libcrypto.so.3 | 1416 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libadwaita-1.so.0 | 1360 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33 | 1348 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8000.0 | 1012 | 5 |
+
+#### redesenho, GL desligado
+
+##### red-cairo-nogl
+
+Monitores (escala por monitor; a janela abre em 0,0): HDMI-1@0,0=1.0 Xft.dpi=96
+
+Variáveis de ambiente extras: GDK_DEBUG=gl-disable
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 61836 (61540–62316) | 29304 (29193–30004) | 23828 (23692–24548) | 37832 (37740–38008) | 14028 (13968–14820) | vulkan (inferido) [forçado: GSK_RENDERER=cairo] | 1.0 (GNOME, monitor em 0,0) | 340x620 |
+
+Decomposição da execução 5 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| GTK | 26172 |
+| outro | 22776 |
+| heap | 5080 |
+| anonimo | 4976 |
+| Mesa/driver | 1532 |
+| binario | 1300 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.1400.5 | 6804 | 5 |
+| heap | [heap] | 5080 | 1 |
+| anonimo | [anon] | 4976 | 80 |
+| GTK | /usr/lib/x86_64-linux-gnu/librsvg-2.so.2.50.0 | 4032 | 5 |
+| outro | /var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9 | 3368 | 1 |
+| outro | /usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf | 3168 | 6 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1664 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.8000.0 | 1604 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libadwaita-1.so.0 | 1484 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libcrypto.so.3 | 1416 | 5 |
