@@ -53,7 +53,6 @@ fn build(app: &libadwaita::Application) {
         .build();
     window.set_resizable(false);
     view::apply_window_icon(&window);
-
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     body.set_vexpand(true);
     // No `GtkWindowHandle` wraps the body: a handle takes the press for its
@@ -351,26 +350,16 @@ fn paint(
         // area (WID-42). Its click gesture still expands on release.
         let handle = gtk4::WindowHandle::new();
         handle.set_child(Some(&pill));
-        // The window is resized *after* this paint, so one frame can show the
-        // pill inside the old allocation. An opaque background keeps that frame
-        // from letting the previous (expanded) content show through as stripes.
         handle.add_css_class("pill-surface");
         body.append(&handle);
         // The window takes the pill's own width and height, so the collapsed
         // state never keeps the 340 px column or a stretched pill.
         let (_, natural_width, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
         let (_, natural_height, _, _) = pill.measure(gtk4::Orientation::Vertical, -1);
-        let (width, height) = (natural_width.max(1), natural_height.max(1));
-        window.set_default_size(width, height);
-        // `set_default_size` only reaches the compositor on the next frame, and
-        // the content is already the narrow pill in this one. Resizing the X11
-        // window in the same turn avoids presenting the pill inside the old
-        // 340x620 allocation, which is what came out as vertical stripes.
-        apply_size(window, width, height);
+        resize(window, natural_width.max(1), natural_height.max(1));
         return;
     }
-    window.set_default_size(340, 620);
-    apply_size(window, 340, 620);
+    resize(window, 340, 620);
     let selected = model.borrow().selected_id();
     let scroll = gtk4::ScrolledWindow::builder()
         .child(&view::build(view_model, &handlers, selected.as_deref()))
@@ -567,22 +556,23 @@ fn x11_xid(window: &libadwaita::ApplicationWindow) -> Option<u32> {
 
 /// Resizes the X11 window in this turn, so the frame that already holds the new
 /// content is presented at the new size instead of the previous allocation.
-fn apply_size(window: &libadwaita::ApplicationWindow, width: i32, height: i32) {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt};
-    let Some(xid) = x11_xid(window) else {
-        return;
-    };
-    let Ok((conn, _)) = x11rb::connect(None) else {
-        return;
-    };
-    let _ = conn.configure_window(
-        xid,
-        &ConfigureWindowAux::new()
-            .width(width.max(1) as u32)
-            .height(height.max(1) as u32),
-    );
-    let _ = conn.flush();
+/// Resizes through GTK so the toolkit's buffer and the X11 window never
+/// disagree. A raw `ConfigureWindow` changed the window under GTK's feet: GTK
+/// kept drawing at the previous allocation and the compositor showed that
+/// larger buffer inside the new window as vertical stripes.
+///
+/// `resizable` is toggled around the resize because it pins the WM's min and
+/// max size: leaving it off while the new size is negotiated would clamp the
+/// window to the previous one. It is restored one main-loop turn later, after
+/// GTK has applied and drawn the new allocation.
+fn resize(window: &libadwaita::ApplicationWindow, width: i32, height: i32) {
+    window.set_resizable(true);
+    window.set_default_size(width, height);
+    window.queue_resize();
+    let window = window.clone();
+    gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
+        window.set_resizable(false);
+    });
 }
 
 fn place(xid: u32, origin: (i32, i32)) {

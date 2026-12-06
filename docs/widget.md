@@ -10,7 +10,7 @@ Mostra, numa janela de 340 px, cada sessão com nome, estado e tempo no estado. 
 
 ## Visual
 
-A janela expandida tem 340×620 px e a recolhida tem 64 px de altura (AD-024). O tema claro ou escuro é o do sistema, e o CSS usa só cores nomeadas do tema. O cabeçalho traz o ponto, o título Sentinel, o selo `1 sessão` ou `N sessões`, o alfinete e o botão de recolher.
+A janela expandida tem 340×620 px. Recolhida, a janela tem a altura e a largura da própria pílula (AD-024): a medida vem do conteúdo, e o GTK aplica o tamanho com `set_default_size` e `queue_resize`, nunca por `ConfigureWindow` direto, porque uma janela redimensionada por baixo do toolkit desenha num buffer maior que a janela e o compositor mostra listras. O tema claro ou escuro é o do sistema, e o CSS usa só cores nomeadas do tema. O cabeçalho traz o ponto, o título Sentinel, o selo `1 sessão` ou `N sessões`, o alfinete e o botão de recolher.
 
 Os grupos saem nesta ordem, e um grupo vazio não aparece: Pede permissão, Esperando você, Rodando, Terminou. O nome longo da sessão e o subtítulo cabem numa linha e terminam em `…`. O corpo do pedido sai inteiro no bloco mono, uma linha do corpo por linha do bloco, com a ferramenta em destaque e `⚠ fora do sandbox` na cor de aviso. Uma linha que não cabe quebra, não some atrás de reticências (AD-020).
 
@@ -157,6 +157,8 @@ Sempre no topo segue o AD-012 e liga ou desliga pelo alfinete (AD-021). O proces
 O binário `sentinel` de release não liga `libgtk` nem `libadwaita`. Em 2026-12-02, com a janela de 340 px aberta e ociosa, o widget de release mediu 178532 KiB (174 MB) e 0,8% de CPU. A fase 6 tinha medido 158 MB, com meta de 80 MB, então esta amostra fica acima daquela. O daemon ocioso mediu 6828 KiB (6,7 MB), dentro dos 30 MB. O detalhe está em `.specs/features/widget-interface/verification.md`.
 
 O clique no alfinete chega ao botão porque só o ponto, o título e a contagem ficam dentro de um `GtkWindowHandle` (que arrasta a janela); os dois botões ficam fora dele. O pedido de `_NET_WM_STATE_ABOVE` se repete logo depois do clique, porque o foco regrava o estado. Recolhida, a janela fica com a largura e a altura da pílula, não com 340 px; expandir volta a 340×620 na mesma origem e com o alfinete igual. O corpo grande de um pedido usa a largura útil do card e quebra, sem reticências.
+
+A verificação do recolhido tem de ser feita pelo que o compositor mostra, não por `import -window`: a captura do X11 lê o buffer do GTK, que sempre esteve certo mesmo quando a tela mostrava listras. O caminho que funciona nesta sessão Wayland é o portal `org.freedesktop.portal.Screenshot`; `grim`, `import -root` e `org.gnome.Shell.Screenshot` não servem.
 
 No Wayland o `Abrir` não consegue focar a janela de outra aplicação. Se a sessão roda dentro do Orca, ele ativa o worktree pelo CLI; fora do Orca, abre um terminal com `claude --resume <id>`; se as duas coisas falharem, avisa que a sessão não abriu e copia o diretório.
 

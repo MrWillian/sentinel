@@ -42,3 +42,13 @@ Medido em 2026-12-03 nesta máquina, GNOME 46 em Wayland com o widget em XWaylan
 | 5. `&gt;` e `&amp;` na tela | `render::permission` escapava o corpo para a notificação (markup) e o mesmo texto ia para `PendingRequest.body`, que o widget desenha sem markup | `permission_plain` separa as duas formas: escapada só na notificação, crua no stream/widget | `pending_body_reaches_the_widget_unescaped` (integ.) e `permission_plain_body_keeps_the_shell_operators_unescaped`; notificação continua com `&gt;`/`&amp;` |
 
 Limites desta rodada: o compositor não deixa capturar a tela inteira (`org.gnome.Shell.Screenshot` nega, `grim` precisa de `wlr-screencopy`), então o empilhamento sobre uma janela Wayland nativa não foi fotografado; o que se conferiu foi o `_NET_WM_STATE` via `xprop` e o arrasto sintético, que o Mutter desta sessão não honra para XTest. O id das sessões do dono é um UUID, que o Claude Desktop não resolve, então o `Abrir` cai no aviso honesto até o hook passar o id do Claude (ou o `claude_pid`).
+
+## Quinta rodada (pílula fatiada no compositor)
+
+Medido em 2026-12-06 nesta máquina, GNOME 46 em Wayland com o widget em XWayland. A prova foi feita pelo **portal `org.freedesktop.portal.Screenshot`**, que é o único caminho que devolve o que o compositor mostra nesta sessão; `import -window`, `xwd -id`, `grim`, `import -root` e `org.gnome.Shell.Screenshot` não servem.
+
+| Defeito | Causa | Correção |
+| --- | --- | --- |
+| Pílula recolhida sai em listras verticais pretas | `paint` chamava `ConfigureWindow` cru pelo x11rb para mudar o tamanho da janela. A janela mudava por baixo do GTK, que continuava desenhando na alocação antiga: o compositor mostrava o buffer maior recortado nos 157×34 novos. Medido no portal: 16 px de conteúdo alternando com 16 px de preto puro, e nenhuma listra fora do retângulo da janela — ou seja, o defeito era só na superfície dessa janela, não no desktop nem no buffer do GTK (que o `import` mostrava perfeito) | `resize` usa `set_default_size` + `queue_resize` e `resizable` é reativado durante a negociação para não prender min=max no tamanho antigo, voltando a `false` 50 ms depois. Nenhuma chamada ao X11 |
+
+Prova pelo compositor: com a pílula, as colunas totalmente pretas dentro do retângulo de 157×34 são só a coluna 0 (o canto arredondado), e a luminância média fica em 56; antes, metade das colunas era preto puro. Conferido em três ciclos expandir/recolher e também abrindo já recolhido.
