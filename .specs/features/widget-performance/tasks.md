@@ -345,7 +345,7 @@ T10 → T11 → T12 → T13
 
 ### T11: Conclusão e proposta
 
-**What**: Seção "Conclusão" em `measurements.md`: quanto do redesenho é framework, main e redesenho; causa provável tirada da decomposição; proposta de meta revisada (piso = mínimo medido) ou plano de correção com tarefas, comparada com 80 MB e com a proposta do PM.
+**What**: Seção "Conclusão" em `measurements.md`: quanto do redesenho é framework, main e redesenho; causa provável tirada da decomposição; proposta de meta revisada (piso = Private do mínimo medido) ou plano de correção com tarefas, comparada com 80 MB e com a proposta do PM. A conclusão e a meta usam a **Private** como métrica; Rss e Pss entram como contexto, e a comparação com os 80 MB e os 160/100 MB (que eram em RSS) é mostrada nas duas métricas.
 **Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T10
 **Reuses**: T5–T10
