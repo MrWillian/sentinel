@@ -242,7 +242,7 @@ T10 → T11 → T12 → T13
 
 ### T14: Coluna do redesenho no desktop
 
-**What**: Só depois que o redesenho estiver mergeado na main. Compilar a main pós-merge num git worktree próprio, com o perfil de release original (o mesmo da T5); medir 5 vezes com o renderer padrão; medir também o mínimo em 340x620, o tamanho do redesenho (`--size 340x620`); acrescentar a coluna do redesenho e a do mínimo em 340x620 à tabela do desktop em `measurements.md` (RSS, PSS, decomposição, renderer, escala), com o SHA da main pós-merge.
+**What**: Só depois que o redesenho estiver mergeado na main. Compilar a main pós-merge num git worktree próprio, com o perfil de release original (o mesmo da T5); medir 5 vezes com o renderer padrão; medir também o mínimo em 340x620, o tamanho do redesenho (`--size 340x620`); acrescentar a coluna do redesenho e a do mínimo em 340x620 à tabela do desktop em `measurements.md` (Private como métrica, Rss e Pss como contexto, decomposição, renderer, escala), com o SHA da main pós-merge. Duas medidas extras do mínimo (310x420, 5 execuções cada, com `measure.sh --env`): (a) com `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json`, para ver se a Mesa (libLLVM, libgallium) sai do mapa num desktop NVIDIA; (b) com `GSK_RENDERER=cairo` e o GL do GDK desligado (`GDK_DEBUG=gl-disable`), como piso real da stack; se o GTK 4.14 não aceitar a variável, registrar a recusa. Todas as tabelas da 2b usam o classificador corrigido (`libnvidia*` e `/dev/nvidia*` como Mesa/driver, commit `fix(perf): classify nvidia driver mappings as driver`); a tabela da T5 já leva a nota.
 **Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T9
 **Reuses**: T2, T5
@@ -250,7 +250,10 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela do desktop com a coluna do redesenho, o SHA da main pós-merge, mediana e mín–máx, e a decomposição
+- [ ] Tabela do desktop com a coluna do redesenho, o SHA da main pós-merge, mediana e mín–máx, e a decomposição, com Private como métrica
+- [ ] Mínimo com `__EGL_VENDOR_LIBRARY_FILENAMES` apontando o `10_nvidia.json`, com a resposta sobre a Mesa (libLLVM, libgallium) sair ou não do mapa
+- [ ] Mínimo com `GSK_RENDERER=cairo` e `GDK_DEBUG=gl-disable` como piso da stack (ou a recusa registrada)
+- [ ] Decomposição com `libnvidia*` e `/dev/nvidia*` na classe Mesa/driver
 - [ ] Gate check passes: build
 
 **Tests**: none
@@ -262,7 +265,7 @@ T10 → T11 → T12 → T13
 
 ### T15: Coluna do redesenho no container
 
-**What**: Mesma medida da T14 no container sem GPU, acrescentada à tabela do container, no mesmo SHA da main pós-merge.
+**What**: Mesma medida da T14 (redesenho e mínimo em 340x620) no container sem GPU, acrescentada à tabela do container, no mesmo SHA da main pós-merge, com Private como métrica e o classificador corrigido.
 **Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T14
 **Reuses**: T4, T6
@@ -270,7 +273,7 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela do container com a coluna do redesenho; bloqueio ou morte por limite registrados se houver
+- [ ] Tabela do container com a coluna do redesenho (Private, Rss e Pss); bloqueio ou morte por limite registrados se houver
 - [ ] Gate check passes: build
 
 **Tests**: none
@@ -484,6 +487,15 @@ Proof: `grep -qi 'mín–máx\|min–max\|mín-máx' .specs/features/widget-perf
 
 **C26** - Pico e inclinação do soak (WPF-26, P1 Decomposição AC 5)
 Proof: run soak | inclinação
+
+**C27** - Mínimo com o vendor EGL da NVIDIA e a resposta sobre a Mesa (WPF-22, T14)
+Proof: `grep -q '__EGL_VENDOR_LIBRARY_FILENAMES' .specs/features/widget-performance/measurements.md && grep -q '10_nvidia.json' .specs/features/widget-performance/measurements.md`
+
+**C28** - Mínimo com cairo e o GL do GDK desligado, ou a recusa do GTK (WPF-23, T14)
+Proof: `grep -q 'GDK_DEBUG=gl-disable' .specs/features/widget-performance/measurements.md`
+
+**C29** - Tabelas da 2b com o classificador corrigido: nenhum `libnvidia*` nem `/dev/nvidia*` na classe `outro` depois do início da T14 (WPF-22, T14, T15)
+Proof: `! awk '/^## T14/{f=1} f' .specs/features/widget-performance/measurements.md | grep -qE '^\| outro \| [^|]*(libnvidia|/dev/nvidia)'`
 
 ---
 
