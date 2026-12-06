@@ -209,8 +209,8 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela com tamanho e RSS mediano de cada variante; `Cargo.toml` igual ao de antes ao fim da tarefa
-- [ ] Gate check passes: build
+- [x] Tabela com tamanho e RSS mediano de cada variante; `Cargo.toml` igual ao de antes ao fim da tarefa
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build

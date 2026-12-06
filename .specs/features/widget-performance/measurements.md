@@ -394,3 +394,26 @@ Top 10 por RSS:
 
 Ressalva: medido em contêiner sem GPU. O caminho GL por llvmpipe (libLLVM) é à parte e
 não representa desktop nem notebook com GPU integrada.
+
+## T7: Binário de release e variantes
+
+**Como.** Variantes do `sentinel-widget` da main (`910e8d8`) compiladas no container com o perfil por variável de ambiente (`CARGO_PROFILE_RELEASE_STRIP`, `_LTO`, `_PANIC`) e diretório de destino próprio, sem editar nenhum `Cargo.toml`; `git diff` do `Cargo.toml` do workspace e do `widget/Cargo.toml` ficou vazio. Cada variante foi medida no desktop (GTK 4.14.5, GPU NVIDIA, escala 1.0), 5 execuções com `dev/perf/measure.sh --renderer ngl`, na mesma sessão que a linha "original", que é o binário da T5 (`767a6b90c822`) medido de novo para a comparação. A regra de aplicação (WPF-05): a mediana do Rss cai ≥ 5% e a variação mín–máx das 5 execuções é ≤ 5%.
+
+**Binário original.** `4701168` bytes (4.5 MiB), ELF 64-bit PIE x86-64, dinamicamente ligado, `not stripped`. Seções `.debug_*`: **0** (o perfil de release padrão não gera informação de depuração); a `.symtab` está presente (a tabela de símbolos é o que o `strip` remove).
+
+| Variante | Tamanho | Símbolos | Seções `.debug_*` | `.symtab` | Rss mediana (mín–máx) KiB | Variação mín–máx | Mediana contra o original | Pss mediana (mín–máx) KiB | Passa na regra |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| original (sem variante) | 4591 KiB (4701168) | not stripped | 0 | 1 | 159416 (158548–159800) | 0.8% | +0.00% | 73907 (73086–74253) | não |
+| strip = true | 3470 KiB (3553048) | stripped | 0 | 0 | 159828 (159808–159984) | 0.1% | +0.26% | 74485 (74351–74588) | não |
+| lto = true | 2989 KiB (3060560) | not stripped | 0 | 1 | 159964 (159848–160000) | 0.1% | +0.34% | 74419 (74393–74513) | não |
+| panic = "abort" | 3330 KiB (3410136) | not stripped | 0 | 1 | 159548 (159448–159660) | 0.1% | +0.08% | 74193 (73390–81125) | não |
+| strip + lto | 2631 KiB (2694560) | stripped | 0 | 0 | 160112 (159892–160272) | 0.2% | +0.44% | 81692 (81611–81832) | não |
+| strip + lto + panic = "abort" | 2451 KiB (2509728) | stripped | 0 | 0 | 159648 (159428–159960) | 0.3% | +0.15% | 81915 (80979–82062) | não |
+
+**Leitura.**
+
+- **Nenhuma variante mexe no RSS ocioso**: a mediana fica a ±0,44% do original (todas dentro do ruído, variação de 0,1% a 0,8%), muito abaixo dos 5% da regra. O ganho das variantes é de **tamanho em disco** (`strip` −24%, `lto` −35%, `strip + lto` −43%, as três juntas −47%), não de memória: o que o processo mantém residente é o GTK, o libadwaita e o driver, não o binário do widget (cerca de 1,2 MB de RSS na classe "binário").
+- **A Pss varia entre 74 e 82 MB sem relação com as variantes**: a Pss divide as páginas compartilhadas com os outros processos abertos na máquina, e o conjunto de processos abertos mudou entre as execuções (hipótese, não verificada). O Rss é o número estável; a Pss do T5 (66 MB) e a daqui (74 MB, mesmo binário) diferem pelo mesmo motivo.
+- **Veredito para a T8**: nenhuma variante passa na regra; `panic = "abort"` nunca é aplicado (WPF-06).
+- Nada ficou aplicado: o `Cargo.toml` está igual ao de antes.
+
