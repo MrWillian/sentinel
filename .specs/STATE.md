@@ -224,6 +224,9 @@
 - **Como o processo do Claude é conhecido (passo 3)**: o hook manda o PID do pai, que costuma ser o shell que rodou o hook, não o `claude`. Na chegada do hook, e não no clique, o daemon sobe a cadeia de pais desse PID até achar um processo com `comm == "claude"` e guarda na sessão esse PID e a hora de início dele (`starttime`, campo 22 de `/proc/<pid>/stat`). A busca roda na chegada porque, no clique, o shell do hook já morreu e o `/proc` dele sumiu; o `Abrir` usa o valor guardado.
 - **Quando o processo conta como vivo**: apenas se `/proc/<pid>` existe, `comm` é `claude` e o `starttime` é o guardado. O `starttime` cobre o reuso de PID: mesmo número com outro processo não é a sessão. Fora disso, o processo conta como terminado, e o resume é permitido. Sem PID conhecido (nada com `comm == "claude"` na cadeia), não há resume: cai no aviso com o diretório copiado. PID do shell, vivo ou morto, não prova nada; é só o ponto de partida da busca.
 - **Estado do código (d027951)**: o `src/focus.rs` ainda decide por `claude_pid.is_none_or(pid_is_gone)` sobre o PID cru do hook, e o teste `a_gone_claude_process_may_be_resumed` prova esse comportamento antigo. O PR de acompanhamento troca pela busca do `comm == "claude"` com `starttime`, com os três testes da seção do Abrir em `design.md`.
+- **Proposta para o Tech Lead decidir (passo 3)**: a busca do `claude` na chegada do hook, com `starttime`, é a regra proposta, e o código de hoje não a cumpre. Duas formas de implementá-la: (a) o daemon sobe a cadeia de pais, como descrito acima; (b) o hook já manda o PID do primeiro ancestral que não é shell, em vez de `parent_id()` (`src/hook.rs`, `claude_pid`), e o daemon guarda esse PID com o `starttime`. Em ambas, sem PID ou sem certeza não há resume e o caminho vai ao aviso. Até a decisão, vale o comportamento de `src/focus.rs` descrito em "Estado do código".
+- **Limites do passo 3**: o terminal é só o `gnome-terminal`; o `x-terminal-emulator` não entende as opções usadas (dívida 2 do `tasks.md`). O id só entra com `[A-Za-z0-9._-]` e o diretório e o id vão como argumentos separados.
+- **Risco**: o timeout do CLI do Orca mata o grupo de processos do CLI (`kill(-group, SIGKILL)` em `src/focus.rs`). Se o `worktree activate` tiver aberto o app do Orca como filho do CLI, o kill do grupo não pode alcançá-lo: o app tem de sair do grupo (`setsid`) ou ser iniciado pelo próprio Orca, senão o timeout derruba o Orca do dono.
 - **Trade-off**: Uma sessão viva fora do Orca não abre por clique; ela cai no aviso. O caminho do terminal precisa do `gnome-terminal`.
 - **Scope**: widget-interface — UIW-42; estende AD-003 (RF-17).
 - **Date**: 2026-12-06
@@ -232,7 +235,7 @@
 ### AD-029
 - **Decision**: Com o alfinete ligado, o widget também trava a posição da janela: a região arrastável do cabeçalho e a pílula recolhida não têm `GtkWindowHandle` e não respondem ao arraste. O sempre no topo de AD-021 continua.
 - **Reason**: Pedido do dono em 2026-12-06 (`e17328b`, `1447b9f`): o alfinete devia fixar a janela onde ela está, não só mantê-la por cima. Estende AD-021.
-- **Trade-off**: Com o alfinete ligado a janela não se move; a pílula recolhida arrasta só com ele desligado. Como o alfinete começa ligado (AD-021), numa instalação nova a janela começa travada.
+- **Trade-off**: Com o alfinete ligado a janela não se move; a pílula recolhida arrasta só com ele desligado. Como o alfinete começa ligado (AD-021), numa instalação nova a janela começa travada. Efeito: numa instalação nova o widget não arrasta até o dono desligar o alfinete, e o WID-42 do `widget-flutuante` (arrastar a pílula) passa a valer só com o alfinete desligado.
 - **Scope**: widget-interface — UIW-21; estende AD-021.
 - **Date**: 2026-12-06
 - **Status**: active (AD-029)
