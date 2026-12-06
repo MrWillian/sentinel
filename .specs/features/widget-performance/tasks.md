@@ -106,8 +106,8 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] `dev/perf/measure.sh target/release/examples/minimal --runs 1` imprime as colunas Rss, Pss, Private, Shared, Anonymous, renderer, escala e o top 10
-- [ ] Gate check passes: quick
+- [x] `dev/perf/measure.sh target/release/examples/minimal --runs 1` imprime as colunas Rss, Pss, Private, Shared, Anonymous, renderer, escala e o top 10
+- [x] Gate check passes: quick
 
 **Tests**: integration
 **Gate**: quick

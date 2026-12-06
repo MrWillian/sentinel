@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Idle memory of a GTK binary: opens it, waits for the window to map plus a settle time,
+# then reads RSS (ps), smaps_rollup (Pss, Private, Shared, Anonymous) and smaps (top 10
+# by RSS, classified), the renderer and the scale factor. Repeats N times and prints the
+# median and the min–max as markdown.
+#
+# usage: dev/perf/measure.sh <binary> [--runs 5] [--renderer <name>] [--label <x>] [--settle 30]
+# The binary opens a real window on $DISPLAY: use dev/perf/container.sh for a virtual one.
+# Only release binaries belong here (WPF-14).
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$HERE/lib.sh"
+
+bin="" runs=5 renderer="" label="" settle=30
+while [ $# -gt 0 ]; do
+  case $1 in
+    --runs) runs=$2; shift 2 ;;
+    --renderer) renderer=$2; shift 2 ;;
+    --label) label=$2; shift 2 ;;
+    --settle) settle=$2; shift 2 ;;
+    -h | --help) sed -n 2,9p "$0"; exit 0 ;;
+    -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
+    *) bin=$1; shift ;;
+  esac
+done
+[ -n "$bin" ] && [ -x "$bin" ] || { echo "uso: measure.sh <binário> [--runs N] [--renderer R] [--label X] [--settle S]" >&2; exit 2; }
+[ -n "${DISPLAY:-}" ] || { echo "DISPLAY vazio: sem servidor X (use dev/perf/container.sh)" >&2; exit 2; }
+label=${label:-$(basename "$bin")}
+exe=$(basename "$bin")
+
+work=$(mktemp -d)
+pid=""
+cleanup() {
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+declare -a RSS PSS PRIV SHR ANON RENDERERS SCALES
+for ((n = 1; n <= runs; n++)); do
+  perf_sandbox "$work/sb$n" "$(perf_free_port)"
+  env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state")
+  [ -n "$renderer" ] && env_args+=(GSK_RENDERER="$renderer")
+  env "${env_args[@]}" "$bin" >"$work/out$n" 2>"$work/err$n" &
+  pid=$!
+  perf_wait_mapped "$pid" 30 || { echo "run $n: a janela não mapeou em 30 s" >&2; cat "$work/err$n" >&2; exit 1; }
+  sleep "$settle"
+  kill -0 "$pid" 2>/dev/null || { echo "run $n: o processo morreu" >&2; cat "$work/err$n" >&2; exit 1; }
+  read -r rss pss priv shr anon < <(perf_mem "$pid")
+  perf_smaps "$pid" "$exe" >"$work/smaps$n"
+  # Renderer: the binary's own report, else the forced one, else inferred from the mapped libraries.
+  r=$(sed -n 's/^renderer=//p' "$work/err$n" | head -1)
+  if [ -z "$r" ]; then
+    if [ -n "$renderer" ]; then r="$renderer (GSK_RENDERER)"
+    elif grep -qE 'libvulkan|vulkan' "/proc/$pid/maps"; then r="vulkan (inferido)"
+    elif grep -qE 'libEGL|libGL|/dri/' "/proc/$pid/maps"; then r="gl (inferido)"
+    else r="cairo (inferido)"; fi
+  fi
+  s=$(sed -n 's/^scale=//p' "$work/err$n" | head -1)
+  if [ -z "$s" ]; then
+    if [ -n "${GDK_SCALE:-}" ]; then s="$GDK_SCALE (GDK_SCALE)"
+    else s="n/d"; fi
+  fi
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  pid=""
+  RSS+=("$rss"); PSS+=("$pss"); PRIV+=("$priv"); SHR+=("$shr"); ANON+=("$anon")
+  RENDERERS+=("$r"); SCALES+=("$s")
+  echo "run $n/$runs: rss=$rss pss=$pss private=$priv shared=$shr anonymous=$anon renderer=$r escala=$s" >&2
+done
+
+fmt() { read -r m lo hi < <(perf_stats "$@"); printf '%s (%s–%s)' "$m" "$lo" "$hi"; }
+uniq_join() { printf '%s\n' "$@" | sort | uniq -c | sort -nr | awk '{c=$1; $1=""; sub(/^ /,""); printf "%s%s", (NR>1?", ":""), $0 (c<'"$runs"' ? " ×" c : "")}'; }
+
+echo "## $label"
+echo
+echo "$runs execução(ões); valores em KiB: mediana (mín–máx)."
+echo
+echo "| Rss | Pss | Private | Shared | Anonymous | renderer | escala |"
+echo "| --- | --- | --- | --- | --- | --- | --- |"
+echo "| $(fmt "${RSS[@]}") | $(fmt "${PSS[@]}") | $(fmt "${PRIV[@]}") | $(fmt "${SHR[@]}") | $(fmt "${ANON[@]}") | $(uniq_join "${RENDERERS[@]}") | $(uniq_join "${SCALES[@]}") |"
+echo
+
+# Decomposition from the run whose RSS is the median (lower median for an even count).
+mid=$(printf '%s\n' "${!RSS[@]}" | while read -r i; do echo "${RSS[$i]} $i"; done | sort -n | awk '{i[NR]=$2} END {print i[int((NR+1)/2)]}')
+echo "Decomposição da execução $((mid + 1)) (a de RSS mediano), RSS por classe:"
+echo
+echo "| Classe | RSS KiB |"
+echo "| --- | --- |"
+awk -F'\t' '{t[$1] += $3} END {for (c in t) printf "| %s | %d |\n", c, t[c]}' "$work/smaps$((mid + 1))" | sort -t'|' -k3,3nr
+echo
+echo "Top 10 por RSS:"
+echo
+echo "| Classe | Mapeamento | RSS KiB | Mapeamentos |"
+echo "| --- | --- | --- | --- |"
+head -10 "$work/smaps$((mid + 1))" | awk -F'\t' '{printf "| %s | %s | %d | %d |\n", $1, $2, $3, $4}'
