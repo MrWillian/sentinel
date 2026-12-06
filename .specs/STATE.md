@@ -218,6 +218,38 @@
 - **Date**: 2026-12-06
 - **Status**: active (AD-027)
 
+### AD-028
+- **Decision**: "Abrir" (RF-17, `POST /v1/sessions/{id}/open`) tenta, nesta ordem: (1) no X11, foca a janela do processo pelo `_NET_WM_PID`; (2) quando a sessão roda dentro do Orca, ativa o worktree, lendo `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` ou casando o diretório da sessão com os caminhos de `worktree ps --json`; (3) abre um terminal com `claude --resume <id>`, **apenas quando o processo original não existe mais**; (4) nos demais casos, avisa que a sessão não abriu e copia o diretório. Estende AD-003.
+- **Reason**: Pedido do dono em 2026-12-06 (`b26021c`, `5df4004`): o botão tinha que abrir de verdade, não só entregar o diretório. No Wayland o compositor não deixa um app focar janela de outro; o deep link `claude://` não serve porque o Claude Desktop só resolve ids `local_*`/`cse_*` e as sessões chegam como UUID.
+- **Trade-off**: Uma sessão viva fora do Orca não abre por clique; ela cai no aviso. O caminho do terminal precisa do `gnome-terminal`.
+- **Scope**: widget-interface — UIW-42; estende AD-003 (RF-17).
+- **Date**: 2026-12-06
+- **Status**: active (AD-028)
+
+### AD-029
+- **Decision**: Com o alfinete ligado, o widget também trava a posição da janela: a região arrastável do cabeçalho e a pílula recolhida não têm `GtkWindowHandle` e não respondem ao arraste. O sempre no topo de AD-021 continua.
+- **Reason**: Pedido do dono em 2026-12-06 (`e17328b`, `1447b9f`): o alfinete devia fixar a janela onde ela está, não só mantê-la por cima. Estende AD-021.
+- **Trade-off**: Com o alfinete ligado a janela não se move; a pílula recolhida arrasta só com ele desligado. Como o alfinete começa ligado (AD-021), numa instalação nova a janela começa travada.
+- **Scope**: widget-interface — UIW-21; estende AD-021.
+- **Date**: 2026-12-06
+- **Status**: active (AD-029)
+
+### AD-030
+- **Decision**: O `×` do cabeçalho encerra o processo do widget e, antes de sair, grava `x`, `y`, `collapsed` e `pinned` no `widget.json`. Ele não derruba o daemon nem o serviço, que são outro processo. Fica distinto do `×` do card, que só dispensa a sessão (Dispensar, WID-41).
+- **Reason**: Pedido do dono em 2026-12-06 (`e17328b`): faltava um jeito de fechar o widget sem matar o daemon.
+- **Trade-off**: Duas janelas com um `×` cada exigem tooltip e nome acessível distintos: `Fechar o widget` no cabeçalho e `Dispensar` no card.
+- **Scope**: widget-interface — UIW-43; AD-019 continua valendo para o `×` do card.
+- **Date**: 2026-12-06
+- **Status**: active (AD-030)
+
+### AD-031
+- **Decision**: O widget é instância única: uma janela por processo. Relançar o binário apresenta a janela existente (`active_window().present()`) em vez de abrir uma segunda.
+- **Reason**: Pedido do dono em 2026-12-06 (`e17328b`): a segunda instância trazia handlers duplicados de `_NET_WM_STATE`, e o alfinete de uma janela passava a divergir do `widget.json` por causa da outra.
+- **Trade-off**: Não há duas janelas na mesma sessão gráfica; quem quiser ver duas sessões usa uma janela só.
+- **Scope**: widget-interface — a janela e o ciclo de vida em `widget/src/ui.rs`; AD-021 e AD-029 passam a ter um único dono do estado.
+- **Date**: 2026-12-06
+- **Status**: active (AD-031)
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)

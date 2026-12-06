@@ -14,7 +14,7 @@ O redesenho troca só a camada de apresentação. Hoje `ui::paint` monta widgets
 2. **`view.rs` (GTK, sem regra):** constrói a árvore de widgets de um `ViewModel` usando classes do Adwaita (`card`, `heading`, `caption`, `dim-label`, `monospace`, `suggested-action`, `destructive-action`, `pill`, `warning`, `success`, `accent`) e um CSS pequeno (`style.css`) só com espaçamento, raio e o bloco mono, usando as cores nomeadas do tema (`@warning_color`, `@accent_color`, `@success_color`, `@card_bg_color`).
 3. **`capture.rs`:** monta o mesmo `view` com um `ViewModel` de dados fixos, renderiza a janela num PNG em escala 2 e sai (AD-025).
 
-`ui.rs` fica com o ciclo de vida (stream, timers, posição, sempre no topo, alfinete) e chama `view::build`.
+`ui.rs` fica com o ciclo de vida (stream, timers, posição, sempre no topo, alfinete, a trava de posição do alfinete, o `×` que fecha o widget e a instância única) e chama `view::build`.
 
 ```mermaid
 flowchart LR
@@ -100,8 +100,27 @@ flowchart LR
 ### Alfinete
 
 - **Purpose**: UIW-21, UIW-22.
-- **Location**: `widget/src/persist.rs` (campo), `widget/src/ui.rs` (efeito)
-- **Interfaces**: `Placement.pinned` (padrão `true`); `ui::set_above(xid, bool)`
+- **Location**: `widget/src/persist.rs` (campo), `widget/src/ui.rs` (efeito), `widget/src/view.rs` (`drag_area`, regra `drag`)
+- **Interfaces**: `Placement.pinned` (padrão `true`); `ui::set_above(xid, bool)`; `view::drag_area(child, pinned) -> gtk4::Widget`; `view::drag(pinned) -> Drag`
+- **Trava de posição (AD-029)**: `drag_area` embrulha a região arrastável num `gtk4::WindowHandle` só com o alfinete desligado. Com o alfinete ligado ele devolve um `gtk4::Box` comum, então o arraste não acontece nem no cabeçalho nem na pílula recolhida, e o resto do cabeçalho (foco, botões) continua igual. A prova estrutural é o teste `view::tests::a_pinned_header_has_no_window_handle`: ele percorre a árvore do cabeçalho e reprova se achar um `GtkWindowHandle` com o alfinete ligado; roda no host com `--ignored` porque precisa de display. O pedido 5 do review do #26 quer essa regra no `model.rs` (`HeaderView.draggable`), com o `view` só lendo o resultado; isso sai no PR de acompanhamento.
+
+### Fechar e instância única
+
+- **Purpose**: UIW-43, UIW-44 (AD-030, AD-031).
+- **Location**: `widget/src/ui.rs`, `widget/src/view.rs` (botão)
+- **`×` do cabeçalho**: `view::header` monta um `flat` com o ícone `window-close-symbolic`, tooltip e nome acessível `Fechar o widget`; o clique chama o handler `close`, que chama `window.close()`. O `connect_close_request` lê a origem atual, chama `close_widget(paths, (x, y), collapsed, pinned, end)` — que grava `x`, `y`, `collapsed` e `pinned` com `persist::save` e só então encerra — e devolve `Propagation::Proceed`, deixando o GTK destruir a janela. Como o app é instância única, a última janela fechada termina o processo; o daemon, outro processo, segue rodando. O `×` do card continua sendo `Dispensar` (AD-019/WID-41).
+- **Instância única**: `build` começa com `if let Some(existing) = app.active_window() { existing.present(); return; }`. Um segundo lançamento só reativa a janela existente; sem isso, uma segunda janela teria o seu próprio `pinned` e os handlers de `_NET_WM_STATE` duplicados.
+
+### Abrir sessão
+
+- **Purpose**: UIW-24, UIW-42 (AD-028, estende AD-003).
+- **Location**: `src/focus.rs`, no daemon; o widget só chama `api::open`.
+- **Ordem das tentativas** em `focus::open_session`:
+  1. **X11**: só quando `DISPLAY` existe e a sessão não é Wayland; foca a janela cujo `_NET_WM_PID` é o `claude_pid` ou um ancestral.
+  2. **Worktree do Orca**: resolve o CLI do Orca (nunca o leitor de tela do GNOME) e o worktree da sessão, por `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` (e nos pais) ou pelo `cwd` contra `worktree ps --json`; ativa com `worktree activate`, com timeout de 5 s.
+  3. **Terminal com `claude --resume`**: só quando `claude_pid` é `None` ou o processo já morreu; `gnome-terminal` (ou `x-terminal-emulator`) recebe o diretório e o id como argv separados, e o processo é desanexado com `setsid`.
+  4. **Aviso**: copia o diretório para a área de transferência e diz que a sessão não abriu, ou mostra `Sessão em <dir>`.
+- **Pendência do PR de acompanhamento (pedido 2 do review do #26)**: o código atual faz o resume quando não há `pid` (`claude_pid.is_none_or(pid_is_gone)`). A decisão registrada em AD-028 é "sem PID, não faz resume", porque o hook manda o PID do shell e uma sessão viva fora do Orca ganharia um segundo `claude`. O ajuste do código sai no PR de acompanhamento.
 
 ### Modo de captura
 
