@@ -24,7 +24,7 @@
 - **Trade-off**: No desktop do autor (GNOME Wayland) o botão não traz a janela para frente.
 - **Scope**: notificador-mvp — RF-17.
 - **Date**: 2026-11-16
-- **Status**: active
+- **Status**: partially superseded by AD-028 ("Abrir" pelo worktree do Orca e por `claude --resume`)
 
 ### AD-004
 - **Decision**: Um único binário Rust `sentinel` com subcomandos `daemon`, `hook`, `install`, `uninstall`, `status`; D-Bus por implementação Rust pura (sem libdbus).
@@ -219,8 +219,11 @@
 - **Status**: active (AD-027)
 
 ### AD-028
-- **Decision**: "Abrir" (RF-17, `POST /v1/sessions/{id}/open`) tenta, nesta ordem: (1) no X11, foca a janela do processo pelo `_NET_WM_PID`; (2) quando a sessão roda dentro do Orca, ativa o worktree, lendo `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` ou casando o diretório da sessão com os caminhos de `worktree ps --json`; (3) abre um terminal com `claude --resume <id>`, **apenas quando o processo original não existe mais**; (4) nos demais casos, avisa que a sessão não abriu e copia o diretório. Estende AD-003.
+- **Decision**: "Abrir" (RF-17, `POST /v1/sessions/{id}/open`) tenta, nesta ordem: (1) no X11, foca a janela do processo pelo `_NET_WM_PID`; (2) quando a sessão roda dentro do Orca, ativa o worktree, lendo `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` ou casando o diretório da sessão com os caminhos de `worktree ps --json`; (3) abre um terminal com `claude --resume <id>`, **apenas quando o processo original do Claude é conhecido e não existe mais**; (4) nos demais casos, avisa que a sessão não abriu e copia o diretório. Estende AD-003.
 - **Reason**: Pedido do dono em 2026-12-06 (`b26021c`, `5df4004`): o botão tinha que abrir de verdade, não só entregar o diretório. No Wayland o compositor não deixa um app focar janela de outro; o deep link `claude://` não serve porque o Claude Desktop só resolve ids `local_*`/`cse_*` e as sessões chegam como UUID.
+- **Como o processo do Claude é conhecido (passo 3)**: o hook manda o PID do pai, que costuma ser o shell que rodou o hook, não o `claude`. Na chegada do hook, e não no clique, o daemon sobe a cadeia de pais desse PID até achar um processo com `comm == "claude"` e guarda na sessão esse PID e a hora de início dele (`starttime`, campo 22 de `/proc/<pid>/stat`). A busca roda na chegada porque, no clique, o shell do hook já morreu e o `/proc` dele sumiu; o `Abrir` usa o valor guardado.
+- **Quando o processo conta como vivo**: apenas se `/proc/<pid>` existe, `comm` é `claude` e o `starttime` é o guardado. O `starttime` cobre o reuso de PID: mesmo número com outro processo não é a sessão. Fora disso, o processo conta como terminado, e o resume é permitido. Sem PID conhecido (nada com `comm == "claude"` na cadeia), não há resume: cai no aviso com o diretório copiado. PID do shell, vivo ou morto, não prova nada; é só o ponto de partida da busca.
+- **Estado do código (d027951)**: o `src/focus.rs` ainda decide por `claude_pid.is_none_or(pid_is_gone)` sobre o PID cru do hook, e o teste `a_gone_claude_process_may_be_resumed` prova esse comportamento antigo. O PR de acompanhamento troca pela busca do `comm == "claude"` com `starttime`, com os três testes da seção do Abrir em `design.md`.
 - **Trade-off**: Uma sessão viva fora do Orca não abre por clique; ela cai no aviso. O caminho do terminal precisa do `gnome-terminal`.
 - **Scope**: widget-interface — UIW-42; estende AD-003 (RF-17).
 - **Date**: 2026-12-06

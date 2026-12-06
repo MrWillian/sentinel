@@ -52,3 +52,16 @@ Medido em 2026-12-06 nesta máquina, GNOME 46 em Wayland com o widget em XWaylan
 | Pílula recolhida sai em listras verticais pretas | `paint` chamava `ConfigureWindow` cru pelo x11rb para mudar o tamanho da janela. A janela mudava por baixo do GTK, que continuava desenhando na alocação antiga: o compositor mostrava o buffer maior recortado nos 157×34 novos. Medido no portal: 16 px de conteúdo alternando com 16 px de preto puro, e nenhuma listra fora do retângulo da janela — ou seja, o defeito era só na superfície dessa janela, não no desktop nem no buffer do GTK (que o `import` mostrava perfeito) | `resize` usa `set_default_size` + `queue_resize` e `resizable` é reativado durante a negociação para não prender min=max no tamanho antigo, voltando a `false` 50 ms depois. Nenhuma chamada ao X11 |
 
 Prova pelo compositor: com a pílula, as colunas totalmente pretas dentro do retângulo de 157×34 são só a coluna 0 (o canto arredondado), e a luminância média fica em 56; antes, metade das colunas era preto puro. Conferido em três ciclos expandir/recolher e também abrindo já recolhido.
+
+## Instância única (prova pendente)
+
+Ainda não medido. O check C44 de `tasks.md` (UIW-44, AD-031) pede este walk, e até ele existir a linha da UIW-44 fica `In progress` na rastreabilidade da spec. O spike de performance está medindo nesta máquina, então o walk não roda agora.
+
+O que medir, com o widget aberto e mapeado:
+
+1. `xwininfo -root -children | grep -c Sentinel` conta as janelas cujo título é `Sentinel`; tem de ser 1.
+2. `pgrep -c sentinel-widget` conta os processos; tem de ser 1.
+3. Disparar um segundo `sentinel-widget` e repetir as duas contagens depois de 2 s: continuam 1 e 1, e a janela existente vem para a frente (o compositor mostra a mesma janela, não uma nova).
+4. `xprop -id <xid> _NET_WM_STATE` continua batendo com o `pinned` de `widget.json`: o segundo lançamento não muda o estado da janela que já existia.
+
+O código a conferir é o guard `app.active_window()` no começo de `widget::ui::build` (`widget/src/ui.rs:34`). Nenhum teste cobre esse caminho, porque `active_window()` só responde com um app mapeado.

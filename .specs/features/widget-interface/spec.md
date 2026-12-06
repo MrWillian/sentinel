@@ -21,7 +21,7 @@ O widget (`widget-flutuante`, fases 1–6) funciona, mas a tela é um retângulo
 | Ícone de bandeja (tray) | Não existe hoje; o dono incluiu só o ícone do app (AD-026) |
 | Animações contínuas (spinner girando) | RNF-02 do PRD: CPU parada em repouso |
 | Outras ferramentas (passo 4) e responder ao agente (passo 5) | Roadmap |
-| Mudanças no daemon ou na API | PRD: não mexe em contrato |
+| Mudanças na API ou no contrato do daemon | PRD: não mexe em contrato; a rota `POST /v1/sessions/{id}/open` continua a mesma (AD-028 muda só o comportamento atrás dela) |
 | Biblioteca de UI nova | RNF-04 do PRD |
 
 Fora do escopo continua o acima: tray, animações, outras ferramentas, responder ao agente, biblioteca de UI nova e mudanças de contrato. Abrir com caminho de verdade, a trava de posição do alfinete, o `×` que fecha o widget e a instância única entraram por pedido do dono na fase 6, depois da aprovação desta spec, e estão registrados nas AD-028 a AD-031.
@@ -143,7 +143,7 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 
 1. WHEN não há sessão visível THEN o widget SHALL mostrar um `Adw.StatusPage` com o ícone do app e o título `Nenhuma sessão ativa` (UIW-23).
 2. WHEN o usuário clica `Abrir` numa sessão em Esperando você ou Terminou THEN o widget SHALL pedir ao daemon o mesmo `open` de hoje (WID-40) (UIW-24).
-3. WHEN o usuário clica `Abrir` THEN o daemon SHALL focar o worktree do Orca quando a sessão roda nele, SHALL abrir um terminal com `claude --resume <id>` só quando o processo original não existir, e SHALL cair no aviso com o diretório copiado nos demais casos (UIW-42, AD-028).
+3. WHEN o usuário clica `Abrir` THEN o daemon SHALL focar o worktree do Orca quando a sessão roda nele, SHALL abrir um terminal com `claude --resume <id>` só quando o processo original do Claude é conhecido e não existe mais, e SHALL cair no aviso com o diretório copiado nos demais casos (UIW-42, AD-028). O processo conta como vivo apenas se `/proc/<pid>` existe, `comm` é `claude` e o `starttime` é o guardado na chegada do hook; fora disso conta como terminado, e o resume é permitido.
 4. WHEN o usuário clica `×` numa sessão em Terminou THEN o widget SHALL pedir ao daemon o mesmo `dismiss` de hoje (WID-41) (UIW-25).
 5. The `×` SHALL ter o tooltip e o nome acessível `Dispensar`, e `Abrir` SHALL ter `Abrir sessão` (UIW-26).
 
@@ -248,13 +248,13 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 | UIW-34 | Edge cases | - | Pending |
 | UIW-35 | Edge cases | Phase 2 | Done |
 | UIW-36 | Edge cases | Phase 2 | Done |
-| UIW-42 | P2: Ações (AD-028) | Phase 6 | In progress - a ordem do worktree e do terminal está no código; o resume sem PID fica para o PR de acompanhamento |
+| UIW-42 | P2: Ações (AD-028) | Phase 6 | In progress - a ordem do worktree e do terminal está no código; o resume só com o `claude` conhecido e ausente (`comm` + `starttime`) fica para o PR de acompanhamento |
 | UIW-43 | P1: Cabeçalho (AD-030) | Phase 6 | Done |
-| UIW-44 | P1: Cabeçalho (AD-031) | Phase 6 | Done |
+| UIW-44 | P1: Cabeçalho (AD-031) | - | In progress - o guard `active_window()` está no código, mas sem teste e sem walk registrado (C44) |
 
-**Coverage:** 39 total, 18 done, 10 in progress, 11 pending.
+**Coverage:** 39 total, 17 done, 11 in progress, 11 pending.
 
-Os critérios UIW-42 a UIW-44 entraram depois da aprovação, por pedido do dono na fase 6 (AD-028 a AD-031). Os IDs UIW-37 a UIW-41 pertencem às tarefas da fase 6 em `tasks.md` e não são citados nesta spec. As linhas de UIW-01 a UIW-36 mantêm o status que a tabela já tinha; só UIW-21 e UIW-22 foram revistas aqui, porque a fase 6 as entregou (C21 e C22 em `tasks.md`) e porque UIW-21 passou a incluir a trava de posição (AD-029).
+Os critérios UIW-42 a UIW-44 entraram depois da aprovação, por pedido do dono na fase 6 (AD-028 a AD-031). Os checks estão em `tasks.md` (C42 a C45). UIW-44 fica In progress até existir a prova de walk de C44, porque nada no código exercita o `active_window()`. Os IDs UIW-37 a UIW-41 pertencem às tarefas da fase 6 em `tasks.md` e não são citados nesta spec. As linhas de UIW-01 a UIW-36 mantêm o status que a tabela já tinha; só UIW-21 e UIW-22 foram revistas aqui, porque a fase 6 as entregou (C21 e C22 em `tasks.md`) e porque UIW-21 passou a incluir a trava de posição (AD-029).
 
 ---
 

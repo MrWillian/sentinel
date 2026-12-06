@@ -114,13 +114,14 @@ flowchart LR
 ### Abrir sessão
 
 - **Purpose**: UIW-24, UIW-42 (AD-028, estende AD-003).
-- **Location**: `src/focus.rs`, no daemon; o widget só chama `api::open`.
-- **Ordem das tentativas** em `focus::open_session`:
-  1. **X11**: só quando `DISPLAY` existe e a sessão não é Wayland; foca a janela cujo `_NET_WM_PID` é o `claude_pid` ou um ancestral.
+- **Location**: `src/focus.rs` (ordem das tentativas), `src/hook.rs` (a chegada do hook), `src/daemon/state.rs` (o PID guardado na sessão); o widget só chama `api::open`.
+- **Chegada do hook**: o hook manda o PID do pai, que costuma ser o shell que rodou o hook. Em `src/hook.rs`, o daemon sobe a cadeia de pais desse PID até achar um processo com `comm == "claude"` e guarda na sessão o `claude_pid` encontrado e a hora de início dele (`starttime`, campo 22 de `/proc/<pid>/stat`). A busca roda aqui, não no clique: no clique o shell já morreu e o `/proc` dele sumiu, então não há cadeia para subir.
+- **Ordem das tentativas** no clique, em `focus::open_session`:
+  1. **X11**: só quando `DISPLAY` existe e a sessão não é Wayland; foca a janela cujo `_NET_WM_PID` é o `claude_pid` guardado ou um ancestral.
   2. **Worktree do Orca**: resolve o CLI do Orca (nunca o leitor de tela do GNOME) e o worktree da sessão, por `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` (e nos pais) ou pelo `cwd` contra `worktree ps --json`; ativa com `worktree activate`, com timeout de 5 s.
-  3. **Terminal com `claude --resume`**: só quando `claude_pid` é `None` ou o processo já morreu; `gnome-terminal` (ou `x-terminal-emulator`) recebe o diretório e o id como argv separados, e o processo é desanexado com `setsid`.
+  3. **Terminal com `claude --resume`**: só quando o PID guardado **não** conta como vivo. Conta como vivo apenas se `/proc/<pid>` existe, `comm` é `claude` e o `starttime` bate com o guardado; um PID reusado por outro processo conta como terminado. Sem PID guardado (nada com `comm == "claude"` na cadeia), não há resume. `gnome-terminal` (ou `x-terminal-emulator`) recebe o diretório e o id como argv separados, e o processo é desanexado com `setsid`.
   4. **Aviso**: copia o diretório para a área de transferência e diz que a sessão não abriu, ou mostra `Sessão em <dir>`.
-- **Pendência do PR de acompanhamento (pedido 2 do review do #26)**: o código atual faz o resume quando não há `pid` (`claude_pid.is_none_or(pid_is_gone)`). A decisão registrada em AD-028 é "sem PID, não faz resume", porque o hook manda o PID do shell e uma sessão viva fora do Orca ganharia um segundo `claude`. O ajuste do código sai no PR de acompanhamento.
+- **Estado do código (d027951)**: o passo 3 ainda usa `claude_pid.is_none_or(pid_is_gone)` sobre o PID cru do hook (`src/focus.rs:174`), sem subir a cadeia e sem `starttime`; é o bug que o PR de acompanhamento corrige. Os testes que o acompanhamento acrescenta, e que o check C45 de `tasks.md` aponta como pendentes: `a_short_lived_shell_pid_is_not_the_claude_pid` (cadeia sem `claude` leva ao aviso, sem resume), `a_claude_gone_after_arrival_is_resumed` (`claude` achado na chegada e ausente no clique leva ao resume) e `a_reused_pid_is_not_a_live_claude` (mesmo PID, `comm` ou `starttime` diferente, não bloqueia o resume).
 
 ### Modo de captura
 
