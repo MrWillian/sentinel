@@ -1,6 +1,6 @@
 //! Baseline for the performance spike: the smallest GTK4 + libadwaita window the
 //! widget could be. Same crate features and `GDK_BACKEND=x11` as `sentinel-widget`,
-//! one 340 px window with one label, no daemon, no timers.
+//! one 310x420 window (the size `sentinel-widget` maps at, so the render surfaces match) with one label, no daemon, no timers.
 //!
 //! Prints `scale=<factor>` and `renderer=<GObject type>` to stderr once the window is
 //! mapped, for `dev/perf/measure.sh` (this GTK build has no `GSK_DEBUG=renderer`).
@@ -17,8 +17,8 @@ fn main() {
         let window = libadwaita::ApplicationWindow::builder()
             .application(app)
             .decorated(false)
-            .default_width(340)
-            .default_height(120)
+            .default_width(310)
+            .default_height(420)
             .content(&label)
             .build();
         window.connect_map(|w| {

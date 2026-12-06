@@ -39,7 +39,7 @@ cleanup() {
 trap cleanup EXIT
 perf_bus_start "$work/bus"
 
-declare -a RSS PSS PRIV SHR ANON RENDERERS SCALES
+declare -a RSS PSS PRIV SHR ANON RENDERERS SCALES SIZES
 for ((n = 1; n <= runs; n++)); do
   perf_sandbox "$work/sb$n" "$(perf_free_port)"
   env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state" "${PERF_BUS_ENV[@]}")
@@ -64,12 +64,20 @@ for ((n = 1; n <= runs; n++)); do
     if [ -n "${GDK_SCALE:-}" ]; then s="$GDK_SCALE (GDK_SCALE)"
     else s="n/d"; fi
   fi
+  # Mapped window size, as X reports it (device pixels): the render surfaces scale with it.
+  sz=n/d
+  if command -v xdotool >/dev/null 2>&1; then
+    for w in $(xdotool search --onlyvisible --pid "$pid" 2>/dev/null); do
+      g=$(xdotool getwindowgeometry "$w" 2>/dev/null | sed -n 's/.*Geometry: //p')
+      [ -n "$g" ] && sz=$g && break
+    done
+  fi
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   pid=""
   RSS+=("$rss"); PSS+=("$pss"); PRIV+=("$priv"); SHR+=("$shr"); ANON+=("$anon")
-  RENDERERS+=("$r"); SCALES+=("$s")
-  echo "run $n/$runs: rss=$rss pss=$pss private=$priv shared=$shr anonymous=$anon renderer=$r escala=$s" >&2
+  RENDERERS+=("$r"); SCALES+=("$s"); SIZES+=("$sz")
+  echo "run $n/$runs: rss=$rss pss=$pss private=$priv shared=$shr anonymous=$anon renderer=$r escala=$s janela=$sz" >&2
 done
 
 fmt() { read -r m lo hi < <(perf_stats "$@"); printf '%s (%s–%s)' "$m" "$lo" "$hi"; }
@@ -79,9 +87,9 @@ echo "## $label"
 echo
 echo "$runs execução(ões); valores em KiB: mediana (mín–máx)."
 echo
-echo "| Rss | Pss | Private | Shared | Anonymous | renderer | escala |"
-echo "| --- | --- | --- | --- | --- | --- | --- |"
-echo "| $(fmt "${RSS[@]}") | $(fmt "${PSS[@]}") | $(fmt "${PRIV[@]}") | $(fmt "${SHR[@]}") | $(fmt "${ANON[@]}") | $(uniq_join "${RENDERERS[@]}") | $(uniq_join "${SCALES[@]}") |"
+echo "| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |"
+echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
+echo "| $(fmt "${RSS[@]}") | $(fmt "${PSS[@]}") | $(fmt "${PRIV[@]}") | $(fmt "${SHR[@]}") | $(fmt "${ANON[@]}") | $(uniq_join "${RENDERERS[@]}") | $(uniq_join "${SCALES[@]}") | $(uniq_join "${SIZES[@]}") |"
 echo
 
 # Decomposition from the run whose RSS is the median (lower median for an even count).
