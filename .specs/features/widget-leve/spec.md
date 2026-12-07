@@ -174,15 +174,15 @@ O spike `widget-performance` mostrou que o código do Sentinel custa pouco (o re
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
-| LEVE-01 | P1: Leve por padrão | - | Pending |
-| LEVE-02 | P1: Leve por padrão | - | Pending |
-| LEVE-03 | P1: Leve por padrão | - | Pending |
-| LEVE-04 | P1: Leve por padrão | - | Pending |
-| LEVE-05 | P1: Leve por padrão | - | Pending |
-| LEVE-06 | P1: Voltar ao normal | - | Pending |
+| LEVE-01 | P1: Leve por padrão | Fase 1 | Implemented |
+| LEVE-02 | P1: Leve por padrão | Fase 1 | Implemented |
+| LEVE-03 | P1: Leve por padrão | Fase 1 | Implemented |
+| LEVE-04 | P1: Leve por padrão | Fase 1 | Implemented |
+| LEVE-05 | P1: Leve por padrão | Fase 1 | Implemented |
+| LEVE-06 | P1: Voltar ao normal | Fase 1 | Implemented |
 | LEVE-07 | P1: Voltar ao normal | - | Pending |
-| LEVE-08 | P1: Renderer no log | - | Pending |
-| LEVE-09 | P1: Renderer no log | - | Pending |
+| LEVE-08 | P1: Renderer no log | Fase 1 | Implemented |
+| LEVE-09 | P1: Renderer no log | Fase 1 | Implemented |
 | LEVE-10 | P1: Meta, soak e CPU | - | Pending |
 | LEVE-11 | P1: Meta, soak e CPU | - | Pending |
 | LEVE-12 | P1: Meta, soak e CPU | - | Pending |
@@ -193,10 +193,10 @@ O spike `widget-performance` mostrou que o código do Sentinel custa pouco (o re
 | LEVE-17 | P1: Segurança do clique | - | Pending |
 | LEVE-18 | P2: Capturas e docs | - | Pending |
 | LEVE-19 | P2: Capturas e docs | - | Pending |
-| LEVE-20 | Edge cases | - | Pending |
+| LEVE-20 | Edge cases | Fase 1 | Implemented |
 | LEVE-21 | Edge cases | - | Pending |
-| LEVE-22 | P1: Voltar ao normal | - | Pending |
-| LEVE-23 | P1: Voltar ao normal | - | Pending |
+| LEVE-22 | P1: Voltar ao normal | Fase 1 | Implemented |
+| LEVE-23 | P1: Voltar ao normal | Fase 1 | Implemented |
 
 **Coverage:** 23 total, 0 mapped to tasks.
 
