@@ -24,7 +24,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 | Scripts de medida (`dev/perf/*.sh`) | integration | Execução curta real no host gera a saída esperada (CSV/markdown com os campos) | `dev/perf/` | o próprio script com duração curta |
 | Exemplo mínimo GTK (`widget/examples/minimal.rs`) | none | Build gate | - | build gate only |
 | Perfil de release (`Cargo.toml`) | none | Testes do workspace verdes | - | `dev/cargo test --workspace --all-targets` |
-| Medidas, conclusão, docs | none | Build gate + conteúdo do `verification.md` | `.specs/features/widget-performance/verification.md` | build gate only |
+| Medidas, conclusão, docs | none | Build gate + conteúdo do `measurements.md` | `.specs/features/widget-performance/measurements.md` | build gate only |
 
 ## Gate Check Commands
 
@@ -159,17 +159,17 @@ T10 → T11 → T12 → T13
 
 ### T5: Tabela do desktop
 
-**What**: No host, compilar a main num git worktree próprio, no SHA congelado no início da fase 2a e com o perfil de release original; medir mínimo e main, cada um 5 vezes com o renderer padrão e também com `GSK_RENDERER=cairo`; registrar RSS, PSS, decomposição, renderer, escala e tamanho da janela em `verification.md`. Para o widget real (main), medir mais 5 vezes com o renderer padrão forçado (`--renderer ngl`, ou `gl` em GTK < 4.14): se as medianas e o renderer coincidirem com a execução padrão, a inferência pelos mapeamentos fica validada; senão registrar o forçado como o renderer válido e dizer por quê. A coluna do redesenho entra na T14.
-**Where**: `.specs/features/widget-performance/verification.md`
+**What**: No host, compilar a main num git worktree próprio, no SHA congelado no início da fase 2a e com o perfil de release original; medir mínimo e main, cada um 5 vezes com o renderer padrão e também com `GSK_RENDERER=cairo`; registrar RSS, PSS, decomposição, renderer, escala e tamanho da janela em `measurements.md`. Para o widget real (main), medir mais 5 vezes com o renderer padrão forçado (`--renderer ngl`, ou `gl` em GTK < 4.14): se as medianas e o renderer coincidirem com a execução padrão, a inferência pelos mapeamentos fica validada; senão registrar o forçado como o renderer válido e dizer por quê. A coluna do redesenho entra na T14.
+**Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T2, T4
 **Reuses**: T2, T4
 **Requirement**: WPF-01, WPF-13, WPF-14, WPF-22, WPF-23, WPF-24, WPF-25
 
 **Done when**:
 
-- [ ] Tabela do desktop com mínimo e main, o SHA de cada binário, os dois renderers, mediana e mín–máx, e a decomposição
-- [ ] Linha da main com o renderer padrão forçado e o veredito da inferência (validada ou forçado registrado)
-- [ ] Gate check passes: build
+- [x] Tabela do desktop com mínimo e main, o SHA de cada binário, os dois renderers, mediana e mín–máx, e a decomposição
+- [x] Linha da main com o renderer padrão forçado e o veredito da inferência (validada ou forçado registrado)
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -181,16 +181,16 @@ T10 → T11 → T12 → T13
 ### T6: Tabela do container
 
 **What**: Mesmas medidas da T5 (mínimo e main) no container sem GPU, com o renderer padrão de lá (`GskGLRenderer` sobre llvmpipe, que carrega a libLLVM) e também com `GSK_RENDERER=cairo`; registrar a ressalva escrita de que o caminho GL por llvmpipe (libLLVM) é à parte e não representa um desktop nem um notebook com GPU integrada. A coluna do redesenho entra na T15.
-**Where**: `.specs/features/widget-performance/verification.md`
+**Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T5
 **Reuses**: T4
 **Requirement**: WPF-01, WPF-13, WPF-20, WPF-21
 
 **Done when**:
 
-- [ ] Tabela do container com mínimo e main, cada um no renderer padrão e com `GSK_RENDERER=cairo`
-- [ ] Ressalva escrita: o caminho GL por llvmpipe (libLLVM) é à parte e não representa desktop nem notebook com GPU integrada; bloqueio ou morte por limite registrados se houver
-- [ ] Gate check passes: build
+- [x] Tabela do container com mínimo e main, cada um no renderer padrão e com `GSK_RENDERER=cairo`
+- [x] Ressalva escrita: o caminho GL por llvmpipe (libLLVM) é à parte e não representa desktop nem notebook com GPU integrada; bloqueio ou morte por limite registrados se houver
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -202,15 +202,15 @@ T10 → T11 → T12 → T13
 ### T7: Binário de release e variantes
 
 **What**: Registrar tamanho, `file` e seções `.debug_*` do `sentinel-widget` de release; compilar e medir (5 execuções) as variantes `strip = true`, `lto = true`, `panic = "abort"`, isoladas e juntas, sem deixar nada aplicado (o `Cargo.toml` e o perfil usado nas outras medidas ficam intactos).
-**Where**: `.specs/features/widget-performance/verification.md`
+**Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T6
 **Reuses**: T2
 **Requirement**: WPF-03, WPF-04, WPF-06
 
 **Done when**:
 
-- [ ] Tabela com tamanho e RSS mediano de cada variante; `Cargo.toml` igual ao de antes ao fim da tarefa
-- [ ] Gate check passes: build
+- [x] Tabela com tamanho e RSS mediano de cada variante; `Cargo.toml` igual ao de antes ao fim da tarefa
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -222,16 +222,16 @@ T10 → T11 → T12 → T13
 ### T9: Soak de 2 h da main
 
 **What**: Avisar o dono do horário antes de começar e pedir que não feche a janela nem mude escala ou monitor durante a corrida. Rodar o soak de 2 h (intervalo 5 min) só da main, com o binário da T5 (SHA congelado, perfil de release original); se der `cresce`, rodar de novo com `--malloc-arena-max 2`; registrar CSV, pico, inclinação e veredito.
-**Where**: `.specs/features/widget-performance/verification.md`
+**Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T7
 **Reuses**: T3, binário da main da T5
 **Requirement**: WPF-10, WPF-11, WPF-26
 
 **Done when**:
 
-- [ ] Corrida de 2 h da main registrada (mais a de `MALLOC_ARENA_MAX=2` se houver `cresce`), com veredito e SHA do binário
-- [ ] Registrado se a janela foi fechada ou a escala/monitor mudou durante a corrida
-- [ ] Gate check passes: build
+- [x] Corrida de 2 h da main registrada (mais a de `MALLOC_ARENA_MAX=2` se houver `cresce`), com veredito e SHA do binário
+- [x] Registrado se a janela foi fechada ou a escala/monitor mudou durante a corrida
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -242,15 +242,18 @@ T10 → T11 → T12 → T13
 
 ### T14: Coluna do redesenho no desktop
 
-**What**: Só depois que o redesenho estiver mergeado na main. Compilar a main pós-merge num git worktree próprio, com o perfil de release original (o mesmo da T5); medir 5 vezes com o renderer padrão; acrescentar a coluna do redesenho à tabela do desktop em `verification.md` (RSS, PSS, decomposição, renderer, escala), com o SHA da main pós-merge.
-**Where**: `.specs/features/widget-performance/verification.md`
+**What**: Só depois que o redesenho estiver mergeado na main. Compilar a main pós-merge num git worktree próprio, com o perfil de release original (o mesmo da T5); medir 5 vezes com o renderer padrão; medir também o mínimo em 340x620, o tamanho do redesenho (`--size 340x620`); acrescentar a coluna do redesenho e a do mínimo em 340x620 à tabela do desktop em `measurements.md` (Private como métrica, Rss e Pss como contexto, decomposição, renderer, escala), com o SHA da main pós-merge. Duas medidas extras do mínimo (310x420, 5 execuções cada, com `measure.sh --env`): (a) com `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json`, para ver se a Mesa (libLLVM, libgallium) sai do mapa num desktop NVIDIA; (b) com `GSK_RENDERER=cairo` e o GL do GDK desligado (`GDK_DEBUG=gl-disable`), como piso real da stack; se o GTK 4.14 não aceitar a variável, registrar a recusa. Todas as tabelas da 2b usam o classificador corrigido (`libnvidia*` e `/dev/nvidia*` como Mesa/driver, commit `fix(perf): classify nvidia driver mappings as driver`); a tabela da T5 já leva a nota.
+**Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T9
 **Reuses**: T2, T5
 **Requirement**: WPF-01, WPF-13, WPF-14, WPF-22, WPF-23, WPF-24, WPF-25
 
 **Done when**:
 
-- [ ] Tabela do desktop com a coluna do redesenho, o SHA da main pós-merge, mediana e mín–máx, e a decomposição
+- [ ] Tabela do desktop com a coluna do redesenho, o SHA da main pós-merge, mediana e mín–máx, e a decomposição, com Private como métrica
+- [ ] Mínimo com `__EGL_VENDOR_LIBRARY_FILENAMES` apontando o `10_nvidia.json`, com a resposta sobre a Mesa (libLLVM, libgallium) sair ou não do mapa
+- [ ] Mínimo com `GSK_RENDERER=cairo` e `GDK_DEBUG=gl-disable` como piso da stack (ou a recusa registrada)
+- [ ] Decomposição com `libnvidia*` e `/dev/nvidia*` na classe Mesa/driver
 - [ ] Gate check passes: build
 
 **Tests**: none
@@ -262,15 +265,15 @@ T10 → T11 → T12 → T13
 
 ### T15: Coluna do redesenho no container
 
-**What**: Mesma medida da T14 no container sem GPU, acrescentada à tabela do container, no mesmo SHA da main pós-merge.
-**Where**: `.specs/features/widget-performance/verification.md`
+**What**: Mesma medida da T14 (redesenho e mínimo em 340x620) no container sem GPU, acrescentada à tabela do container, no mesmo SHA da main pós-merge, com Private como métrica e o classificador corrigido.
+**Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T14
 **Reuses**: T4, T6
 **Requirement**: WPF-01, WPF-13, WPF-20, WPF-21
 
 **Done when**:
 
-- [ ] Tabela do container com a coluna do redesenho; bloqueio ou morte por limite registrados se houver
+- [ ] Tabela do container com a coluna do redesenho (Private, Rss e Pss); bloqueio ou morte por limite registrados se houver
 - [ ] Gate check passes: build
 
 **Tests**: none
@@ -283,7 +286,7 @@ T10 → T11 → T12 → T13
 ### T16: Soak de 2 h do redesenho
 
 **What**: Avisar o dono do horário antes de começar e pedir que não feche a janela nem mude escala ou monitor. Rodar o soak de 2 h (intervalo 5 min) do redesenho, com o binário da T14 (SHA da main pós-merge, perfil de release original, antes da T8); se der `cresce`, rodar de novo com `--malloc-arena-max 2`; registrar CSV, pico, inclinação e veredito.
-**Where**: `.specs/features/widget-performance/verification.md`
+**Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T15
 **Reuses**: T3, binário da T14
 **Requirement**: WPF-10, WPF-11, WPF-26
@@ -326,7 +329,7 @@ T10 → T11 → T12 → T13
 ### T10: Checagem no desktop do dono
 
 **What**: O dono usa o widget por 10–15 min no dia a dia; registrar o RSS e PSS no início e no fim e comparar com o soak.
-**Where**: `.specs/features/widget-performance/verification.md`
+**Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T8
 **Reuses**: T2
 **Requirement**: WPF-12
@@ -345,8 +348,8 @@ T10 → T11 → T12 → T13
 
 ### T11: Conclusão e proposta
 
-**What**: Seção "Conclusão" em `verification.md`: quanto do redesenho é framework, main e redesenho; causa provável tirada da decomposição; proposta de meta revisada (piso = mínimo medido) ou plano de correção com tarefas, comparada com 80 MB e com a proposta do PM.
-**Where**: `.specs/features/widget-performance/verification.md`
+**What**: Seção "Conclusão" em `measurements.md`: quanto do redesenho é framework, main e redesenho; causa provável tirada da decomposição; proposta de meta revisada (piso = Private do mínimo medido) ou plano de correção com tarefas, comparada com 80 MB e com a proposta do PM. A conclusão e a meta usam a **Private** como métrica; Rss e Pss entram como contexto, e a comparação com os 80 MB e os 160/100 MB (que eram em RSS) é mostrada nas duas métricas.
+**Where**: `.specs/features/widget-performance/measurements.md`
 **Depends on**: T10
 **Reuses**: T5–T10
 **Requirement**: WPF-15, WPF-16, WPF-17, WPF-19
@@ -365,7 +368,7 @@ T10 → T11 → T12 → T13
 
 ### T12: Decisão do dono
 
-**What**: Levar a proposta ao dono e registrar a decisão como AD-027 em `.specs/STATE.md`.
+**What**: Levar a proposta ao dono e registrar a decisão como a próxima AD livre no `.specs/STATE.md` da main quando a T12 rodar (não um número fixo); o campo `Decision` começa com "Meta de memória do widget:".
 **Where**: `.specs/STATE.md`
 **Depends on**: T11
 **Reuses**: -
@@ -373,7 +376,7 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] AD-027 com a pergunta e a opção escolhida pelo dono
+- [ ] AD (a próxima livre) com a pergunta e a opção escolhida pelo dono, cujo `Decision` começa com "Meta de memória do widget:"
 - [ ] Gate check passes: build
 
 **Tests**: none
@@ -388,7 +391,7 @@ T10 → T11 → T12 → T13
 **What**: Seção de performance em `docs/widget.md` (números, causa, meta, como rodar `dev/perf/`) e inclusão em `docs/` do `PRD Performance do widget.md`, copiado sem mudança do checkout principal.
 **Where**: `docs/widget.md`
 **Depends on**: T12
-**Reuses**: `verification.md`
+**Reuses**: `measurements.md`
 **Requirement**: WPF-16
 
 **Done when**:
@@ -408,19 +411,19 @@ T10 → T11 → T12 → T13
 **Run soak**: `dev/perf/soak.sh target/release/sentinel-widget --minutes 3 --interval 1 2>&1`
 
 **C1** - Mínimo medido (RSS e PSS) no desktop e no container (WPF-01, P1 Baseline AC 1)
-Proof: `grep -q 'minimal' .specs/features/widget-performance/verification.md && grep -qi 'pss' .specs/features/widget-performance/verification.md`
+Proof: `grep -q 'minimal' .specs/features/widget-performance/measurements.md && grep -qi 'pss' .specs/features/widget-performance/measurements.md`
 
 **C2** - Mínimo com o mesmo perfil, features e backend do widget (WPF-02, P1 Baseline AC 2)
 Proof: `dev/cargo build --release --example minimal -p sentinel-widget && grep -q 'GDK_BACKEND' widget/examples/minimal.rs`
 
 **C3** - Tamanho, `file` e `.debug_*` registrados (WPF-03, P1 Binário AC 1)
-Proof: `grep -q '.debug_' .specs/features/widget-performance/verification.md`
+Proof: `grep -q '.debug_' .specs/features/widget-performance/measurements.md`
 
 **C4** - Variantes strip, LTO, panic=abort isoladas e juntas medidas (WPF-04, P1 Binário AC 2)
-Proof: `grep -qi 'panic' .specs/features/widget-performance/verification.md && grep -qi 'lto' .specs/features/widget-performance/verification.md`
+Proof: `grep -qi 'panic' .specs/features/widget-performance/measurements.md && grep -qi 'lto' .specs/features/widget-performance/measurements.md`
 
 **C5** - Só o que passou na regra de 5% foi aplicado (WPF-05, P1 Binário AC 3)
-Proof: walk - a linha de decisão da T8 em verification.md cita a mediana e a variação de cada variante aplicada
+Proof: walk - a linha de decisão da T8 em measurements.md cita a mediana e a variação de cada variante aplicada
 
 **C6** - `panic = "abort"` não aplicado (WPF-06, P1 Binário AC 4)
 Proof: `! grep -q 'panic *= *"abort"' Cargo.toml widget/Cargo.toml`
@@ -435,16 +438,16 @@ Proof: run soak | veredito:
 Proof: `! grep -nE '"(approve|always)"' dev/perf/soak.sh`
 
 **C10** - Soak de 2 h dos dois builds com veredito (WPF-10, P1 Crescimento AC 3)
-Proof: `grep -qE 'estável|cresce' .specs/features/widget-performance/verification.md`
+Proof: `grep -qE 'estável|cresce' .specs/features/widget-performance/measurements.md`
 
 **C11** - `cresce` vira P0 com corrida `MALLOC_ARENA_MAX=2` (WPF-11, P1 Crescimento AC 4)
-Proof: walk - se algum soak deu `cresce`, verification.md tem a segunda corrida com MALLOC_ARENA_MAX=2 e o achado marcado P0; se não, diz que nenhum cresceu
+Proof: walk - se algum soak deu `cresce`, measurements.md tem a segunda corrida com MALLOC_ARENA_MAX=2 e o achado marcado P0; se não, diz que nenhum cresceu
 
 **C12** - Checagem de 10–15 min no desktop do dono (WPF-12, P1 Crescimento AC 5)
-Proof: walk - verification.md tem RSS/PSS de início e fim do uso real do dono e a comparação com o soak
+Proof: walk - measurements.md tem RSS/PSS de início e fim do uso real do dono e a comparação com o soak
 
 **C13** - Tabela 3 × 2 com renderer e ressalva do container (WPF-13, P1 Builds AC 1)
-Proof: `grep -qi 'sem GPU' .specs/features/widget-performance/verification.md && grep -qi 'llvmpipe' .specs/features/widget-performance/verification.md && grep -qi 'notebook' .specs/features/widget-performance/verification.md`
+Proof: `grep -qi 'sem GPU' .specs/features/widget-performance/measurements.md && grep -qi 'llvmpipe' .specs/features/widget-performance/measurements.md && grep -qi 'notebook' .specs/features/widget-performance/measurements.md`
 
 **C14** - Só binários de release (WPF-14, P1 Builds AC 2)
 Proof: `! grep -q 'target/debug' dev/perf/*.sh`
@@ -456,34 +459,43 @@ Proof: walk - a Conclusão separa em KiB o que é mínimo, o que main acrescenta
 Proof: walk - a Conclusão cita linhas da tabela de decomposição como evidência da causa
 
 **C17** - Proposta com piso no mínimo e comparação com 80 MB e PM (WPF-17, P2 AC 2)
-Proof: `grep -q '80 MB' .specs/features/widget-performance/verification.md && grep -q '160 MB' .specs/features/widget-performance/verification.md`
+Proof: `grep -q '80 MB' .specs/features/widget-performance/measurements.md && grep -q '160 MB' .specs/features/widget-performance/measurements.md`
 
 **C18** - Decisão do dono como AD (WPF-18, P2 AC 3)
-Proof: `grep -q '### AD-027' .specs/STATE.md`
+Proof: `grep -qE '^- \*\*Decision\*\*: Meta de memória do widget:' .specs/STATE.md`
 
 **C19** - Nenhuma mudança de comportamento (WPF-19, P2 AC 4)
 Proof: `git diff --exit-code origin/main -- src/ widget/src/ tests/`
 
 **C20** - Bloqueio do container registrado se houver (WPF-20, Edge 1)
-Proof: walk - verification.md diz se o container abriu a janela; se não, o bloqueio e a medida equivalente
+Proof: walk - measurements.md diz se o container abriu a janela; se não, o bloqueio e a medida equivalente
 
 **C21** - Morte por limite registrada se houver (WPF-21, Edge 2)
-Proof: walk - verification.md diz se algum binário foi morto pelo limite de 4 GB
+Proof: walk - measurements.md diz se algum binário foi morto pelo limite de 4 GB
 
 **C22** - Decomposição smaps_rollup + top 10 dos três binários (WPF-22, P1 Decomposição AC 1)
-Proof: `grep -q 'Anonymous' .specs/features/widget-performance/verification.md && grep -qi 'mesa\|driver' .specs/features/widget-performance/verification.md`
+Proof: `grep -q 'Anonymous' .specs/features/widget-performance/measurements.md && grep -qi 'mesa\|driver' .specs/features/widget-performance/measurements.md`
 
 **C23** - Renderer em toda medida e `GSK_RENDERER=cairo` no desktop (WPF-23, P1 Decomposição AC 2)
-Proof: `grep -q 'GSK_RENDERER=cairo' .specs/features/widget-performance/verification.md`
+Proof: `grep -q 'GSK_RENDERER=cairo' .specs/features/widget-performance/measurements.md`
 
 **C24** - Fator de escala registrado (WPF-24, P1 Decomposição AC 3)
-Proof: `grep -qi 'escala' .specs/features/widget-performance/verification.md`
+Proof: `grep -qi 'escala' .specs/features/widget-performance/measurements.md`
 
 **C25** - Mediana de 5 com mín–máx (WPF-25, P1 Decomposição AC 4)
-Proof: `grep -qi 'mín–máx\|min–max\|mín-máx' .specs/features/widget-performance/verification.md`
+Proof: `grep -qi 'mín–máx\|min–max\|mín-máx' .specs/features/widget-performance/measurements.md`
 
 **C26** - Pico e inclinação do soak (WPF-26, P1 Decomposição AC 5)
 Proof: run soak | inclinação
+
+**C27** - Mínimo com o vendor EGL da NVIDIA e a resposta sobre a Mesa (WPF-22, T14)
+Proof: `grep -q '__EGL_VENDOR_LIBRARY_FILENAMES' .specs/features/widget-performance/measurements.md && grep -q '10_nvidia.json' .specs/features/widget-performance/measurements.md`
+
+**C28** - Mínimo com cairo e o GL do GDK desligado, ou a recusa do GTK (WPF-23, T14)
+Proof: `grep -q 'GDK_DEBUG=gl-disable' .specs/features/widget-performance/measurements.md`
+
+**C29** - Tabelas da 2b com o classificador corrigido: nenhum `libnvidia*` nem `/dev/nvidia*` na classe `outro` depois do início da T14 (WPF-22, T14, T15)
+Proof: `! awk '/^## T14/{f=1} f' .specs/features/widget-performance/measurements.md | grep -qE '^\| outro \| [^|]*(libnvidia|/dev/nvidia)'`
 
 ---
 

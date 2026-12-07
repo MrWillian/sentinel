@@ -5,8 +5,13 @@
 # median and the min–max as markdown.
 #
 # usage: dev/perf/measure.sh <binary> [--runs 5] [--renderer <name>] [--label <x>] [--settle 30]
-# --renderer sets GSK_RENDERER (cairo; gl on GTK < 4.14, ngl on GTK >= 4.14) and the table
-# records it as forçado beside the renderer the run reports or the mapped libraries imply.
+#                            [--size WxH] [--env VAR=VAL]...
+# --renderer sets GSK_RENDERER (cairo; gl on GTK < 4.14, ngl on GTK >= 4.14); the table records
+# it as forçado beside the renderer the run reports or the mapped libraries imply.
+# --env VAR=VAL (repeatable) adds an environment variable to the measured binary and the table
+# prints it above the table; for example GDK_DEBUG=gl-disable.
+# --size sets SENTINEL_MINIMAL_SIZE for examples/minimal; the janela column always records the
+# geometry the window really mapped with.
 # The binary opens a real window on $DISPLAY: use dev/perf/container.sh for a virtual one.
 # Only release binaries belong here (WPF-14).
 set -euo pipefail
@@ -14,19 +19,21 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-bin="" runs=5 renderer="" label="" settle=30
+bin="" runs=5 renderer="" label="" settle=30 size="" extra_env=()
 while [ $# -gt 0 ]; do
   case $1 in
     --runs) runs=$2; shift 2 ;;
     --renderer) renderer=$2; shift 2 ;;
     --label) label=$2; shift 2 ;;
     --settle) settle=$2; shift 2 ;;
-    -h | --help) sed -n 2,11p "$0"; exit 0 ;;
+    --size) size=$2; shift 2 ;;
+    --env) extra_env+=("$2"); shift 2 ;;
+    -h | --help) sed -n 2,14p "$0"; exit 0 ;;
     -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
     *) bin=$1; shift ;;
   esac
 done
-[ -n "$bin" ] && [ -x "$bin" ] || { echo "uso: measure.sh <binário> [--runs N] [--renderer R] [--label X] [--settle S]" >&2; exit 2; }
+[ -n "$bin" ] && [ -x "$bin" ] || { echo "uso: measure.sh <binário> [--runs N] [--renderer R] [--label X] [--settle S] [--size WxH]" >&2; exit 2; }
 [ -n "${DISPLAY:-}" ] || { echo "DISPLAY vazio: sem servidor X (use dev/perf/container.sh)" >&2; exit 2; }
 label=${label:-$(basename "$bin")}
 exe=$(basename "$bin")
@@ -39,6 +46,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+monitors=$(perf_monitors)
 perf_bus_start "$work/bus"
 
 declare -a RSS PSS PRIV SHR ANON RENDERERS SCALES SIZES
@@ -46,6 +54,8 @@ for ((n = 1; n <= runs; n++)); do
   perf_sandbox "$work/sb$n" "$(perf_free_port)"
   env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state" "${PERF_BUS_ENV[@]}")
   [ -n "$renderer" ] && env_args+=(GSK_RENDERER="$renderer")
+  [ -n "$size" ] && env_args+=(SENTINEL_MINIMAL_SIZE="$size")
+  [ ${#extra_env[@]} -gt 0 ] && env_args+=("${extra_env[@]}")
   env "${env_args[@]}" "$bin" >"$work/out$n" 2>"$work/err$n" &
   pid=$!
   perf_wait_mapped "$pid" 30 || { echo "run $n: a janela não mapeou em 30 s" >&2; cat "$work/err$n" >&2; exit 1; }
@@ -66,16 +76,10 @@ for ((n = 1; n <= runs; n++)); do
   s=$(sed -n 's/^scale=//p' "$work/err$n" | head -1)
   if [ -z "$s" ]; then
     if [ -n "${GDK_SCALE:-}" ]; then s="$GDK_SCALE (GDK_SCALE)"
-    else s="n/d"; fi
+    else s=$(printf "%s\n" "$monitors" | sed -n 's/.*@0,0=\([0-9.]*\).*/\1 (GNOME, monitor em 0,0)/p'); s=${s:-n/d}; fi
   fi
   # Mapped window size, as X reports it (device pixels): the render surfaces scale with it.
-  sz=n/d
-  if command -v xdotool >/dev/null 2>&1; then
-    for w in $(xdotool search --onlyvisible --pid "$pid" 2>/dev/null); do
-      g=$(xdotool getwindowgeometry "$w" 2>/dev/null | sed -n 's/.*Geometry: //p')
-      [ -n "$g" ] && sz=$g && break
-    done
-  fi
+  read -r _ sz < <(perf_find_window "$pid" || echo "- n/d")
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   pid=""
@@ -89,6 +93,9 @@ uniq_join() { printf '%s\n' "$@" | sort | uniq -c | sort -nr | awk '{c=$1; $1=""
 
 echo "## $label"
 echo
+echo "Monitores (escala por monitor; a janela abre em 0,0): $monitors"
+echo
+[ ${#extra_env[@]} -gt 0 ] && { echo "Variáveis de ambiente extras: ${extra_env[*]}"; echo; }
 echo "$runs execução(ões); valores em KiB: mediana (mín–máx)."
 echo
 echo "| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |"
