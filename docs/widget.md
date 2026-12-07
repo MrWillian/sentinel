@@ -158,7 +158,7 @@ O widget é instância única (AD-031): uma segunda execução só traz a janela
 
 `Abrir sessão` no Wayland não foca a janela de outra aplicação pelo compositor. Em vez disso, ativa o worktree quando a sessão roda dentro do Orca e, fora do Orca, abre um terminal com `claude --resume <id>` só quando o processo do Claude é conhecido e já não existe; senão avisa que a sessão não abriu e copia o diretório (AD-028). A regra depende de o hook mandar o PID do `claude` e de o daemon conferi-lo na chegada; o código de d027951 ainda não faz isso.
 
-O binário `sentinel` de release não liga `libgtk` nem `libadwaita`. Em 2026-12-02, com a janela de 340 px aberta e ociosa, o widget de release mediu 178532 KiB (174 MB) e 0,8% de CPU. A fase 6 tinha medido 158 MB, com meta de 80 MB, então esta amostra fica acima daquela. O daemon ocioso mediu 6828 KiB (6,7 MB), dentro dos 30 MB. O detalhe está em `.specs/features/widget-interface/verification.md`.
+O binário `sentinel` de release não liga `libgtk` nem `libadwaita`. O consumo de memória do widget está em [Performance](#performance).
 
 O clique no alfinete chega ao botão porque só o ponto, o título e a contagem ficam dentro de um `GtkWindowHandle` (que arrasta a janela); os dois botões ficam fora dele. O pedido de `_NET_WM_STATE_ABOVE` se repete logo depois do clique, porque o foco regrava o estado. Recolhida, a janela fica com a largura e a altura da pílula, não com 340 px; expandir volta a 340×620 na mesma origem e com o alfinete igual. O corpo grande de um pedido usa a largura útil do card e quebra, sem reticências.
 
@@ -167,6 +167,41 @@ A verificação do recolhido tem de ser feita pelo que o compositor mostra, não
 No Wayland o `Abrir` não consegue focar a janela de outra aplicação. Se a sessão roda dentro do Orca, ele ativa o worktree pelo CLI; fora do Orca, abre um terminal com `claude --resume <id>` só quando o processo do Claude é conhecido e já não existe; senão avisa que a sessão não abriu e copia o diretório (AD-028). Isso depende de o hook mandar o PID do `claude` e de o daemon conferi-lo na chegada; o código de d027951 ainda decide pelo PID cru.
 
 O clique num pedido decide no primeiro clique: selecionar o card não repinta mais a lista. O `pinned` acende o alfinete (`.flat.accent`) e o `_NET_WM_STATE_ABOVE` se reaplica quando a janela fica ativa.
+
+## Performance
+
+Medido de 5 a 6 de dezembro de 2026 no widget de release (`28077a3`), num desktop com GPU NVIDIA, GNOME/Wayland (XWayland) e GTK 4.14.5. A métrica é a **Anonymous** de `/proc/<pid>/smaps_rollup` (a memória que o processo aloca); o Rss, que o monitor do sistema mostra, vai ao lado e é em cerca de 80% biblioteca compartilhada. Os números, a decomposição e as ressalvas estão em `.specs/features/widget-performance/measurements.md`; o pedido original está em `PRD Performance do widget.md`.
+
+| Ocioso, 340×620 | Anonymous | Rss |
+| --- | --- | --- |
+| app GTK4 + libadwaita mínimo, renderer padrão | 30,9 MB | 157 MB |
+| widget, renderer padrão | 35,5 MB | 179 MB |
+| app mínimo, versão leve | 11,4 MB | 50 MB |
+| widget, versão leve | 14,0 MB | 62 MB |
+
+**Causa.** O peso está no caminho GL (o GL que o GDK abre, a Mesa e o driver), não no código do Sentinel, que acrescenta cerca de 4,6 MB ao app mínimo. `strip` e LTO não mudam a Anonymous. Em 2 h de soak com o renderer padrão a memória ficou estável (+3,3%), em dois degraus e sem crescimento contínuo.
+
+**Versão leve (recomendada, ainda não implementada no widget).** É o renderer cairo com o GL do GDK desligado. No GTK 4.14 dá para usar hoje, à mão:
+
+```sh
+GSK_RENDERER=cairo GDK_DEBUG=gl-disable sentinel-widget
+```
+
+No GTK 4.16 ou mais novo o equivalente documentado é `GDK_DISABLE=gl`, que não foi medido. `GDK_DEBUG` é variável de depuração, sem garantia entre versões. A versão leve não passou por soak nem teve a CPU medida. O plano é o widget definir essas variáveis antes de iniciar o GTK, com uma opção para voltar ao renderer padrão.
+
+**Meta.** Proposta, aguardando a decisão do dono: com a versão leve, Anonymous ≤ 20 MB (Rss ≤ 80 MB); com o renderer padrão, Anonymous ≤ 42 MB (Rss ≤ 200 MB). A meta anterior, de 80 MB de Rss, não é alcançável com o renderer padrão nesta máquina: o app mínimo sozinho tem 157 MB.
+
+**Como medir.** Os scripts ficam em `dev/perf/` e usam só binários de release (`dev/cargo build --release`; o app mínimo é `dev/cargo build --release -p sentinel-widget --example minimal`).
+
+```sh
+# memória ociosa, 5 execuções (abre uma janela de verdade no $DISPLAY)
+dev/perf/measure.sh target/release/sentinel-widget --runs 5
+dev/perf/measure.sh target/release/sentinel-widget --renderer cairo --env GDK_DEBUG=gl-disable
+# o mesmo num contêiner sem GPU, 2 CPUs e 4 GB
+dev/perf/container.sh target/release/sentinel-widget
+# soak de 2 h, com daemon e sessões falsas em diretórios temporários; nunca aprova pedidos
+dev/perf/soak.sh target/release/sentinel-widget --sentinel target/release/sentinel --minutes 120 --interval 5
+```
 
 ## Depurar
 
