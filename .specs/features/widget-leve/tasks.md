@@ -93,8 +93,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Um teste por regra, incluindo `GDK_DEBUG=interactive` → `interactive,gl-disable`, item já presente não duplica, `GSK_RENDERER=ngl` mantido
-- [ ] Gate check passes: quick
+- [x] Um teste por regra, incluindo `GDK_DEBUG=interactive` → `interactive,gl-disable`, item já presente não duplica, `GSK_RENDERER=ngl` mantido
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
