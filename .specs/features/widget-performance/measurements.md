@@ -832,3 +832,71 @@ Top 10 por RSS:
 | GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.8000.0 | 1604 | 5 |
 | GTK | /usr/lib/x86_64-linux-gnu/libadwaita-1.so.0 | 1484 | 5 |
 | outro | /usr/lib/x86_64-linux-gnu/libcrypto.so.3 | 1416 | 5 |
+
+## T16: Soak de 2 h do redesenho
+
+**Como.** `dev/perf/soak.sh ../perf-redesign/target/release/sentinel-widget --sentinel ../perf-redesign/target/release/sentinel --minutes 120 --interval 5` no desktop do dono (19:41 às 21:42, GTK 4.14.5, renderer padrão = ngl, GPU NVIDIA, antes da T8, perfil de release original). Widget e daemon do mesmo worktree, `28077a3` (sha256 do widget `eed80bb44b2d…`, do daemon `e39e60a4662c…`), no sandbox do script. Três sessões vivas, uma trocada por id novo a cada 5 ciclos, `session_ttl_mins = 5`, timeout de pedido 15 s; os pedidos terminam em `deny` ou timeout.
+
+**Veredito: `estável`** pela regra de 5% sobre a **Anonymous**: média das 3 últimas amostras 38896 KiB contra 37668 das 3 primeiras (**+3,3%**). Rss ao lado: +1,5% (185353 para 188044 KiB), também `estável`. Pico 38896 KiB de Anonymous e 188044 KiB de Rss (minuto 80). Inclinação: +702 KiB/h de Anonymous e +1229 KiB/h de Rss.
+
+```
+monitores: HDMI-1@0,0=1.0 Xft.dpi=96
+janela fechada durante a corrida: não; escala/monitor mudou: não
+widget: ../perf-redesign/target/release/sentinel-widget
+arena: padrão
+sessões criadas no total: 92 (3 vivas por vez, uma trocada a cada 5 ciclos)
+sessões no daemon (início/meio/fim): 3/6/6 (TTL de 5 min; sem poda o fim seria 92)
+ticks: 1795 (3 sessões cada); pedidos: 898 negados, 448 deixados ao timeout; aprovados: 0
+csv: /home/will-cavern/orca/workspaces/sentinel/widget-performance/target/perf/soak-redesign-28077a3.csv
+log do daemon (decisão/origem): {'deny/widget': 898, 'None/timeout': 448}
+amostras: 25
+pico: 38896 KiB Anonymous (minuto 80.0); 188044 KiB RSS (minuto 80.0)
+Anonymous, média das 3 primeiras: 37668 KiB; das 3 últimas: 38896 KiB; diferença +3.3%
+RSS, média das 3 primeiras: 185353 KiB; das 3 últimas: 188044 KiB; diferença +1.5%
+inclinação: +702 KiB/h (Anonymous), +1229 KiB/h (RSS), -110 KiB/h (Private), +413 KiB/h (PSS)
+veredito: estável (Anonymous)
+veredito RSS: estável
+```
+
+**Eventos da corrida.**
+
+- **A janela não foi fechada** e **o monitor e a escala não mudaram** (HDMI-1 em 0,0, escala 1.0, nas 25 amostras).
+- **Dois degraus de Anonymous, e plano no resto:** de 36,8 para 38,1 MB entre os minutos 0 e 5 (aquecimento: primeiras sessões desenhadas), plano até o minuto 65; mais 0,8 MB (38084 → 38896 KiB) entre os minutos 65 e 80, plano até o fim (40 min). A causa do segundo degrau não foi identificada. A Anonymous de hoje com 3 sessões na tela (38,9 MB) está 3,4 MB acima da ociosa sem daemon da T14 (35,5 MB).
+- A Private e a Pss caem e voltam entre os minutos 70 e 85 (86 → 72 → 86 MB) sem mudança na Anonymous: é o efeito dos outros processos sobre páginas compartilhadas, o motivo de elas não entrarem nas comparações.
+
+**Sessões e poda.** 92 sessões criadas; o daemon tinha 3 / 6 / 6 no início, meio e fim e ficou entre 6 e 7 durante a corrida: a poda pelo TTL aconteceu continuamente.
+
+**Pedidos.** 898 negados (`deny/widget`) e 448 por timeout no log do daemon, **0 aprovados**.
+
+**MALLOC_ARENA_MAX=2.** Não houve `cresce`, então a segunda corrida não foi necessária (WPF-11).
+
+**Amostras (`target/perf/soak-redesign-28077a3.csv`).**
+
+```
+minuto,rss_kib,pss_kib,private_kib,anonymous_kib,sessoes
+0.07,181812,93408,82088,36836,3
+5.00,187124,96687,85368,38084,6
+10.02,187124,96687,85368,38084,7
+15.03,187124,96686,85368,38084,7
+20.05,187124,96686,85368,38084,6
+25.00,187124,96687,85368,38084,6
+30.02,187124,96687,85368,38084,7
+35.02,187124,96687,85368,38084,7
+40.03,187124,96686,85368,38084,6
+45.05,187124,96687,85368,38084,6
+50.00,187124,96686,85368,38084,7
+55.02,187124,96687,85368,38084,7
+60.03,187124,96687,85368,38084,6
+65.05,187124,96687,85368,38084,7
+70.05,187632,89635,72468,38468,7
+75.00,187856,89913,72692,38708,7
+80.02,188044,90100,72880,38896,6
+85.03,188044,97661,86288,38896,7
+90.05,188044,97660,86288,38896,7
+95.00,188044,97659,86288,38896,7
+100.00,188044,97660,86288,38896,6
+105.02,188044,97659,86288,38896,7
+110.03,188044,97660,86288,38896,7
+115.05,188044,97660,86288,38896,7
+120.00,188044,97660,86288,38896,6
+```
