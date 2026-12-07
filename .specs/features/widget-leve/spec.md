@@ -1,6 +1,6 @@
 # Widget leve como padrão Specification
 
-**Approved**: 2026-12-06 - user (Tech Lead, decisão delegada pelo dono): "Spec do widget leve aprovada com dois ajustes nos defaults."
+**Approved**: 2026-12-06 - user: "Spec do widget leve aprovada com dois ajustes nos defaults." (Tech Lead, decisão delegada pelo dono)
 
 ## Problem Statement
 

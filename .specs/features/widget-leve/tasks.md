@@ -10,7 +10,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 **Design**: none - a mudança cabe em três pontos (config, preparação do ambiente, linha de log); a abordagem está em cada tarefa
 **Status**: Approved
-**Approved**: 2026-12-06 - user (Tech Lead, decisão delegada pelo dono): "Tasks do widget leve aprovadas como estão."
+**Approved**: 2026-12-06 - user: "Tasks do widget leve aprovadas como estão." (Tech Lead, decisão delegada pelo dono)
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
 
