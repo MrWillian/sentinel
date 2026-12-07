@@ -1198,13 +1198,17 @@ As três primeiras são as medidas pedidas; a quarta foi tirada a mais, logo ant
 
 **Conferência do dono na versão leve.** Nas palavras do dono: "Em termos de performance e animações, sim, está funcionando normalmente." A frase não cita clique nem arrasto. O `widget.json`, que o próprio widget grava ao fixar, recolher ou expandir, passou de `x=3210 y=334` expandido (abertura da versão leve) para `x=3087 y=244` recolhido: durante a conferência a janela mudou de lugar e o botão de recolher foi acionado.
 
+**Confirmação posterior do dono (registrada em 6 de dezembro de 2026, repassada pelo Tech Lead).** Na versão leve (`GSK_RENDERER=cairo` com o GL desligado), funcionaram: aprovar e negar um pedido com clique real, arrastar a janela com o alfinete desligado, e recolher e expandir.
+
+**O que o registro da sessão acima mostra.** O `widget.json` acompanha o arrasto e o recolher durante a versão leve. Já o log do daemon desta sessão tem um `deny` (22:41:11) e um `allow` (22:41:45) decididos pelo widget enquanto o aberto era o **padrão**, e nenhum pedido de permissão enquanto o leve esteve aberto (22:50 a 23:06). Aprovar e negar na versão leve é, portanto, a palavra do dono, sem registro nosso que a acompanhe.
+
 **`widget.json`.** O uso mudou o arquivo do dono (original `x=3170 y=255`, expandido, sem pin; no fim `x=3087 y=244`, **recolhido**, sem pin). Ficou como está, por decisão do coordenador: o widget abre recolhido na próxima vez.
 
 ## Conclusão
 
 Métrica: **Anonymous** (a memória que o processo aloca). O Rss fica como contexto; Pss e Private são dado bruto. Valores em MB = 1000 KiB. Salvo indicação, desktop do dono (NVIDIA, GTK 4.14.5), medianas de 5 execuções, widget ocioso sem daemon (T14).
 
-> **Recomendação pendente.** A versão leve (primeira opção do plano) só vale depois que o dono conferir, nela: aprovar e negar um pedido real, arrastar a janela com o alfinete desligado, e recolher e expandir. A conferência está sendo pedida pelo Tech Lead. Até aqui o dono disse, sobre performance e animações, que "está funcionando normalmente" (T10).
+> **Recomendação: a versão leve, aplicada pelo próprio widget** (opção 1 do plano). O dono conferiu nela performance e animações, aprovar e negar um pedido, arrastar com o alfinete desligado e recolher e expandir (T10; a ressalva sobre o registro de aprovar e negar está lá). A meta fica em Anonymous, com o Rss ao lado.
 
 ### O que pesa
 
@@ -1253,14 +1257,14 @@ O contêiner (T6, T15) mede o caminho sem GPU por llvmpipe, que é outro; ele co
 
 ### Plano de correção (spec própria; nada disto foi feito neste spike)
 
-**Opção 1 (recomendada, pendente da conferência do dono): versão leve aplicada pelo próprio widget**, antes do init do GTK, como já é feito com `GDK_BACKEND=x11` em `widget/src/ui.rs`.
+**Opção 1 (recomendada): versão leve aplicada pelo próprio widget**, antes do init do GTK, como já é feito com `GDK_BACKEND=x11` em `widget/src/ui.rs`.
 
 1. **Variáveis antes do init:** `GSK_RENDERER=cairo`; e, conforme o GTK **em execução** (`gtk4::major_version()` e `minor_version()`, que o gtk4-rs 0.8 permite chamar antes do init), `GDK_DISABLE=gl` no 4.16 ou mais novo, ou `GDK_DEBUG=gl-disable` antes disso (medido no 4.14.5 do desktop e no 4.8.3 do contêiner). Se o dono já definiu essas variáveis, o widget respeita o valor de `GSK_RENDERER` e acrescenta à lista de `GDK_DEBUG` ou `GDK_DISABLE` sem apagar o resto.
 2. **Opção para voltar:** uma chave no `config.json` (proposta: `widget_renderer`, com `leve` por padrão e `padrao` para não definir nada), lida antes do init.
 3. **Teste da ordem:** a preparação do ambiente recebe o lançamento do GTK como função (`start(launch)`); o teste passa uma função que confere as variáveis no momento em que seria chamada. Mais um teste da escolha das variáveis por versão, por opção do dono e com valores já definidos.
 4. **Antes de entregar:** soak de 2 h na versão leve e uma medida de CPU com a lista rolando e mudando (o renderer de software não teve CPU nem suavidade medidos).
 
-**Riscos.** `GDK_DEBUG` é variável de depuração, sem garantia entre versões do GTK; o 4.16 separou parte dela em `GDK_DISABLE`. **Nada foi medido no 4.16 ou mais novo**: o valor `gl` de `GDK_DISABLE` consta da documentação do GTK, não de uma medida nossa. Se uma versão ignorar a variável, o esperado é o widget voltar ao caminho GL e à memória de hoje (não verificado). Transparência, cantos arredondados e animações foram conferidos no 4.14.5.
+**Riscos.** `GDK_DEBUG` é variável de depuração, sem garantia entre versões do GTK; o 4.16 separou parte dela em `GDK_DISABLE`. **Nada foi medido no 4.16 ou mais novo**: o valor `gl` de `GDK_DISABLE` consta da documentação do GTK, não de uma medida nossa. Se uma versão ignorar a variável, o esperado é o widget voltar ao caminho GL e à memória de hoje (não verificado). Transparência e cantos arredondados (T14) e animações, clique, arrasto e recolher (dono, T10) foram conferidos no 4.14.5.
 
 **Opção 2: manter o renderer padrão** e rever só a meta (abaixo). Sem código novo.
 
@@ -1282,6 +1286,10 @@ A meta vale no desktop medido, ocioso ou com até 3 sessões, medida com `dev/pe
 | 100 MB (PM, longo prazo) | não cumpre | cumpre |
 
 Em Anonymous essas três metas não se aplicam diretamente: eram de Rss, que nesta máquina é cerca de 80% biblioteca compartilhada no padrão.
+
+### Decisão do dono (T12)
+
+Pendente. A meta acima é proposta; a decisão do dono entra aqui e como AD em `.specs/STATE.md`.
 
 ### Não investigado ou não medido
 
