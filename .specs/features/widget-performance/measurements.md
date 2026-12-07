@@ -900,3 +900,16 @@ minuto,rss_kib,pss_kib,private_kib,anonymous_kib,sessoes
 115.05,188044,97660,86288,38896,7
 120.00,188044,97660,86288,38896,6
 ```
+
+## T8: Aplicação de `strip` e LTO
+
+**Decisão: nada aplicado; o `Cargo.toml` não mudou.** A regra (WPF-05, calculada na Anonymous) pede que a mediana caia pelo menos 5% com variação mín–máx ≤ 5% nas 5 execuções. Na T7:
+
+| Variante | Anonymous mediana KiB | Contra o original (31820) | Variação mín–máx | Passa |
+| --- | --- | --- | --- | --- |
+| `strip = true` | 31836 | +0,05% | 0,2% | não |
+| `lto = true` | 31820 | 0,00% | 0,2% | não |
+| `strip + lto` | 31820 | 0,00% | 0,3% | não |
+
+Nenhuma reduz a Anonymous. `panic = "abort"` não é aplicado em nenhum caso (WPF-06). As variantes foram medidas na main anterior ao redesenho (`910e8d8`); o redesenho não foi medido com elas. O efeito delas é só no tamanho do arquivo (`strip + lto` −43% no binário da T7), que fica como opção de distribuição, fora da regra deste spike. Como nada foi aplicado, não há medida extra com perfil novo. Gate completo verde: 334 testes passaram, 2 ignorados (`cargo test --workspace --all-targets` na branch com o redesenho).
+

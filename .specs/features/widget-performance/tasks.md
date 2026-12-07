@@ -307,7 +307,7 @@ T10 → T11 → T12 → T13
 
 ### T8: Aplicar strip e LTO pela regra
 
-**What**: Aplicar ao `[profile.release]` do workspace só `strip` e/ou `lto` que reduziram a mediana do RSS em ≥ 5% com variação ≤ 5% na T7; nunca `panic = "abort"`. Se nenhum passar na regra, registrar isso e não mudar nada.
+**What**: Aplicar ao `[profile.release]` do workspace só `strip` e/ou `lto` que reduziram a mediana da Anonymous em ≥ 5% com variação ≤ 5% na T7; nunca `panic = "abort"`. Se nenhum passar na regra, registrar isso e não mudar nada.
 **Where**: `Cargo.toml`
 **Depends on**: T7, T16
 **Reuses**: -
@@ -315,10 +315,10 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] `Cargo.toml` muda só no que passou na regra (ou não muda, com o motivo registrado)
-- [ ] `grep -q 'panic *= *"abort"' Cargo.toml` não acha nada
-- [ ] Se algo foi aplicado, uma medida ociosa extra de main com o perfil novo (5 execuções) registrada ao lado da T5 (mesmo SHA, perfil novo)
-- [ ] Gate check passes: full
+- [x] `Cargo.toml` muda só no que passou na regra (ou não muda, com o motivo registrado)
+- [x] `grep -q 'panic *= *"abort"' Cargo.toml` não acha nada
+- [x] Se algo foi aplicado, uma medida ociosa extra de main com o perfil novo (5 execuções) registrada ao lado da T5 (mesmo SHA, perfil novo)
+- [x] Gate check passes: full
 
 **Tests**: none
 **Gate**: full
