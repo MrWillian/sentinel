@@ -13,7 +13,6 @@ use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
 pub fn run() {
-    std::env::set_var("GDK_BACKEND", "x11");
     let app = libadwaita::Application::builder()
         .application_id("com.sentinel.Widget")
         // One window, one widget: without this a second launch re-runs

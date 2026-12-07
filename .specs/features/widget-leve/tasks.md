@@ -113,8 +113,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Teste que lê `widget/src/main.rs` e falha se a primeira instrução de `main` não for `env::prepare()`; teste que falha se `widget/src/ui.rs` chamar `set_var`
-- [ ] Gate check passes: full
+- [x] Teste que lê `widget/src/main.rs` e falha se a primeira instrução de `main` não for `env::prepare()`; teste que falha se `widget/src/ui.rs` chamar `set_var`
+- [x] Gate check passes: full
 
 **Tests**: unit
 **Gate**: full

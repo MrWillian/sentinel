@@ -114,7 +114,6 @@ pub fn run(name: &str, path: &str) -> ExitCode {
         eprintln!("falta o caminho do png");
         return ExitCode::from(1);
     }
-    std::env::set_var("GDK_BACKEND", "x11");
     std::env::set_var("GDK_SCALE", "2");
     let failed = Rc::new(std::cell::Cell::new(false));
     let app = libadwaita::Application::builder()

@@ -1,6 +1,24 @@
 //! Renderer environment of the widget (AD-032). The rules are pure.
 
-use sentinel::config::WidgetRenderer;
+use sentinel::config::{Paths, WidgetRenderer};
+
+/// Applies the plan to this process. It must be the first call of `main`:
+/// `set_var` is not safe once another thread exists, and GTK reads these on init.
+pub fn prepare() {
+    let current_env =
+        |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
+    // The version calls are valid before `gtk_init`.
+    let gtk_version =
+        Some((gtk4::major_version(), gtk4::minor_version())).filter(|version| version.0 > 0);
+    for (name, value) in plan(
+        WidgetRenderer::load(&Paths::from_env()),
+        current_env("SENTINEL_WIDGET_RENDERER").as_deref(),
+        &current_env,
+        gtk_version,
+    ) {
+        std::env::set_var(name, value);
+    }
+}
 
 /// The config says how to draw; `SENTINEL_WIDGET_RENDERER` wins when it is `leve` or `padrao`.
 pub fn mode(config: WidgetRenderer, override_var: Option<&str>) -> WidgetRenderer {
@@ -83,6 +101,28 @@ mod tests {
         ("GSK_RENDERER", "cairo"),
         ("GDK_DEBUG", "gl-disable"),
     ];
+
+    #[test]
+    fn main_prepares_first() {
+        let main = include_str!("main.rs");
+        let body = &main[main.find("fn main").expect("main.rs has a main")..];
+        let first = body
+            .lines()
+            .skip(1)
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.starts_with("//"));
+        assert_eq!(first, Some("sentinel_widget::env::prepare();"));
+    }
+
+    #[test]
+    fn backend_moves_to_prepare() {
+        assert_eq!(
+            planned(Padrao, None, &[("GDK_BACKEND", "wayland")], Some((4, 14))),
+            vars(&[("GDK_BACKEND", "x11")])
+        );
+        assert!(!include_str!("ui.rs").contains("set_var"));
+        assert!(!include_str!("capture.rs").contains("GDK_BACKEND"));
+    }
 
     #[test]
     fn default_is_light() {
