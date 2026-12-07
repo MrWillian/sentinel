@@ -274,8 +274,8 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Tabela do container com a coluna do redesenho (Anonymous e Rss; Private e Pss como dado bruto); bloqueio ou morte por limite registrados se houver
-- [ ] Gate check passes: build
+- [x] Tabela do container com a coluna do redesenho (Anonymous e Rss; Private e Pss como dado bruto); bloqueio ou morte por limite registrados se houver
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build

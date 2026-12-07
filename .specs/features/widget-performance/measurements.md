@@ -833,6 +833,270 @@ Top 10 por RSS:
 | GTK | /usr/lib/x86_64-linux-gnu/libadwaita-1.so.0 | 1484 | 5 |
 | outro | /usr/lib/x86_64-linux-gnu/libcrypto.so.3 | 1416 | 5 |
 
+## T15: Redesenho no container
+
+**Como.** Mesmo ambiente da T6 (imagem `sentinel-perf:1.95-gtk`, GTK 4.8.3, libadwaita 1.2, Xvfb 1280x800x24, `--cpus 2 --memory 4g`), `dev/perf/container.sh <binário> --runs 5`, classificador corrigido. Redesenho: o mesmo binário da T14 (`28077a3`, sha256 `eed80bb44b2d…`), sem daemon. Mínimo: o mesmo binário da T5/T6 (`f4ebee0fdcce…`) em 340x620. Para o GL desligado: `--renderer cairo --env GDK_DEBUG=gl-disable` (o GTK 4.8 aceita a variável). Nada abriu na tela do dono.
+
+**Ressalva.** Caminho sem GPU: o GL daqui é llvmpipe (libLLVM), à parte, e não representa um desktop nem um notebook com GPU integrada. As linhas de mínimo 310x420 e main vêm da T6 (outro bloco, mesma imagem).
+
+| Binário | SHA do código | Janela | Renderer | **Anonymous** KiB, mediana (mín–máx) | Rss (contexto) | Private (bruto) | Pss (bruto) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| minimal (T6) | `5d81085` | 310x420 | padrão (GL, llvmpipe) | **102236 (102092–102408)** | 182224 (181856–182440) | 138180 (137808–138256) | 159610 (159246–159772) |
+| main (T6) | `910e8d8` | 310x420 | padrão (GL, llvmpipe) | **103964 (103560–104000)** | 184804 (184592–185124) | 140052 (139968–140592) | 161812 (161722–162276) |
+| minimal | `5d81085` | 340x620 | padrão (GL, llvmpipe) | **102300 (101988–102424)** | 181264 (180884–182004) | 137340 (136880–137964) | 158718 (158308–159398) |
+| **redesenho** | `28077a3` | 342x620 | padrão (GL, llvmpipe) | **109584 (109128–109868)** | 190428 (190056–190948) | 146016 (145548–146492) | 167648 (167207–168120) |
+| minimal (T6) | `5d81085` | 310x420 | cairo | **20312 (20092–20360)** | 83372 (82920–83768) | 41460 (40656–42040) | 61881 (61209–62326) |
+| main (T6) | `910e8d8` | 310x420 | cairo | **20456 (20448–20468)** | 84932 (84768–85352) | 43372 (43228–43680) | 63567 (63404–63920) |
+| minimal | `5d81085` | 340x620 | cairo | **20324 (20312–20332)** | 82600 (82072–82816) | 40144 (39228–40400) | 60798 (60056–61022) |
+| **redesenho** | `28077a3` | 342x620 | cairo | **21812 (21752–21836)** | 86264 (85916–86408) | 44536 (44216–44720) | 64812 (64485–65000) |
+| minimal, GL desligado | `5d81085` | 340x620 | cairo + `GDK_DEBUG=gl-disable` | **6148 (6124–6260)** | 26980 (26604–27328) | 21804 (21392–22068) | 23877 (23459–24172) |
+| **redesenho**, GL desligado | `28077a3` | 342x620 | cairo + `GDK_DEBUG=gl-disable` | **7832 (7816–7880)** | 30812 (30688–31056) | 24892 (24744–24984) | 27334 (27183–27472) |
+
+**Leitura (Anonymous).**
+
+- **Redesenho sobre o mínimo 340x620:** **+7,3 MB** no padrão (109,6 contra 102,3 MB), **+1,5 MB** no cairo (21,8 contra 20,3) e **+1,7 MB** com o GL desligado (7,8 contra 6,1). Em Rss: +9,2, +3,7 e +3,8 MB.
+- **Redesenho sobre a main (T6):** **+5,6 MB** no padrão e **+1,4 MB** no cairo. As janelas diferem (342x620 contra 310x420) e os blocos também; o mínimo nos dois tamanhos dá a mesma Anonymous (102,2 e 102,3 MB no padrão), então o tamanho quase não entra na conta.
+- **Quanto do Rss é biblioteca compartilhada** (Rss menos Anonymous, páginas de arquivo): no redesenho, **80,8 MB de 190 MB (42%)** no padrão, **64,5 MB de 86 MB (75%)** no cairo e **23,0 MB de 31 MB (75%)** com o GL desligado.
+- **GL desligado:** a Mesa sai do mapa (16 KiB na classe Mesa/driver, contra 48 MB com cairo só). No redesenho, contra o cairo: **−14,0 MB de Anonymous e −55 MB de Rss**; contra o padrão: −101,8 MB e −160 MB. Isso confirma o que a T6 deixou como hipótese: com `GSK_RENDERER=cairo` o peso da Mesa vem do GL que o GDK abre, não do renderer do GSK.
+- **O redesenho abre nas três configurações e nada foi morto pelo limite de 4 GB** (WPF-20, WPF-21). Foi conferido que a janela é mapeada; aparência, clique e animação não foram conferidos no container.
+- **Janela 342x620** no Xvfb, 2 px mais larga que os 340x620 do desktop (T14), nas três configurações. A causa não foi investigada.
+
+### Saída completa do measure.sh no container: redesenho
+
+#### Contêiner sem GPU: renderer padrão
+
+##### redesenho 28077a3
+
+Monitores (escala por monitor; a janela abre em 0,0): n/d Xft.dpi=n/d
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 190428 (190056–190948) | 167648 (167207–168120) | 146016 (145548–146492) | 44456 (44412–44508) | 109584 (109128–109868) | gl (inferido) | n/d | 342x620 |
+
+Decomposição da execução 5 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| heap | 90336 |
+| Mesa/driver | 63300 |
+| GTK | 20800 |
+| anonimo | 7652 |
+| outro | 7008 |
+| binario | 1332 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| heap | [heap] | 90336 | 1 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libLLVM-15.so.1 | 51176 | 4 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/dri/swrast_dri.so | 9540 | 5 |
+| anonimo | [anon] | 7652 | 203 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.800.3 | 6008 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.7400.6 | 1592 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1584 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30 | 1364 | 5 |
+| binario | /perf-bin/sentinel-widget | 1332 | 4 |
+| GTK | /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.7400.6 | 1036 | 5 |
+
+#### Contêiner sem GPU: GSK_RENDERER=cairo
+
+##### redesenho 28077a3
+
+Monitores (escala por monitor; a janela abre em 0,0): n/d Xft.dpi=n/d
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 86264 (85916–86408) | 64812 (64485–65000) | 44536 (44216–44720) | 41700 (41592–41800) | 21812 (21752–21836) | gl (inferido) [forçado: GSK_RENDERER=cairo] | n/d | 342x620 |
+
+Decomposição da execução 2 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| Mesa/driver | 47948 |
+| GTK | 20408 |
+| heap | 7040 |
+| outro | 6368 |
+| anonimo | 3296 |
+| binario | 1204 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libLLVM-15.so.1 | 39672 | 4 |
+| heap | [heap] | 7040 | 1 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.800.3 | 5888 | 5 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/dri/swrast_dri.so | 5756 | 5 |
+| anonimo | [anon] | 3296 | 162 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.7400.6 | 1592 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1584 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30 | 1364 | 5 |
+| binario | /perf-bin/sentinel-widget | 1204 | 4 |
+| GTK | /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.7400.6 | 1036 | 5 |
+
+### Saída completa do measure.sh no container: minimal 340x620
+
+#### Contêiner sem GPU: renderer padrão
+
+##### minimal 340x620
+
+Monitores (escala por monitor; a janela abre em 0,0): n/d Xft.dpi=n/d
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 181264 (180884–182004) | 158718 (158308–159398) | 137340 (136880–137964) | 44004 (43924–44040) | 102300 (101988–102424) | GskGLRenderer | 1 | 340x620 |
+
+Decomposição da execução 1 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| heap | 85588 |
+| Mesa/driver | 63208 |
+| GTK | 20424 |
+| outro | 6256 |
+| anonimo | 5412 |
+| binario | 376 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| heap | [heap] | 85588 | 1 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libLLVM-15.so.1 | 51176 | 4 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/dri/swrast_dri.so | 9416 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.800.3 | 5772 | 5 |
+| anonimo | [anon] | 5412 | 178 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.7400.6 | 1584 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1584 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30 | 1364 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.7400.6 | 1008 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0 | 1004 | 6 |
+
+#### Contêiner sem GPU: GSK_RENDERER=cairo
+
+##### minimal 340x620
+
+Monitores (escala por monitor; a janela abre em 0,0): n/d Xft.dpi=n/d
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 82600 (82072–82816) | 60798 (60056–61022) | 40144 (39228–40400) | 42456 (42396–42844) | 20324 (20312–20332) | GskCairoRenderer [forçado: GSK_RENDERER=cairo] | 1 | 340x620 |
+
+Decomposição da execução 2 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| Mesa/driver | 48024 |
+| GTK | 19900 |
+| heap | 5696 |
+| outro | 5380 |
+| anonimo | 3192 |
+| binario | 408 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/libLLVM-15.so.1 | 39672 | 4 |
+| Mesa/driver | /usr/lib/x86_64-linux-gnu/dri/swrast_dri.so | 5840 | 5 |
+| heap | [heap] | 5696 | 1 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.800.3 | 5564 | 5 |
+| anonimo | [anon] | 3192 | 154 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1608 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.7400.6 | 1572 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30 | 1364 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.7400.6 | 1032 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libadwaita-1.so.0 | 984 | 5 |
+
+### Saída completa do measure.sh no container: redesenho, GL desligado
+
+##### redesenho 28077a3, cairo + gl-disable
+
+Monitores (escala por monitor; a janela abre em 0,0): n/d Xft.dpi=n/d
+
+Variáveis de ambiente extras: GDK_DEBUG=gl-disable
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 30812 (30688–31056) | 27334 (27183–27472) | 24892 (24744–24984) | 5944 (5860–6072) | 7832 (7816–7880) | cairo (inferido) [forçado: GSK_RENDERER=cairo] | n/d | 342x620 |
+
+Decomposição da execução 5 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| GTK | 17772 |
+| outro | 5732 |
+| heap | 3388 |
+| anonimo | 2564 |
+| binario | 1340 |
+| Mesa/driver | 16 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.800.3 | 5872 | 5 |
+| heap | [heap] | 3388 | 1 |
+| anonimo | [anon] | 2564 | 56 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.7400.6 | 1560 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1468 | 5 |
+| binario | /perf-bin/sentinel-widget | 1340 | 4 |
+| GTK | /usr/lib/x86_64-linux-gnu/libadwaita-1.so.0 | 1064 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.7400.6 | 1032 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30 | 848 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libharfbuzz.so.0.60000.0 | 832 | 5 |
+
+### Saída completa do measure.sh no container: minimal 340x620, GL desligado
+
+##### minimal 340x620, cairo + gl-disable
+
+Monitores (escala por monitor; a janela abre em 0,0): n/d Xft.dpi=n/d
+
+Variáveis de ambiente extras: GDK_DEBUG=gl-disable
+
+5 execução(ões); valores em KiB: mediana (mín–máx).
+
+| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 26980 (26604–27328) | 23877 (23459–24172) | 21804 (21392–22068) | 5196 (5052–5260) | 6148 (6124–6260) | GskCairoRenderer [forçado: GSK_RENDERER=cairo] | 1 | 340x620 |
+
+Decomposição da execução 1 (a de RSS mediano), RSS por classe:
+
+| Classe | RSS KiB |
+| --- | --- |
+| GTK | 17472 |
+| outro | 4656 |
+| anonimo | 2500 |
+| heap | 1960 |
+| binario | 376 |
+| Mesa/driver | 16 |
+
+Top 10 por RSS:
+
+| Classe | Mapeamento | RSS KiB | Mapeamentos |
+| --- | --- | --- | --- |
+| GTK | /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.800.3 | 5752 | 5 |
+| anonimo | [anon] | 2500 | 48 |
+| heap | [heap] | 1960 | 1 |
+| GTK | /usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.7400.6 | 1580 | 5 |
+| outro | /usr/lib/x86_64-linux-gnu/libc.so.6 | 1468 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.7400.6 | 1016 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libadwaita-1.so.0 | 980 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libcairo.so.2.11600.0 | 892 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30 | 848 | 5 |
+| GTK | /usr/lib/x86_64-linux-gnu/libharfbuzz.so.0.60000.0 | 752 | 5 |
+
 ## T16: Soak de 2 h do redesenho
 
 **Como.** `dev/perf/soak.sh ../perf-redesign/target/release/sentinel-widget --sentinel ../perf-redesign/target/release/sentinel --minutes 120 --interval 5` no desktop do dono (19:41 às 21:42, GTK 4.14.5, renderer padrão = ngl, GPU NVIDIA, antes da T8, perfil de release original). Widget e daemon do mesmo worktree, `28077a3` (sha256 do widget `eed80bb44b2d…`, do daemon `e39e60a4662c…`), no sandbox do script. Três sessões vivas, uma trocada por id novo a cada 5 ciclos, `session_ttl_mins = 5`, timeout de pedido 15 s; os pedidos terminam em `deny` ou timeout.
