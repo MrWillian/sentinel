@@ -3,7 +3,7 @@
 # opens the widget, and cycles 3 fake sessions through Pede permissão, Esperando você, Rodando
 # and Terminou with `sentinel hook` and the fixtures of tests/fixtures. Permission requests end
 # by deny (POST /decision) or by timeout, never by an aprovação. Samples the widget's RSS and
-# PSS and Private every interval into a CSV and prints peak, slope (KiB/h) and the verdict.
+# PSS, Private and Anonymous every interval into a CSV and prints peak, slope (KiB/h) and the verdict.
 #
 # usage: dev/perf/soak.sh <widget> --minutes N --interval M [--malloc-arena-max 2]
 #                         [--sentinel <bin>] [--csv <path>] [--tick 4] [--rotate 5]
@@ -12,8 +12,8 @@
 # every --rotate cycles one of them is replaced by a new id, and the temporary config sets
 # session_ttl_mins to 5, so the daemon prunes the dead ones many times in 2 h. The widget opens a real window on $DISPLAY: use container.sh for a
 # virtual one. Verdict (WPF-10): `estável` when the mean of the last 3 samples is within 5% of
-# the mean of the first 3, else `cresce`; decided on Private (the widget's own memory), with the
-# RSS verdict beside it.
+# the mean of the first 3, else `cresce`; decided on Anonymous (the memory the process allocates), with the
+# RSS verdict beside it; the slope is printed for Anonymous, RSS, Private and PSS.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -124,15 +124,15 @@ permission() {
 count_sessions() {
   curl -fs -H "$auth" "$base/v1/sessions" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["sessions"]))' 2>/dev/null || echo -1
 }
-echo "minuto,rss_kib,pss_kib,private_kib,sessoes" >"$csv"
+echo "minuto,rss_kib,pss_kib,private_kib,anonymous_kib,sessoes" >"$csv"
 # Window closed or scale/monitor changed during the run: checked at every sample.
 mon0=$(perf_monitors) win_lost="" mon_changed=""
 sample() { # elapsed-seconds
   [ -n "$(perf_find_window "$widget_pid")" ] || win_lost=${win_lost:-"minuto $(awk -v t="$1" 'BEGIN {printf "%.1f", t / 60}')"}
   [ "$(perf_monitors)" = "$mon0" ] || mon_changed=${mon_changed:-"minuto $(awk -v t="$1" 'BEGIN {printf "%.1f", t / 60}')"}
   kill -0 "$widget_pid" 2>/dev/null || { echo "o widget morreu durante o soak" >&2; tail -5 "$work/widget.err" >&2; exit 1; }
-  read -r rss pss priv _ < <(perf_mem "$widget_pid")
-  awk -v t="$1" -v r="$rss" -v p="$pss" -v u="$priv" -v n="$(count_sessions)" 'BEGIN {printf "%.2f,%d,%d,%d,%d\n", t / 60, r, p, u, n}' >>"$csv"
+  read -r rss pss priv _ anon < <(perf_mem "$widget_pid")
+  awk -v t="$1" -v r="$rss" -v p="$pss" -v u="$priv" -v a="$anon" -v n="$(count_sessions)" 'BEGIN {printf "%.2f,%d,%d,%d,%d,%d\n", t / 60, r, p, u, a, n}' >>"$csv"
 }
 
 total=$(awk -v m="$minutes" 'BEGIN {printf "%d", m * 60}')
@@ -194,8 +194,8 @@ print("log do daemon (decisão/origem):", dict(c) or "vazio")
 PY
 awk -F, '
   NR > 1 {
-    n++; t[n] = $1; r[n] = $2; p[n] = $3; u[n] = $4
-    if (u[n] > peak) {peak = u[n]; peakt = t[n]}
+    n++; t[n] = $1; r[n] = $2; p[n] = $3; u[n] = $4; an[n] = $5
+    if (an[n] > peak) {peak = an[n]; peakt = t[n]}
     if (r[n] > rpeak) {rpeak = r[n]; rpeakt = t[n]}
   }
   function slope(y,   i, sx, sy, sxx, sxy, h) {
@@ -210,14 +210,14 @@ awk -F, '
   }
   END {
     k = (n < 3) ? n : 3
-    du = delta(u); ua = A; ub = B
+    da = delta(an); aa = A; ab = B
     dr = delta(r); ra = A; rb = B
     printf "amostras: %d\n", n
-    printf "pico: %d KiB Private (minuto %.1f); %d KiB RSS (minuto %.1f)\n", peak, peakt, rpeak, rpeakt
-    printf "Private, média das %d primeiras: %.0f KiB; das %d últimas: %.0f KiB; diferença %+.1f%%\n", k, ua, k, ub, du
+    printf "pico: %d KiB Anonymous (minuto %.1f); %d KiB RSS (minuto %.1f)\n", peak, peakt, rpeak, rpeakt
+    printf "Anonymous, média das %d primeiras: %.0f KiB; das %d últimas: %.0f KiB; diferença %+.1f%%\n", k, aa, k, ab, da
     printf "RSS, média das %d primeiras: %.0f KiB; das %d últimas: %.0f KiB; diferença %+.1f%%\n", k, ra, k, rb, dr
-    printf "inclinação: %+.0f KiB/h (Private), %+.0f KiB/h (RSS), %+.0f KiB/h (PSS)\n", slope(u), slope(r), slope(p)
-    printf "veredito: %s (Private)\n", (du <= 5) ? "estável" : "cresce"
+    printf "inclinação: %+.0f KiB/h (Anonymous), %+.0f KiB/h (RSS), %+.0f KiB/h (Private), %+.0f KiB/h (PSS)\n", slope(an), slope(r), slope(u), slope(p)
+    printf "veredito: %s (Anonymous)\n", (da <= 5) ? "estável" : "cresce"
     printf "veredito RSS: %s\n", (dr <= 5) ? "estável" : "cresce"
     if (n < 6) print "aviso: menos de 6 amostras; as primeiras e as últimas se sobrepõem, o veredito é só indicativo"
   }' "$csv"

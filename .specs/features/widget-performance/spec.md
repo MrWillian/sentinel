@@ -9,8 +9,8 @@ A spec `widget-flutuante` fixou "widget aberto ≤ 80 MB de RSS". A fase 6 mediu
 ## Goals
 
 - [ ] A causa do RSS alto fica identificada com evidência: framework (baseline GTK4 + libadwaita mínimo), binário (debuginfo, LTO, strip) ou crescimento com o uso.
-- [ ] Private (USS), com Rss e Pss como contexto, fica medida e decomposta em três binários (mínimo, main, redesenho) e dois ambientes (desktop do dono com GPU; container sem GPU), com renderer e escala registrados.
-- [ ] Um soak de 2 h diz se a memória (Private, com Rss como contexto) é estável ou cresce.
+- [ ] Anonymous (memória que o processo aloca), com Rss e Pss como contexto e Private como dado bruto, fica medida e decomposta em três binários (mínimo, main, redesenho) e dois ambientes (desktop do dono com GPU; container sem GPU), com renderer e escala registrados.
+- [ ] Um soak de 2 h diz se a memória (Anonymous, com Rss como contexto) é estável ou cresce.
 - [ ] O spike termina com uma proposta ao dono: meta revisada ou plano de correção.
 
 ## Out of Scope
@@ -33,7 +33,7 @@ A spec `widget-flutuante` fixou "widget aberto ≤ 80 MB de RSS". A fase 6 mediu
 | Uso longo (PERF-03) | Soak automático no host: script manda eventos de hook falsos ao daemon, 3 sessões em ciclo por todos os estados, 2 h, RSS a cada 5 min; mais uma checagem curta (10–15 min) no desktop real do dono | PM: "Concordo com o soak automático … Peça também uma checagem pontual curta (10-15 min) no desktop real do dono" | y |
 | Onde registrar | `.specs/features/widget-performance/measurements.md` | PM: "Concordo" | y |
 | Escopo | Só o spike (PERF-01 a PERF-05); correção vira spec própria | PM: "Concordo" | y |
-| Ajustes de release | `strip` e LTO podem ficar no `Cargo.toml` neste spike se reduzirem a Private; `panic = "abort"` só medido e proposto | PM: "strip e LTO … podem ficar aplicados … panic=abort … meça o efeito e proponha, mas não aplique agora" | y |
+| Ajustes de release | `strip` e LTO podem ficar no `Cargo.toml` neste spike se reduzirem a Anonymous; `panic = "abort"` só medido e proposto | PM: "strip e LTO … podem ficar aplicados … panic=abort … meça o efeito e proponha, mas não aplique agora" | y |
 | Meta provisória | Proposta do PM (≤ 160 MB para o merge da interface, ≤ 100 MB de longo prazo) registrada só como proposta, sem valor de gate; a meta nova sai do spike com o mínimo medido como piso | Tech Lead: "não adotar a meta provisória agora; decidir depois do spike" | y |
 | Máquina de referência | Além do desktop do dono, medir num ambiente de 2 vCPU / 4 GB | PM: modelo open-core com tiers pagos → notebook corporativo comum | y |
 | Container 2 vCPU / 4 GB | `docker run --cpus 2 --memory 4g` com Xvfb; mede o caminho sem GPU (render por software), não "máquina modesta"; o renderer é registrado e desktop e container não são comparados sem essa ressalva | Tech Lead: "ele mede o caminho sem GPU, não 'máquina modesta'" | y |
@@ -41,7 +41,7 @@ A spec `widget-flutuante` fixou "widget aberto ≤ 80 MB de RSS". A fase 6 mediu
 | Renderer do GTK | Registrado em toda medida; no desktop, mínimo e main medidos com o renderer padrão e com `GSK_RENDERER=cairo`; fator de escala do monitor registrado | Tech Lead: renderer como variável controlada | y |
 | Repetibilidade | Cada ponto da tabela é a mediana de 5 execuções, medida 30 s depois da janela mapeada, com mín–máx registrado | Tech Lead | y |
 | "Estável" no soak | Diferença entre a média das 3 primeiras e das 3 últimas amostras ≤ 5%; pico e inclinação (KiB/h) registrados | Tech Lead acrescentou pico e inclinação | y |
-| Métrica da meta e das comparações | **Private** (`Private_Clean` + `Private_Dirty` de `smaps_rollup`, o USS): é a memória só do widget. Rss e Pss ficam registrados como contexto. Entre blocos de medida a Private pode se deslocar quando outros processos mudam o que compartilham, então só se compara dentro de um bloco medido junto; a Anonymous é o componente invariante | Tech Lead, na revisão do PR #29 | y |
+| Métrica da meta e das comparações | **Anonymous** (`Anonymous` de `smaps_rollup`: a memória que o processo aloca, heap e mapeamentos anônimos): não depende de quem mais está aberto na máquina e ficou em 31,8 MB em todos os blocos de medida do desktop. O **Rss** fica em toda tabela como contexto (é o que o dono vê no monitor) e a conclusão diz quanto dele é biblioteca compartilhada; Pss e **Private** ficam como dado bruto, sem entrar em meta nem em comparação, porque se deslocam entre blocos quando outros processos mudam o que compartilham (a Private foi de 46 a 70 MB para o mesmo código na T5 e na T7) | Tech Lead, na revisão do PR #29 | y |
 | Expectativa sobre debuginfo | Seções `.debug_*` ficam fora dos segmentos carregados; strip deve mudar o tamanho do arquivo e pouco o RSS; debuginfo não é causa provável a priori | Tech Lead | y |
 | Baseline mínimo | Binário `widget/examples/minimal.rs`: `adw::Application` + janela de 340 px com um rótulo, mesmo perfil de release, mesmo `GDK_BACKEND=x11` | Isola o framework do código do Sentinel | n |
 
@@ -59,7 +59,7 @@ A spec `widget-flutuante` fixou "widget aberto ≤ 80 MB de RSS". A fase 6 mediu
 
 **Acceptance Criteria**:
 
-1. WHEN o spike roda o binário mínimo de release com a janela mapeada THEN `measurements.md` SHALL registrar a Private, o Rss e o Pss dele em KiB, no desktop do dono e no container sem GPU (WPF-01).
+1. WHEN o spike roda o binário mínimo de release com a janela mapeada THEN `measurements.md` SHALL registrar a Anonymous, o Rss, o Pss e a Private dele em KiB, no desktop do dono e no container sem GPU (WPF-01).
 2. The binário mínimo SHALL usar o mesmo perfil de release, as mesmas features de `gtk4`/`libadwaita` e o mesmo `GDK_BACKEND=x11` do `sentinel-widget` (WPF-02).
 
 **Independent Test**: `dev/cargo build --release --example minimal -p sentinel-widget` e a medida registrada.
@@ -68,15 +68,15 @@ A spec `widget-flutuante` fixou "widget aberto ≤ 80 MB de RSS". A fase 6 mediu
 
 ### P1: Binário de release ⭐ MVP
 
-**User Story**: Como dono, quero saber se o binário de release carrega informação de depuração ou código a mais, e o efeito de strip, LTO e panic=abort na Private.
+**User Story**: Como dono, quero saber se o binário de release carrega informação de depuração ou código a mais, e o efeito de strip, LTO e panic=abort na Anonymous.
 
 **Why P1**: PERF-02.
 
 **Acceptance Criteria**:
 
 1. The `measurements.md` SHALL registrar, para o `sentinel-widget` de release atual: tamanho do arquivo, saída de `file` e se há seções `.debug_*` (WPF-03).
-2. WHEN o spike mede as variantes `strip = true`, `lto = true` e `panic = "abort"` (cada uma isolada e as três juntas) THEN `measurements.md` SHALL registrar tamanho e Private (com Rss e Pss como contexto) de cada uma, na mesma tabela (WPF-04).
-3. WHERE `strip` ou LTO reduzem a mediana da Private em pelo menos 5% e a variação mín–máx das 5 execuções é ≤ 5% the spike SHALL aplicá-los ao perfil de release do workspace (WPF-05).
+2. WHEN o spike mede as variantes `strip = true`, `lto = true` e `panic = "abort"` (cada uma isolada e as três juntas) THEN `measurements.md` SHALL registrar tamanho e Anonymous (com Rss como contexto) de cada uma, na mesma tabela (WPF-04).
+3. WHERE `strip` ou LTO reduzem a mediana da Anonymous em pelo menos 5% e a variação mín–máx das 5 execuções é ≤ 5% the spike SHALL aplicá-los ao perfil de release do workspace (WPF-05).
 4. The spike SHALL não aplicar `panic = "abort"` (WPF-06).
 5. WHEN o perfil de release muda por WPF-05 THEN todos os testes do workspace SHALL continuar passando (WPF-07).
 
@@ -92,11 +92,11 @@ A spec `widget-flutuante` fixou "widget aberto ≤ 80 MB de RSS". A fase 6 mediu
 
 **Acceptance Criteria**:
 
-1. The repositório SHALL ter um script de soak que sobe o daemon com config temporária, abre o widget, manda eventos de hook falsos para 3 sessões passando por todos os estados (Pede permissão, Esperando você, Rodando, Terminou) em ciclo, e grava o RSS, o PSS e a Private do widget a cada 5 min num CSV (WPF-08).
+1. The repositório SHALL ter um script de soak que sobe o daemon com config temporária, abre o widget, manda eventos de hook falsos para 3 sessões passando por todos os estados (Pede permissão, Esperando você, Rodando, Terminou) em ciclo, e grava o RSS, o PSS, a Private e a Anonymous do widget a cada 5 min num CSV (WPF-08).
 2. The script de soak SHALL nunca aprovar pedidos: os pedidos falsos terminam por `deny` ou timeout (WPF-09).
-3. WHEN o soak roda 2 h para cada build (main e redesenho) THEN `measurements.md` SHALL registrar as amostras e o veredito `estável` ou `cresce`, pela regra de 5% sobre a Private, com o veredito do Rss ao lado (WPF-10).
+3. WHEN o soak roda 2 h para cada build (main e redesenho) THEN `measurements.md` SHALL registrar as amostras e o veredito `estável` ou `cresce`, pela regra de 5% sobre a Anonymous, com o veredito do Rss ao lado (WPF-10).
 4. IF algum build `cresce` THEN o spike SHALL rodar o soak mais uma vez com `MALLOC_ARENA_MAX=2` e `measurements.md` SHALL marcar o achado como P0 com as duas corridas, separando fragmentação do glibc de vazamento, e propor uma investigação separada (WPF-11).
-5. WHEN o dono usa o widget por 10–15 min no desktop real THEN `measurements.md` SHALL registrar a Private (e o Rss) no início e no fim e compará-la com o soak (WPF-12).
+5. WHEN o dono usa o widget por 10–15 min no desktop real THEN `measurements.md` SHALL registrar a Anonymous (e o Rss) no início e no fim e compará-la com o soak (WPF-12).
 
 **Independent Test**: `--minutes 10 --interval 1` do script gera um CSV com 10 amostras.
 
@@ -110,9 +110,9 @@ A spec `widget-flutuante` fixou "widget aberto ≤ 80 MB de RSS". A fase 6 mediu
 
 **Acceptance Criteria**:
 
-1. The `measurements.md` SHALL ter uma tabela de Private, Rss e Pss ocioso com a janela mapeada para {mínimo, main, redesenho} × {desktop do dono, container sem GPU}, todos de release, com o renderer de cada medida e a ressalva de que o container mede o caminho sem GPU (WPF-13).
+1. The `measurements.md` SHALL ter uma tabela de Anonymous e Rss (contexto), com Pss e Private como dado bruto, ocioso com a janela mapeada para {mínimo, main, redesenho} × {desktop do dono, container sem GPU}, todos de release, com o renderer de cada medida e a ressalva de que o container mede o caminho sem GPU (WPF-13).
 2. The spike SHALL medir só binários `--release` (WPF-14).
-3. The `measurements.md` SHALL dizer quanto da Private do redesenho é o baseline do framework, quanto vem de main e quanto vem do redesenho (WPF-15).
+3. The `measurements.md` SHALL dizer quanto da Anonymous do redesenho é o baseline do framework, quanto vem de main e quanto vem do redesenho, e quanto do Rss é biblioteca compartilhada (WPF-15).
 
 **Independent Test**: Tabela 3 × 2 preenchida.
 
@@ -127,7 +127,7 @@ A spec `widget-flutuante` fixou "widget aberto ≤ 80 MB de RSS". A fase 6 mediu
 **Acceptance Criteria**:
 
 1. The `measurements.md` SHALL terminar com a causa provável, tirada da tabela de decomposição (WPF-22), e a evidência de cada medida que a sustenta (WPF-16).
-2. The spike SHALL propor ao dono uma meta revisada, com a Private medida do binário mínimo como piso (se o framework explica o número), ou um plano de correção com tarefas (se a causa é do Sentinel), comparando com a meta original de 80 MB e com a proposta do PM (160 MB / 100 MB), que eram em RSS: a proposta traz a Private como métrica e o Rss e o Pss como contexto, para a comparação ser lida nas duas métricas (WPF-17).
+2. The spike SHALL propor ao dono uma meta revisada, com a Anonymous medida do binário mínimo como piso (se o framework explica o número), ou um plano de correção com tarefas (se a causa é do Sentinel), comparando com a meta original de 80 MB e com a proposta do PM (160 MB / 100 MB), que eram em RSS: a proposta traz a Anonymous como métrica e o Rss como contexto, para a comparação ser lida nas duas (WPF-17).
 3. The spike SHALL registrar a decisão do dono como AD em `.specs/STATE.md` (WPF-18).
 4. The spike SHALL não mudar o comportamento do widget nem do daemon; só o perfil de release (WPF-05) e arquivos novos de medida (WPF-19).
 
@@ -223,6 +223,6 @@ A spec `widget-flutuante` fixou "widget aberto ≤ 80 MB de RSS". A fase 6 mediu
 
 ## Success Criteria
 
-- [ ] Tabela 3 × 2 de Private (com Rss e Pss) preenchida e soak de 2 h dos dois builds registrado.
+- [ ] Tabela 3 × 2 de Anonymous (com Rss como contexto) preenchida e soak de 2 h dos dois builds registrado.
 - [ ] Causa provável escrita com evidência.
 - [ ] Dono decide a meta ou o plano de correção, registrado como AD.
