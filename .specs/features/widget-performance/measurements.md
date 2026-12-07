@@ -516,7 +516,7 @@ minuto,rss_kib,pss_kib,sessoes
 - **Transparência:** funciona igual. A janela é de 32 bits nos dois casos, com os cantos em alpha 23 a 33 de 255 (sombra sobre transparente) e o centro opaco, com os mesmos valores.
 - **Cantos arredondados:** iguais, expandido e recolhido (ver o recorte ampliado).
 - **Aparência:** indistinguível a olho; diferem 106 de 210800 pixels (0,05%) no expandido e 51 de 3978 (1,3%) na pílula, em mais de 8/255.
-- **Animações: não conferidas.** O widget não tem animação própria (sem `@keyframes`, `Revealer`, `Spinner` nem transição no código); restam as transições do tema Adwaita (hover e clique nos botões, barra de rolagem, dica de ferramenta), que dependem de ponteiro e não foram disparadas. Fica para o uso real do dono (T10), junto com arrastar, recolher e expandir pelo clique.
+- **Animações:** não conferidas neste bloco (o widget não tem animação própria, sem `@keyframes`, `Revealer`, `Spinner` nem transição no código; as transições do tema Adwaita dependem de ponteiro). **Conferidas pelo dono na T10: funcionando normalmente.**
 - **Não medido:** CPU e suavidade com o renderer de software.
 
 ### Saída completa do measure.sh no bloco da T14
@@ -1177,3 +1177,25 @@ minuto,rss_kib,pss_kib,private_kib,anonymous_kib,sessoes
 
 Nenhuma reduz a Anonymous. `panic = "abort"` não é aplicado em nenhum caso (WPF-06). As variantes foram medidas na main anterior ao redesenho (`910e8d8`); o redesenho não foi medido com elas. O efeito delas é só no tamanho do arquivo (`strip + lto` −43% no binário da T7), que fica como opção de distribuição, fora da regra deste spike. Como nada foi aplicado, não há medida extra com perfil novo. Gate completo verde: 334 testes passaram, 2 ignorados (`cargo test --workspace --all-targets` na branch com o redesenho).
 
+## T10: Checagem no desktop do dono
+
+**Como.** Uso real, sem sandbox: `sentinel daemon` e `sentinel-widget` de release em `28077a3` (sha256 `e39e60a4662c…` e `eed80bb44b2d…`), na porta padrão, com a config e o estado reais do dono e os hooks reais das sessões dele (o cliente do hook é o que o `settings.json` do dono já apontava, um binário de debug de outro worktree). O serviço do systemd ficou parado; `settings.json` e a unit não mudaram (sha256 conferido antes e depois). Dois monitores (DP-1 em 0,0 e HDMI-1 em 1366,0), 6 de dezembro de 2026. Uma leitura de `smaps_rollup` por medida (não é mediana de 5 execuções). Renderer padrão inferido como ngl pelos mapeamentos (Mesa e NVIDIA mapeadas; o widget não o imprime); na versão leve o cairo é forçado e nenhuma biblioteca de GL aparece no mapa.
+
+| Medida | Hora | Desde a abertura | Estado | Janela | **Anonymous** KiB | Rss (contexto) | Private (bruto) | Pss (bruto) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| padrão, início | 22:37:35 | 47 s | 0 sessões | 340x620 | **35480** | 176076 | 59540 | 79206 |
+| padrão, fim | 22:50:12 | 13 min | 3 sessões | 340x620 | **37736** | 187244 | 66232 | 85909 |
+| leve (`GSK_RENDERER=cairo GDK_DEBUG=gl-disable`) | 22:50:53 | 40 s | 3 sessões | 340x620 | **15068** | 63752 | 26960 | 32297 |
+| leve, extra antes de fechar | 23:06:10 | 16 min | recolhido | 117x34 | **17856** | 66676 | 29772 | 35136 |
+
+As três primeiras são as medidas pedidas; a quarta foi tirada a mais, logo antes de fechar. O intervalo entre as duas do padrão foi de **12,6 minutos**. Entre 22:36 e 22:50 o daemon registrou eventos de 3 sessões do dono (prompts, paradas, notificações e pedidos de permissão).
+
+**Comparação com o soak (T16, mesmo binário, renderer padrão, 3 sessões vivas).**
+
+- **Padrão:** Anonymous de 35480 para 37736 KiB (+2,3 MB, +6,4%) e Rss de 176076 para 187244 KiB (+11,2 MB, +6,3%). A primeira medida é com a tela vazia, então a diferença inclui o primeiro desenho das sessões; não é a mesma conta da regra de 5% do soak, que parte de 3 sessões já na tela. O fim (37,7 MB) fica **dentro da faixa do soak** (36836 a 38896 KiB de Anonymous; Rss de 181812 a 188044 KiB).
+- **Leve:** com as mesmas 3 sessões, 15068 contra 37736 KiB de Anonymous (**−22,7 MB, −60%**) e 63752 contra 187244 KiB de Rss (**−123 MB, −66%**), abaixo da meta original de 80 MB de RSS.
+- **Crescimento da versão leve não foi medido por soak.** A leitura extra subiu 2,8 MB de Anonymous (+18,5%) em 16 minutos, com a janela já recolhida e outro estado de sessões; duas amostras não dão tendência. O soak de 2 h da T16 vale só para o renderer padrão.
+
+**Conferência do dono na versão leve.** Nas palavras do dono: "Em termos de performance e animações, sim, está funcionando normalmente." A frase não cita clique nem arrasto. O `widget.json`, que o próprio widget grava ao fixar, recolher ou expandir, passou de `x=3210 y=334` expandido (abertura da versão leve) para `x=3087 y=244` recolhido: durante a conferência a janela mudou de lugar e o botão de recolher foi acionado.
+
+**`widget.json`.** O uso mudou o arquivo do dono (original `x=3170 y=255`, expandido, sem pin; no fim `x=3087 y=244`, **recolhido**, sem pin). Ficou como está, por decisão do coordenador: o widget abre recolhido na próxima vez.

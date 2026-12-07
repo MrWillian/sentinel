@@ -253,7 +253,7 @@ T10 → T11 → T12 → T13
 - [x] Tabela do desktop com a coluna do redesenho, o SHA da main pós-merge, mediana e mín–máx, e a decomposição, com Anonymous como métrica
 - [x] Mínimo com `__EGL_VENDOR_LIBRARY_FILENAMES` apontando o `10_nvidia.json`, com a resposta sobre a Mesa (libLLVM, libgallium) sair ou não do mapa
 - [x] Mínimo com `GSK_RENDERER=cairo` e `GDK_DEBUG=gl-disable` como piso da stack, com Anonymous e Rss (ou a recusa registrada)
-- [ ] Widget do redesenho com cairo + `gl-disable`: Anonymous e Rss, e o registro de transparência, cantos arredondados e animações (funciona normalmente: sim ou não, com as capturas) — transparência e cantos conferidos; animações pendentes (T10)
+- [x] Widget do redesenho com cairo + `gl-disable`: Anonymous e Rss, e o registro de transparência, cantos arredondados e animações (funciona normalmente: sim ou não, com as capturas) — transparência e cantos conferidos na T14; animações conferidas pelo dono na T10
 - [x] Decomposição com `libnvidia*` e `/dev/nvidia*` na classe Mesa/driver
 - [x] Gate check passes: build
 
@@ -337,8 +337,8 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Duas medidas do uso real e a comparação registradas
-- [ ] Gate check passes: build
+- [x] Duas medidas do uso real e a comparação registradas
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
