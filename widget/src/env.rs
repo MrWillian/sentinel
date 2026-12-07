@@ -27,6 +27,23 @@ pub fn mode(config: WidgetRenderer, override_var: Option<&str>) -> WidgetRendere
         .unwrap_or(config)
 }
 
+/// The mode this process runs in, from the same inputs `prepare` used.
+pub fn current_mode(paths: &Paths) -> WidgetRenderer {
+    mode(
+        WidgetRenderer::load(paths),
+        std::env::var("SENTINEL_WIDGET_RENDERER").ok().as_deref(),
+    )
+}
+
+/// The stderr line that says which renderer GTK picked (LEVE-08, LEVE-09).
+pub fn renderer_line(renderer: &str, mode: WidgetRenderer) -> String {
+    let mut line = format!("sentinel-widget: renderer={renderer} modo={}", mode.name());
+    if mode == WidgetRenderer::Leve && renderer != "GskCairoRenderer" {
+        line.push_str(" aviso=renderer-ignorado");
+    }
+    line
+}
+
 /// Variables to set before GTK starts. `gtk_version` is `(major, minor)` of the running GTK.
 pub fn plan(
     config: WidgetRenderer,
@@ -101,6 +118,30 @@ mod tests {
         ("GSK_RENDERER", "cairo"),
         ("GDK_DEBUG", "gl-disable"),
     ];
+
+    #[test]
+    fn renderer_line_format() {
+        assert_eq!(
+            renderer_line("GskCairoRenderer", Leve),
+            "sentinel-widget: renderer=GskCairoRenderer modo=leve"
+        );
+        assert_eq!(
+            renderer_line("GskNglRenderer", Padrao),
+            "sentinel-widget: renderer=GskNglRenderer modo=padrao"
+        );
+        assert_eq!(
+            renderer_line("GskCairoRenderer", Padrao),
+            "sentinel-widget: renderer=GskCairoRenderer modo=padrao"
+        );
+    }
+
+    #[test]
+    fn renderer_line_warns_when_ignored() {
+        assert_eq!(
+            renderer_line("GskNglRenderer", Leve),
+            "sentinel-widget: renderer=GskNglRenderer modo=leve aviso=renderer-ignorado"
+        );
+    }
 
     #[test]
     fn main_prepares_first() {

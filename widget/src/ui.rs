@@ -1,6 +1,6 @@
 //! GTK window (WID-42 to WID-47, WID-49). Tests of the list stay in `model`.
 
-use crate::{api, model, persist, sse, view};
+use crate::{api, env, model, persist, sse, view};
 use gdk4_x11::X11Surface;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
@@ -65,6 +65,19 @@ fn build(app: &libadwaita::Application) {
         .build();
     window.set_resizable(false);
     view::apply_window_icon(&window);
+    // One line per window, so a GTK that ignores the renderer variables shows up
+    // in the log and not only in the memory use (LEVE-08).
+    window.connect_map({
+        let mode = env::current_mode(&paths);
+        let logged = Cell::new(false);
+        move |window| {
+            if logged.replace(true) {
+                return;
+            }
+            let renderer = window.renderer().map(|renderer| renderer.type_().name());
+            eprintln!("{}", env::renderer_line(renderer.unwrap_or("nenhum"), mode));
+        }
+    });
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     body.set_vexpand(true);
     // No `GtkWindowHandle` wraps the body: a handle takes the press for its

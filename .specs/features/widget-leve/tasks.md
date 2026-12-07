@@ -133,8 +133,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Testes: `GskCairoRenderer` + leve sem aviso; `GskNglRenderer` + leve com ` aviso=renderer-ignorado`; padrão sem aviso
-- [ ] Gate check passes: full
+- [x] Testes: `GskCairoRenderer` + leve sem aviso; `GskNglRenderer` + leve com ` aviso=renderer-ignorado`; padrão sem aviso
+- [x] Gate check passes: full
 
 **Tests**: unit
 **Gate**: full
