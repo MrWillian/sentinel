@@ -72,9 +72,9 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Testes: chave `padrao`, chave `leve`, ausente, valor desconhecido e JSON inválido
-- [ ] Testes atuais de config sem mudança
-- [ ] Gate check passes: quick
+- [x] Testes: chave `padrao`, chave `leve`, ausente, valor desconhecido e JSON inválido
+- [x] Testes atuais de config sem mudança
+- [x] Gate check passes: quick
 
 **Tests**: unit
 **Gate**: quick
@@ -358,7 +358,7 @@ Proof: run unit | test config::tests::widget_renderer_defaults_to_leve ... ok
 
 ## Handoff
 
-**Settled mid-build:** none
+**Settled mid-build:** T1 lê `widget_renderer` em `WidgetRenderer::load`, não como campo de `Config`, para `tests/` ficar sem mudança (LEVE-17); desvio relatado ao Tech Lead no PR
 **Dispatched:** none
 **Walked:** none
 
