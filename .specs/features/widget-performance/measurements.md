@@ -1179,7 +1179,7 @@ Nenhuma reduz a Anonymous. `panic = "abort"` não é aplicado em nenhum caso (WP
 
 ## T10: Checagem no desktop do dono
 
-**Como.** Uso real, sem sandbox: `sentinel daemon` e `sentinel-widget` de release em `28077a3` (sha256 `e39e60a4662c…` e `eed80bb44b2d…`), na porta padrão, com a config e o estado reais do dono e os hooks reais das sessões dele (o cliente do hook é o que o `settings.json` do dono já apontava, um binário de debug de outro worktree). O serviço do systemd ficou parado; `settings.json` e a unit não mudaram (sha256 conferido antes e depois). Dois monitores (DP-1 em 0,0 e HDMI-1 em 1366,0), 6 de dezembro de 2026. Uma leitura de `smaps_rollup` por medida (não é mediana de 5 execuções). Renderer padrão inferido como ngl pelos mapeamentos (Mesa e NVIDIA mapeadas; o widget não o imprime); na versão leve o cairo é forçado e nenhuma biblioteca de GL aparece no mapa.
+**Como.** Uso real, sem sandbox: `sentinel daemon` e `sentinel-widget` de release em `28077a3` (sha256 `e39e60a4662c…` e `eed80bb44b2d…`), na porta padrão, com a config e o estado reais do dono e os hooks reais das sessões dele (o cliente do hook é o que o `settings.json` do dono já apontava, um binário de debug de outro worktree). O serviço do systemd ficou parado; `settings.json` e a unit não mudaram (sha256 conferido antes e depois). Dois monitores (DP-1 em 0,0 e HDMI-1 em 1366,0), 6 de dezembro de 2026. Uma leitura de `smaps_rollup` por medida (não é mediana de 5 execuções). Renderer padrão inferido como ngl pelos mapeamentos (Mesa e NVIDIA mapeadas; o widget não o imprime); na versão leve o cairo é forçado e nenhum driver de GL aparece no mapa (nada de Mesa, NVIDIA, `libLLVM`, `/dev/nvidia*` ou `dri`); ficam mapeados só os carregadores GLVND (`libEGL.so.1`, `libGL.so.1`, `libGLX`, `libGLdispatch`).
 
 | Medida | Hora | Desde a abertura | Estado | Janela | **Anonymous** KiB | Rss (contexto) | Private (bruto) | Pss (bruto) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1200,15 +1200,22 @@ As três primeiras são as medidas pedidas; a quarta foi tirada a mais, logo ant
 
 **Confirmação posterior do dono (registrada em 6 de dezembro de 2026, repassada pelo Tech Lead).** Na versão leve (`GSK_RENDERER=cairo` com o GL desligado), funcionaram: aprovar e negar um pedido com clique real, arrastar a janela com o alfinete desligado, e recolher e expandir.
 
-**O que o registro da sessão acima mostra.** O `widget.json` acompanha o arrasto e o recolher durante a versão leve. Já o log do daemon desta sessão tem um `deny` (22:41:11) e um `allow` (22:41:45) decididos pelo widget enquanto o aberto era o **padrão**, e nenhum pedido de permissão enquanto o leve esteve aberto (22:50 a 23:06). Aprovar e negar na versão leve é, portanto, a palavra do dono, sem registro nosso que a acompanhe.
+**Prova de aprovar e negar na versão leve.** Na sessão acima o `widget.json` acompanhou o arrasto e o recolher, mas o `deny` e o `allow` do log eram de quando o widget aberto era o padrão. O dono repetiu os dois num widget leve novo, no mesmo dia: `sentinel-widget` de `28077a3` (sha256 `eed80bb44b2d…`), **PID 1694796**, aberto às 23:18:47 com `GSK_RENDERER=cairo` e `GDK_DEBUG=gl-disable` (lidos de `/proc/1694796/environ`), sem driver de GL no mapa; daemon do mesmo SHA (`e39e60a4662c…`) com a config real do dono. Linhas `PermissionRequest` do `events.jsonl` enquanto ele esteve aberto (sem o id da sessão e o conteúdo do pedido):
 
-**`widget.json`.** O uso mudou o arquivo do dono (original `x=3170 y=255`, expandido, sem pin; no fim `x=3087 y=244`, **recolhido**, sem pin). Ficou como está, por decisão do coordenador: o widget abre recolhido na próxima vez.
+| `ts` (UTC) | Hora local | `tool` | `decision` | `source` | `latency_ms` |
+| --- | --- | --- | --- | --- | --- |
+| `2026-12-07T02:24:42.101Z` | 23:24:42 | Bash | `allow` | `widget` | 6693 |
+| `2026-12-07T02:24:44.601Z` | 23:24:44 | Bash | `deny` | `widget` | 2329 |
+
+Logo depois, às 23:24:50, o mesmo PID seguia vivo, com a janela expandida em 340x620, 17020 KiB de Anonymous e 65740 KiB de Rss (leitura única). Widget e daemon foram fechados às 23:24:58.
+
+**`widget.json`.** O uso mudou o arquivo do dono (original `x=3170 y=255`, expandido, sem pin; no fim da primeira sessão `x=3087 y=244`, **recolhido**, sem pin). Ficou como está, por decisão do coordenador. Na repetição o dono expandiu a janela, e o widget gravou `x=3155 y=311`, expandido, sem pin.
 
 ## Conclusão
 
 Métrica: **Anonymous** (a memória que o processo aloca). O Rss fica como contexto; Pss e Private são dado bruto. Valores em MB = 1000 KiB. Salvo indicação, desktop do dono (NVIDIA, GTK 4.14.5), medianas de 5 execuções, widget ocioso sem daemon (T14).
 
-> **Recomendação: a versão leve, aplicada pelo próprio widget** (opção 1 do plano). O dono conferiu nela performance e animações, aprovar e negar um pedido, arrastar com o alfinete desligado e recolher e expandir (T10; a ressalva sobre o registro de aprovar e negar está lá). A meta fica em Anonymous, com o Rss ao lado.
+> **Recomendação: a versão leve, aplicada pelo próprio widget** (opção 1 do plano). O dono conferiu nela performance e animações, aprovar e negar um pedido, arrastar com o alfinete desligado e recolher e expandir (T10). A meta fica em Anonymous, com o Rss ao lado.
 
 ### O que pesa
 
