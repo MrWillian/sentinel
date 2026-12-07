@@ -5,14 +5,14 @@ use gdk4_x11::X11Surface;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
 use model::{Action, Key, Model};
-use sentinel::config::{Config, Paths};
+use sentinel::config::{Config, Paths, WidgetRenderer};
 use sentinel::portcheck;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
-pub fn run() {
+pub fn run(renderer: WidgetRenderer) {
     let app = libadwaita::Application::builder()
         .application_id("com.sentinel.Widget")
         // One window, one widget: without this a second launch re-runs
@@ -21,11 +21,11 @@ pub fn run() {
         // The visible window then disagrees with `widget.json`.
         .flags(gtk4::gio::ApplicationFlags::FLAGS_NONE)
         .build();
-    app.connect_activate(build);
+    app.connect_activate(move |app| build(app, renderer));
     app.run();
 }
 
-fn build(app: &libadwaita::Application) {
+fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // A second launch forwards `activate` to this same process. Without this
     // guard, `build` would run again and stack a second window with its own
     // `pinned` cell, so one of them kept `_NET_WM_STATE_ABOVE` while
@@ -65,19 +65,7 @@ fn build(app: &libadwaita::Application) {
         .build();
     window.set_resizable(false);
     view::apply_window_icon(&window);
-    // One line per window, so a GTK that ignores the renderer variables shows up
-    // in the log and not only in the memory use (LEVE-08).
-    window.connect_map({
-        let mode = env::current_mode(&paths);
-        let logged = Cell::new(false);
-        move |window| {
-            if logged.replace(true) {
-                return;
-            }
-            let renderer = window.renderer().map(|renderer| renderer.type_().name());
-            eprintln!("{}", env::renderer_line(renderer.unwrap_or("nenhum"), mode));
-        }
-    });
+    env::log_renderer_on_map(&window, renderer);
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     body.set_vexpand(true);
     // No `GtkWindowHandle` wraps the body: a handle takes the press for its

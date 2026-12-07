@@ -1,23 +1,29 @@
 //! Renderer environment of the widget (AD-032). The rules are pure.
 
+use gtk4::prelude::*;
 use sentinel::config::{Paths, WidgetRenderer};
+use std::cell::Cell;
 
 /// Applies the plan to this process. It must be the first call of `main`:
 /// `set_var` is not safe once another thread exists, and GTK reads these on init.
-pub fn prepare() {
+/// Returns the mode applied, which is the one the log reports.
+pub fn prepare() -> WidgetRenderer {
     let current_env =
         |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
     // The version calls are valid before `gtk_init`.
     let gtk_version =
         Some((gtk4::major_version(), gtk4::minor_version())).filter(|version| version.0 > 0);
-    for (name, value) in plan(
-        WidgetRenderer::load(&Paths::from_env()),
-        current_env("SENTINEL_WIDGET_RENDERER").as_deref(),
-        &current_env,
-        gtk_version,
-    ) {
+    let config = WidgetRenderer::load(&Paths::from_env());
+    let override_var = current_env("SENTINEL_WIDGET_RENDERER");
+    let applied = mode(
+        config,
+        override_var.as_deref(),
+        current_env("GSK_RENDERER").as_deref(),
+    );
+    for (name, value) in plan(config, override_var.as_deref(), &current_env, gtk_version) {
         std::env::set_var(name, value);
     }
+    applied
 }
 
 /// The config says how to draw; `SENTINEL_WIDGET_RENDERER` wins when it is `leve` or `padrao`.
@@ -36,15 +42,6 @@ pub fn mode(
         .unwrap_or(config)
 }
 
-/// The mode this process runs in, from the same inputs `prepare` used.
-pub fn current_mode(paths: &Paths) -> WidgetRenderer {
-    mode(
-        WidgetRenderer::load(paths),
-        std::env::var("SENTINEL_WIDGET_RENDERER").ok().as_deref(),
-        std::env::var("GSK_RENDERER").ok().as_deref(),
-    )
-}
-
 /// The stderr line that says which renderer GTK picked (LEVE-08, LEVE-09).
 pub fn renderer_line(renderer: &str, mode: WidgetRenderer) -> String {
     let mut line = format!("sentinel-widget: renderer={renderer} modo={}", mode.name());
@@ -52,6 +49,19 @@ pub fn renderer_line(renderer: &str, mode: WidgetRenderer) -> String {
         line.push_str(" aviso=renderer-ignorado");
     }
     line
+}
+
+/// Writes `renderer_line` when the window is first mapped, so a GTK that ignores the
+/// renderer variables shows up in the log and not only in the memory use.
+pub fn log_renderer_on_map(window: &libadwaita::ApplicationWindow, mode: WidgetRenderer) {
+    let logged = Cell::new(false);
+    window.connect_map(move |window| {
+        if logged.replace(true) {
+            return;
+        }
+        let renderer = window.renderer().map(|renderer| renderer.type_().name());
+        eprintln!("{}", renderer_line(renderer.unwrap_or("nenhum"), mode));
+    });
 }
 
 /// Variables to set before GTK starts. `gtk_version` is `(major, minor)` of the running GTK.
@@ -163,7 +173,7 @@ mod tests {
             .skip(1)
             .map(str::trim)
             .find(|line| !line.is_empty() && !line.starts_with("//"));
-        assert_eq!(first, Some("sentinel_widget::env::prepare();"));
+        assert_eq!(first, Some("let mode = sentinel_widget::env::prepare();"));
     }
 
     #[test]

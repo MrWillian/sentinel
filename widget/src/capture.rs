@@ -1,5 +1,6 @@
 //! Fixed screens for `--capture`. The fixtures are pure; `run` needs a display.
 
+use crate::env;
 use crate::model::{
     ActionButton, ButtonAction, ButtonStyle, CodeLine, GroupView, HeaderView, PillView,
     RequestView, SessionView, Tone, ViewModel, APPROVE, DENY, DISMISS, DISMISS_ICON, OPEN_SESSION,
@@ -8,6 +9,7 @@ use crate::model::{
 use crate::view::{self, Handlers};
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
+use sentinel::config::WidgetRenderer;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
@@ -105,7 +107,7 @@ pub fn fixture(name: &str) -> Option<Fixture> {
     }
 }
 
-pub fn run(name: &str, path: &str) -> ExitCode {
+pub fn run(name: &str, path: &str, renderer: WidgetRenderer) -> ExitCode {
     let Some(scene) = fixture(name) else {
         eprintln!("captura desconhecida: {name}");
         return ExitCode::from(1);
@@ -123,7 +125,7 @@ pub fn run(name: &str, path: &str) -> ExitCode {
     let failed_activate = Rc::clone(&failed);
     let path = path.to_string();
     app.connect_activate(move |app| {
-        present(app, &scene, &path, &failed_activate);
+        present(app, &scene, &path, &failed_activate, renderer);
     });
     app.run_with_args::<&str>(&[]);
     if failed.get() {
@@ -138,6 +140,7 @@ fn present(
     scene: &Fixture,
     path: &str,
     failed: &Rc<std::cell::Cell<bool>>,
+    renderer: WidgetRenderer,
 ) {
     let css = Rc::new(gtk4::CssProvider::new());
     css.load_from_data(include_str!("style.css"));
@@ -197,6 +200,7 @@ fn present(
         .title("Sentinel")
         .build();
     view::apply_window_icon(&window);
+    env::log_renderer_on_map(&window, renderer);
     if matches!(
         scene,
         Fixture::Pills { .. } | Fixture::Window { pill: true, .. }
