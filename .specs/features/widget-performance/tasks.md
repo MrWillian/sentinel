@@ -377,8 +377,8 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] AD (a próxima livre) com a pergunta e a opção escolhida pelo dono, cujo `Decision` começa com "Meta de memória do widget:"
-- [ ] Gate check passes: build
+- [x] AD (a próxima livre) com a pergunta e a opção escolhida pelo dono, cujo `Decision` começa com "Meta de memória do widget:"
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -390,7 +390,7 @@ T10 → T11 → T12 → T13
 ### T13: Documentação
 
 **What**: Seção de performance em `docs/widget.md` (números, causa, meta, como rodar `dev/perf/`) e inclusão em `docs/` do `PRD Performance do widget.md`, copiado sem mudança do checkout principal.
-**Nota**: feita antes da T12 por decisão do coordenador (2026-12-06); a meta aparece como proposta e a T12 atualiza o texto.
+**Nota**: feita antes da T12 por decisão do coordenador (2026-12-06); a T12 (AD-032) atualizou o texto da meta.
 **Where**: `docs/widget.md`
 **Depends on**: T12
 **Reuses**: `measurements.md`

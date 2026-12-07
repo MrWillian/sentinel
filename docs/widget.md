@@ -181,7 +181,7 @@ Medido de 5 a 6 de dezembro de 2026 no widget de release (`28077a3`), num deskto
 
 **Causa.** O peso está no caminho GL (o GL que o GDK abre, a Mesa e o driver), não no código do Sentinel, que acrescenta cerca de 4,6 MB ao app mínimo. `strip` e LTO não mudam a Anonymous. Em 2 h de soak com o renderer padrão a memória ficou estável (+3,3%), em dois degraus e sem crescimento contínuo.
 
-**Versão leve (recomendada, ainda não implementada no widget).** É o renderer cairo com o GL do GDK desligado. No GTK 4.14 dá para usar hoje, à mão:
+**Versão leve (decidida como padrão, ainda não implementada no widget).** É o renderer cairo com o GL do GDK desligado. No GTK 4.14 dá para usar hoje, à mão:
 
 ```sh
 GSK_RENDERER=cairo GDK_DEBUG=gl-disable sentinel-widget
@@ -189,7 +189,7 @@ GSK_RENDERER=cairo GDK_DEBUG=gl-disable sentinel-widget
 
 No GTK 4.16 ou mais novo o equivalente documentado é `GDK_DISABLE=gl`, que não foi medido. `GDK_DEBUG` é variável de depuração, sem garantia entre versões. A versão leve não passou por soak nem teve a CPU medida. O plano é o widget definir essas variáveis antes de iniciar o GTK, com uma opção para voltar ao renderer padrão.
 
-**Meta.** Proposta, aguardando a decisão do dono: com a versão leve, Anonymous ≤ 20 MB (Rss ≤ 80 MB); com o renderer padrão, Anonymous ≤ 42 MB (Rss ≤ 200 MB). A meta anterior, de 80 MB de Rss, não é alcançável com o renderer padrão nesta máquina: o app mínimo sozinho tem 157 MB.
+**Meta (AD-032, provisória).** Para a versão leve, que passa a ser o padrão do widget numa spec de correção, com opção para voltar ao modo normal: Anonymous ≤ 25 MB e Rss ≤ 80 MB, medidas com `dev/perf/` no desktop, ociosa ou com até 3 sessões. Será revista depois do soak de 2 h da versão leve, que é critério de entrega da correção. Substitui a meta anterior de 80 MB de Rss.
 
 **Como medir.** Os scripts ficam em `dev/perf/` e usam só binários de release (`dev/cargo build --release`; o app mínimo é `dev/cargo build --release -p sentinel-widget --example minimal`).
 

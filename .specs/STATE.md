@@ -256,6 +256,14 @@
 - **Date**: 2026-12-06
 - **Status**: active (AD-031); aprovada pelo Tech Lead em 2026-12-06
 
+### AD-032
+- **Decision**: Meta de memória do widget: a versão leve (`GSK_RENDERER=cairo` com o GL do GDK desligado) passa a ser o padrão do widget, numa spec de correção nova, com opção para voltar ao modo normal. Meta da versão leve: memória própria (Anonymous) ≤ 25 MB e RSS ≤ 80 MB, medidas com `dev/perf/` no desktop, ociosa ou com até 3 sessões. A meta é provisória e será revista depois do soak de 2 h da versão leve, que é critério de entrega da correção. A meta anterior de 80 MB de RSS (`widget-flutuante`) fica substituída por esta.
+- **Reason**: Decisão do dono sobre a proposta da conclusão do spike (T11: qual a meta de memória do widget e se a versão leve vira o padrão), recomendada pelo Tech Lead.
+- **Trade-off**: Desenho por software; nada medido no GTK 4.16+ nem em GPU integrada.
+- **Scope**: widget-performance (T12) e a próxima spec de correção.
+- **Date**: 2026-12-06
+- **Status**: active (AD-032); decisão do dono, passada pelo Tech Lead em 2026-12-06
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)

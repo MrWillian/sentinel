@@ -1296,7 +1296,7 @@ Em Anonymous essas três metas não se aplicam diretamente: eram de Rss, que nes
 
 ### Decisão do dono (T12)
 
-Pendente. A meta acima é proposta; a decisão do dono entra aqui e como AD em `.specs/STATE.md`.
+**Decidido em 2026-12-06 (AD-032 em `.specs/STATE.md`).** A versão leve passa a ser o padrão do widget, numa spec de correção nova, com opção para voltar ao modo normal. Meta da versão leve: **Anonymous ≤ 25 MB e Rss ≤ 80 MB**, com `dev/perf/` no desktop, ociosa ou com até 3 sessões. É provisória: será revista depois do soak de 2 h da versão leve, que é critério de entrega da correção. Substitui os 80 MB de RSS da `widget-flutuante`. O dono ficou com 25 MB no lugar dos 20 MB propostos acima; a tabela da proposta fica como registro.
 
 ### Não investigado ou não medido
 
