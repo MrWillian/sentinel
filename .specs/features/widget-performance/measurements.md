@@ -1199,3 +1199,94 @@ As três primeiras são as medidas pedidas; a quarta foi tirada a mais, logo ant
 **Conferência do dono na versão leve.** Nas palavras do dono: "Em termos de performance e animações, sim, está funcionando normalmente." A frase não cita clique nem arrasto. O `widget.json`, que o próprio widget grava ao fixar, recolher ou expandir, passou de `x=3210 y=334` expandido (abertura da versão leve) para `x=3087 y=244` recolhido: durante a conferência a janela mudou de lugar e o botão de recolher foi acionado.
 
 **`widget.json`.** O uso mudou o arquivo do dono (original `x=3170 y=255`, expandido, sem pin; no fim `x=3087 y=244`, **recolhido**, sem pin). Ficou como está, por decisão do coordenador: o widget abre recolhido na próxima vez.
+
+## Conclusão
+
+Métrica: **Anonymous** (a memória que o processo aloca). O Rss fica como contexto; Pss e Private são dado bruto. Valores em MB = 1000 KiB. Salvo indicação, desktop do dono (NVIDIA, GTK 4.14.5), medianas de 5 execuções, widget ocioso sem daemon (T14).
+
+> **Recomendação pendente.** A versão leve (primeira opção do plano) só vale depois que o dono conferir, nela: aprovar e negar um pedido real, arrastar a janela com o alfinete desligado, e recolher e expandir. A conferência está sendo pedida pelo Tech Lead. Até aqui o dono disse, sobre performance e animações, que "está funcionando normalmente" (T10).
+
+### O que pesa
+
+| Parcela da Anonymous do redesenho (35,5 MB) | KiB | Parte |
+| --- | --- | --- |
+| Framework: mínimo GTK4 + libadwaita em 340x620 | 30928 | 87% |
+| Sentinel: redesenho acima do mínimo no mesmo tamanho | 4556 | 13% |
+
+Pela main antiga: ela acrescentava 900 KiB (31812 contra 30912 do mínimo no tamanho dela, 310x420) e o redesenho acrescenta mais 3672 KiB sobre a main (35484 contra 31812). O tamanho da janela não pesa (30912 e 30928 KiB no mínimo nos dois tamanhos). **O código do Sentinel custa pouco: cerca de 4,6 MB.**
+
+**Quanto do Rss é biblioteca compartilhada** (Rss menos Anonymous, páginas de arquivo):
+
+| Configuração | Anonymous | Rss (contexto) | Páginas de arquivo |
+| --- | --- | --- | --- |
+| mínimo 340x620, padrão | 30,9 MB | 157 MB | 126 MB (80%) |
+| main antiga, padrão | 31,8 MB | 160 MB | 128 MB (80%) |
+| redesenho, padrão | 35,5 MB | 179 MB | 144 MB (80%) |
+| mínimo 340x620, versão leve | 11,4 MB | 50 MB | 39 MB (77%) |
+| redesenho, versão leve | 14,0 MB | 62 MB | 48 MB (77%) |
+
+**Causa provável: o caminho GL** (o GL que o GDK abre, com a Mesa e o driver da NVIDIA), e não o código do Sentinel. Evidência:
+
+- **Decomposição do redesenho (T14), classe Mesa/driver:** 94088 KiB de RSS no padrão contra 1532 KiB na versão leve. Os maiores mapeamentos do padrão são `libLLVM` (41296 KiB), `libnvidia-gpucomp` (22152), `/dev/nvidiactl` (12956) e `libnvidia-eglcore` (10316); nenhum deles está entre os dez maiores na versão leve.
+- **Desligar o GL do GDK** leva o redesenho de 35,5 para 14,0 MB de Anonymous (−21,5 MB, −60%) e de 179 para 62 MB de Rss (−117 MB).
+- **Trocar só o renderer não basta:** `GSK_RENDERER=cairo` sozinho tirou 1,4 MB de Anonymous no mínimo (30912 para 29468 KiB) e 27 MB de Rss (T5). No contêiner, o redesenho vai de 21,8 MB com cairo para 7,8 MB com o GL também desligado (T15).
+- **O binário não é a causa:** `strip` e LTO não mudam a Anonymous (T7, T8).
+
+O contêiner (T6, T15) mede o caminho sem GPU por llvmpipe, que é outro; ele confirma a direção, não os valores de um desktop. Com o EGL só da NVIDIA (`__EGL_VENDOR_LIBRARY_FILENAMES`), o mínimo ficou em 21,7 MB de Anonymous e 111 MB de Rss (contra 30,9 e 161): **é específico desta máquina; fica como dado e fora do plano.**
+
+### Crescimento
+
+| Soak do redesenho (T16), trecho | Anonymous | Inclinação |
+| --- | --- | --- |
+| minutos 0 a 5 | 36836 para 38084 KiB (+1248) | degrau de início |
+| minutos 5 a 65 (13 amostras) | 38084 KiB, constante | 0 KiB/h |
+| minutos 65 a 80 | 38084 para 38896 KiB (+812) | segundo degrau |
+| **minutos 80 a 120 (9 amostras)** | **38896 KiB, constante** | **0 KiB/h** (Rss: 188044 KiB, também 0) |
+
+**Não é crescimento contínuo nas 2 h medidas: são degraus, e plano entre eles e depois do último.** O primeiro é aquecimento do início (primeiras sessões desenhadas; que sejam caches é hipótese, não medida). A inclinação de +702 KiB/h da corrida inteira vem só dos dois degraus; o veredito é `estável` (+3,3%, limite de 5%).
+
+**Achado em aberto:** o segundo degrau (+0,8 MB no minuto 65) não tem causa identificada, e o soak da main (T9) também teve um (+5,2 MB de Rss entre os minutos 30 e 35). Duas horas não dizem se degraus assim se repetem em dias de uso.
+
+**T10 (uso real):** de 35,5 para 37,7 MB em 12,6 minutos. A primeira leitura é com a tela vazia e a segunda com 3 sessões; o fim fica dentro da faixa do soak (36,8 a 38,9 MB). É compatível com o aquecimento; duas leituras sozinhas não dão inclinação.
+
+**Versão leve: crescimento não decidido.** Não houve soak com ela. No uso real foi de 15,1 MB (40 s) a 17,9 MB (16 min, recolhida, outro estado de sessões).
+
+### Plano de correção (spec própria; nada disto foi feito neste spike)
+
+**Opção 1 (recomendada, pendente da conferência do dono): versão leve aplicada pelo próprio widget**, antes do init do GTK, como já é feito com `GDK_BACKEND=x11` em `widget/src/ui.rs`.
+
+1. **Variáveis antes do init:** `GSK_RENDERER=cairo`; e, conforme o GTK **em execução** (`gtk4::major_version()` e `minor_version()`, que o gtk4-rs 0.8 permite chamar antes do init), `GDK_DISABLE=gl` no 4.16 ou mais novo, ou `GDK_DEBUG=gl-disable` antes disso (medido no 4.14.5 do desktop e no 4.8.3 do contêiner). Se o dono já definiu essas variáveis, o widget respeita o valor de `GSK_RENDERER` e acrescenta à lista de `GDK_DEBUG` ou `GDK_DISABLE` sem apagar o resto.
+2. **Opção para voltar:** uma chave no `config.json` (proposta: `widget_renderer`, com `leve` por padrão e `padrao` para não definir nada), lida antes do init.
+3. **Teste da ordem:** a preparação do ambiente recebe o lançamento do GTK como função (`start(launch)`); o teste passa uma função que confere as variáveis no momento em que seria chamada. Mais um teste da escolha das variáveis por versão, por opção do dono e com valores já definidos.
+4. **Antes de entregar:** soak de 2 h na versão leve e uma medida de CPU com a lista rolando e mudando (o renderer de software não teve CPU nem suavidade medidos).
+
+**Riscos.** `GDK_DEBUG` é variável de depuração, sem garantia entre versões do GTK; o 4.16 separou parte dela em `GDK_DISABLE`. **Nada foi medido no 4.16 ou mais novo**: o valor `gl` de `GDK_DISABLE` consta da documentação do GTK, não de uma medida nossa. Se uma versão ignorar a variável, o esperado é o widget voltar ao caminho GL e à memória de hoje (não verificado). Transparência, cantos arredondados e animações foram conferidos no 4.14.5.
+
+**Opção 2: manter o renderer padrão** e rever só a meta (abaixo). Sem código novo.
+
+### Meta proposta
+
+Piso medido: o mínimo GTK4 + libadwaita em 340x620 tem **30,9 MB de Anonymous (157 MB de Rss)** no padrão e **11,4 MB (50 MB)** na versão leve.
+
+| Cenário | Meta de Anonymous | Rss (contexto) | Leituras que a sustentam |
+| --- | --- | --- | --- |
+| **Com a versão leve** | **≤ 20 MB** | ≤ 80 MB | 14,0 (ocioso), 15,1 e 17,9 MB (uso real); Rss de 62 a 67 MB |
+| Com o renderer padrão | ≤ 42 MB | ≤ 200 MB | 35,5 (ocioso) a 38,9 MB (pico do soak); Rss de 179 a 188 MB |
+
+A meta vale no desktop medido, ocioso ou com até 3 sessões, medida com `dev/perf/`. A folga de 20 MB sobre a versão leve é estreita contra a leitura de 17,9 MB e deve ser revista com o soak dela.
+
+| Meta anterior (em Rss) | Padrão (179 MB; 176 a 188 em uso) | Versão leve (62 MB; 64 a 67 em uso) |
+| --- | --- | --- |
+| 80 MB (spec original) | não cumpre; nem o mínimo cumpre (157 MB) | cumpre |
+| 160 MB (PM, merge da interface) | não cumpre | cumpre |
+| 100 MB (PM, longo prazo) | não cumpre | cumpre |
+
+Em Anonymous essas três metas não se aplicam diretamente: eram de Rss, que nesta máquina é cerca de 80% biblioteca compartilhada no padrão.
+
+### Não investigado ou não medido
+
+- **Janela de 342x620 no contêiner** (340x620 no desktop): não investigada.
+- A causa do segundo degrau do soak.
+- Soak, CPU e suavidade na versão leve; qualquer coisa em GTK 4.16 ou mais novo; GPU integrada (AMD ou Intel).
+- O EGL só da NVIDIA no redesenho (medido só no mínimo).
+

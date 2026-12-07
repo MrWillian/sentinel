@@ -357,8 +357,8 @@ T10 → T11 → T12 → T13
 
 **Done when**:
 
-- [ ] Conclusão com causa, evidência e proposta; diff do spike sem mudança em `src/` nem `widget/src/`
-- [ ] Gate check passes: build
+- [x] Conclusão com causa, evidência e proposta; diff do spike sem mudança em `src/` nem `widget/src/`
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
