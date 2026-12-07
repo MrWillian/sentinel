@@ -358,7 +358,7 @@ Proof: run unit | test config::tests::widget_renderer_defaults_to_leve ... ok
 
 ## Handoff
 
-**Settled mid-build:** T1 lê `widget_renderer` em `WidgetRenderer::load`, não como campo de `Config`, para `tests/` ficar sem mudança (LEVE-17); desvio relatado ao Tech Lead no PR
+**Settled mid-build:** T1 lê `widget_renderer` em `WidgetRenderer::load`, não como campo de `Config`, para `tests/` ficar sem mudança (LEVE-17); desvio relatado ao Tech Lead no PR. Revisão do Tech Lead no PR #32: `GSK_RENDERER` diferente de `cairo` deixa o GL como está e o modo é `padrao` (LEVE-04)
 **Dispatched:** none
 **Walked:** none
 

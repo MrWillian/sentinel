@@ -21,7 +21,16 @@ pub fn prepare() {
 }
 
 /// The config says how to draw; `SENTINEL_WIDGET_RENDERER` wins when it is `leve` or `padrao`.
-pub fn mode(config: WidgetRenderer, override_var: Option<&str>) -> WidgetRenderer {
+/// A `GSK_RENDERER` other than `cairo` is the user's own choice of renderer, and wins over
+/// both: turning the GL off would undo it, so the mode is `padrao`.
+pub fn mode(
+    config: WidgetRenderer,
+    override_var: Option<&str>,
+    gsk_renderer: Option<&str>,
+) -> WidgetRenderer {
+    if gsk_renderer.is_some_and(|name| name != "cairo") {
+        return WidgetRenderer::Padrao;
+    }
     override_var
         .and_then(WidgetRenderer::parse)
         .unwrap_or(config)
@@ -32,6 +41,7 @@ pub fn current_mode(paths: &Paths) -> WidgetRenderer {
     mode(
         WidgetRenderer::load(paths),
         std::env::var("SENTINEL_WIDGET_RENDERER").ok().as_deref(),
+        std::env::var("GSK_RENDERER").ok().as_deref(),
     )
 }
 
@@ -52,10 +62,11 @@ pub fn plan(
     gtk_version: Option<(u32, u32)>,
 ) -> Vec<(String, String)> {
     let mut vars = vec![("GDK_BACKEND".to_string(), "x11".to_string())];
-    if mode(config, override_var) == WidgetRenderer::Padrao {
+    let gsk_renderer = current_env("GSK_RENDERER");
+    if mode(config, override_var, gsk_renderer.as_deref()) == WidgetRenderer::Padrao {
         return vars;
     }
-    if current_env("GSK_RENDERER").is_none() {
+    if gsk_renderer.is_none() {
         vars.push(("GSK_RENDERER".to_string(), "cairo".to_string()));
     }
     // An unreadable version gets both spellings: GTK ignores the one it does not know.
@@ -200,17 +211,33 @@ mod tests {
 
     #[test]
     fn existing_vars_are_kept_or_extended() {
-        // `GSK_RENDERER` stays as the user set it: it is not in the plan.
+        // Another renderer chosen by the user: the GL stays as it is and the mode is `padrao`.
+        for version in [Some((4, 14)), Some((4, 16)), None] {
+            assert_eq!(
+                planned(
+                    Leve,
+                    Some("leve"),
+                    &[("GSK_RENDERER", "ngl"), ("GDK_DEBUG", "interactive")],
+                    version
+                ),
+                vars(&[("GDK_BACKEND", "x11")])
+            );
+        }
+        assert_eq!(mode(Leve, Some("leve"), Some("ngl")), Padrao);
+        // `cairo` already set is still the light mode: it is kept and the GL goes off.
         assert_eq!(
-            planned(
-                Leve,
-                None,
-                &[("GSK_RENDERER", "ngl"), ("GDK_DEBUG", "interactive")],
-                Some((4, 14))
-            ),
+            planned(Leve, None, &[("GSK_RENDERER", "cairo")], Some((4, 14))),
+            vars(&[("GDK_BACKEND", "x11"), ("GDK_DEBUG", "gl-disable")])
+        );
+        assert_eq!(mode(Leve, None, Some("cairo")), Leve);
+        assert_eq!(mode(Padrao, None, Some("cairo")), Padrao);
+        // The user's list items are kept.
+        assert_eq!(
+            planned(Leve, None, &[("GDK_DEBUG", "interactive")], Some((4, 14))),
             vars(&[
                 ("GDK_BACKEND", "x11"),
-                ("GDK_DEBUG", "interactive,gl-disable")
+                ("GSK_RENDERER", "cairo"),
+                ("GDK_DEBUG", "interactive,gl-disable"),
             ])
         );
         assert_eq!(
@@ -275,12 +302,12 @@ mod tests {
             planned(Padrao, Some("leve"), &[], Some((4, 14))),
             vars(LIGHT_414)
         );
-        assert_eq!(mode(Leve, Some("padrao")), Padrao);
-        assert_eq!(mode(Padrao, Some("leve")), Leve);
+        assert_eq!(mode(Leve, Some("padrao"), None), Padrao);
+        assert_eq!(mode(Padrao, Some("leve"), None), Leve);
         // Any other value leaves the config in charge.
         for other in [Some(""), Some("turbo"), None] {
-            assert_eq!(mode(Padrao, other), Padrao);
-            assert_eq!(mode(Leve, other), Leve);
+            assert_eq!(mode(Padrao, other, None), Padrao);
+            assert_eq!(mode(Leve, other, None), Leve);
         }
     }
 }
