@@ -2,7 +2,8 @@
 # What becomes public when the repository does: secrets in every ref (PROD-41), personal data
 # (PROD-42), PR and issue texts (PROD-44) and product-strategy documents (PROD-45).
 # Needs docker, git, gh and python3 on the host. Rewrites nothing.
-#   dev/audit-publicacao.sh REPORT.md   (the report must be outside git)
+#   dev/audit-publicacao.sh [REPORT.md]   (default: a new temp directory)
+# The report holds personal data, so a path inside any git work tree is refused (PROD-46).
 #   dev/audit-publicacao.sh --selftest
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,8 +15,9 @@ GITLEAKS = "ghcr.io/gitleaks/gitleaks:v8.28.0"
 HOME_PATH = re.compile(r"/home/[A-Za-z0-9._-]+")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 STRATEGY = re.compile(
-    r"modelo de neg[óo]cio|plano[s]? pago|pre[çc]o|pricing|concorrente|competidor|monetiza|"
-    r"assinatura (?:mensal|anual)|freemium|mercado|receita|cliente[s]? pagante|open source ou produto",
+    r"\b(?:modelo de neg[óo]cio|planos? pagos?|pre[çc]os?|pricing|concorrentes?|"
+    r"competidor(?:es)?|monetiza\w*|assinaturas? (?:mensal|anual)|freemium|mercado|receita|"
+    r"clientes? pagantes?|open source ou produto)\b",
     re.IGNORECASE,
 )
 
@@ -114,6 +116,13 @@ def read_document(path):
         return None
 
 
+def inside_git(path):
+    """True when `path` would land in a work tree or a git directory, ignored or not."""
+    folder = next(p for p in path.parents if p.is_dir())
+    return subprocess.run(["git", "-C", str(folder), "rev-parse", "--is-inside-work-tree"],
+                          capture_output=True).returncode == 0
+
+
 def audit(repo, report, hostnames):
     hosts = [("máquina", re.compile(rf"(?<![\w.-]){re.escape(h)}(?![\w-])")) for h in hostnames if h]
     out = ["# Varredura antes de abrir o repositório", ""]
@@ -121,8 +130,16 @@ def audit(repo, report, hostnames):
         bare, url, fetched = mirror(repo, tmp)
         refs = run("git", "-C", str(bare), "for-each-ref", "--format=%(refname)").split()
         commits = run("git", "-C", str(bare), "rev-list", "--all", "--count").strip()
+        head = run("git", "-C", str(repo), "rev-parse", "HEAD").strip()
+        branch = run("git", "-C", str(repo), "rev-parse", "--abbrev-ref", "HEAD").strip()
+        dirty = len(run("git", "-C", str(repo), "status", "--porcelain").splitlines())
         out += [f"Origem: {url or '(sem origin)'}. {len(refs)} refs, {commits} commits.",
-                "Branches e refs de PR do GitHub: " + ("incluídas." if fetched else "**NÃO buscadas**."), ""]
+                "Branches e refs de PR do GitHub: " + ("incluídas." if fetched else "**NÃO buscadas**."),
+                f"`.specs/` e `docs/` lidos na árvore de trabalho em {head} ({branch}), "
+                f"{dirty} caminho(s) com mudança ou fora do git.",
+                "As refs lidas, com o commit de cada uma, estão no fim.", ""]
+        read_refs = run("git", "-C", str(bare), "for-each-ref",
+                        "--format=%(objectname) %(refname)").splitlines()
 
         out += ["## Segredos no histórico (gitleaks, valor omitido)", ""]
         found = gitleaks(bare, "git", "--log-opts=--all")
@@ -162,10 +179,11 @@ def audit(repo, report, hostnames):
     out += ["", "## Autores e e-mails nos commits", ""]
     authors = run("git", "-C", str(repo), "log", "--all", "--format=%an <%ae>%n%cn <%ce>")
     out += [f"- {a}" for a in sorted(set(authors.splitlines()))]
+    out += ["", "## Refs lidas", ""] + [f"- {r}" for r in read_refs]
     Path(report).write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
-def selftest():
+def selftest(script):
     secret = "ghp_" + "".join(random.SystemRandom().choices(string.ascii_letters + string.digits, k=36))
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp, "repo")
@@ -175,15 +193,16 @@ def selftest():
         run("git", "init", "--quiet", "-b", "main", str(repo))
         (repo / "docs/notas.md").write_text("limpo\nver /home/alice/x e alice@corp.dev em caixa-azul\n")
         (repo / "docs/plano.md").write_text("Modelo de negócio e concorrentes.\n")
-        (repo / "docs/neutro.md").write_text("Como instalar.\n")
+        (repo / "docs/neutro.md").write_text("Como instalar. Precondition and precompile.\n")
         run(*git, "add", "-A")
         run(*git, "commit", "--quiet", "-m", "base")
         run(*git, "switch", "--quiet", "-c", "outra")
         (repo / "conf.env").write_text(f"GITHUB_TOKEN={secret}\n")
         run(*git, "add", "-A")
         run(*git, "commit", "--quiet", "-m", "segredo")
-        sha = run(*git, "rev-parse", "HEAD").strip()[:8]
+        sha = run(*git, "rev-parse", "HEAD").strip()
         run(*git, "switch", "--quiet", "main")
+        head = run(*git, "rev-parse", "HEAD").strip()
 
         stub = Path(tmp, "bin/gh")
         stub.parent.mkdir()
@@ -216,9 +235,15 @@ def selftest():
         failures += not ok
         print(("ok " if ok else "FALHOU ") + name)
 
+    refused = []
+    for inside in [Path(script).parents[1] / "relatorio-selftest.md",
+                   Path(script).parents[1] / "target/relatorio-selftest.md"]:
+        r = subprocess.run([script, str(inside)], capture_output=True, text=True, timeout=60)
+        refused.append(r.returncode != 0 and "dentro de um repositório git" in r.stderr
+                       and not inside.exists())
     history = section("Segredos no histórico")
     check("segredo em outra branch relatado sem o valor",
-          "github-pat | conf.env:1 | commit " + sha in history and secret not in text)
+          "github-pat | conf.env:1 | commit " + sha[:8] in history and secret not in text)
     docs = section("Dados pessoais em .specs/ e docs/")
     check("dados pessoais com arquivo e linha", all(
         f"- docs/notas.md:2: {x}" in docs
@@ -233,6 +258,11 @@ def selftest():
     strategy = section("Documentos que citam")
     check("documentos de estrategia listados",
           "docs/plano.md" in strategy and "docs/neutro.md" not in strategy)
+    check("relatorio dentro do git recusado", all(refused))
+    check("commit e refs lidos registrados",
+          f"na árvore de trabalho em {head} (main)" in text
+          and f"- {sha} refs/heads/outra" in section("Refs lidas")
+          and f"- {head} refs/heads/main" in section("Refs lidas"))
     if failures:
         print(text.replace(secret, "<segredo>"))
         sys.exit(1)
@@ -240,10 +270,15 @@ def selftest():
 
 root, args = sys.argv[1], sys.argv[2:]
 if args == ["--selftest"]:
-    selftest()
-elif len(args) == 1 and not args[0].startswith("-"):
-    audit(Path(root), Path(args[0]).resolve(), [socket.gethostname()])
-    print(f"relatório: {Path(args[0]).resolve()}")
+    selftest(os.path.join(root, "dev/audit-publicacao.sh"))
+elif len(args) <= 1 and not any(a.startswith("-") for a in args):
+    report = Path(args[0] if args else Path(tempfile.mkdtemp(prefix="sentinel-auditoria-"),
+                                            "relatorio.md")).resolve()
+    if inside_git(report):
+        sys.exit(f"{report} fica dentro de um repositório git; o relatório tem dados pessoais. "
+                 "Escolha um caminho fora, ou rode sem argumento.")
+    audit(Path(root), report, [socket.gethostname()])
+    print(f"relatório (fora do git, não o copie para o repositório): {report}")
 else:
-    sys.exit("uso: dev/audit-publicacao.sh RELATORIO.md | --selftest")
+    sys.exit("uso: dev/audit-publicacao.sh [RELATORIO.md] | --selftest")
 EOF

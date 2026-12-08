@@ -504,7 +504,7 @@ Proof: run unit | test failed_widget_copy_changes_nothing ... ok
 **C47** - Caminhos `/home/`, e-mails e nomes de máquina saem com arquivo e linha (PROD-42, AC 2)
 Proof: run audit | ok dados pessoais com arquivo e linha
 
-**C48** - `LICENSE` Apache-2.0, campo `license` nos dois manifestos e linha no README (PROD-43, AC 5)
+**C48** - `LICENSE` Apache-2.0, campo `license` nos dois manifestos e linha no README (PROD-43, AC 7)
 Proof: run unit | test license_is_apache_2_in_file_manifests_and_readme ... ok
 
 **C49** - Segredos e dados pessoais em PRs, issues e comentários saem com o número da PR ou issue (PROD-44, AC 3)
@@ -512,6 +512,12 @@ Proof: run audit | ok textos de PRs e issues varridos
 
 **C50** - Documentos que citam modelo de negócio, planos, preço ou concorrentes são listados (PROD-45, AC 4)
 Proof: run audit | ok documentos de estrategia listados
+
+**C51** - Relatório dentro do git é recusado sem gravar, também num diretório ignorado (PROD-46, AC 5)
+Proof: run audit | ok relatorio dentro do git recusado
+
+**C52** - O relatório registra o commit lido e cada ref com seu commit (PROD-47, AC 6)
+Proof: run audit | ok commit e refs lidos registrados
 
 ---
 

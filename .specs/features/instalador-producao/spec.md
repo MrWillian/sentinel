@@ -215,7 +215,9 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 2. WHEN a revisão de dados pessoais roda sobre `.specs/` e `docs/` THEN o relatório SHALL listar cada ocorrência de caminho `/home/<usuário>`, endereço de e-mail e nome de máquina, com arquivo e linha (PROD-42).
 3. WHEN a varredura roda THEN ela SHALL cobrir também título, corpo e comentários de todas as PRs e issues do GitHub, procurando os mesmos segredos e dados pessoais, e nomear a PR ou issue de cada achado (PROD-44).
 4. WHEN a varredura roda THEN o relatório SHALL listar, sem julgar, os documentos que citam modelo de negócio, planos pagos, preço ou concorrentes (PROD-45).
-5. The repositório SHALL conter `LICENSE` com o texto oficial da Apache-2.0, `license = "Apache-2.0"` nos dois `Cargo.toml` e uma linha no README (PROD-43).
+5. IF o caminho do relatório fica dentro de um work tree git, mesmo num diretório ignorado, THEN a varredura SHALL sair com código diferente de 0 sem gravar nada, e sem argumento SHALL gravar num diretório temporário novo e dizer onde (PROD-46).
+6. The relatório SHALL registrar o commit em que `.specs/` e `docs/` foram lidos e cada ref lida com seu commit (PROD-47).
+7. The repositório SHALL conter `LICENSE` com o texto oficial da Apache-2.0, `license = "Apache-2.0"` nos dois `Cargo.toml` e uma linha no README (PROD-43).
 
 **Independent Test**: Rodar a varredura numa cópia com um segredo falso commitado numa branch e conferir que ele aparece sem o valor.
 
@@ -274,6 +276,8 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-43 | Q1 | P1: público | Implementing |
 | PROD-44 | Q1 | P1: público | Implementing |
 | PROD-45 | Q1 | P1: público | Implementing |
+| PROD-46 | Q1 | P1: público | Implementing |
+| PROD-47 | Q1 | P1: público | Implementing |
 | PROD-29 | métrica < 1 minuto | P2: widget abre | Pending |
 | PROD-30 | métrica < 1 minuto | P2: widget abre | Pending |
 | PROD-31 | métrica < 1 minuto | P2: widget abre | Pending |
@@ -281,7 +285,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-33 | INST-07 | P3: versão | Pending |
 | PROD-34 | INST-07 | P3: versão | Pending |
 
-**Coverage:** 45 total, 0 mapped to tasks.
+**Coverage:** 47 total, 0 mapped to tasks.
 
 ---
 
