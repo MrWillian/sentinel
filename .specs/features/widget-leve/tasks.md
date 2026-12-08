@@ -205,10 +205,10 @@ T9 → T10 → T11
 
 ### T8: Soak de 2 h
 
-**What**: `dev/perf/soak.sh` de 2 h com o widget leve (rotação de sessões, TTL 5 min), veredito na Anonymous, pico, inclinação e sessões criadas. Avisar o dono antes, pela tela.
+**What**: `dev/perf/soak.sh` de 2 h com o widget leve (rotação de sessões, TTL 5 min), no contêiner com as bibliotecas do desktop (GTK 4.14.5, libadwaita 1.5; `PERF_IMAGE=noble dev/perf/container.sh --soak`), veredito na Anonymous, pico, inclinação e sessões criadas. Vale como LEVE-12 condicionado à validação contra o desktop: diferença de Anonymous ≤ 10% (decisão do Tech Lead, com o dono pedindo menos tempo de tela). Resultado da validação: ocioso 13,1%, 3 sessões 6,6%; o Tech Lead decidiu que a diferença está dentro do ruído do desktop e que o soak do contêiner vale, com uma leitura do uso real depois da T9.
 **Where**: `.specs/features/widget-leve/measurements.md`
 **Depends on**: T7
-**Reuses**: `dev/perf/soak.sh`
+**Reuses**: `dev/perf/soak.sh`, `dev/perf/container.sh`
 **Requirement**: LEVE-12
 
 **Done when**:
