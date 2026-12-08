@@ -243,7 +243,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-04 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-05 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-06 | INST-01, RNF-02 | P1: release | Pending |
-| PROD-07 | INST-01, RNF-02 | P1: release | Pending |
+| PROD-07 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-08 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
 | PROD-09 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
 | PROD-10 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |

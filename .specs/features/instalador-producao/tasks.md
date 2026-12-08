@@ -188,7 +188,7 @@ T17 → T18
 **Gate**: quick
 **Commit**: `build(release): reject a tag that differs from the manifests`
 
-### T7: CI de pull request
+### T7: CI de pull request ✅
 
 **What**: Workflow em PR contra `main`: imagem de `dev/Dockerfile`, build, lint, testes e `dev/package.sh`; sobe `dist/` como artefato do job. `permissions: contents: read`, actions fixadas por SHA.
 **Where**: `.github/workflows/ci.yml`
@@ -197,7 +197,7 @@ T17 → T18
 
 **Done when**:
 - [x] `tests/workflows.rs::ci_runs_on_pull_requests_and_cannot_publish` passa
-- [x] O PR 2 mostra o workflow verde
+- [ ] O PR 2 mostra o workflow verde
 
 **Tests**: integration
 **Gate**: quick

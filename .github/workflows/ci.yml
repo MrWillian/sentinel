@@ -1,0 +1,34 @@
+name: ci
+
+# Builds and tests every pull request. It publishes nothing: the release is release.yml.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # dev/cargo builds the image of dev/Dockerfile, the same one used in development.
+      - name: Build
+        run: dev/cargo build --workspace --all-targets --locked
+      - name: Lint
+        run: |
+          dev/cargo clippy --workspace --all-targets --locked -- -D warnings
+          dev/cargo fmt --all --check
+      - name: Test
+        run: dev/cargo test --workspace --all-targets --locked
+      - name: Package
+        run: dev/package.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
