@@ -119,6 +119,10 @@ mod tests {
     }
 
     /// Accepts one request and answers `status`. Returns the raw HTTP request.
+    ///
+    /// After the header block the body is read by its `Content-Length` with the
+    /// existing read timeout: a single non-blocking pass could see the headers
+    /// first and miss a body still in flight (1 in 40 on this machine).
     fn once(status: u16) -> (u16, thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -128,23 +132,30 @@ mod tests {
                 .unwrap();
             let mut buf = Vec::new();
             let mut tmp = [0u8; 1024];
-            loop {
+            let head_end = loop {
+                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+                let n = sock.read(&mut tmp).unwrap_or(0);
+                if n == 0 {
+                    break buf.len();
+                }
+                buf.extend_from_slice(&tmp[..n]);
+            };
+            let length: usize = String::from_utf8_lossy(&buf[..head_end])
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().ok())?
+                })
+                .unwrap_or(0);
+            while buf.len() < head_end + length {
                 let n = sock.read(&mut tmp).unwrap_or(0);
                 if n == 0 {
                     break;
                 }
                 buf.extend_from_slice(&tmp[..n]);
-                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
-                    // A short body may still be in flight. Read what is already buffered.
-                    sock.set_nonblocking(true).ok();
-                    while let Ok(n) = sock.read(&mut tmp) {
-                        if n == 0 {
-                            break;
-                        }
-                        buf.extend_from_slice(&tmp[..n]);
-                    }
-                    break;
-                }
             }
             let response =
                 format!("HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -173,6 +184,30 @@ mod tests {
         assert!(raw.contains("Authorization: Bearer sekret"), "{raw}");
         assert!(raw.contains("{\"action\":\"deny\"}"), "{raw}");
         let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    /// `once()` is the reader under test: the request is written in two writes
+    /// with a pause between the header block and the body. The old helper broke
+    /// out of the loop on the header block and returned the headers alone.
+    #[test]
+    fn the_raw_request_helper_waits_for_the_whole_body() {
+        let (port, server) = once(200);
+        let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let body = r#"{"action":"deny"}"#;
+        sock.write_all(
+            format!(
+                "POST /v1/requests/r1/decision HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        sock.flush().unwrap();
+        thread::sleep(std::time::Duration::from_millis(120));
+        sock.write_all(body.as_bytes()).unwrap();
+        sock.flush().unwrap();
+        let raw = server.join().unwrap();
+        assert!(raw.contains(body), "body lost by the reader: {raw}");
     }
 
     #[test]
