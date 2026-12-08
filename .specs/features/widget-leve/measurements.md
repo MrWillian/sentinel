@@ -82,3 +82,24 @@ Desktop do dono, `dev/perf/cpu.sh`: percentual de **um núcleo**, de `utime+stim
 - Uma primeira checagem, às 22:29:03, achou um `cargo test` de outro worktree rodando; a medida não começou.
 - Uma corrida completa das 22:30:13 às 22:37:09 teve o ocioso descartado: o intervalo começou às 22:30:44, dentro da faixa que o coordenador mandou descartar (22:27 a ~22:31), embora nenhuma amostra tenha achado build. O valor foi o mesmo, 0,20%. A animação dessa corrida ficou fora da faixa e é a da tabela.
 - Um ensaio de 17 s (22:24:28 às 22:25:41), feito para conferir os cliques, não conta como medida.
+
+## T9: aprovar e negar no widget leve
+
+### Daemon do dono atualizado (autorizado pelo dono: "Sim, atualizar e reiniciar")
+
+**Por que.** O widget `b449053` não conectou ao daemon instalado: `GET /v1/stream` respondia 404. O binário em uso era de 17/nov, anterior ao endpoint (`sentinel 0.1.0`, sha256 `ed508d556e5c`).
+
+**Antes.**
+
+- Unit `~/.config/systemd/user/sentinel.service`: `ExecStart=/home/will-cavern/orca/projects/sentinel/target/release/sentinel daemon`.
+- **Os hooks de `~/.claude/settings.json` não usam esse binário.** Os quatro (`UserPromptSubmit`, `Stop`, `PermissionRequest`, `Notification`) chamam `/home/will-cavern/orca/workspaces/sentinel/widget-interface/target/debug/sentinel`, um build de debug do worktree de outro agente (sha256 `fa47a42853ad` em 2026-12-07). Ele **não** foi atualizado nem tocado. Um `cargo clean` ou a remoção daquele worktree quebra os hooks.
+
+**Troca (22:52).** Cópia do binário antigo em `sentinel.bak-20261207`, ao lado; o `sentinel` de `b449053` (sha256 `ba280fac0a97`) copiado para o caminho do `ExecStart` por troca atômica; `sentinel --version` roda no host; `systemctl --user restart sentinel`. Unit e `settings.json` sem mudança. O reinício zerou as sessões em memória do daemon.
+
+**Depois.** Serviço `active`, PID 426187, `/proc/426187/exe` com sha256 `ba280fac0a97`; `GET /v1/health` 200, `GET /v1/sessions` 200 e `GET /v1/stream` 200 (`text/event-stream`, com o snapshot).
+
+**Para voltar atrás:** `cp -p .../target/release/sentinel.bak-20261207 .../target/release/sentinel && systemctl --user restart sentinel`.
+
+### Widget aberto
+
+Unidade transitória `sentinel-widget-leve.service`, binário `~/.local/lib/sentinel-widget-leve/sentinel-widget` (cópia do passo 2, sha256 `5966c67b8b05`), conectado à porta 7777 desde 22:53, PID 426739, `sentinel-widget: renderer=GskCairoRenderer modo=leve`, janela 340x620. Roda com `XDG_STATE_HOME=~/.local/state/sentinel-widget-leve-uso` (cópia do `widget.json`), para o `widget.json` do dono ficar intacto.
