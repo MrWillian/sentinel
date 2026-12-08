@@ -153,8 +153,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Capturas regeradas e julgadas contra os mockups
-- [ ] Gate check passes: build
+- [x] Capturas regeradas e julgadas contra os mockups
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build

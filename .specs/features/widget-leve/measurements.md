@@ -40,3 +40,17 @@ Compilados dentro da imagem (`PERF_IMAGE=noble dev/perf/container.sh --build`, s
 **Onde está a diferença.** Os mapeamentos de bibliotecas batem um a um; o que sobra no desktop está em `[heap]` e `[anon]`. A causa não foi investigada além disso (hipótese do Tech Lead: Xvfb contra XWayland, monitores, cursor e fontes). As medidas do desktop variam cerca de 1,5 a 2 MB entre execuções, o tamanho da própria diferença.
 
 **Decisão do Tech Lead (2026-12-07): o soak do contêiner vale como LEVE-12.** Base: as duas conferências (ocioso 13,1% abaixo; 3 sessões com 1 pedido pendente, 6,6%), o ruído do próprio desktop (ocioso de 13952 a 15504 KiB) e a conclusão de que a diferença está dentro desse ruído. No lugar de um soak no desktop vem uma leitura do uso real, depois da T9.
+
+## T5: capturas no modo leve
+
+`sentinel-widget --capture` do binário do passo 2, no desktop do dono: `expandido-claro`, `expandido-escuro` e `recolhido-pilula`, as três com `renderer=GskCairoRenderer modo=leve`, gravadas em `.specs/features/widget-interface/captures/*.running.png` (760x1240 e 520x280, os tamanhos dos mockups).
+
+Julgadas por quem as gerou (sem sub-agente de telas, que roda no fim da feature):
+
+| Captura | Contra a captura anterior (GL) | Contra o mockup |
+| --- | --- | --- |
+| `expandido-claro` | igual, mais o `×` do cabeçalho (AD-030, posterior à captura anterior) | sem diferença nova |
+| `expandido-escuro` | igual, mais o `×` do cabeçalho | sem diferença nova |
+| `recolhido-pilula` | igual; só o antialiasing do texto muda | sem diferença nova |
+
+As diferenças que já existiam entre as capturas da `widget-interface` e os mockups (cor de destaque do sistema, comando quebrado em duas linhas, "Negar" preenchido) continuam as mesmas: o modo leve não criou nenhuma.
