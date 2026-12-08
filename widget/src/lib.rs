@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod capture;
+pub mod env;
 pub mod model;
 pub mod persist;
 pub mod sse;

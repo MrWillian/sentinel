@@ -1,19 +1,18 @@
 //! GTK window (WID-42 to WID-47, WID-49). Tests of the list stay in `model`.
 
-use crate::{api, model, persist, sse, view};
+use crate::{api, env, model, persist, sse, view};
 use gdk4_x11::X11Surface;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
 use model::{Action, Key, Model};
-use sentinel::config::{Config, Paths};
+use sentinel::config::{Config, Paths, WidgetRenderer};
 use sentinel::portcheck;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
-pub fn run() {
-    std::env::set_var("GDK_BACKEND", "x11");
+pub fn run(renderer: WidgetRenderer) {
     let app = libadwaita::Application::builder()
         .application_id("com.sentinel.Widget")
         // One window, one widget: without this a second launch re-runs
@@ -22,11 +21,11 @@ pub fn run() {
         // The visible window then disagrees with `widget.json`.
         .flags(gtk4::gio::ApplicationFlags::FLAGS_NONE)
         .build();
-    app.connect_activate(build);
+    app.connect_activate(move |app| build(app, renderer));
     app.run();
 }
 
-fn build(app: &libadwaita::Application) {
+fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // A second launch forwards `activate` to this same process. Without this
     // guard, `build` would run again and stack a second window with its own
     // `pinned` cell, so one of them kept `_NET_WM_STATE_ABOVE` while
@@ -66,6 +65,7 @@ fn build(app: &libadwaita::Application) {
         .build();
     window.set_resizable(false);
     view::apply_window_icon(&window);
+    env::log_renderer_on_map(&window, renderer);
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     body.set_vexpand(true);
     // No `GtkWindowHandle` wraps the body: a handle takes the press for its

@@ -91,6 +91,42 @@ impl Config {
     }
 }
 
+/// `widget_renderer` of `config.json` (AD-032): how the widget draws.
+// SPEC_DEVIATION: T1 puts this as a field of `Config`; it is read on its own.
+// Reason: a new field breaks the full struct literal in `tests/common/mod.rs`, which LEVE-17 keeps unchanged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WidgetRenderer {
+    #[default]
+    Leve,
+    Padrao,
+}
+
+impl WidgetRenderer {
+    pub fn parse(value: &str) -> Option<WidgetRenderer> {
+        match value {
+            "leve" => Some(WidgetRenderer::Leve),
+            "padrao" => Some(WidgetRenderer::Padrao),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            WidgetRenderer::Leve => "leve",
+            WidgetRenderer::Padrao => "padrao",
+        }
+    }
+
+    /// Missing file, invalid JSON, missing key or unknown value yield `Leve`.
+    pub fn load(paths: &Paths) -> WidgetRenderer {
+        std::fs::read_to_string(paths.config_file())
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|json| WidgetRenderer::parse(json.get("widget_renderer")?.as_str()?))
+            .unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +158,62 @@ mod tests {
         assert_eq!(cfg.timeout_secs, 30);
         assert_eq!(cfg.session_ttl_mins, 60);
         let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    fn write_config(tag: &str, json: &str) -> Paths {
+        let paths = temp_paths(tag);
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(paths.config_file(), json).unwrap();
+        paths
+    }
+
+    #[test]
+    fn widget_renderer_reads_padrao_and_leve() {
+        let padrao = write_config("renderer-padrao", r#"{"widget_renderer": "padrao"}"#);
+        assert_eq!(WidgetRenderer::load(&padrao), WidgetRenderer::Padrao);
+        let leve = write_config("renderer-leve", r#"{"widget_renderer": "leve"}"#);
+        assert_eq!(WidgetRenderer::load(&leve), WidgetRenderer::Leve);
+        let _ = std::fs::remove_dir_all(&padrao.home);
+        let _ = std::fs::remove_dir_all(&leve.home);
+    }
+
+    #[test]
+    fn widget_renderer_defaults_to_leve() {
+        let missing = temp_paths("renderer-missing");
+        assert_eq!(WidgetRenderer::load(&missing), WidgetRenderer::Leve);
+        for (tag, json) in [
+            ("renderer-absent", r#"{"port": 9000}"#),
+            ("renderer-unknown", r#"{"widget_renderer": "turbo"}"#),
+            ("renderer-type", r#"{"widget_renderer": 3}"#),
+            ("renderer-invalid", r#"{"widget_renderer": "padrao""#),
+        ] {
+            let paths = write_config(tag, json);
+            assert_eq!(WidgetRenderer::load(&paths), WidgetRenderer::Leve, "{json}");
+            let _ = std::fs::remove_dir_all(&paths.home);
+        }
+    }
+
+    #[test]
+    fn widget_renderer_key_does_not_disturb_the_daemon_config() {
+        // The daemon's keys survive the new one, whatever its value.
+        for (tag, value) in [
+            ("daemon-padrao", r#""padrao""#),
+            ("daemon-unknown", r#""turbo""#),
+            ("daemon-type", "3"),
+        ] {
+            let json = format!(r#"{{"port": 9000, "widget_renderer": {value}}}"#);
+            let paths = write_config(tag, &json);
+            let cfg = Config::load(&paths);
+            assert_eq!(cfg.port, 9000, "{json}");
+            assert_eq!(cfg.timeout_secs, 120, "{json}");
+            let _ = std::fs::remove_dir_all(&paths.home);
+        }
+        // A `config.json` written before the key existed still loads.
+        let old = write_config("daemon-old", r#"{"port": 9001, "session_ttl_mins": 5}"#);
+        let cfg = Config::load(&old);
+        assert_eq!((cfg.port, cfg.session_ttl_mins), (9001, 5));
+        assert_eq!(WidgetRenderer::load(&old), WidgetRenderer::Leve);
+        let _ = std::fs::remove_dir_all(&old.home);
     }
 
     #[test]
