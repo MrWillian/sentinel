@@ -4,7 +4,7 @@
 # so the registry cache survives runs and nothing is written to the user's home.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-IMAGE=sentinel-dev:1.95-gtk
+IMAGE=sentinel-dev:1.95-musl
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   docker build -q -t "$IMAGE" -f "$ROOT/dev/Dockerfile" "$ROOT/dev" >&2
 fi

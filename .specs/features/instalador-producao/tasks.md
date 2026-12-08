@@ -146,7 +146,7 @@ T17 → T18
 **Gate**: build
 **Commit**: `build: build the widget by default`
 
-### T4: Alvo musl na imagem
+### T4: Alvo musl na imagem ✅
 
 **What**: `musl-tools` e o alvo `x86_64-unknown-linux-musl` na imagem; tag nova em `dev/cargo`. `dev/perf/` não muda e continua construindo a própria tag.
 **Where**: `dev/Dockerfile`
@@ -154,7 +154,7 @@ T17 → T18
 **Requirement**: PROD-03
 
 **Done when**:
-- [ ] `dev/cargo build --release -p sentinel --target x86_64-unknown-linux-musl` termina com 0
+- [x] `dev/cargo build --release -p sentinel --target x86_64-unknown-linux-musl` termina com 0
 
 **Tests**: none
 **Gate**: build
