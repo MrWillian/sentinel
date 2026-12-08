@@ -1,5 +1,7 @@
 [workspace]
 members = [".", "widget"]
+# `cargo build --release`, which `install.sh` runs, builds both binaries.
+default-members = [".", "widget"]
 
 [package]
 name = "sentinel"

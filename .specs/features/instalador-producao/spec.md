@@ -263,10 +263,10 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-24 | INST-05, RNF-03 | P1: uninstall | Pending |
 | PROD-25 | INST-05, RNF-03 | P1: uninstall | Pending |
 | PROD-26 | INST-05, RNF-03 | P1: uninstall | Pending |
-| PROD-27 | INST-08 | P1: dev | Pending |
+| PROD-27 | INST-08 | P1: dev | Implementing |
 | PROD-28 | INST-08 | P1: dev | Pending |
 | PROD-35 | INST-03, INST-08 | P1: dev | Pending |
-| PROD-36 | INST-08 | P1: dev | Pending |
+| PROD-36 | INST-08 | P1: dev | Implementing |
 | PROD-37 | INST-08 | P1: dev | Pending |
 | PROD-38 | INST-07 | P3: versão | Pending |
 | PROD-39 | INST-07 | P3: versão | Pending |

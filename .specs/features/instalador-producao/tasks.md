@@ -131,7 +131,7 @@ T17 → T18
 **Gate**: quick
 **Commit**: `docs: license under Apache-2.0`
 
-### T3: Os dois binários no build padrão
+### T3: Os dois binários no build padrão ✅
 
 **What**: `default-members = [".", "widget"]`, para `dev/cargo build --release` (usado por `./install.sh`) gerar os dois.
 **Where**: `Cargo.toml`
@@ -139,8 +139,8 @@ T17 → T18
 **Requirement**: PROD-36, PROD-27
 
 **Done when**:
-- [ ] Depois de apagar `target/release/sentinel-widget`, `dev/cargo build --release` o recria
-- [ ] `tests/install_sh.rs` passa sem alteração
+- [x] Depois de apagar `target/release/sentinel-widget`, `dev/cargo build --release` o recria
+- [x] `tests/install_sh.rs` passa sem alteração
 
 **Tests**: none
 **Gate**: build
@@ -523,7 +523,7 @@ Proof: run audit | ok commit e refs lidos registrados
 
 ## Handoff
 
-**Settled mid-build:** coordenador, 2026-12-07: "pode usar um sub-agente, só para a verificação independente"; PR seguinte parte da branch anterior, base main, descrição diz qual PR inclui e quais commits são novos; merge sempre com merge commit; walk na sessão do dono só avisando antes, com o que muda e como desfazer
+**Settled mid-build:** coordenador, 2026-12-07: "pode usar um sub-agente, só para a verificação independente"; PR seguinte parte da branch anterior, base main, descrição diz qual PR inclui e quais commits são novos; merge sempre com merge commit; walk na sessão do dono só avisando antes, com o que muda e como desfazer; PR #33 aprovado pelo coordenador; o PRD do instalador só entra no PR 5 depois da decisão do dono sobre estratégia e dados pessoais
 **Dispatched:** none
 **Walked:** none
 
