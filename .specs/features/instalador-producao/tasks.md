@@ -212,7 +212,7 @@ T17 → T18
 **Requirement**: PROD-35, PROD-28, PROD-37, PROD-11
 
 **Done when**:
-- [x] Testes de C28, C27, C29 e C46 passam e os testes existentes de `tests/install.rs` não mudam
+- [ ] Testes de C28, C27, C29 e C46 passam e os testes existentes de `tests/install.rs` não mudam
 
 **Tests**: integration
 **Gate**: quick
@@ -226,7 +226,7 @@ T17 → T18
 **Requirement**: PROD-21, PROD-22, PROD-23
 
 **Done when**:
-- [x] Testes de C21 a C23 passam, mais o parser de `ldd -r` com biblioteca ausente e símbolo ausente
+- [ ] Testes de C21 a C23 passam, mais o parser de `ldd -r` com biblioteca ausente e símbolo ausente
 
 **Tests**: integration
 **Gate**: quick
@@ -240,7 +240,7 @@ T17 → T18
 **Requirement**: PROD-24, PROD-25, PROD-26
 
 **Done when**:
-- [x] Testes de C24 a C26 passam
+- [ ] Testes de C24 a C26 passam
 
 **Tests**: integration
 **Gate**: quick
@@ -254,7 +254,7 @@ T17 → T18
 **Requirement**: PROD-29, PROD-30, PROD-31, PROD-40
 
 **Done when**:
-- [x] Testes de C32 a C35 passam, com `/proc` falso para a escolha do processo
+- [ ] Testes de C32 a C35 passam, com `/proc` falso para a escolha do processo
 
 **Tests**: integration
 **Gate**: build
@@ -268,7 +268,7 @@ T17 → T18
 **Requirement**: PROD-08, PROD-09, PROD-10, PROD-12, PROD-13, PROD-14, PROD-15, PROD-16, PROD-17, PROD-18, PROD-19
 
 **Done when**:
-- [x] `tests/install_release_sh.rs` com os testes de C8 a C19, C44 e C45
+- [ ] `tests/install_release_sh.rs` com os testes de C8 a C19, C44 e C45
 
 **Tests**: integration
 **Gate**: quick
@@ -282,7 +282,7 @@ T17 → T18
 **Requirement**: PROD-04, PROD-11, PROD-19, PROD-20, PROD-21, PROD-22, PROD-26
 
 **Done when**:
-- [x] Imprime as linhas `ok` de C11, C20, C36 e C37, com o tempo do comando abaixo de 60 s
+- [ ] Imprime as linhas `ok` de C11, C20, C36 e C37, com o tempo do comando abaixo de 60 s
 
 **Tests**: e2e
 **Gate**: full
@@ -296,7 +296,7 @@ T17 → T18
 **Requirement**: PROD-07
 
 **Done when**:
-- [x] `tests/workflows.rs::ci_runs_the_acceptance_test` passa e o PR 4 mostra o job verde
+- [ ] `tests/workflows.rs::ci_runs_the_acceptance_test` passa e o PR 4 mostra o job verde
 
 **Tests**: integration
 **Gate**: quick
@@ -310,7 +310,7 @@ T17 → T18
 **Requirement**: PROD-01, PROD-02, PROD-05, PROD-06
 
 **Done when**:
-- [x] `tests/workflows.rs::release_publishes_only_after_version_and_acceptance` passa
+- [ ] `tests/workflows.rs::release_publishes_only_after_version_and_acceptance` passa
 
 **Tests**: integration
 **Gate**: build
@@ -324,7 +324,7 @@ T17 → T18
 **Requirement**: PROD-32, PROD-33, PROD-34, PROD-38, PROD-39
 
 **Done when**:
-- [x] `tests/version_cli.rs` com os testes de C38 a C42
+- [ ] `tests/version_cli.rs` com os testes de C38 a C42
 
 **Tests**: integration
 **Gate**: quick
@@ -338,7 +338,7 @@ T17 → T18
 **Requirement**: PROD-12, PROD-22
 
 **Done when**:
-- [x] Os comandos do README são os que `dev/accept.sh` executa
+- [ ] Os comandos do README são os que `dev/accept.sh` executa
 
 **Tests**: none
 **Gate**: build
@@ -352,8 +352,8 @@ T17 → T18
 **Requirement**: PROD-35
 
 **Done when**:
-- [x] `docs/PRD Instalador de producao.md` commitado sem mudança, a menos que o relatório da T1 o aponte como estratégia interna (então espera o dono)
-- [x] As duas ADs registradas e a seção "Como instalar e iniciar" atualizada
+- [ ] `docs/PRD Instalador de producao.md` commitado sem mudança, a menos que o relatório da T1 o aponte como estratégia interna (então espera o dono)
+- [ ] As duas ADs registradas e a seção "Como instalar e iniciar" atualizada
 
 **Tests**: none
 **Gate**: build
