@@ -260,7 +260,7 @@ T17 → T18
 **Gate**: build
 **Commit**: `feat(installer): start and stop the widget`
 
-### T12: Script de instalação
+### T12: Script de instalação ✅
 
 **What**: `install-release.sh` POSIX: detecta, anuncia, baixa, confere SHA-256 e chama `sentinel install`.
 **Where**: `install-release.sh`
@@ -268,7 +268,7 @@ T17 → T18
 **Requirement**: PROD-08, PROD-09, PROD-10, PROD-12, PROD-13, PROD-14, PROD-15, PROD-16, PROD-17, PROD-18, PROD-19
 
 **Done when**:
-- [ ] `tests/install_release_sh.rs` com os testes de C8 a C19, C44 e C45
+- [x] `tests/install_release_sh.rs` com os testes de C8 a C19, C44 e C45
 
 **Tests**: integration
 **Gate**: quick
