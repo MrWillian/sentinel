@@ -442,6 +442,7 @@ fn header(count: &str) -> HeaderView {
         count_text: count.to_string(),
         down_text: None,
         pinned: true,
+        draggable: crate::model::draggable(true),
     }
 }
 

@@ -372,7 +372,7 @@ fn paint(
         // The collapsed window has no header, so the pill itself is the drag
         // area (WID-42). Its click gesture still expands on release. While the
         // window is pinned there is no drag area, so it cannot be moved.
-        let area = view::drag_area(pill.upcast_ref(), pinned_flag.get());
+        let area = view::drag_area(pill.upcast_ref(), !pinned_flag.get());
         area.add_css_class("pill-surface");
         body.append(&area);
         // The window takes the pill's own width and height, so the collapsed

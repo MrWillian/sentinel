@@ -174,6 +174,7 @@ impl Model {
                     Some("Daemon parado")
                 },
                 pinned,
+                draggable: draggable(pinned),
             },
             groups: group_views(&rows),
             sessions: rows,
@@ -298,6 +299,9 @@ pub struct HeaderView {
     /// `Daemon parado` while the stream is down.
     pub down_text: Option<&'static str>,
     pub pinned: bool,
+    /// `false` with the pin on: it locks the window where it is, so no drag
+    /// area is wrapped in a `WindowHandle` (AD-029). The view only reads this.
+    pub draggable: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -624,6 +628,12 @@ fn state_rank(state: &str) -> u8 {
         "terminou" => 3,
         _ => 4,
     }
+}
+
+/// The pin does two things: it keeps the window above others and it locks its
+/// position ([`draggable`]). A pinned widget does not move.
+pub fn draggable(pinned: bool) -> bool {
+    !pinned
 }
 
 /// Whole minutes: `agora`, `3 min`, `1 h 5 min`.
@@ -1326,6 +1336,16 @@ mod tests {
         assert!(!down.header.connected);
         assert_eq!(down.header.down_text, Some("Daemon parado"));
         assert!(!down.header.pinned);
+    }
+
+    #[test]
+    fn the_pin_locks_the_drag_area() {
+        assert!(draggable(false), "an unpinned header is draggable");
+        assert!(!draggable(true), "a pinned header is locked");
+        let model = Model::new();
+        let now = at("2026-11-29T12:00:00.000Z");
+        assert!(model.view_with(now, true, false).header.draggable);
+        assert!(!model.view_with(now, true, true).header.draggable);
     }
 
     fn resolved(id: &str) -> StreamEvent {
