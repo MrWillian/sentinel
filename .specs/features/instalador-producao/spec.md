@@ -271,7 +271,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-40 | métrica < 1 minuto | P2: widget abre | Pending |
 | PROD-41 | Q1 | P1: público | Implementing |
 | PROD-42 | Q1 | P1: público | Implementing |
-| PROD-43 | Q1 | P1: público | Pending |
+| PROD-43 | Q1 | P1: público | Implementing |
 | PROD-44 | Q1 | P1: público | Implementing |
 | PROD-45 | Q1 | P1: público | Implementing |
 | PROD-29 | métrica < 1 minuto | P2: widget abre | Pending |

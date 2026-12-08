@@ -44,3 +44,7 @@ sentinel uninstall
 ```
 
 Removes the Sentinel hooks, the user unit, and `~/.local/bin/sentinel`. It never deletes a `sentinel` binary outside that path (including one in `target/`). There is no `./install.sh --uninstall`.
+
+## License
+
+[Apache-2.0](LICENSE).

@@ -116,7 +116,7 @@ T17 → T18
 **Gate**: full
 **Commit**: `chore(dev): scan history before going public`
 
-### T2: Licença Apache-2.0
+### T2: Licença Apache-2.0 ✅
 
 **What**: `LICENSE` com o texto oficial, `license = "Apache-2.0"` em `Cargo.toml` e `widget/Cargo.toml`, linha no README e AD-033 (repositório público e Apache-2.0).
 **Where**: `LICENSE`
@@ -124,8 +124,8 @@ T17 → T18
 **Requirement**: PROD-43
 
 **Done when**:
-- [ ] `tests/license.rs::license_is_apache_2_in_file_manifests_and_readme` passa
-- [ ] Nenhum cabeçalho de licença nos arquivos de código
+- [x] `tests/license.rs::license_is_apache_2_in_file_manifests_and_readme` passa
+- [x] Nenhum cabeçalho de licença nos arquivos de código
 
 **Tests**: integration
 **Gate**: quick
