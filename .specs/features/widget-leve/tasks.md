@@ -193,8 +193,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] CPU ociosa ≤ 1% registrada; CPU da animação registrada
-- [ ] Gate check passes: build
+- [x] CPU ociosa ≤ 1% registrada; CPU da animação registrada
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build

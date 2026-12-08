@@ -65,3 +65,20 @@ Desktop do dono, `dev/perf/measure.sh`, 5 execuções, 340x620, monitores `DP-1@
 | 3 sessões | 15288 KiB (15260–15988) | 64764 KiB (63212–65608) | dentro |
 
 Uma primeira corrida com 3 sessões foi descartada: as sessões abriram antes de o widget conectar, o daemon liberou o pedido (ninguém podia mostrá-lo) e a leitura ficou com 0 pendentes.
+
+## T7: CPU
+
+Desktop do dono, `dev/perf/cpu.sh`: percentual de **um núcleo**, de `utime+stime` do processo do widget. Widget leve conectado a um daemon de sandbox sem sessões, 30 s de acomodação antes. Na animação, `recolher` e `expandir` por cliques reais (XTest) a cada 1,5 s, com a troca de tamanho da janela conferida em cada clique.
+
+| Medida | Janela de tempo | CPU média | Contra LEVE-13/14 |
+| --- | --- | --- | --- |
+| ocioso, 5 min | 22:38:34 às 22:43:34 | **0,20%** (0,61 s em 300 s) | dentro de ≤ 1% |
+| animação, 1 min | 22:36:10 às 22:37:09 | **0,74%** (0,44 s em 59,6 s); 35 trocas, 0 cliques sem efeito | registrada |
+
+**Condições.** Nas 23 amostras da corrida ociosa (a cada 15 s) não houve `cargo` nem `rustc`, nem contêiner de desenvolvimento. O soak do contêiner de perf rodava ao mesmo tempo; o `docker stats` dele ficou entre 0,06% e 17% (os valores baixos e altos vêm da amostra cair entre os ticks de 4 s ou sobre eles).
+
+**Descartes.**
+
+- Uma primeira checagem, às 22:29:03, achou um `cargo test` de outro worktree rodando; a medida não começou.
+- Uma corrida completa das 22:30:13 às 22:37:09 teve o ocioso descartado: o intervalo começou às 22:30:44, dentro da faixa que o coordenador mandou descartar (22:27 a ~22:31), embora nenhuma amostra tenha achado build. O valor foi o mesmo, 0,20%. A animação dessa corrida ficou fora da faixa e é a da tabela.
+- Um ensaio de 17 s (22:24:28 às 22:25:41), feito para conferir os cliques, não conta como medida.
