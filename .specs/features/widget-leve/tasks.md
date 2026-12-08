@@ -233,8 +233,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Duas linhas do log registradas com o widget leve aberto
-- [ ] Gate check passes: build
+- [x] Duas linhas do log registradas com o widget leve aberto
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build

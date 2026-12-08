@@ -103,3 +103,24 @@ Desktop do dono, `dev/perf/cpu.sh`: percentual de **um núcleo**, de `utime+stim
 ### Widget aberto
 
 Unidade transitória `sentinel-widget-leve.service`, binário `~/.local/lib/sentinel-widget-leve/sentinel-widget` (cópia do passo 2, sha256 `5966c67b8b05`), conectado à porta 7777 desde 22:53, PID 426739, `sentinel-widget: renderer=GskCairoRenderer modo=leve`, janela 340x620. Roda com `XDG_STATE_HOME=~/.local/state/sentinel-widget-leve-uso` (cópia do `widget.json`), para o `widget.json` do dono ficar intacto.
+
+### Aprovar e negar (LEVE-16)
+
+O dono aprovou um pedido e negou outro no widget leve (PID 426739), em 2026-12-07 às 23:01 (os `ts` do log estão em UTC). Linhas de `~/.local/state/sentinel/events.jsonl` do daemon do systemd:
+
+```
+{"ts":"2026-12-08T02:01:46.567553108Z","session_id":"010fa428-860c-4443-87f2-925a2543c120","event":"PermissionRequest","tool":"Bash","subject":"touch /tmp/sentinel-teste-1","decision":"allow","source":"widget","latency_ms":7124}
+{"ts":"2026-12-08T02:01:54.003462015Z","session_id":"010fa428-860c-4443-87f2-925a2543c120","event":"PermissionRequest","tool":"Bash","subject":"touch /tmp/sentinel-teste-2","decision":"deny","source":"widget","latency_ms":1678}
+```
+
+Os pedidos vieram de uma sessão real do Claude Code, pelo hook de `settings.json` (o build de debug citado acima), que fala com o daemon novo.
+
+## Leitura do uso real (no lugar de um soak no desktop)
+
+O widget da T9 fica aberto como o widget do dia a dia do dono, ligado ao daemon do systemd.
+
+| Leitura | Horário | PID | Anonymous (`smaps_rollup`) | Rss (`ps` e `smaps_rollup`) | Sessões em `/v1/sessions` | Idade do processo |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1ª | 2026-12-07 23:02:04 | 426739 | 17512 KiB | 66644 KiB | 5 (0 pendentes) | 9 min |
+
+Dentro da meta de AD-032 (Anonymous ≤ 25 MB, Rss ≤ 80 MB). A 2ª leitura fica para o fim do dia 2026-12-08.
