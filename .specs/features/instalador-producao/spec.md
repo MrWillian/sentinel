@@ -237,10 +237,10 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 
 | Requirement ID | PRD | Story | Status |
 | -------------- | --- | ----- | ------ |
-| PROD-01 | INST-01, RNF-02 | P1: release | Pending |
-| PROD-02 | INST-01, RNF-02 | P1: release | Pending |
-| PROD-03 | INST-01, RNF-02 | P1: release | Pending |
-| PROD-04 | INST-01, RNF-02 | P1: release | Pending |
+| PROD-01 | INST-01, RNF-02 | P1: release | Implementing |
+| PROD-02 | INST-01, RNF-02 | P1: release | Implementing |
+| PROD-03 | INST-01, RNF-02 | P1: release | Implementing |
+| PROD-04 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-05 | INST-01, RNF-02 | P1: release | Pending |
 | PROD-06 | INST-01, RNF-02 | P1: release | Pending |
 | PROD-07 | INST-01, RNF-02 | P1: release | Pending |
