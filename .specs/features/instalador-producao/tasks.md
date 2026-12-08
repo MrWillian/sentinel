@@ -101,7 +101,7 @@ T17 → T18
 
 ## Task Breakdown
 
-### T1: Varredura antes de abrir o repositório
+### T1: Varredura antes de abrir o repositório ✅
 
 **What**: Script que roda o gitleaks em container sobre todas as branches e sobre os textos de PRs, issues e comentários (via `gh api`), procura caminhos `/home/`, e-mails e nomes de máquina em `.specs/`, `docs/` e nesses textos, e lista os documentos com estratégia de produto; grava o relatório num caminho fora do git. Depois de criado, rodar e mandar o relatório ao coordenador. Nada é reescrito.
 **Where**: `dev/audit-publicacao.sh`
@@ -109,8 +109,8 @@ T17 → T18
 **Requirement**: PROD-41, PROD-42, PROD-44, PROD-45
 
 **Done when**:
-- [ ] `--selftest` passa: segredo falso numa branch aparece sem o valor; dados pessoais aparecem com arquivo e linha
-- [ ] Relatório real enviado ao coordenador
+- [x] `--selftest` passa: segredo falso numa branch aparece sem o valor; dados pessoais aparecem com arquivo e linha
+- [x] Relatório real enviado ao coordenador
 
 **Tests**: e2e
 **Gate**: full
