@@ -182,7 +182,6 @@ async fn late_fallback_keeps_arrival_deadline() {
     let d = Daemon::start("quiet-late", config(2)).await;
     let mut sse = SseClient::open(d.addr).await;
     let _ = sse.next_event(Duration::from_secs(2)).await;
-    let started = Instant::now();
     let addr = d.addr;
     let req = tokio::spawn(async move {
         http(
@@ -207,11 +206,33 @@ async fn late_fallback_keeps_arrival_deadline() {
     let (status, raw) = req.await.unwrap();
     assert_eq!(status, 200);
     assert!(serde_json::from_str::<Value>(&raw).unwrap()["decision"].is_null());
+    // The deadline that matters counts from the daemon's arrival, not from this
+    // task spawning the POST: between `tokio::spawn` and the handler running the
+    // request sits in the queue, and under a loaded suite that delay alone once
+    // pushed a test-clock reading past 2600 ms while the daemon kept its own
+    // deadline. `latency_ms` is the daemon's clock (arrival → resolution), so it
+    // is immune to that enqueue delay and still proves the deadline: a timeout
+    // from arrival lands at ~timeout_secs, while one restarted at the late show
+    // (1200 ms later) would land at ~timeout_secs + 1200.
+    let line = d
+        .log_lines()
+        .into_iter()
+        .find(|l| l["session_id"] == "s1" && l["event"] == "PermissionRequest")
+        .expect("no permission line for s1");
+    assert_eq!(line["source"], "timeout", "{line}");
+    let latency = line["latency_ms"].as_u64().expect("latency_ms") as u128;
     assert!(
-        started.elapsed() < Duration::from_millis(2600),
-        "deadline restarted: {:?}",
-        started.elapsed()
+        latency >= 2000,
+        "answered before the arrival deadline: {latency} ms"
     );
+    assert!(
+        latency < 2600,
+        "deadline restarted: resolved {latency} ms after arrival, not the ~2000 ms timeout"
+    );
+    // After the last client left, the banner shows on the arrival deadline, not
+    // a fresh 2000 ms: the wait is the remainder of that deadline (a few hundred
+    // ms), never a new timeout. The daemon-side `latency_ms` above already makes
+    // a restart impossible, so this is only the user-visible side of it.
     assert!(
         left.elapsed() < Duration::from_millis(1200),
         "waited a fresh timeout after show: {:?}",

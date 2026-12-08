@@ -309,6 +309,25 @@ fn run_with_timeout(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
     run_with_timeout_in(program, args, ORCA_TIMEOUT)
 }
 
+/// `execve` fails with `ETXTBSY` while the file is open for writing by some
+/// process. That is transient: POSIX says to try again, and the writer (an
+/// installer updating the CLI, or a test fixture another test thread has just
+/// written) closes it within milliseconds. Every spawn in this module goes
+/// through here, retried only for that errno.
+fn spawn_retrying(command: &mut Command) -> std::io::Result<std::process::Child> {
+    const RETRIES: u32 = 20;
+    let mut attempt = 0;
+    loop {
+        match command.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < RETRIES => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            other => return other,
+        }
+    }
+}
+
 /// Reads the child's stdout in chunks and streams them, so a descendant that
 /// inherits the pipe never keeps the caller waiting for end-of-stream. Once the
 /// child exits the daemon reads for 200 ms more and drops the reader thread: it
@@ -320,7 +339,15 @@ fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let mut child = command.spawn().ok()?;
+    let mut child = match spawn_retrying(&mut command) {
+        Ok(child) => child,
+        // Never silent: a spawn that fails is why `Abrir` falls back to the
+        // notice, and the old `.ok()?` dropped the reason on the floor.
+        Err(e) => {
+            eprintln!("sentinel focus: {} não executou: {e}", program.display());
+            return None;
+        }
+    };
     // Read in chunks and stream them: waiting for end-of-stream never returns
     // while a descendant holds the write end, and the output already produced
     // would be lost.
@@ -358,16 +385,27 @@ fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
             }
         }
-        match child.try_wait().ok()? {
-            Some(status) => break status,
-            None if started.elapsed() > limit => {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() > limit => {
                 // Only the direct child: the CLI may have opened the Orca app,
                 // and a group kill could take it down (AD-028).
                 let _ = child.kill();
                 let _ = child.wait();
                 return None;
             }
-            None => {}
+            Ok(None) => {}
+            // The old `try_wait().ok()?` returned `None` here, which `open`
+            // read as "the CLI failed" with no trace at all. Say so instead.
+            Err(e) => {
+                eprintln!(
+                    "sentinel focus: {} não pôde ser consultado: {e}",
+                    program.display()
+                );
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
         }
     };
     // The child has exited. Collect what is still buffered in the pipe, but do
@@ -423,7 +461,7 @@ fn resume_in_terminal(terminal: &Path, target: &Target) -> bool {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     detach(&mut command);
-    let Ok(mut child) = command.spawn() else {
+    let Ok(mut child) = spawn_retrying(&mut command) else {
         return false;
     };
     // Reap the launcher off the caller's thread so it leaves no zombie, without
@@ -456,13 +494,13 @@ extern "C" {
 
 /// Pipes `dir` into the clipboard tool; true when it exits successfully.
 fn copy(tool: &Path, args: &[&str], dir: &str) -> bool {
-    let Ok(mut child) = Command::new(tool)
+    let mut command = Command::new(tool);
+    command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
+        .stderr(Stdio::null());
+    let Ok(mut child) = spawn_retrying(&mut command) else {
         return false;
     };
     let wrote = child
@@ -571,6 +609,21 @@ mod tests {
         std::fs::read_to_string(dir.join("stderr.log")).unwrap_or_default()
     }
 
+    /// What the fake `orca` received and how it exited, for a failing assertion.
+    fn cli_calls(dir: &Path) -> String {
+        std::fs::read_to_string(dir.join("calls.log")).unwrap_or_default()
+    }
+
+    /// The diagnosis a failing "did the worktree open?" assertion carries: the
+    /// CLI calls (argv and exit) and its stderr, both empty only if it never ran.
+    fn cli_trace(dir: &Path) -> String {
+        format!(
+            "calls: {:?}; stderr: {:?}",
+            cli_calls(dir),
+            child_stderr(dir)
+        )
+    }
+
     fn env(display: Option<&str>, session_type: Option<&str>, path: &std::path::Path) -> FocusEnv {
         FocusEnv {
             display: display.map(String::from),
@@ -639,18 +692,22 @@ mod tests {
     }
 
     /// A fake Orca CLI: `worktree ps` lists one worktree, `worktree activate`
-    /// records the selector and answers `ok: true`.
+    /// records the selector and answers `ok: true`. It appends every call's
+    /// argv and how it exited to `calls.log`, so a failing assertion can show
+    /// what the CLI actually received instead of an empty stderr.
     fn fake_orca(dir: &Path, worktree_path: &str, worktree_id: &str) -> PathBuf {
         write_tool(
             dir,
             "orca",
             &format!(
                 "#!/bin/sh\n\
+                 printf 'argv:%s\\n' \"$*\" >> \"$(dirname \"$0\")/calls.log\"\n\
                  case \"$1 $2\" in\n\
                  'worktree ps') printf '%s' '{{\"ok\":true,\"result\":{{\"worktrees\":[{{\"worktreeId\":\"{worktree_id}\",\"path\":\"{worktree_path}\"}}]}}}}' ;;\n\
                  'worktree activate') printf '%s' \"$4\" > \"$(dirname \"$0\")/activated\"; printf '%s' '{{\"ok\":true,\"result\":{{\"activated\":true}}}}' ;;\n\
-                 *) exit 1 ;;\n\
+                 *) echo 'exit:1 unknown command' >> \"$(dirname \"$0\")/calls.log\"; exit 1 ;;\n\
                  esac\n\
+                 echo 'exit:0' >> \"$(dirname \"$0\")/calls.log\"\n\
                  true\n"
             ),
         );
@@ -688,15 +745,16 @@ mod tests {
         let cli = fake_orca(&bin, &session.to_string_lossy(), "repo::/p/alpha");
         let fake = FakeNotifier::new();
         let out = open_session(&target_in(&session), &env_with_cli(&bin, Some(cli)), &fake).await;
-        assert_eq!(out, FocusOutcome::Focused, "stderr: {}", child_stderr(&bin));
+        assert_eq!(out, FocusOutcome::Focused, "{}", cli_trace(&bin));
         // The file appears before the fake exits, so this never waits in the
-        // normal case. If it is missing, the panic carries what the child said:
-        // this assertion was the 1-in-12 flake that had no message (B4).
+        // normal case. If it is missing, the panic carries what the CLI received
+        // and how it exited, plus its stderr: the 1-in-12 flake this assertion
+        // was added for had neither, because the CLI never ran.
         assert_eq!(
             wait_for_file(&bin.join("activated")).unwrap_or_default(),
             "id:repo::/p/alpha",
-            "stderr: {}",
-            child_stderr(&bin)
+            "{}",
+            cli_trace(&bin)
         );
         assert!(fake.shown().is_empty(), "A must not notify");
         let _ = std::fs::remove_dir_all(&bin);
@@ -904,6 +962,51 @@ mod tests {
         assert!(contains(Path::new("/a/b"), Path::new("/a/b")));
         assert!(!contains(Path::new("/a/bc"), Path::new("/a/b")));
         assert!(!contains(Path::new("/a"), Path::new("/a/b")));
+    }
+
+    /// The flake the retry exists for, made deterministic: `execve` answers
+    /// `ETXTBSY` while a writer holds the file, and succeeds once it closes. A
+    /// sibling test thread writing a fixture leaves the same window: a `fork`
+    /// in between inherits that write fd and the kernel refuses to execute the
+    /// file. Without the retry the spawn fails and `Abrir` silently falls back
+    /// to the notice (`Shown`), which is the flake with an empty stderr.
+    #[test]
+    fn a_spawn_retries_while_the_executable_is_being_written() {
+        use std::io::Write;
+        let bin = bin_with("orca-etxtbsy", None);
+        let cli = write_tool_file(&bin, "orca", "#!/bin/sh\nexit 0\n");
+        // Hold the file open for writing, like a concurrent fixture write, and
+        // release it only after the spawn was already attempted once.
+        let (opened, open_now) = std::sync::mpsc::channel();
+        let writer = cli.clone();
+        let holder = std::thread::spawn(move || {
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&writer)
+                .unwrap();
+            let _ = f.write_all(b"");
+            opened.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(120));
+            drop(f);
+        });
+        open_now.recv().unwrap();
+        let mut command = Command::new(&cli);
+        // With the fd open, the first attempts get ETXTBSY; the retry must wait
+        // for the writer instead of returning an error.
+        let mut child = spawn_retrying(&mut command)
+            .expect("the retry must outlast a transient ETXTBSY, not give up");
+        assert!(child.wait().unwrap().success());
+        holder.join().unwrap();
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    /// Writes an executable at `name` without the shell-stderr wrapper, so the
+    /// test above controls the file itself.
+    fn write_tool_file(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let tool = dir.join(name);
+        std::fs::write(&tool, body).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        tool
     }
 
     #[test]
