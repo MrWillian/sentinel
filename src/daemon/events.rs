@@ -23,6 +23,7 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
             &body.cwd,
             &body.hook_event,
             body.claude_pid,
+            body.claude_starttime,
             now,
             body.notification_type.as_deref(),
         );

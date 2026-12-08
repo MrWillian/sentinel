@@ -355,6 +355,7 @@ mod tests {
             transcript_path: None,
             permission_suggestions: suggestions,
             claude_pid: None,
+            claude_starttime: None,
         }
     }
 
@@ -1162,6 +1163,7 @@ mod tests {
             last_assistant_message: last.map(Into::into),
             transcript_path: None,
             claude_pid: None,
+            claude_starttime: None,
         }
     }
 

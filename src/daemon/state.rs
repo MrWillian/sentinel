@@ -1,5 +1,6 @@
 //! Sessions and pending permission requests in memory (design: daemon::state).
 
+use crate::procinfo::{ProcId, ProcRoot};
 use crate::protocol::{PendingInfo, SessionInfo, SessionsResponse};
 use crate::render::WAITING_TYPES;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -81,7 +82,9 @@ pub struct Session {
     pub project: String,
     pub last_event: String,
     pub last_event_at: Instant,
-    pub claude_pid: Option<u32>,
+    /// The verified `claude` process: pid plus the `starttime` that rules out a
+    /// reused pid (AD-028). `None` means no resume.
+    pub claude: Option<ProcId>,
     pub pending: Vec<RequestId>,
     /// Id of the session's visible status notification, for `replaces_id`.
     pub status_notif: Option<u32>,
@@ -147,6 +150,8 @@ pub struct State {
     notif_gen: u64,
     /// Bumped on every mutation of sessions or requests. Stream clients watch it.
     version: watch::Sender<u64>,
+    /// The `/proc` the arrival check reads; tests point it at a fake tree.
+    proc_root: ProcRoot,
 }
 
 const EARLY_MAX: usize = 32;
@@ -176,6 +181,15 @@ impl State {
             early: VecDeque::new(),
             notif_gen: 0,
             version: watch::channel(0).0,
+            proc_root: ProcRoot::system(),
+        }
+    }
+
+    /// Same as `new`, reading the arrival check from `proc_root`.
+    pub fn with_proc_root(ttl: Duration, proc_root: ProcRoot) -> State {
+        State {
+            proc_root,
+            ..State::new(ttl)
         }
     }
 
@@ -193,28 +207,33 @@ impl State {
         *self.version.borrow()
     }
 
-    /// Creates or updates the session with its latest event.
+    /// Creates or updates the session with its latest event. `hook_pid` and
+    /// `hook_starttime` are what the hook claims; see [`State::store_claude`].
     pub fn touch_session(
         &mut self,
         session_id: &str,
         cwd: &str,
         event: &str,
-        claude_pid: Option<u32>,
+        hook_pid: Option<u32>,
+        hook_starttime: Option<u64>,
         now: Instant,
     ) {
-        self.touch_session_with(session_id, cwd, event, claude_pid, now, None);
+        self.touch_session_with(session_id, cwd, event, hook_pid, hook_starttime, now, None);
     }
 
     /// Same as `touch_session`, with the `Notification` type that decides `esperando`.
+    #[allow(clippy::too_many_arguments)]
     pub fn touch_session_with(
         &mut self,
         session_id: &str,
         cwd: &str,
         event: &str,
-        claude_pid: Option<u32>,
+        hook_pid: Option<u32>,
+        hook_starttime: Option<u64>,
         now: Instant,
         notification_type: Option<&str>,
     ) {
+        let claude = self.store_claude(hook_pid, hook_starttime);
         let s = self
             .sessions
             .entry(session_id.to_string())
@@ -224,7 +243,7 @@ impl State {
                 project: String::new(),
                 last_event: String::new(),
                 last_event_at: now,
-                claude_pid: None,
+                claude: None,
                 pending: Vec::new(),
                 status_notif: None,
                 phase: Phase::Esperando,
@@ -239,9 +258,7 @@ impl State {
             .unwrap_or_else(|| cwd.to_string());
         s.last_event = event.to_string();
         s.last_event_at = now;
-        if claude_pid.is_some() {
-            s.claude_pid = claude_pid;
-        }
+        s.claude = claude;
         if let Some(next) = Phase::after_event(event, notification_type) {
             if s.phase != next {
                 s.phase = next;
@@ -250,6 +267,15 @@ impl State {
             }
         }
         self.bump();
+    }
+
+    /// Re-reads `/proc` for the pair the hook sent and stores it only when both
+    /// match: `comm == "claude"` (or the executable fallback) and the same
+    /// `starttime`. A hook that still sends a shell pid, a reused pid, or no
+    /// pair at all leaves the session without a pid, which is the safe side
+    /// (AD-028).
+    fn store_claude(&self, hook_pid: Option<u32>, hook_starttime: Option<u64>) -> Option<ProcId> {
+        self.proc_root.verified(hook_pid, hook_starttime)
     }
 
     /// `pede_permissao` while a request is open; otherwise the session phase.
@@ -562,10 +588,20 @@ mod tests {
 
     #[test]
     fn sessions_track_id_cwd_project_last_event_pending() {
+        use crate::procinfo::fake::{drop_tree, proc_tree};
         let t0 = Instant::now();
-        let mut st = State::new(HOUR);
-        st.touch_session("s1", "/home/u/alpha", "PermissionRequest", Some(10), t0);
-        st.touch_session("s2", "/home/u/beta", "Stop", None, t0);
+        // A `claude` at pid 10 with starttime 1000, which is what the hook sent.
+        let proc_root = proc_tree("state-track", &[(10, "claude", 1, 1000)]);
+        let mut st = State::with_proc_root(HOUR, proc_root.clone());
+        st.touch_session(
+            "s1",
+            "/home/u/alpha",
+            "PermissionRequest",
+            Some(10),
+            Some(1000),
+            t0,
+        );
+        st.touch_session("s2", "/home/u/beta", "Stop", None, None, t0);
         let (r1, _rx1) = st.add_pending("s1", "Bash", "npm test", t0);
         let (r2, _rx2) = st.add_pending("s1", "Write", "/tmp/a", t0);
         assert_ne!(r1, r2);
@@ -575,16 +611,36 @@ mod tests {
         assert_eq!(s1.cwd, "/home/u/alpha");
         assert_eq!(s1.project, "alpha");
         assert_eq!(s1.last_event, "PermissionRequest");
-        assert_eq!(s1.claude_pid, Some(10));
+        assert_eq!(
+            s1.claude,
+            Some(ProcId {
+                pid: 10,
+                starttime: 1000
+            })
+        );
         assert_eq!(s1.pending, vec![r1, r2]);
 
-        // A later event updates the last event and keeps the pid.
+        // A later event updates the last event; the hook sends the same pair,
+        // so the pid stays.
         let t1 = t0 + Duration::from_secs(5);
-        st.touch_session("s1", "/home/u/alpha", "Notification", None, t1);
+        st.touch_session(
+            "s1",
+            "/home/u/alpha",
+            "Notification",
+            Some(10),
+            Some(1000),
+            t1,
+        );
         let s1 = st.session("s1").unwrap();
         assert_eq!(s1.last_event, "Notification");
         assert_eq!(s1.last_event_at, t1);
-        assert_eq!(s1.claude_pid, Some(10));
+        assert_eq!(
+            s1.claude,
+            Some(ProcId {
+                pid: 10,
+                starttime: 1000
+            })
+        );
 
         let snap = st.snapshot();
         assert_eq!(snap.sessions[0].id, "s1");
@@ -616,13 +672,68 @@ mod tests {
         st.remove_pending(r1);
         assert_eq!(st.session("s1").unwrap().pending, vec![r2]);
         assert_eq!(st.snapshot().sessions[0].pending.len(), 1);
+        drop_tree(&proc_root);
+    }
+
+    #[test]
+    fn a_pid_that_does_not_match_the_recheck_leaves_the_session_without_one() {
+        use crate::procinfo::fake::{drop_tree, proc_tree};
+        let t0 = Instant::now();
+        // pid 11 is `bash`, not `claude`; pid 12 is `claude` but another starttime.
+        let proc_root = proc_tree(
+            "state-recheck",
+            &[(11, "bash", 1, 1100), (12, "claude", 1, 1200)],
+        );
+        let mut st = State::with_proc_root(HOUR, proc_root.clone());
+
+        // The hook's pid is the shell it still used to send.
+        st.touch_session(
+            "shell",
+            "/p/a",
+            "PermissionRequest",
+            Some(11),
+            Some(1100),
+            t0,
+        );
+        assert_eq!(st.session("shell").unwrap().claude, None);
+
+        // A reused pid: `claude`, but not with the starttime the hook saw.
+        st.touch_session(
+            "reused",
+            "/p/b",
+            "PermissionRequest",
+            Some(12),
+            Some(1201),
+            t0,
+        );
+        assert_eq!(st.session("reused").unwrap().claude, None);
+
+        // Half the pair is not enough.
+        st.touch_session("half", "/p/c", "PermissionRequest", Some(12), None, t0);
+        assert_eq!(st.session("half").unwrap().claude, None);
+
+        // The pair that matches is stored.
+        st.touch_session("ok", "/p/d", "PermissionRequest", Some(12), Some(1200), t0);
+        assert_eq!(
+            st.session("ok").unwrap().claude,
+            Some(ProcId {
+                pid: 12,
+                starttime: 1200
+            })
+        );
+
+        // A later event from a hook that no longer names `claude` drops the pid:
+        // the session goes back to the safe side instead of keeping a stale one.
+        st.touch_session("ok", "/p/d", "Stop", None, None, t0);
+        assert_eq!(st.session("ok").unwrap().claude, None);
+        drop_tree(&proc_root);
     }
 
     #[test]
     fn second_resolution_is_ignored() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
         assert!(st.resolve(id, Resolution::Deny));
         assert!(!st.resolve(id, Resolution::Approve));
@@ -640,16 +751,16 @@ mod tests {
     fn duplicate_folder_names_get_session_id_suffix() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("1234abcd", "/a/app", "Stop", None, t0);
-        st.touch_session("9876wxyz", "/b/app", "Stop", None, t0);
-        st.touch_session("5555", "/c/other", "Stop", None, t0);
+        st.touch_session("1234abcd", "/a/app", "Stop", None, None, t0);
+        st.touch_session("9876wxyz", "/b/app", "Stop", None, None, t0);
+        st.touch_session("5555", "/c/other", "Stop", None, None, t0);
         assert_eq!(st.display_name("1234abcd"), "app (1234)");
         assert_eq!(st.display_name("9876wxyz"), "app (9876)");
         assert_eq!(st.display_name("5555"), "other");
         assert_eq!(st.snapshot().sessions[0].name, "app (1234)");
 
         // Once the other session is gone, the name stands alone again.
-        st.touch_session("1234abcd", "/a/app", "Stop", None, t0 + 2 * HOUR);
+        st.touch_session("1234abcd", "/a/app", "Stop", None, None, t0 + 2 * HOUR);
         st.expire(t0 + 2 * HOUR);
         assert_eq!(st.display_name("1234abcd"), "app");
         assert_eq!(st.display_name("unknown"), "unknown");
@@ -659,13 +770,14 @@ mod tests {
     fn expire_drops_idle_sessions_without_pending() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("idle", "/p/idle", "Stop", None, t0);
-        st.touch_session("waiting", "/p/waiting", "PermissionRequest", None, t0);
+        st.touch_session("idle", "/p/idle", "Stop", None, None, t0);
+        st.touch_session("waiting", "/p/waiting", "PermissionRequest", None, None, t0);
         let (req, _rx) = st.add_pending("waiting", "Bash", "ls", t0);
         st.touch_session(
             "recent",
             "/p/recent",
             "Stop",
+            None,
             None,
             t0 + Duration::from_secs(30 * 60),
         );
@@ -686,8 +798,8 @@ mod tests {
     fn status_notification_id_is_kept_per_session() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "Stop", None, t0);
-        st.touch_session("s2", "/p/b", "Stop", None, t0);
+        st.touch_session("s1", "/p/a", "Stop", None, None, t0);
+        st.touch_session("s2", "/p/b", "Stop", None, None, t0);
         assert_eq!(st.status_notif("s1"), None);
         st.set_status_notif("s1", Some(41));
         st.set_status_notif("s2", Some(42));
@@ -702,7 +814,7 @@ mod tests {
     fn notification_ids_map_to_requests_and_sessions() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (r1, _rx1) = st.add_pending("s1", "Bash", "ls", t0);
         let (r2, _rx2) = st.add_pending("s1", "Bash", "pwd", t0);
         st.set_notif_id(r1, 7, t0);
@@ -721,7 +833,7 @@ mod tests {
     fn click_before_notif_id_is_linked_still_resolves() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
         let (other, mut other_rx) = st.add_pending("s1", "Bash", "pwd", t0);
         // The click on notification 7 arrives before 7 is linked to `id`.
@@ -743,7 +855,7 @@ mod tests {
     fn early_click_older_than_5s_is_dropped() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
         st.note_early(7, Resolution::Approve, t0);
         st.set_notif_id(id, 7, t0 + Duration::from_millis(5001));
@@ -759,7 +871,7 @@ mod tests {
     fn early_click_within_5s_still_resolves() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
         st.note_early(7, Resolution::Approve, t0);
         st.set_notif_id(id, 7, t0 + Duration::from_secs(5));
@@ -770,7 +882,7 @@ mod tests {
     fn forget_notifications_clears_early_status_and_shown_requests() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         st.set_status_notif("s1", Some(41));
 
         let (shown, mut shown_rx) = st.add_pending("s1", "Bash", "ls", t0);
@@ -805,7 +917,7 @@ mod tests {
     fn stop_sets_terminou_and_moves_phase_since() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "Stop", None, t0);
+        st.touch_session("s1", "/p/a", "Stop", None, None, t0);
         let session = st.session("s1").unwrap();
         assert_eq!(session.phase, Phase::Terminou);
         assert_eq!(session.phase_since, t0);
@@ -813,7 +925,7 @@ mod tests {
         assert!(session.snippet.is_none());
 
         let t1 = t0 + Duration::from_secs(5);
-        st.touch_session("s1", "/p/a", "Stop", None, t1);
+        st.touch_session("s1", "/p/a", "Stop", None, None, t1);
         let session = st.session("s1").unwrap();
         assert_eq!(session.phase_since, t0, "the same phase keeps its start");
     }
@@ -822,7 +934,7 @@ mod tests {
     fn user_prompt_submit_sets_rodando() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "UserPromptSubmit", None, t0);
+        st.touch_session("s1", "/p/a", "UserPromptSubmit", None, None, t0);
         let session = st.session("s1").unwrap();
         assert_eq!(session.phase, Phase::Rodando);
         let version = st.version();
@@ -847,9 +959,9 @@ mod tests {
         ] {
             let t0 = Instant::now();
             let mut st = State::new(HOUR);
-            st.touch_session("s1", "/p/a", "UserPromptSubmit", None, t0);
+            st.touch_session("s1", "/p/a", "UserPromptSubmit", None, None, t0);
             let t1 = t0 + Duration::from_secs(2);
-            st.touch_session_with("s1", "/p/a", "Notification", None, t1, Some(kind));
+            st.touch_session_with("s1", "/p/a", "Notification", None, None, t1, Some(kind));
             let session = st.session("s1").unwrap();
             assert_eq!(session.phase, Phase::Esperando, "{kind}");
             assert_eq!(session.phase_since, t1, "{kind}");
@@ -861,12 +973,13 @@ mod tests {
     fn notification_outside_waiting_types_keeps_the_phase() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "UserPromptSubmit", None, t0);
+        st.touch_session("s1", "/p/a", "UserPromptSubmit", None, None, t0);
         let t1 = t0 + Duration::from_secs(2);
         st.touch_session_with(
             "s1",
             "/p/a",
             "Notification",
+            None,
             None,
             t1,
             Some("permission_prompt"),
@@ -881,7 +994,7 @@ mod tests {
     fn pending_request_without_a_decision_is_pede_permissao() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "Stop", None, t0);
+        st.touch_session("s1", "/p/a", "Stop", None, None, t0);
         let (id, _rx) = st.add_pending("s1", "Bash", "ls", t0);
         let session = st.session("s1").unwrap();
         assert_eq!(State::state_of(session), "pede_permissao");
@@ -894,7 +1007,7 @@ mod tests {
         for resolution in [Resolution::Approve, Resolution::Deny, Resolution::Always] {
             let t0 = Instant::now();
             let mut st = State::new(HOUR);
-            st.touch_session("s1", "/p/a", "Stop", None, t0);
+            st.touch_session("s1", "/p/a", "Stop", None, None, t0);
             let (id, rx) = st.add_pending("s1", "Bash", "ls", t0);
             assert!(st.resolve(id, resolution));
             drop(rx);
@@ -922,7 +1035,7 @@ mod tests {
         }
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "UserPromptSubmit", None, t0);
+        st.touch_session("s1", "/p/a", "UserPromptSubmit", None, None, t0);
         let (id, rx) = st.add_pending("s1", "Bash", "ls", t0);
         assert!(st.resolve(id, Resolution::Timeout));
         drop(rx);
@@ -938,7 +1051,7 @@ mod tests {
     fn touch_session_bumps_the_version() {
         let mut st = State::new(HOUR);
         let before = st.version();
-        st.touch_session("s1", "/p/a", "Stop", None, Instant::now());
+        st.touch_session("s1", "/p/a", "Stop", None, None, Instant::now());
         assert_bumps(before, st.version());
         assert_eq!(*st.subscribe().borrow(), st.version());
     }
@@ -947,7 +1060,7 @@ mod tests {
     fn add_pending_bumps_the_version() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let before = st.version();
         let (_id, _rx) = st.add_pending("s1", "Bash", "ls", t0);
         assert_bumps(before, st.version());
@@ -957,7 +1070,7 @@ mod tests {
     fn resolve_from_bumps_the_version() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (id, _rx) = st.add_pending("s1", "Bash", "ls", t0);
         let before = st.version();
         assert!(st.resolve_from(id, Resolution::Approve, Origin::Widget));
@@ -968,7 +1081,7 @@ mod tests {
     fn remove_pending_bumps_the_version() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (id, _rx) = st.add_pending("s1", "Bash", "ls", t0);
         let before = st.version();
         st.remove_pending(id);
@@ -979,7 +1092,7 @@ mod tests {
     fn expire_bumps_the_version() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "Stop", None, t0);
+        st.touch_session("s1", "/p/a", "Stop", None, None, t0);
         let before = st.version();
         st.expire(t0 + 2 * HOUR);
         assert!(st.session("s1").is_none());
@@ -989,7 +1102,7 @@ mod tests {
     #[test]
     fn set_snippet_bumps_the_version() {
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "Stop", None, Instant::now());
+        st.touch_session("s1", "/p/a", "Stop", None, None, Instant::now());
         let before = st.version();
         st.set_snippet("s1", Some("fim".into()));
         assert_eq!(st.session("s1").unwrap().snippet.as_deref(), Some("fim"));
@@ -1000,7 +1113,7 @@ mod tests {
     fn mark_seen_before_subscribe_sticks() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (id, _rx) = st.add_pending("s1", "Bash", "ls", t0);
         assert!(st.mark_seen(&format!("r-{id}")));
         let seen = st
@@ -1013,7 +1126,7 @@ mod tests {
     fn mark_seen_keeps_request_pending() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (id, rx) = st.add_pending("s1", "Bash", "ls", t0);
         let seen = st
             .seen_receiver(id)
@@ -1041,7 +1154,7 @@ mod tests {
     fn second_resolve_from_keeps_the_origin() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
-        st.touch_session("s1", "/p/a", "PermissionRequest", None, t0);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
         let (id, _rx) = st.add_pending("s1", "Bash", "ls", t0);
         assert!(st.resolve_from(id, Resolution::Deny, Origin::Widget));
         let version = st.version();

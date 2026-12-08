@@ -92,6 +92,71 @@ fn spawn_hook(paths: &Paths, stdin: &str) -> tokio::task::JoinHandle<HookRun> {
     })
 }
 
+/// Puts an executable named `claude` in a fresh dir: the chain walk finds it
+/// by `comm`, which is the file name.
+fn fake_claude_bin(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "sentinel-claude-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink("/bin/sh", dir.join("claude")).unwrap();
+    dir
+}
+
+/// Same as `spawn_hook`, behind a fake `claude` process: the hook is its
+/// descendant, which is how the chain walk finds the pid (AD-028). Returns the
+/// run, that pid and its `starttime`, read while the fake is still alive.
+fn spawn_hook_under_claude(
+    paths: &Paths,
+    stdin: &str,
+    claude: &str,
+) -> (tokio::task::JoinHandle<HookRun>, u32, u64) {
+    let t = Instant::now();
+    let mut child = Command::new(claude)
+        .arg("-c")
+        .arg(format!("\"{}\" hook", env!("CARGO_BIN_EXE_sentinel")))
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", &paths.home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    // Field 22 of `/proc/<pid>/stat`, while the fake is alive.
+    let starttime = {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let rest = &stat[stat.rfind(')').unwrap() + 1..];
+        rest.split_whitespace().nth(19).unwrap().parse().unwrap()
+    };
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(stdin.as_bytes()).unwrap();
+    drop(input);
+    let handle = tokio::task::spawn_blocking(move || {
+        let status = child.wait().unwrap();
+        let elapsed = t.elapsed();
+        let mut stdout = String::new();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut stdout)
+            .unwrap();
+        HookRun {
+            status,
+            stdout,
+            elapsed,
+        }
+    });
+    (handle, pid, starttime)
+}
+
 async fn finish(h: tokio::task::JoinHandle<HookRun>, within: Duration) -> HookRun {
     tokio::time::timeout(within, h)
         .await
@@ -199,7 +264,15 @@ async fn hook_forwards_permission_request_fields() {
         ("/v1/permission", 200, r#"{"decision":"allow"}"#, delay),
     ]);
     let paths = hook_home("fwd", server.port, 120, true);
-    let run = finish(spawn_hook(&paths, PERMISSION), Duration::from_secs(5)).await;
+    // Behind a fake `claude`: the pid the daemon is told is that process, with
+    // its `starttime`, not the hook's parent (AD-028).
+    let claude_dir = fake_claude_bin("fwd");
+    let (hook, claude_pid, starttime) = spawn_hook_under_claude(
+        &paths,
+        PERMISSION,
+        claude_dir.join("claude").to_str().unwrap(),
+    );
+    let run = finish(hook, Duration::from_secs(5)).await;
 
     assert_eq!(run.status.code(), Some(0));
     // It waited for the daemon's answer and printed it.
@@ -226,9 +299,11 @@ async fn hook_forwards_permission_request_fields() {
             "description": "Remove node_modules directory"
         })
     );
-    // claude_pid is the hook's parent: this test process.
-    assert_eq!(body["claude_pid"], std::process::id());
+    // The chain walk found the fake `claude`; its starttime came along too.
+    assert_eq!(body["claude_pid"], claude_pid);
+    assert_eq!(body["claude_starttime"], starttime);
     let _ = std::fs::remove_dir_all(&paths.home);
+    let _ = std::fs::remove_dir_all(&claude_dir);
 }
 
 /// Runs the permission fixture `stdin` through the hook, clicks `key` on the

@@ -127,6 +127,7 @@ mod tests {
             transcript_path: None,
             permission_suggestions: vec![],
             claude_pid: None,
+            claude_starttime: None,
         }
     }
 
@@ -230,6 +231,7 @@ mod tests {
             last_assistant_message: Some("SECRET-REPLY".into()),
             transcript_path: None,
             claude_pid: None,
+            claude_starttime: None,
         });
         assert!(!serde_json::to_string(&e).unwrap().contains("SECRET-REPLY"));
         assert_eq!(e.session_id, "abc123");

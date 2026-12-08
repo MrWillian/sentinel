@@ -33,6 +33,7 @@ pub(crate) async fn handle(
             &body.cwd,
             &body.hook_event,
             body.claude_pid,
+            body.claude_starttime,
             started,
         );
         let name = st.display_name(&body.session_id);
@@ -207,6 +208,8 @@ async fn claim(
 
 /// `Notifier::show` running on its own task, so the handler can stop waiting
 /// for it. Dropped before it was joined, it closes the notification once shown.
+/// A show already started still lands after a timeout or a stop, and is closed
+/// then (C67, C68); what must never start is a show after shutdown (B1).
 struct ShowTask {
     notifier: Arc<dyn Notifier>,
     task: Option<JoinHandle<Result<u32, NotifyError>>>,

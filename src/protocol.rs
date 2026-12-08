@@ -41,6 +41,9 @@ pub struct PermissionBody {
     pub permission_suggestions: Vec<Value>,
     #[serde(default)]
     pub claude_pid: Option<u32>,
+    /// Field 22 of `/proc/<pid>/stat` at the hook; the daemon re-reads it (AD-028).
+    #[serde(default)]
+    pub claude_starttime: Option<u64>,
 }
 
 /// Body of `POST /v1/event`.
@@ -59,6 +62,9 @@ pub struct EventBody {
     pub transcript_path: Option<String>,
     #[serde(default)]
     pub claude_pid: Option<u32>,
+    /// Field 22 of `/proc/<pid>/stat` at the hook; the daemon re-reads it (AD-028).
+    #[serde(default)]
+    pub claude_starttime: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
