@@ -21,3 +21,22 @@ Compilados dentro da imagem (`PERF_IMAGE=noble dev/perf/container.sh --build`, s
 | --- | --- |
 | `sentinel-widget` | `5966c67b8b05c6a86859df45166639076b16dca0223395164255d80cb11efa45` |
 | `sentinel` | `ba280fac0a97ea99bf3aa9f31e32e14c0876878e685417cb7b6035c8ae8567a8` |
+
+## Passo 3: ocioso no contêiner, e a validação contra o desktop
+
+5 execuções por linha, janela 340x620, `renderer=GskCairoRenderer modo=leve` (linha do log) em todas. Valores em KiB: mediana (mín–máx). O mesmo binário nos dois lados, em 2026-12-07.
+
+| Estado | Onde | Anonymous | Rss |
+| --- | --- | --- | --- |
+| ocioso | desktop | 15316 (13952–15504) | 64000 (62640–64120) |
+| ocioso | contêiner, primeira imagem (sem SVG, fontes e temas) | 8428 (8388–8444), 342x620 | 40348 (39928–40420) |
+| ocioso | contêiner com a imagem corrigida, sem as fontes do host | 12796 (12792–12804) | 57204 (56740–57588) |
+| ocioso | **contêiner final** (imagem corrigida e fontes do host) | **13304 (13300–13940)** | 60976 (60812–61660) |
+| 3 sessões, 1 pedido pendente | desktop | 15288 (15260–15988) | 64764 (63212–65608) |
+| 3 sessões, 1 pedido pendente | contêiner final | 14276 (14188–14352) | 62644 (62524–62936) |
+
+**Diferença do contêiner final para o desktop:** ocioso, 2012 KiB abaixo (13,1%); com 3 sessões, 1012 KiB abaixo (6,6%). A validação de ≤ 10% **não passa no ocioso**.
+
+**Onde está a diferença.** Os mapeamentos de bibliotecas batem um a um; o que sobra no desktop está em `[heap]` e `[anon]`. A causa não foi investigada além disso (hipótese do Tech Lead: Xvfb contra XWayland, monitores, cursor e fontes). As medidas do desktop variam cerca de 1,5 a 2 MB entre execuções, o tamanho da própria diferença.
+
+**Decisão do Tech Lead (2026-12-07): o soak do contêiner vale como LEVE-12.** Base: as duas conferências (ocioso 13,1% abaixo; 3 sessões com 1 pedido pendente, 6,6%), o ruído do próprio desktop (ocioso de 13952 a 15504 KiB) e a conclusão de que a diferença está dentro desse ruído. No lugar de um soak no desktop vem uma leitura do uso real, depois da T9.
