@@ -135,12 +135,18 @@ async fn quiet(
             std::future::pending::<()>().await;
         }
     };
+    // `biased`, and `stopping` before `left`: the daemon sets the flag before it
+    // closes the streams, so when the last client leaves *because* of a shutdown
+    // both branches are ready. An unbiased draw could pick `left` and show a
+    // banner for a daemon that is already going away (B1 of the review). A real
+    // decision still wins, since `rx` is polled first.
     tokio::select! {
+        biased;
         r = &mut *rx => Quiet::Done(r.unwrap_or(Resolution::NotifyError)),
+        _ = stopping => Quiet::Done(claim(app, id, rx, Resolution::Shutdown).await),
         _ = tokio::time::sleep_until(deadline) => {
             Quiet::Done(claim(app, id, rx, Resolution::Timeout).await)
         }
-        _ = stopping => Quiet::Done(claim(app, id, rx, Resolution::Shutdown).await),
         _ = left => Quiet::Show,
         _ = ack => Quiet::Show,
     }
@@ -148,6 +154,11 @@ async fn quiet(
 
 /// Shows the notification and waits. A decision that won before `show` returns
 /// is kept.
+///
+/// The show task is spawned only after checking the shutdown flag: when the
+/// `stopping` branch wins, nothing may ever reach the notification server, so a
+/// widget that got `200` from `seen` never sees the banner appear afterwards
+/// (B1 of the review).
 async fn show_and_wait(
     app: &App,
     guard: &mut PendingGuard,
@@ -156,12 +167,19 @@ async fn show_and_wait(
     rx: &mut oneshot::Receiver<Resolution>,
     deadline: tokio::time::Instant,
 ) -> Resolution {
-    let mut show = ShowTask::spawn(app, spec);
     let mut shutdown = app.shutdown.clone();
     let stopping = async move {
         let _ = shutdown.wait_for(|stop| *stop).await;
     };
+    if *app.shutdown.borrow() {
+        return claim(app, id, rx, Resolution::Shutdown).await;
+    }
+    let mut show = ShowTask::spawn(app, spec);
     tokio::select! {
+        biased;
+        r = &mut *rx => r.unwrap_or(Resolution::NotifyError),
+        _ = stopping => claim(app, id, rx, Resolution::Shutdown).await,
+        _ = tokio::time::sleep_until(deadline) => claim(app, id, rx, Resolution::Timeout).await,
         r = show.join() => match r {
             Err(_) => claim(app, id, rx, Resolution::NotifyError).await,
             Ok(notif) => {
@@ -170,9 +188,6 @@ async fn show_and_wait(
                 wait(app, id, rx, deadline).await
             }
         },
-        r = &mut *rx => r.unwrap_or(Resolution::NotifyError),
-        _ = tokio::time::sleep_until(deadline) => claim(app, id, rx, Resolution::Timeout).await,
-        _ = stopping => claim(app, id, rx, Resolution::Shutdown).await,
     }
 }
 
@@ -185,9 +200,10 @@ async fn wait(
 ) -> Resolution {
     let mut shutdown = app.shutdown.clone();
     let fallback = tokio::select! {
+        biased;
         r = &mut *rx => return r.unwrap_or(Resolution::NotifyError),
-        _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
         _ = shutdown.wait_for(|stop| *stop) => Resolution::Shutdown,
+        _ = tokio::time::sleep_until(deadline) => Resolution::Timeout,
     };
     claim(app, id, rx, fallback).await
 }
