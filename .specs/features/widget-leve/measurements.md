@@ -54,3 +54,14 @@ Julgadas por quem as gerou (sem sub-agente de telas, que roda no fim da feature)
 | `recolhido-pilula` | igual; só o antialiasing do texto muda | sem diferença nova |
 
 As diferenças que já existiam entre as capturas da `widget-interface` e os mockups (cor de destaque do sistema, comando quebrado em duas linhas, "Negar" preenchido) continuam as mesmas: o modo leve não criou nenhuma.
+
+## T6: ocioso e com 3 sessões contra a meta (AD-032)
+
+Desktop do dono, `dev/perf/measure.sh`, 5 execuções, 340x620, monitores `DP-1@0,0=1.0 HDMI-1@1366,0=1.0`, binário do passo 2 (rodado de `target/noble/release`, sem instalar). As 3 sessões vêm de um daemon de sandbox (`--sessions 3`): uma pedindo permissão, uma esperando e uma rodando; o daemon tinha 3 sessões e 1 pedido pendente em cada leitura. Nada foi aprovado.
+
+| Estado | Anonymous (meta ≤ 25 MB) | Rss (meta ≤ 80 MB) | Veredito |
+| --- | --- | --- | --- |
+| ocioso | 15316 KiB (13952–15504) | 64000 KiB (62640–64120) | dentro |
+| 3 sessões | 15288 KiB (15260–15988) | 64764 KiB (63212–65608) | dentro |
+
+Uma primeira corrida com 3 sessões foi descartada: as sessões abriram antes de o widget conectar, o daemon liberou o pedido (ninguém podia mostrá-lo) e a leitura ficou com 0 pendentes.

@@ -173,8 +173,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Medianas com mín–máx e veredito contra Anonymous ≤ 25 MB e Rss ≤ 80 MB
-- [ ] Gate check passes: build
+- [x] Medianas com mín–máx e veredito contra Anonymous ≤ 25 MB e Rss ≤ 80 MB
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
