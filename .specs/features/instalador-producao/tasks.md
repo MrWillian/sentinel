@@ -174,7 +174,7 @@ T17 → T18
 **Gate**: full
 **Commit**: `build(release): package the binaries with checksums`
 
-### T6: Conferir a versão da tag
+### T6: Conferir a versão da tag ✅
 
 **What**: Sai diferente de 0 quando a tag não é igual à `version` dos dois `Cargo.toml`.
 **Where**: `dev/check-version.sh`
