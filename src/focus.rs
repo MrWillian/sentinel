@@ -688,10 +688,15 @@ mod tests {
         let cli = fake_orca(&bin, &session.to_string_lossy(), "repo::/p/alpha");
         let fake = FakeNotifier::new();
         let out = open_session(&target_in(&session), &env_with_cli(&bin, Some(cli)), &fake).await;
-        assert_eq!(out, FocusOutcome::Focused);
+        assert_eq!(out, FocusOutcome::Focused, "stderr: {}", child_stderr(&bin));
+        // The file appears before the fake exits, so this never waits in the
+        // normal case. If it is missing, the panic carries what the child said:
+        // this assertion was the 1-in-12 flake that had no message (B4).
         assert_eq!(
-            std::fs::read_to_string(bin.join("activated")).unwrap(),
-            "id:repo::/p/alpha"
+            wait_for_file(&bin.join("activated")).unwrap_or_default(),
+            "id:repo::/p/alpha",
+            "stderr: {}",
+            child_stderr(&bin)
         );
         assert!(fake.shown().is_empty(), "A must not notify");
         let _ = std::fs::remove_dir_all(&bin);
