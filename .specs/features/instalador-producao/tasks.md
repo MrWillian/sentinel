@@ -352,7 +352,7 @@ T17 → T18
 **Requirement**: PROD-35
 
 **Done when**:
-- [ ] `docs/PRD Instalador de producao.md` commitado sem mudança, a menos que o relatório da T1 o aponte como estratégia interna (então espera o dono)
+- [ ] `docs/PRD Instalador de producao.md` commitado sem mudança (dono, 2026-12-07)
 - [ ] As duas ADs registradas e a seção "Como instalar e iniciar" atualizada
 
 **Tests**: none
@@ -523,7 +523,7 @@ Proof: run audit | ok commit e refs lidos registrados
 
 ## Handoff
 
-**Settled mid-build:** coordenador, 2026-12-07: "pode usar um sub-agente, só para a verificação independente"; PR seguinte parte da branch anterior, base main, descrição diz qual PR inclui e quais commits são novos; merge sempre com merge commit; walk na sessão do dono só avisando antes, com o que muda e como desfazer; PR #33 aprovado pelo coordenador; o PRD do instalador só entra no PR 5 depois da decisão do dono sobre estratégia e dados pessoais
+**Settled mid-build:** coordenador, 2026-12-07: "pode usar um sub-agente, só para a verificação independente"; PR seguinte parte da branch anterior, base main, descrição diz qual PR inclui e quais commits são novos; merge sempre com merge commit; walk na sessão do dono só avisando antes, com o que muda e como desfazer; PR #33 aprovado pelo coordenador; o PRD do instalador só entra no PR 5 depois da decisão do dono sobre estratégia e dados pessoais; dono, 2026-12-07: e-mail dos commits e caminho do home podem ficar públicos sem reescrever histórico, documentos de negócio fora do git continuam fora (sem citar os nomes no repositório), o PRD do instalador entra no PR 5; sem mudança de código
 **Dispatched:** none
 **Walked:** none
 
