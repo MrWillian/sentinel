@@ -232,7 +232,7 @@ T17 → T18
 **Gate**: quick
 **Commit**: `feat(installer): skip a widget the host cannot load`
 
-### T10: Uninstall remove o widget
+### T10: Uninstall remove o widget ✅
 
 **What**: Apaga `~/.local/bin/sentinel-widget`, nunca um binário fora dessa pasta.
 **Where**: `src/installer/mod.rs`
@@ -240,7 +240,7 @@ T17 → T18
 **Requirement**: PROD-24, PROD-25, PROD-26
 
 **Done when**:
-- [ ] Testes de C24 a C26 passam
+- [x] Testes de C24 a C26 passam
 
 **Tests**: integration
 **Gate**: quick

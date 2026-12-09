@@ -1303,3 +1303,78 @@ fn unloadable_widget_removes_the_old_one() {
     assert!(report.warnings.contains(&removed), "{:?}", report.warnings);
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+/// Every file under `root`, relative to it.
+fn files_under(root: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let relative = path.strip_prefix(root).unwrap();
+                found.push(relative.to_string_lossy().into_owned());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn uninstall_removes_both_binaries_and_restores_settings() {
+    let paths = home_with("gui-uninstall", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    install_from(&paths, &exe, &ok_system());
+    installer::uninstall(&paths, &ok_system()).unwrap();
+    assert!(!paths.bin_file().exists());
+    assert!(!widget_bin(&paths).exists());
+    assert!(!unit_path(&paths).exists());
+    assert!(!installer::autostart::desktop_file(&paths).exists());
+    assert!(!installer::autostart::icon_svg(&paths).exists());
+    assert!(!installer::autostart::icon_png(&paths).exists());
+    assert_eq!(
+        read_json(&settings_path(&paths)),
+        serde_json::from_str::<Value>(EXISTING).unwrap()
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_keeps_binaries_outside_local_bin() {
+    let paths = home_with("gui-outside", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    install_from(&paths, &exe, &ok_system());
+    installer::uninstall(&paths, &ok_system()).unwrap();
+    assert_eq!(std::fs::read(&exe).unwrap(), b"sentinel-src-bin");
+    assert_eq!(
+        std::fs::read(exe.with_file_name("sentinel-widget")).unwrap(),
+        b"widget-v1"
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_leaves_only_config_state_and_backups() {
+    let paths = home_with("gui-leftovers", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    let before = files_under(&paths.home);
+    install_from(&paths, &exe, &ok_system());
+    installer::uninstall(&paths, &ok_system()).unwrap();
+    let new: Vec<_> = files_under(&paths.home)
+        .into_iter()
+        .filter(|file| !before.contains(file))
+        .collect();
+    assert!(!new.is_empty(), "the backup and the token should remain");
+    for file in &new {
+        assert!(
+            file.starts_with(".config/sentinel/")
+                || file.starts_with(".local/state/sentinel/")
+                || file.starts_with(".claude/settings.json.sentinel-bak-"),
+            "left behind: {file}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}

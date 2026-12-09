@@ -261,9 +261,9 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-21 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
 | PROD-22 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
 | PROD-23 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
-| PROD-24 | INST-05, RNF-03 | P1: uninstall | Pending |
-| PROD-25 | INST-05, RNF-03 | P1: uninstall | Pending |
-| PROD-26 | INST-05, RNF-03 | P1: uninstall | Pending |
+| PROD-24 | INST-05, RNF-03 | P1: uninstall | Implementing |
+| PROD-25 | INST-05, RNF-03 | P1: uninstall | Implementing |
+| PROD-26 | INST-05, RNF-03 | P1: uninstall | Implementing |
 | PROD-27 | INST-08 | P1: dev | Implementing |
 | PROD-28 | INST-08 | P1: dev | Implementing |
 | PROD-35 | INST-03, INST-08 | P1: dev | Implementing |
