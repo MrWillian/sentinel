@@ -361,6 +361,7 @@ Proof: run unit | test config::tests::widget_renderer_defaults_to_leve ... ok
 **Settled mid-build:** T1 lê `widget_renderer` em `WidgetRenderer::load`, não como campo de `Config`, para `tests/` ficar sem mudança (LEVE-17); desvio relatado ao Tech Lead no PR. Revisão do Tech Lead no PR #32: `GSK_RENDERER` diferente de `cairo` deixa o GL como está e o modo é `padrao` (LEVE-04)
 **Dispatched:** none
 **Walked:** none
+**Fase 2 (2026-12-08):** T5, T6, T7 e T9 feitas. T8 aberta: o soak parou aos 112 de 120 min (máquina desligada às 00:13), sem veredito; o LEVE-12 fecha com a 2ª leitura do uso real (widget PID 20626, 1ª leitura às 22:07:47, `measurements.md`)
 
 ---
 

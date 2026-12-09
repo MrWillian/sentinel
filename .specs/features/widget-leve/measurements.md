@@ -83,6 +83,23 @@ Desktop do dono, `dev/perf/cpu.sh`: percentual de **um núcleo**, de `utime+stim
 - Uma corrida completa das 22:30:13 às 22:37:09 teve o ocioso descartado: o intervalo começou às 22:30:44, dentro da faixa que o coordenador mandou descartar (22:27 a ~22:31), embora nenhuma amostra tenha achado build. O valor foi o mesmo, 0,20%. A animação dessa corrida ficou fora da faixa e é a da tabela.
 - Um ensaio de 17 s (22:24:28 às 22:25:41), feito para conferir os cliques, não conta como medida.
 
+## T8: soak de 2 h no contêiner (interrompido)
+
+`PERF_IMAGE=noble dev/perf/container.sh --soak target/noble/release/sentinel-widget --minutes 120 --interval 5`, contêiner `sentinel-perf-260793`, iniciado em 2026-12-07 às 22:21:44.
+
+**A corrida não terminou.** A máquina foi desligada em 2026-12-08 às 00:13 e o contêiner saiu com código 137 às 00:13:47 (`OOMKilled=false`), aos 112 dos 120 min. O `soak.sh` só imprime o resumo no fim: não há resumo, nem veredito, e o LEVE-12 não fecha com esta corrida. Nada foi rodado de novo.
+
+O CSV parcial (`target/perf/soak-leve-noble-b449053.csv`, não versionado) tem 23 amostras, até o minuto 110:
+
+| Minuto | Anonymous | Rss | Sessões |
+| --- | --- | --- | --- |
+| 0,07 | 14524 KiB | 63900 KiB | 3 |
+| 5–50 | 15436–15476 KiB | 46616–63428 KiB | 6–7 |
+| 55–60 | 12612 KiB | 43752 KiB | 6–7 |
+| 65–110 | 6272–6324 KiB | 32948–33240 KiB | 6–7 |
+
+Pico de Anonymous: 15476 KiB. A queda a partir do minuto 45 (Rss) e do 55 (Anonymous) não foi investigada. Hipótese: páginas levadas para a swap, que saem de Anonymous e Rss; o CSV não grava `Swap`, então não dá para conferir.
+
 ## T9: aprovar e negar no widget leve
 
 ### Daemon do dono atualizado (autorizado pelo dono: "Sim, atualizar e reiniciar")
@@ -106,7 +123,7 @@ Unidade transitória `sentinel-widget-leve.service`, binário `~/.local/lib/sent
 
 ### Aprovar e negar (LEVE-16)
 
-O dono aprovou um pedido e negou outro no widget leve (PID 426739), em 2026-12-07 às 23:01 (os `ts` do log estão em UTC). Linhas de `~/.local/state/sentinel/events.jsonl` do daemon do systemd:
+O dono aprovou um pedido e negou outro no widget leve (PID 426739, `renderer=GskCairoRenderer modo=leve`), em 2026-12-07 às 23:01 (os `ts` do log estão em UTC). Linhas de `~/.local/state/sentinel/events.jsonl` do daemon do systemd:
 
 ```
 {"ts":"2026-12-08T02:01:46.567553108Z","session_id":"010fa428-860c-4443-87f2-925a2543c120","event":"PermissionRequest","tool":"Bash","subject":"touch /tmp/sentinel-teste-1","decision":"allow","source":"widget","latency_ms":7124}
@@ -123,4 +140,18 @@ O widget da T9 fica aberto como o widget do dia a dia do dono, ligado ao daemon 
 | --- | --- | --- | --- | --- | --- | --- |
 | 1ª | 2026-12-07 23:02:04 | 426739 | 17512 KiB | 66644 KiB | 5 (0 pendentes) | 9 min |
 
-Dentro da meta de AD-032 (Anonymous ≤ 25 MB, Rss ≤ 80 MB). A 2ª leitura fica para o fim do dia 2026-12-08.
+Dentro da meta de AD-032 (Anonymous ≤ 25 MB, Rss ≤ 80 MB).
+
+**A 2ª leitura deste ciclo não aconteceu.** A máquina foi desligada em 2026-12-08 às 00:13 (`last -x` e `journalctl --list-boots`) e só voltou às 21:57. O desligamento derrubou o widget (PID 426739, unidade transitória) e não houve leitura de fim de dia.
+
+**Instalação do dono (achado do Tech Lead).** Não há `.desktop` do Sentinel em `~/.config/autostart` nem binário em `~/.local/bin`: a instalação do dono é de desenvolvimento e o widget estava aberto à mão, por isso não volta sozinho depois de um reinício. O instalador de produção corrige isso na fase 3 dele; nada foi corrigido aqui.
+
+### Novo ciclo (decisão do Tech Lead)
+
+Mesmo binário (`~/.local/lib/sentinel-widget-leve/sentinel-widget`, sha256 `5966c67b8b05`, de `b449053`), mesma unidade transitória e mesmo `XDG_STATE_HOME` separado, aberto em 2026-12-08 às 22:02:42 na sessão gráfica do dono, PID 20626, `renderer=GskCairoRenderer modo=leve`, ligado ao daemon do systemd (PID 5890, sha256 `ba280fac0a97`). `settings.json`, `widget.json` do dono e o serviço não foram mudados. Como o anterior, não volta sozinho se a máquina reiniciar.
+
+| Leitura | Horário | PID | Anonymous (`smaps_rollup`) | Rss (`ps` e `smaps_rollup`) | Swap (`smaps_rollup`) | Sessões em `/v1/sessions` | Idade do processo |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1ª | 2026-12-08 22:07:47 | 20626 | 16264 KiB | 67108 KiB | 0 KiB | 6 (0 pendentes) | 5 min |
+
+A 2ª leitura (≥ 8 h de uso, por lembrete do coordenador) fecha o LEVE-12.
