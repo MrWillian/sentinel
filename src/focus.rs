@@ -313,14 +313,17 @@ fn run_with_timeout(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
 /// process. That is transient: POSIX says to try again, and the writer (an
 /// installer updating the CLI, or a test fixture another test thread has just
 /// written) closes it within milliseconds. Every spawn in this module goes
-/// through here, retried only for that errno.
+/// through here, retried only for that errno, within a time budget rather than
+/// a fixed count so a slow machine does not run out of attempts.
 fn spawn_retrying(command: &mut Command) -> std::io::Result<std::process::Child> {
-    const RETRIES: u32 = 20;
-    let mut attempt = 0;
+    const BUDGET: Duration = Duration::from_secs(1);
+    let started = std::time::Instant::now();
     loop {
         match command.spawn() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < RETRIES => {
-                attempt += 1;
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && started.elapsed() < BUDGET =>
+            {
                 std::thread::sleep(Duration::from_millis(10));
             }
             other => return other,
