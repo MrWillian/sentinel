@@ -28,6 +28,12 @@ pub trait System {
     fn path_var(&self) -> Option<OsString>;
     /// What keeps the `sentinel-widget` at `path` from loading; empty when it loads.
     fn widget_load_errors(&self, path: &Path) -> Vec<String>;
+    /// Whether there is a graphical session to open the widget in.
+    fn has_display(&self) -> bool;
+    /// Ends the widget processes running `path`, and waits for them to exit.
+    fn stop_widget(&self, path: &Path) -> Result<(), String>;
+    /// Starts the widget at `path`, detached from the terminal.
+    fn start_widget(&self, path: &Path) -> Result<(), String>;
 }
 
 /// The real machine: runs `claude` and `systemctl` from `PATH`.
@@ -64,6 +70,20 @@ impl System for RealSystem {
     fn widget_load_errors(&self, path: &Path) -> Vec<String> {
         widget::load_errors(path)
     }
+
+    fn has_display(&self) -> bool {
+        ["DISPLAY", "WAYLAND_DISPLAY"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    }
+
+    fn stop_widget(&self, path: &Path) -> Result<(), String> {
+        widget::stop(path)
+    }
+
+    fn start_widget(&self, path: &Path) -> Result<(), String> {
+        widget::start(path)
+    }
 }
 
 /// What install/uninstall did, for the terminal.
@@ -73,6 +93,8 @@ pub struct Report {
     pub backup: Option<PathBuf>,
     pub warnings: Vec<String>,
     pub binary: Option<PathBuf>,
+    /// The widget this run opened.
+    pub widget_started: Option<PathBuf>,
 }
 
 pub fn settings_file(paths: &Paths) -> PathBuf {
@@ -125,8 +147,9 @@ pub fn install(
             report.warnings.extend(systemd::install(paths, &dest, sys)?);
             if unloadable.is_empty() {
                 report.warnings.extend(autostart::install(paths, &dest)?);
+                open_widget(&widget, sys, &mut report);
             } else {
-                report.warnings.extend(skip_widget(paths, &unloadable));
+                report.warnings.extend(skip_widget(paths, sys, &unloadable));
             }
             if !source.is_file() && updating_from_elsewhere && widget.is_file() {
                 report.warnings.push(format!(
@@ -144,11 +167,37 @@ pub fn install(
     }
 }
 
+/// Opens the installed widget, replacing one already running, when there is a session for it.
+fn open_widget(widget: &Path, sys: &dyn System, report: &mut Report) {
+    if !widget.is_file() {
+        return;
+    }
+    if !sys.has_display() {
+        report
+            .warnings
+            .push("sem sessão gráfica: o widget sobe no próximo login".to_string());
+        return;
+    }
+    // The widget is single-instance: a new one would only raise the old window.
+    match sys
+        .stop_widget(widget)
+        .and_then(|()| sys.start_widget(widget))
+    {
+        Ok(()) => report.widget_started = Some(widget.to_path_buf()),
+        Err(e) => report.warnings.push(format!(
+            "widget não aberto ({e}); ele sobe no próximo login"
+        )),
+    }
+}
+
 /// The new widget does not load: an older one would be left behind a newer daemon, so it goes too.
-fn skip_widget(paths: &Paths, errors: &[String]) -> Vec<String> {
+fn skip_widget(paths: &Paths, sys: &dyn System, errors: &[String]) -> Vec<String> {
     let mut warnings = vec![widget::unloadable_warning(errors)];
     let installed = widget_file(paths);
     if installed.is_file() {
+        if let Err(e) = sys.stop_widget(&installed) {
+            warnings.push(format!("widget não encerrado: {e}"));
+        }
         match binary::remove(&installed) {
             Some(warning) => warnings.push(warning),
             None => warnings.push(format!(
@@ -263,6 +312,9 @@ pub fn uninstall(paths: &Paths, sys: &dyn System) -> Result<Report, String> {
     let _ = std::fs::remove_file(install_record(paths));
     report.warnings.extend(systemd::uninstall(paths, sys));
     report.warnings.extend(autostart::uninstall(paths));
+    if let Err(e) = sys.stop_widget(&widget_file(paths)) {
+        report.warnings.push(format!("widget não encerrado: {e}"));
+    }
     for installed in [paths.bin_file(), widget_file(paths)] {
         report.warnings.extend(binary::remove(&installed));
     }

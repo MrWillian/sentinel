@@ -246,7 +246,7 @@ T17 → T18
 **Gate**: quick
 **Commit**: `feat(installer): uninstall removes the widget`
 
-### T11: Abrir, reiniciar e fechar o widget
+### T11: Abrir, reiniciar e fechar o widget ✅
 
 **What**: Install inicia (ou reinicia) o widget quando há sessão gráfica, senão avisa; uninstall o encerra.
 **Where**: `src/installer/widget.rs`
@@ -254,7 +254,7 @@ T17 → T18
 **Requirement**: PROD-29, PROD-30, PROD-31, PROD-40
 
 **Done when**:
-- [ ] Testes de C32 a C35 passam, com `/proc` falso para a escolha do processo
+- [x] Testes de C32 a C35 passam, com `/proc` falso para a escolha do processo
 
 **Tests**: integration
 **Gate**: build

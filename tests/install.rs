@@ -5,7 +5,7 @@ mod common;
 
 use common::temp_paths;
 use sentinel::config::{Config, Paths};
-use sentinel::installer::{self, settings, systemd, System};
+use sentinel::installer::{self, settings, systemd, widget, System};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::io::Read;
@@ -31,6 +31,9 @@ struct FakeSystem {
     path: Option<OsString>,
     /// What the load check reports for any widget.
     widget_errors: Vec<String>,
+    display: bool,
+    /// `stop`/`start` of the widget, the path, and the file's content at that moment.
+    widget_calls: Mutex<Vec<WidgetCall>>,
 }
 
 impl FakeSystem {
@@ -45,6 +48,8 @@ impl FakeSystem {
             bin_at_calls: Mutex::new(Vec::new()),
             path: None,
             widget_errors: Vec::new(),
+            display: true,
+            widget_calls: Mutex::new(Vec::new()),
         }
     }
 
@@ -84,6 +89,36 @@ impl System for FakeSystem {
 
     fn widget_load_errors(&self, _path: &Path) -> Vec<String> {
         self.widget_errors.clone()
+    }
+
+    fn has_display(&self) -> bool {
+        self.display
+    }
+
+    fn stop_widget(&self, path: &Path) -> Result<(), String> {
+        self.note_widget("stop", path);
+        Ok(())
+    }
+
+    fn start_widget(&self, path: &Path) -> Result<(), String> {
+        self.note_widget("start", path);
+        Ok(())
+    }
+}
+
+type WidgetCall = (&'static str, PathBuf, Option<Vec<u8>>);
+
+impl FakeSystem {
+    fn note_widget(&self, what: &'static str, path: &Path) {
+        let content = std::fs::read(path).ok();
+        self.widget_calls
+            .lock()
+            .unwrap()
+            .push((what, path.to_path_buf(), content));
+    }
+
+    fn widget_calls(&self) -> Vec<WidgetCall> {
+        self.widget_calls.lock().unwrap().clone()
     }
 }
 
@@ -1376,5 +1411,147 @@ fn uninstall_leaves_only_config_state_and_backups() {
             "left behind: {file}"
         );
     }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+fn call(what: &'static str, paths: &Paths, content: &[u8]) -> WidgetCall {
+    (what, widget_bin(paths), Some(content.to_vec()))
+}
+
+/// Waits up to five seconds for `done`.
+fn eventually(mut done: impl FnMut() -> bool) -> bool {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(5) {
+        if done() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    done()
+}
+
+#[test]
+fn install_starts_the_widget_in_a_graphical_session() {
+    let paths = home_with("gui-start", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    let sys = ok_system();
+    let report = install_from(&paths, &exe, &sys);
+    assert_eq!(
+        sys.widget_calls(),
+        [
+            call("stop", &paths, b"widget-v1"),
+            call("start", &paths, b"widget-v1")
+        ]
+    );
+    assert_eq!(report.widget_started, Some(widget_bin(&paths)));
+
+    // The real start runs the program, detached from this process group.
+    let marker = paths.home.join("started");
+    let program = paths.home.join("program");
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\ncut -d' ' -f1,5 /proc/$$/stat > \"{}\"\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    widget::start(&program).unwrap();
+    assert!(eventually(
+        || std::fs::read_to_string(&marker).is_ok_and(|s| s.ends_with('\n'))
+    ));
+    let ids = std::fs::read_to_string(&marker).unwrap();
+    let (pid, group) = ids.trim().split_once(' ').unwrap();
+    assert_eq!(pid, group, "the widget must lead its own process group");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn update_restarts_the_running_widget() {
+    let paths = home_with("gui-restart", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    install_from(&paths, &exe, &ok_system());
+    source_with_widget(&paths, b"widget-v2");
+    let sys = ok_system();
+    install_from(&paths, &exe, &sys);
+    // The old process is stopped before the new binary is started.
+    assert_eq!(
+        sys.widget_calls(),
+        [
+            call("stop", &paths, b"widget-v2"),
+            call("start", &paths, b"widget-v2")
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_stops_only_the_installed_widget() {
+    let paths = home_with("gui-stop", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    install_from(&paths, &exe, &ok_system());
+    let sys = ok_system();
+    installer::uninstall(&paths, &sys).unwrap();
+    // Stopped while the binary was still there.
+    assert_eq!(sys.widget_calls(), [call("stop", &paths, b"widget-v1")]);
+
+    // With real processes: only the one running the installed path dies.
+    let installed = widget_bin(&paths);
+    let elsewhere = paths.home.join("build/other/sentinel-widget");
+    std::fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+    let spawn = |path: &Path| {
+        std::fs::copy("/bin/sleep", path).unwrap();
+        Command::new(path).arg("60").spawn().unwrap()
+    };
+    let mut ours = spawn(&installed);
+    let mut theirs = spawn(&elsewhere);
+    // An update replaces the file under the running process.
+    std::fs::remove_file(&installed).unwrap();
+    std::fs::write(&installed, b"new-version").unwrap();
+    widget::stop(&installed).unwrap();
+    assert!(eventually(|| ours.try_wait().unwrap().is_some()));
+    assert!(theirs.try_wait().unwrap().is_none());
+    theirs.kill().unwrap();
+    theirs.wait().unwrap();
+
+    // Another user's process on the same path is left alone.
+    let proc_root = paths.home.join("proc");
+    std::fs::create_dir_all(proc_root.join("42")).unwrap();
+    std::os::unix::fs::symlink(&installed, proc_root.join("42/exe")).unwrap();
+    let uid = std::fs::metadata(&proc_root).unwrap().uid();
+    assert_eq!(widget::running(&proc_root, uid, &installed), [42]);
+    assert_eq!(
+        widget::running(&proc_root, uid + 1, &installed),
+        Vec::<u32>::new()
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn without_a_display_the_widget_waits_for_next_login() {
+    let paths = home_with("gui-ssh", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    let sys = FakeSystem {
+        display: false,
+        ..ok_system()
+    };
+    let report = install_from(&paths, &exe, &sys);
+    assert_eq!(sys.widget_calls(), []);
+    assert_eq!(report.widget_started, None);
+    assert_eq!(
+        widget_warnings(&report),
+        ["sem sessão gráfica: o widget sobe no próximo login"]
+    );
+    // It is installed and set to start at login all the same.
+    assert!(widget_bin(&paths).is_file());
+    assert!(installer::autostart::desktop_file(&paths).is_file());
+
+    // Nothing to start or to say when there is no widget.
+    std::fs::remove_file(widget_bin(&paths)).unwrap();
+    std::fs::remove_file(exe.with_file_name("sentinel-widget")).unwrap();
+    let sys = ok_system();
+    install_from(&paths, &exe, &sys);
+    assert_eq!(sys.widget_calls(), []);
     let _ = std::fs::remove_dir_all(&paths.home);
 }

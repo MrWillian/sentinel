@@ -1,7 +1,13 @@
-//! Whether `sentinel-widget` can run on this host. It links the system's GTK, unlike `sentinel`.
+//! Whether `sentinel-widget` can run on this host (it links the system's GTK, unlike
+//! `sentinel`), and starting and stopping it.
 
-use std::path::Path;
-use std::process::Command;
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// Lowest versions the released widget is built against and supports.
 pub const REQUIRED: &str = "GTK 4.8 e libadwaita 1.2";
@@ -58,6 +64,66 @@ pub fn unloadable_warning(errors: &[String]) -> String {
         "sentinel-widget não carrega neste sistema e não foi instalado (falta: {named}). \
          O widget precisa de {REQUIRED} ou mais novos; hooks, daemon e notificações funcionam sem ele"
     )
+}
+
+/// Starts the widget in its own process group, so closing the terminal does not end it.
+pub fn start(widget: &Path) -> Result<(), String> {
+    Command::new(widget)
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("não foi possível abrir {}: {e}", widget.display()))
+}
+
+/// Sends `SIGTERM` to this user's processes running `widget` and waits for them to exit.
+pub fn stop(widget: &Path) -> Result<(), String> {
+    let proc_root = Path::new("/proc");
+    let uid = fs::metadata("/proc/self")
+        .map_err(|e| format!("não foi possível ler /proc: {e}"))?
+        .uid();
+    let pids = running(proc_root, uid, widget);
+    for pid in &pids {
+        // SAFETY: `kill` only takes the two integers; a pid that already exited returns an error.
+        unsafe { libc::kill(*pid as libc::pid_t, libc::SIGTERM) };
+    }
+    let start = Instant::now();
+    while !running(proc_root, uid, widget).is_empty() {
+        if start.elapsed() > Duration::from_secs(3) {
+            return Err(format!("{} não encerrou em 3 s", widget.display()));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+/// The processes of `uid` whose executable is `widget`, replaced on disk or not.
+pub fn running(proc_root: &Path, uid: u32, widget: &Path) -> Vec<u32> {
+    // `/proc/<pid>/exe` is a resolved path.
+    let resolved = match (widget.parent(), widget.file_name()) {
+        (Some(dir), Some(name)) => fs::canonicalize(dir).map(|dir| dir.join(name)).ok(),
+        _ => None,
+    }
+    .unwrap_or_else(|| widget.to_path_buf());
+    let mut deleted = OsString::from(&resolved);
+    deleted.push(" (deleted)");
+    let deleted = PathBuf::from(deleted);
+
+    let Ok(entries) = fs::read_dir(proc_root) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+            let owner = entry.metadata().ok()?.uid();
+            let exe = fs::read_link(entry.path().join("exe")).ok()?;
+            (owner == uid && (exe == resolved || exe == deleted)).then_some(pid)
+        })
+        .collect()
 }
 
 #[cfg(test)]
