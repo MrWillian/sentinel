@@ -264,6 +264,14 @@
 - **Date**: 2026-12-06
 - **Status**: active (AD-032); decisão do dono, passada pelo Tech Lead em 2026-12-06
 
+### AD-033
+- **Decision**: O repositório `MrWillian/sentinel` vai ficar público e o código é licenciado sob Apache-2.0 (`LICENSE`, `license` nos dois `Cargo.toml`, uma linha no README), sem cabeçalho de licença em cada arquivo. O instalador baixa o release anonimamente. Tornar o repositório público é ação do dono.
+- **Reason**: Dono (2026-12-07), passado pelo Tech Lead: distribuição do instalador de produção, opção "repositório público", e licença Apache-2.0.
+- **Trade-off**: Todo o histórico, as PRs, as issues e os comentários ficam públicos; a varredura de `dev/audit-publicacao.sh` vem antes.
+- **Scope**: projeto inteiro; instalador-producao — PROD-41 a PROD-45.
+- **Date**: 2026-12-07
+- **Status**: active (AD-033)
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)

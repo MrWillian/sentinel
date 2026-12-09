@@ -1,10 +1,13 @@
 [workspace]
 members = [".", "widget"]
+# `cargo build --release`, which `install.sh` runs, builds both binaries.
+default-members = [".", "widget"]
 
 [package]
 name = "sentinel"
 version = "0.1.0"
 edition = "2021"
+license = "Apache-2.0"
 
 [lib]
 path = "src/lib.rs"
