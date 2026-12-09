@@ -178,6 +178,8 @@ echo "monitores: $mon0"
 echo "janela fechada durante a corrida: ${win_lost:-não}; escala/monitor mudou: ${mon_changed:-não}"
 echo "widget: $widget"
 echo "arena: ${arena:-padrão}"
+renderer=$(sed -n 's/^sentinel-widget: renderer=//p' "$work/widget.err" | head -1)
+echo "renderer (linha do log): ${renderer:-n/d}"
 echo "sessões criadas no total: $created (3 vivas por vez, uma trocada a cada $rotate ciclos)"
 echo "sessões no daemon (início/meio/fim): ${sess_start:-n/d}/${sess_mid:-n/d}/$sess_end (TTL de 5 min; sem poda o fim seria $created)"
 echo "ticks: $events (3 sessões cada); pedidos: $denied negados, $timed deixados ao timeout; aprovados: 0"
