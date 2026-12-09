@@ -197,7 +197,7 @@ T17 → T18
 
 **Done when**:
 - [x] `tests/workflows.rs::ci_runs_on_pull_requests_and_cannot_publish` passa
-- [ ] O PR 2 mostra o workflow verde
+- [x] O PR 2 mostra o workflow verde
 
 **Tests**: integration
 **Gate**: quick
