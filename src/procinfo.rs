@@ -74,32 +74,17 @@ impl ProcRoot {
         self.stat(pid).is_some_and(|stat| stat.comm == "claude")
     }
 
-    /// The documented fallback for a `node` install, where `comm` is `node`:
-    /// the basename of `/proc/<pid>/exe` or of `argv[0]` is `claude`.
-    pub fn executable_is_claude(&self, pid: u32) -> bool {
-        let dir = self.root.join(pid.to_string());
-        if let Ok(target) = std::fs::read_link(dir.join("exe")) {
-            if target.file_name().is_some_and(|name| name == "claude") {
-                return true;
-            }
-        }
-        let Ok(cmdline) = std::fs::read(dir.join("cmdline")) else {
-            return false;
-        };
-        let argv0 = cmdline.split(|byte| *byte == 0).next().unwrap_or(&[]);
-        Path::new(String::from_utf8_lossy(argv0).as_ref())
-            .file_name()
-            .is_some_and(|name| name == "claude")
-    }
-
-    /// The `claude` process of a chain: first by `comm`, then by the executable
-    /// fallback, never deeper than [`MAX_DEPTH`].
+    /// The `claude` process of a chain: the first with `comm == "claude"`,
+    /// never deeper than [`MAX_DEPTH`].
+    ///
+    /// AD-028 keeps the `comm` criterion only. The `node`-install fallback
+    /// (basename of `/proc/<pid>/exe` or `argv[0]`) is documented there as
+    /// entering the code only with an amendment to that AD, so it is not here.
     pub fn find_claude(&self, start: u32) -> Option<ProcId> {
         let chain = self.chain(start);
         chain
             .iter()
             .find(|pid| self.comm_is_claude(**pid))
-            .or_else(|| chain.iter().find(|pid| self.executable_is_claude(**pid)))
             .and_then(|pid| self.id(*pid))
     }
 
@@ -126,8 +111,8 @@ impl ProcRoot {
         let Some(stat) = self.stat(id.pid) else {
             return false;
         };
-        stat.starttime == id.starttime
-            && (stat.comm == "claude" || self.executable_is_claude(id.pid))
+        // AD-028: `comm == "claude"` and the stored `starttime`, nothing else.
+        stat.starttime == id.starttime && stat.comm == "claude"
     }
 
     /// The pid and start time to store for a session, or `None` when the pair
@@ -246,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn comm_is_the_positive_criterion_and_exe_is_the_fallback() {
+    fn comm_is_the_positive_criterion() {
         let root = proc_tree(
             "criterion",
             &[
@@ -266,18 +251,12 @@ mod tests {
         );
         drop_tree(&root);
 
-        // A node install: comm is `node`, argv[0] points at `claude`.
-        let root = proc_tree("fallback", &[(40, "node", 1, 400), (41, "sh", 40, 410)]);
+        // A `node` install has no `comm == "claude"`, and AD-028 keeps the
+        // executable fallback out of the code until that AD is amended.
+        let root = proc_tree("nofallback", &[(40, "node", 1, 400), (41, "sh", 40, 410)]);
         write_entry(&root, 41, "cmdline", b"claude\0--resume\0");
         assert!(!root.comm_is_claude(41));
-        assert!(root.executable_is_claude(41));
-        assert_eq!(
-            root.find_claude(41),
-            Some(ProcId {
-                pid: 41,
-                starttime: 410
-            })
-        );
+        assert_eq!(root.find_claude(41), None);
         drop_tree(&root);
     }
 
