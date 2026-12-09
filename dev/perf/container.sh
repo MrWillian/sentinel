@@ -14,6 +14,7 @@
 # Only the binary's directory is mounted (read-only), so binaries built in other worktrees work.
 # tests/fixtures is mounted for the fake sessions, and --soak mounts target/perf too, where the
 # CSV is written; `sentinel` is taken from the binary's directory.
+# PERF_MEMORY is the container's memory limit (default 4g); `none` runs without one.
 # A binary killed by the 4 GB limit is reported as such (WPF-21); a window that does not open
 # in Xvfb prints the binary's stderr (WPF-20).
 set -euo pipefail
@@ -67,10 +68,12 @@ if [ "$mode" = soak ]; then
   mounts+=(-v "$ROOT/target/perf":/repo/target/perf)
 fi
 
+limit=(--memory "${PERF_MEMORY:-4g}")
+[ "${PERF_MEMORY:-}" = none ] && limit=()
 name=sentinel-perf-$$
 rc=0
 # passwd/group (read-only): dbus-daemon needs a name for the calling uid, as in dev/cargo.
-docker run --name "$name" --cpus 2 --memory 4g -u "$(id -u):$(id -g)" \
+docker run --name "$name" --cpus 2 "${limit[@]}" -u "$(id -u):$(id -g)" \
   -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
   "${mounts[@]}" \
   -e HOME=/tmp/home -e MODE="$mode" -e FLAVOR="$flavor" "$image" bash -c '
