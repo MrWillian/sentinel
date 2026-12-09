@@ -91,35 +91,45 @@ pub fn install(
         check_hooks_shape(&file, value)?;
     }
     let dest = paths.bin_file();
-    let prev = dest.parent().map(|p| p.join(".sentinel.prev"));
-    if dest.exists() {
-        if let Some(p) = &prev {
-            std::fs::copy(&dest, p)
-                .map_err(|e| format!("não foi possível gravar {}: {e}", dest.display()))?;
+    let widget = widget_file(paths);
+    let source = exe.with_file_name("sentinel-widget");
+    // Asked before anything is copied: afterwards the destination exists either way.
+    let updating_from_elsewhere = !binary::same_file(exe, &dest);
+
+    let mut placed = vec![binary::Placed::new(exe, &dest, ".sentinel.prev")?];
+    if source.is_file() {
+        match binary::Placed::new(&source, &widget, ".sentinel-widget.prev") {
+            Ok(p) => placed.push(p),
+            Err(e) => {
+                placed.iter().for_each(binary::Placed::restore);
+                return Err(e);
+            }
         }
-    }
-    if let Err(e) = binary::place(exe, &dest) {
-        if let Some(p) = &prev {
-            let _ = std::fs::remove_file(p);
-        }
-        return Err(e);
     }
 
-    let written = write_hooks(paths, cfg, sys, &file, &dest, existing);
-    match written {
+    match write_hooks(paths, cfg, sys, &file, &dest, existing) {
         Ok(mut report) => {
-            if let Some(p) = &prev {
-                let _ = std::fs::remove_file(p);
-            }
+            placed.iter().for_each(binary::Placed::keep);
             report.warnings.extend(systemd::install(paths, &dest, sys)?);
             report.warnings.extend(autostart::install(paths, &dest)?);
+            if !source.is_file() && updating_from_elsewhere && widget.is_file() {
+                report.warnings.push(format!(
+                    "widget não atualizado: não há sentinel-widget ao lado de {}; mantido o instalado em {}",
+                    exe.display(),
+                    widget.display()
+                ));
+            }
             Ok(report)
         }
         Err(e) => {
-            restore_placed(&dest, prev.as_deref());
+            placed.iter().for_each(binary::Placed::restore);
             Err(e)
         }
     }
+}
+
+fn widget_file(paths: &Paths) -> PathBuf {
+    paths.bin_file().with_file_name("sentinel-widget")
 }
 
 /// Settings, backup and install record. Runs after `place`; the caller restores the binary on `Err`.
@@ -183,16 +193,6 @@ fn write_hooks(
 
 fn path_has_dir(path: Option<&OsStr>, dir: &Path) -> bool {
     path.is_some_and(|p| std::env::split_paths(p).any(|e| e == dir))
-}
-
-fn restore_placed(dest: &Path, prev: Option<&Path>) {
-    if let Some(p) = prev {
-        if p.exists() {
-            let _ = std::fs::rename(p, dest);
-            return;
-        }
-    }
-    let _ = std::fs::remove_file(dest);
 }
 
 /// Removes the Sentinel hooks and puts back what install recorded (RF-09, RNF-08).

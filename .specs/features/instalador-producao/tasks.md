@@ -203,7 +203,7 @@ T17 → T18
 **Gate**: quick
 **Commit**: `ci: build, test and package on pull requests`
 
-### T8: `sentinel install` copia o widget
+### T8: `sentinel install` copia o widget ✅
 
 **What**: Copia o `sentinel-widget` ao lado do binário executado; sem ele, mantém o instalado ou avisa; falha de cópia não altera nada.
 **Where**: `src/installer/mod.rs`
@@ -212,7 +212,7 @@ T17 → T18
 **Requirement**: PROD-35, PROD-28, PROD-37, PROD-11
 
 **Done when**:
-- [ ] Testes de C28, C27, C29 e C46 passam e os testes existentes de `tests/install.rs` não mudam
+- [x] Testes de C28, C27, C29 e C46 passam e os testes existentes de `tests/install.rs` não mudam
 
 **Tests**: integration
 **Gate**: quick

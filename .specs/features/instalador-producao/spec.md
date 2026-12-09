@@ -247,7 +247,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-08 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
 | PROD-09 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
 | PROD-10 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-11 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
+| PROD-11 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
 | PROD-12 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
 | PROD-13 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
 | PROD-14 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
@@ -264,10 +264,10 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-25 | INST-05, RNF-03 | P1: uninstall | Pending |
 | PROD-26 | INST-05, RNF-03 | P1: uninstall | Pending |
 | PROD-27 | INST-08 | P1: dev | Implementing |
-| PROD-28 | INST-08 | P1: dev | Pending |
-| PROD-35 | INST-03, INST-08 | P1: dev | Pending |
+| PROD-28 | INST-08 | P1: dev | Implementing |
+| PROD-35 | INST-03, INST-08 | P1: dev | Implementing |
 | PROD-36 | INST-08 | P1: dev | Implementing |
-| PROD-37 | INST-08 | P1: dev | Pending |
+| PROD-37 | INST-08 | P1: dev | Implementing |
 | PROD-38 | INST-07 | P3: versão | Pending |
 | PROD-39 | INST-07 | P3: versão | Pending |
 | PROD-40 | métrica < 1 minuto | P2: widget abre | Pending |
