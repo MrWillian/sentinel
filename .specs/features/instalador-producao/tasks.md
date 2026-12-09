@@ -218,7 +218,7 @@ T17 → T18
 **Gate**: quick
 **Commit**: `feat(installer): install the widget next to sentinel`
 
-### T9: Widget que não carrega no host
+### T9: Widget que não carrega no host ✅
 
 **What**: Antes de copiar, testa a carga do widget; se falha, não instala (e remove o antigo com o autostart), avisa o que falta e as versões mínimas, sai 0.
 **Where**: `src/installer/widget.rs`
@@ -226,7 +226,7 @@ T17 → T18
 **Requirement**: PROD-21, PROD-22, PROD-23
 
 **Done when**:
-- [ ] Testes de C21 a C23 passam, mais o parser de `ldd -r` com biblioteca ausente e símbolo ausente
+- [x] Testes de C21 a C23 passam, mais o parser de `ldd -r` com biblioteca ausente e símbolo ausente
 
 **Tests**: integration
 **Gate**: quick
@@ -276,7 +276,7 @@ T17 → T18
 
 ### T13: Teste de aceitação em máquina limpa
 
-**What**: Serve `dist/` localmente e roda o script em ubuntu:24.04 e debian:12 (com e sem GTK) e ubuntu:22.04 (GTK antigo): instala, sobe o daemon à mão, `sentinel status`, atualiza, desinstala, compara `$HOME`.
+**What**: Serve `dist/` localmente e roda o script em ubuntu:24.04 e debian:12 (com e sem GTK) e ubuntu:22.04 (GTK 4.6, onde o widget carrega): instala, sobe o daemon à mão, `sentinel status`, atualiza, desinstala, compara `$HOME`.
 **Where**: `dev/accept.sh`
 **Depends on**: T12
 **Requirement**: PROD-04, PROD-11, PROD-19, PROD-20, PROD-21, PROD-22, PROD-26
@@ -468,7 +468,7 @@ Proof: run unit | test uninstall_stops_only_the_installed_widget ... ok
 **C35** - Sem `DISPLAY` nem `WAYLAND_DISPLAY` nada é iniciado e o aviso cita o próximo login (PROD-40, AC 4)
 Proof: run unit | test without_a_display_the_widget_waits_for_next_login ... ok
 
-**C36** - debian:12 sem GTK e ubuntu:22.04 com GTK antigo: instala sem widget, avisa, sai 0 (PROD-21, AC 1)
+**C36** - debian:12 sem GTK: instala sem widget, avisa, sai 0 (PROD-21, AC 1)
 Proof: run accept | ok sem GTK suficiente instala sem widget
 
 **C37** - Num container, o `$HOME` depois de desinstalar só difere em config, estado e backups (PROD-26, AC 3)

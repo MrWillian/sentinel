@@ -4,6 +4,7 @@ pub mod autostart;
 pub mod binary;
 pub mod settings;
 pub mod systemd;
+pub mod widget;
 
 use crate::config::{Config, Paths};
 use crate::token;
@@ -25,6 +26,8 @@ pub trait System {
     fn systemctl(&self, args: &[&str]) -> Result<(), String>;
     /// The process `PATH`, used to warn when `~/.local/bin` is missing from it.
     fn path_var(&self) -> Option<OsString>;
+    /// What keeps the `sentinel-widget` at `path` from loading; empty when it loads.
+    fn widget_load_errors(&self, path: &Path) -> Vec<String>;
 }
 
 /// The real machine: runs `claude` and `systemctl` from `PATH`.
@@ -56,6 +59,10 @@ impl System for RealSystem {
 
     fn path_var(&self) -> Option<OsString> {
         std::env::var_os("PATH")
+    }
+
+    fn widget_load_errors(&self, path: &Path) -> Vec<String> {
+        widget::load_errors(path)
     }
 }
 
@@ -93,11 +100,16 @@ pub fn install(
     let dest = paths.bin_file();
     let widget = widget_file(paths);
     let source = exe.with_file_name("sentinel-widget");
+    let unloadable = if source.is_file() {
+        sys.widget_load_errors(&source)
+    } else {
+        Vec::new()
+    };
     // Asked before anything is copied: afterwards the destination exists either way.
     let updating_from_elsewhere = !binary::same_file(exe, &dest);
 
     let mut placed = vec![binary::Placed::new(exe, &dest, ".sentinel.prev")?];
-    if source.is_file() {
+    if source.is_file() && unloadable.is_empty() {
         match binary::Placed::new(&source, &widget, ".sentinel-widget.prev") {
             Ok(p) => placed.push(p),
             Err(e) => {
@@ -111,7 +123,11 @@ pub fn install(
         Ok(mut report) => {
             placed.iter().for_each(binary::Placed::keep);
             report.warnings.extend(systemd::install(paths, &dest, sys)?);
-            report.warnings.extend(autostart::install(paths, &dest)?);
+            if unloadable.is_empty() {
+                report.warnings.extend(autostart::install(paths, &dest)?);
+            } else {
+                report.warnings.extend(skip_widget(paths, &unloadable));
+            }
             if !source.is_file() && updating_from_elsewhere && widget.is_file() {
                 report.warnings.push(format!(
                     "widget não atualizado: não há sentinel-widget ao lado de {}; mantido o instalado em {}",
@@ -126,6 +142,23 @@ pub fn install(
             Err(e)
         }
     }
+}
+
+/// The new widget does not load: an older one would be left behind a newer daemon, so it goes too.
+fn skip_widget(paths: &Paths, errors: &[String]) -> Vec<String> {
+    let mut warnings = vec![widget::unloadable_warning(errors)];
+    let installed = widget_file(paths);
+    if installed.is_file() {
+        match binary::remove(&installed) {
+            Some(warning) => warnings.push(warning),
+            None => warnings.push(format!(
+                "o widget anterior em {} e o autostart foram removidos",
+                installed.display()
+            )),
+        }
+    }
+    warnings.extend(autostart::uninstall(paths));
+    warnings
 }
 
 fn widget_file(paths: &Paths) -> PathBuf {

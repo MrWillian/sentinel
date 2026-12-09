@@ -1,0 +1,107 @@
+//! Whether `sentinel-widget` can run on this host. It links the system's GTK, unlike `sentinel`.
+
+use std::path::Path;
+use std::process::Command;
+
+/// Lowest versions the released widget is built against and supports.
+pub const REQUIRED: &str = "GTK 4.8 e libadwaita 1.2";
+
+/// What the dynamic loader cannot resolve for `widget`; empty when it loads, or when `ldd`
+/// cannot be run and there is no way to tell.
+pub fn load_errors(widget: &Path) -> Vec<String> {
+    match Command::new("ldd").arg("-r").arg(widget).output() {
+        Ok(out) => parse_ldd(&format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Reads `ldd -r`: missing libraries and versions, or else the unresolved symbols. With a
+/// library missing, its symbols are unresolved too and naming them adds nothing.
+fn parse_ldd(output: &str) -> Vec<String> {
+    let mut missing = Vec::new();
+    let mut symbols = Vec::new();
+    for line in output.lines().map(str::trim) {
+        if let Some(library) = line.strip_suffix("=> not found") {
+            missing.push(library.trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("undefined symbol: ") {
+            let name = rest.split([',', '\t', ' ']).next().unwrap_or(rest);
+            symbols.push(format!("símbolo {name}"));
+        } else if let Some((_, rest)) = line.split_once(": version `") {
+            if let Some((version, _)) = rest.split_once("' not found") {
+                missing.push(format!("versão {version}"));
+            }
+        }
+    }
+    if missing.is_empty() {
+        symbols
+    } else {
+        missing
+    }
+}
+
+/// The warning for a widget that does not load, naming at most five of the `errors`.
+pub fn unloadable_warning(errors: &[String]) -> String {
+    let mut named = errors
+        .iter()
+        .take(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if errors.len() > 5 {
+        named.push_str(&format!(" e mais {}", errors.len() - 5));
+    }
+    format!(
+        "sentinel-widget não carrega neste sistema e não foi instalado (falta: {named}). \
+         O widget precisa de {REQUIRED} ou mais novos; hooks, daemon e notificações funcionam sem ele"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_ldd_names_the_missing_libraries_only() {
+        // From `ldd -r` of the widget on debian:12 without GTK.
+        let output = "\tlinux-vdso.so.1 (0x0000737fa0944000)\n\
+            \tlibgtk-4.so.1 => not found\n\
+            \tlibadwaita-1.so.0 => not found\n\
+            \tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x0000737fa021e000)\n\
+            undefined symbol: g_object_ref\t(/p/sentinel-widget)\n";
+        assert_eq!(parse_ldd(output), ["libgtk-4.so.1", "libadwaita-1.so.0"]);
+    }
+
+    #[test]
+    fn parse_ldd_names_symbols_and_versions_that_an_old_library_lacks() {
+        let output = "\tlibgtk-4.so.1 => /lib/libgtk-4.so.1 (0x1)\n\
+            undefined symbol: gtk_new_thing\t(/p/sentinel-widget)\n\
+            undefined symbol: adw_new_thing, version LIBADWAITA_1_0\t(/p/sentinel-widget)\n";
+        assert_eq!(
+            parse_ldd(output),
+            ["símbolo gtk_new_thing", "símbolo adw_new_thing"]
+        );
+        let output =
+            "/p/w: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found (required by /p/w)\n";
+        assert_eq!(parse_ldd(output), ["versão GLIBC_2.34"]);
+    }
+
+    #[test]
+    fn parse_ldd_of_a_widget_that_loads_is_empty() {
+        let output = "\tlinux-vdso.so.1 (0x1)\n\tlibgtk-4.so.1 => /lib/libgtk-4.so.1 (0x2)\n";
+        assert_eq!(parse_ldd(output), Vec::<String>::new());
+    }
+
+    #[test]
+    fn unloadable_warning_caps_a_long_list() {
+        let errors: Vec<String> = (1..=7).map(|n| format!("lib{n}")).collect();
+        let warning = unloadable_warning(&errors);
+        assert!(
+            warning.contains("(falta: lib1, lib2, lib3, lib4, lib5 e mais 2)"),
+            "{warning}"
+        );
+    }
+}

@@ -29,6 +29,8 @@ struct FakeSystem {
     calls: Mutex<Vec<(Vec<String>, bool)>>,
     bin_at_calls: Mutex<Vec<bool>>,
     path: Option<OsString>,
+    /// What the load check reports for any widget.
+    widget_errors: Vec<String>,
 }
 
 impl FakeSystem {
@@ -42,6 +44,7 @@ impl FakeSystem {
             calls: Mutex::new(Vec::new()),
             bin_at_calls: Mutex::new(Vec::new()),
             path: None,
+            widget_errors: Vec::new(),
         }
     }
 
@@ -77,6 +80,10 @@ impl System for FakeSystem {
 
     fn path_var(&self) -> Option<OsString> {
         self.path.clone()
+    }
+
+    fn widget_load_errors(&self, _path: &Path) -> Vec<String> {
+        self.widget_errors.clone()
     }
 }
 
@@ -1229,5 +1236,70 @@ fn failed_widget_copy_changes_nothing() {
         .collect();
     names.sort();
     assert_eq!(names, ["sentinel", "sentinel-widget"]);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+fn without_gtk() -> FakeSystem {
+    FakeSystem {
+        widget_errors: vec!["libgtk-4.so.1".into(), "libadwaita-1.so.0".into()],
+        ..ok_system()
+    }
+}
+
+#[test]
+fn unloadable_widget_is_skipped_and_install_succeeds() {
+    let paths = home_with("gui-unloadable", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    let sys = without_gtk();
+    install_from(&paths, &exe, &sys);
+    assert!(!widget_bin(&paths).exists());
+    assert!(!installer::autostart::desktop_file(&paths).exists());
+    assert!(!installer::autostart::icon_svg(&paths).exists());
+    // The rest of the install is complete.
+    assert!(paths.bin_file().is_file());
+    assert!(unit_path(&paths).is_file());
+    let settings_now = read_json(&settings_path(&paths));
+    for event in settings::EVENTS {
+        assert_eq!(sentinel_handlers(&settings_now, event).len(), 1, "{event}");
+    }
+    assert_eq!(sys.calls().len(), 3);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn unloadable_widget_warning_names_libraries_and_versions() {
+    let paths = home_with("gui-warning", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    let report = install_from(&paths, &exe, &without_gtk());
+    let warnings = widget_warnings(&report);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    for part in [
+        "libgtk-4.so.1",
+        "libadwaita-1.so.0",
+        "GTK 4.8",
+        "libadwaita 1.2",
+        "não foi instalado",
+    ] {
+        assert!(warnings[0].contains(part), "{part}: {}", warnings[0]);
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn unloadable_widget_removes_the_old_one() {
+    let paths = home_with("gui-old", Some(EXISTING));
+    let exe = source_with_widget(&paths, b"widget-v1");
+    install_from(&paths, &exe, &ok_system());
+    assert!(installer::autostart::desktop_file(&paths).is_file());
+
+    source_with_widget(&paths, b"widget-v2");
+    let report = install_from(&paths, &exe, &without_gtk());
+    assert!(!widget_bin(&paths).exists());
+    assert!(!installer::autostart::desktop_file(&paths).exists());
+    let removed = format!(
+        "o widget anterior em {} e o autostart foram removidos",
+        widget_bin(&paths).display()
+    );
+    assert!(report.warnings.contains(&removed), "{:?}", report.warnings);
     let _ = std::fs::remove_dir_all(&paths.home);
 }

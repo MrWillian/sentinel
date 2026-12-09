@@ -39,6 +39,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | --------------------- | -------------- | --------- | ---------- |
 | Q1: distribuição | O repositório vira público; o script baixa anonimamente, sem token | Dono, 2026-12-07: opção B | y |
 | Q2: host sem GTK 4.8 / libadwaita 1.2 | Instala daemon, hooks e CLI sem o widget, avisa o que falta, sai 0 | Dono, 2026-12-07: opção A | y |
+| Quem decide se o widget entra | O teste de carga (`ldd -r`), não o número de versão. 4.8 / 1.2 é o mínimo suportado e o que o aviso cita; em 2026-12-09 o binário também carregou e desenhou em ubuntu:22.04 (GTK 4.6, libadwaita 1.1) num X virtual, e lá ele é instalado | Medido; corrige a suposição anterior de que o 22.04 ficaria sem widget | n |
 | Q3: quando o widget abre | Na hora; reinicia numa atualização; o uninstall fecha. Sem `DISPLAY` nem `WAYLAND_DISPLAY`, não abre e avisa que sobe no próximo login | Dono, 2026-12-07: opção A | y |
 | Q4: versão instalada e última | Subcomando `sentinel version`; `status` continua sem rede; consulta anônima à API de releases, timeout curto, falha de rede não é erro | Dono, 2026-12-07: opção A | y |
 | Q5: INST-07 neste ciclo | Entra, na última fase, sem atualização automática | Dono, 2026-12-07: opção A | y |
@@ -257,9 +258,9 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-18 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
 | PROD-19 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
 | PROD-20 | cenário 2 | P1: um comando | Pending |
-| PROD-21 | RNF-02, RNF-05 | P1: bibliotecas | Pending |
-| PROD-22 | RNF-02, RNF-05 | P1: bibliotecas | Pending |
-| PROD-23 | RNF-02, RNF-05 | P1: bibliotecas | Pending |
+| PROD-21 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
+| PROD-22 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
+| PROD-23 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
 | PROD-24 | INST-05, RNF-03 | P1: uninstall | Pending |
 | PROD-25 | INST-05, RNF-03 | P1: uninstall | Pending |
 | PROD-26 | INST-05, RNF-03 | P1: uninstall | Pending |
