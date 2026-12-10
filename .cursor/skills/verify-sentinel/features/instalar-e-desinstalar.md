@@ -18,13 +18,15 @@ the settings back and removes what install added.
 - `install-unit` writes `~/.config/systemd/user/sentinel.service` and runs
   `systemctl --user daemon-reload`, `enable`, `restart`.
 - `install-autostart` writes `~/.config/autostart/sentinel-widget.desktop` when
-  `sentinel-widget` sits beside the *installed* binary.
+  the installed `sentinel-widget` is beside the *installed* binary; install
+  places it there itself, from the one beside the running `sentinel`.
 - `install-warn` warns about `~/.local/bin` missing from `PATH`, an old or
-  unknown Claude Code, a missing widget, and a failing `systemctl`.
+  unknown Claude Code, a widget that does not load on this host, and a failing
+  `systemctl`.
 - `install-reject` refuses an invalid `settings.json` without writing anything.
 - `uninstall-restore` restores the pre-install settings (except allow rules the
-  user accumulated), removes the unit, the autostart entry and the binary at
-  `~/.local/bin/sentinel` only.
+  user accumulated), removes the unit, the autostart entry and both binaries at
+  `~/.local/bin/sentinel` and `~/.local/bin/sentinel-widget`.
 
 ## How to get to it (user POV)
 
@@ -43,8 +45,10 @@ Preconditions:
 
 - **Install.** Run `control-sentinel cli -- install`. Exit `0`, stdout names the
   binary and the settings file, stderr carries the warnings
-  (`não está no PATH`, and `widget não encontrado, autostart não criado` unless
-  the widget was placed beside the installed binary).
+  (`não está no PATH`; `widget não atualizado` when the source has no
+  `sentinel-widget` beside it; `widget não encontrado, autostart não criado`
+  only when there is no widget anywhere). From a checkout that built both,
+  install places the widget next to the installed binary itself.
 - **Hooks are registered.** Run `control-sentinel settings | jq '.hooks | keys'`.
   It lists `Notification`, `PermissionRequest`, `Stop`, `UserPromptSubmit`, and
   each command is the absolute `<home>/.local/bin/sentinel hook`.
@@ -77,11 +81,14 @@ Preconditions:
 - `systemctl` is the one thing that is faked. The real `systemctl --user`
   path is only covered by running `./install.sh` on a real session, and that
   stays unverified here.
-- `install` reports `widget não encontrado` even in a checkout that built the
-  widget: the lookup is relative to the *installed* binary
-  (`~/.local/bin/sentinel`), and install copies only `sentinel`. To drive
-  `install-autostart`, copy `target/release/sentinel-widget` into the instance's
-  `home/.local/bin/` first.
+- `install` places `sentinel-widget` next to the installed binary itself, from
+  the one beside the `sentinel` it is installing, so a checkout built with both
+  drives `install-autostart` with no manual step. Two cases still warn instead:
+  with no widget beside the source it says `widget não atualizado` and keeps the
+  installed one; with no widget at all it says
+  `widget não encontrado, autostart não criado`. When the widget exists but does
+  not load on this host, it says `sentinel-widget não carrega` and removes the
+  installed widget and the autostart.
 - `claude --version` is read from the real `PATH`, so the version warning
   depends on the machine. Shim `claude` in the run's `bin/` to drive the
   old-version and unknown-version warnings.
