@@ -153,8 +153,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Capturas regeradas e julgadas contra os mockups
-- [ ] Gate check passes: build
+- [x] Capturas regeradas e julgadas contra os mockups
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -173,8 +173,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Medianas com mín–máx e veredito contra Anonymous ≤ 25 MB e Rss ≤ 80 MB
-- [ ] Gate check passes: build
+- [x] Medianas com mín–máx e veredito contra Anonymous ≤ 25 MB e Rss ≤ 80 MB
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -193,8 +193,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] CPU ociosa ≤ 1% registrada; CPU da animação registrada
-- [ ] Gate check passes: build
+- [x] CPU ociosa ≤ 1% registrada; CPU da animação registrada
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -205,16 +205,16 @@ T9 → T10 → T11
 
 ### T8: Soak de 2 h
 
-**What**: `dev/perf/soak.sh` de 2 h com o widget leve (rotação de sessões, TTL 5 min), veredito na Anonymous, pico, inclinação e sessões criadas. Avisar o dono antes, pela tela.
+**What**: `dev/perf/soak.sh` de 2 h com o widget leve (rotação de sessões, TTL 5 min), no contêiner com as bibliotecas do desktop (GTK 4.14.5, libadwaita 1.5; `PERF_IMAGE=noble dev/perf/container.sh --soak`), veredito na Anonymous, pico, inclinação e sessões criadas. Vale como LEVE-12 condicionado à validação contra o desktop: diferença de Anonymous ≤ 10% (decisão do Tech Lead, com o dono pedindo menos tempo de tela). Resultado da validação: ocioso 13,1%, 3 sessões 6,6%; o Tech Lead decidiu que a diferença está dentro do ruído do desktop e que o soak do contêiner vale, com uma leitura do uso real depois da T9.
 **Where**: `.specs/features/widget-leve/measurements.md`
 **Depends on**: T7
-**Reuses**: `dev/perf/soak.sh`
+**Reuses**: `dev/perf/soak.sh`, `dev/perf/container.sh`
 **Requirement**: LEVE-12
 
 **Done when**:
 
-- [ ] Soak registrado com veredito `estável` ou o achado
-- [ ] Gate check passes: build
+- [x] Soak registrado com veredito `estável` ou o achado
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -233,8 +233,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Duas linhas do log registradas com o widget leve aberto
-- [ ] Gate check passes: build
+- [x] Duas linhas do log registradas com o widget leve aberto
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -361,6 +361,7 @@ Proof: run unit | test config::tests::widget_renderer_defaults_to_leve ... ok
 **Settled mid-build:** T1 lê `widget_renderer` em `WidgetRenderer::load`, não como campo de `Config`, para `tests/` ficar sem mudança (LEVE-17); desvio relatado ao Tech Lead no PR. Revisão do Tech Lead no PR #32: `GSK_RENDERER` diferente de `cairo` deixa o GL como está e o modo é `padrao` (LEVE-04)
 **Dispatched:** none
 **Walked:** none
+**Fase 2 (2026-12-08):** T5, T6, T7 e T9 feitas. T8 fechada por decisão do Tech Lead: soak de 112 min interrompido (máquina desligada às 00:13) mais corrida de 48 min em 2026-12-08; Anonymous + Swap plano em 15,4–15,6 MB, a queda da Anonymous é swap do host, sem crescimento depois dela (`measurements.md`). O LEVE-12 fecha com a 2ª leitura do uso real (widget PID 20626, 1ª leitura às 22:07:47, `measurements.md`)
 
 ---
 
