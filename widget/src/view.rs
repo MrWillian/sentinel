@@ -65,9 +65,13 @@ pub const PILL_MAX_WIDTH: i32 = 340;
 
 /// Characters the pill text may take before it ellipsizes. The font is the
 /// system one, so this is a cap in characters, checked against the 340 px in the
-/// host test below; `…` then replaces the tail. 46 characters measured 360 px on
-/// this host (~7.8 px per character), so 40 keeps it inside.
-const PILL_MAX_CHARS: i32 = 40;
+/// host test below; `…` then replaces the tail.
+///
+/// Measured on this host with the stylesheet loaded (the `.pill` padding and
+/// border are part of the width): 39 characters gave 362 px, 38 → 354, 37 → 346,
+/// 36 → 340 or less. Without the stylesheet the same pill under-reports by
+/// ~26 px, which is why the host test loads `style.css`.
+const PILL_MAX_CHARS: i32 = 36;
 
 pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -582,6 +586,10 @@ mod tests {
     /// AD-036: the collapsed window shrinks to the pill, so the pill itself has
     /// to stay inside the expanded width. Needs a display for the font metrics.
     ///
+    /// The stylesheet is loaded here because `.pill` carries the padding and the
+    /// border: measuring without it under-reports the width by ~26 px, which is
+    /// the difference between a passing and a failing window.
+    ///
     /// GTK can only be initialised once per process, from the thread that did
     /// it, so this and `a_pinned_header_has_no_window_handle` cannot run in the
     /// same `cargo test` invocation: run each one with its own filter (that is
@@ -591,6 +599,13 @@ mod tests {
     #[ignore = "needs a display; run with --ignored on the host"]
     fn the_pill_stays_within_the_expanded_width() {
         gtk4::init().expect("gtk init");
+        let css = gtk4::CssProvider::new();
+        css.load_from_data(include_str!("style.css"));
+        gtk4::style_context_add_provider_for_display(
+            &gtk4::gdk::Display::default().expect("display"),
+            &css,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
         let handlers = Handlers {
             request: Rc::new(|_, _| {}),
             session: Rc::new(|_, _| {}),

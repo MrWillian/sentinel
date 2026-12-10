@@ -157,11 +157,11 @@ impl Model {
             .filter(|request| request.notice.is_none())
             .count();
         let running = rows.iter().filter(|row| row.running).count();
-        let esperando = rows
+        let waiting = rows
             .iter()
             .filter(|row| row.rank == state_rank("esperando"))
             .count();
-        let terminou = rows
+        let finished = rows
             .iter()
             .filter(|row| row.rank == state_rank("terminou"))
             .count();
@@ -187,7 +187,7 @@ impl Model {
             groups: group_views(&rows),
             sessions: rows,
             empty,
-            pill: pill_view(pending, running, esperando, terminou),
+            pill: pill_view(pending, running, waiting, finished),
         }
     }
 
@@ -342,8 +342,8 @@ pub struct PillView {
 /// Only `pendente` inflects for plural; `rodando`, `esperando` and `terminou`
 /// are state names and stay the same for any count. `Nenhuma sessão` shows only
 /// when no session is visible at all (dismissed ones never reach here).
-fn pill_view(pending: usize, running: usize, esperando: usize, terminou: usize) -> PillView {
-    if pending == 0 && running == 0 && esperando == 0 && terminou == 0 {
+fn pill_view(pending: usize, running: usize, waiting: usize, finished: usize) -> PillView {
+    if pending == 0 && running == 0 && waiting == 0 && finished == 0 {
         return PillView {
             text_parts: vec![("Nenhuma sessão".to_string(), false)],
             tone: Tone::Neutral,
@@ -361,11 +361,11 @@ fn pill_view(pending: usize, running: usize, esperando: usize, terminou: usize) 
     if running > 0 {
         text_parts.push((format!("{running} rodando"), false));
     }
-    if esperando > 0 {
-        text_parts.push((format!("{esperando} esperando"), false));
+    if waiting > 0 {
+        text_parts.push((format!("{waiting} esperando"), false));
     }
-    if terminou > 0 {
-        text_parts.push((format!("{terminou} terminou"), false));
+    if finished > 0 {
+        text_parts.push((format!("{finished} terminou"), false));
     }
     PillView {
         text_parts,
@@ -374,7 +374,7 @@ fn pill_view(pending: usize, running: usize, esperando: usize, terminou: usize) 
             Tone::Warning
         } else if running > 0 {
             Tone::Success
-        } else if esperando > 0 {
+        } else if waiting > 0 {
             Tone::Accent
         } else {
             Tone::Neutral
