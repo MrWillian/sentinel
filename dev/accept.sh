@@ -8,6 +8,8 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
+# A dist/ left from an earlier build of the same version is tested as is: run dev/package.sh
+# first (CI does) after changing the code.
 [ -f dist/SHA256SUMS ] || dev/package.sh
 
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
@@ -16,7 +18,7 @@ NET=sentinel-accept-$$
 SERVER=sentinel-release-$$
 WORK=$(mktemp -d)
 cleanup() {
-  docker rm -f "$SERVER" >/dev/null 2>&1 || true
+  docker rm -f "$SERVER" "sentinel-full-$$" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
@@ -76,12 +78,25 @@ install_release() {
   done
   started=$(date +%s)
   wget -qO- http://release:8000/install-release.sh |
-    SENTINEL_RELEASE_BASE=http://release:8000/releases sh >/tmp/install.log 2>&1 ||
+    SENTINEL_INSECURE_TEST=1 SENTINEL_RELEASE_BASE=http://release:8000/releases sh >/tmp/install.log 2>&1 ||
     { cat /tmp/install.log; die "o instalador saiu com erro"; }
   took=$(($(date +%s) - started))
   cat /tmp/install.log
   [ "$took" -lt 60 ] || die "levou ${took}s"
   echo "tempo do comando: ${took}s"
+}
+
+# await_widget [OLD]: waits up to 10 s for a widget whose pids differ from OLD, prints them.
+await_widget() {
+  waited=0
+  while :; do
+    now=$(widget_pids)
+    if [ -n "$now" ] && [ "$now" != "${1:-}" ]; then break; fi
+    waited=$((waited + 1))
+    [ "$waited" -le 20 ] || break
+    sleep 0.5
+  done
+  echo "$now"
 }
 
 widget_pids() {
@@ -142,7 +157,12 @@ old_inode=$(stat -c %i "$BIN/sentinel")
 : >/tmp/systemctl.log
 kill "$daemon"
 echo "publicar-proxima"
-while [ ! -e /tmp/next-is-out ]; do sleep 1; done
+waited=0
+while [ ! -e /tmp/next-is-out ]; do
+  waited=$((waited + 1))
+  [ "$waited" -le 120 ] || die "a versão nova não foi publicada em 120 s"
+  sleep 1
+done
 install_release
 grep -qF "Versão: v$NEXT" /tmp/install.log || die "não instalou a versão nova"
 [ "$(stat -c %i "$BIN/sentinel")" != "$old_inode" ] || die "o binário não foi substituído"
@@ -170,14 +190,12 @@ cat >"$WORK/gui.sh" <<'EOF'
 . /case/lib.sh
 x_server
 install_release
-sleep 3
-first=$(widget_pids)
+first=$(await_widget)
 [ -n "$first" ] || die "o widget não está rodando"
 [ "$(echo "$first" | wc -l)" = 1 ] || die "mais de um widget"
 grep -qF "Widget aberto: $BIN/sentinel-widget" /tmp/install.log || die "não anunciou o widget"
 install_release
-sleep 3
-second=$(widget_pids)
+second=$(await_widget "$first")
 [ -n "$second" ] && [ "$second" != "$first" ] || die "o widget não foi reiniciado ($first -> $second)"
 "$BIN/sentinel" uninstall
 [ -z "$(widget_pids)" ] || die "o widget continua rodando"
