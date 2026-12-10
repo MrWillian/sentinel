@@ -8,7 +8,11 @@ use serde_json::{json, Value};
 /// Deny message when the daemon sends none (RF-14).
 pub const DENY_MESSAGE: &str = "Negado pelo usuário na notificação";
 
-pub fn permission_body(input: &HookInput, claude_pid: Option<u32>) -> PermissionBody {
+pub fn permission_body(
+    input: &HookInput,
+    claude_pid: Option<u32>,
+    claude_starttime: Option<u64>,
+) -> PermissionBody {
     PermissionBody {
         session_id: input.session_id.clone(),
         cwd: input.cwd.clone(),
@@ -18,10 +22,15 @@ pub fn permission_body(input: &HookInput, claude_pid: Option<u32>) -> Permission
         transcript_path: input.transcript_path.clone(),
         permission_suggestions: input.permission_suggestions.clone(),
         claude_pid,
+        claude_starttime,
     }
 }
 
-pub fn event_body(input: &HookInput, claude_pid: Option<u32>) -> EventBody {
+pub fn event_body(
+    input: &HookInput,
+    claude_pid: Option<u32>,
+    claude_starttime: Option<u64>,
+) -> EventBody {
     EventBody {
         session_id: input.session_id.clone(),
         cwd: input.cwd.clone(),
@@ -31,6 +40,7 @@ pub fn event_body(input: &HookInput, claude_pid: Option<u32>) -> EventBody {
         last_assistant_message: input.last_assistant_message.clone(),
         transcript_path: input.transcript_path.clone(),
         claude_pid,
+        claude_starttime,
     }
 }
 
@@ -189,7 +199,7 @@ mod tests {
 
     #[test]
     fn permission_body_carries_hook_fields() {
-        let b = permission_body(&request(), Some(42));
+        let b = permission_body(&request(), Some(42), Some(4242));
         assert_eq!(b.session_id, "abc123");
         assert_eq!(b.cwd, "/home/user/demo");
         assert_eq!(b.hook_event, "PermissionRequest");
@@ -201,12 +211,22 @@ mod tests {
         );
         assert_eq!(b.permission_suggestions, request().permission_suggestions);
         assert_eq!(b.claude_pid, Some(42));
+        assert_eq!(b.claude_starttime, Some(4242));
+    }
+
+    #[test]
+    fn bodies_without_a_claude_carry_no_pid_or_starttime() {
+        let p = permission_body(&request(), None, None);
+        assert_eq!((p.claude_pid, p.claude_starttime), (None, None));
+        let input: HookInput = serde_json::from_str(STOP).unwrap();
+        let e = event_body(&input, None, None);
+        assert_eq!((e.claude_pid, e.claude_starttime), (None, None));
     }
 
     #[test]
     fn event_body_carries_hook_fields() {
         let input: HookInput = serde_json::from_str(STOP).unwrap();
-        let b = event_body(&input, Some(7));
+        let b = event_body(&input, Some(7), Some(77));
         assert_eq!(b.session_id, input.session_id);
         assert_eq!(b.cwd, input.cwd);
         assert_eq!(b.hook_event, "Stop");
@@ -217,5 +237,6 @@ mod tests {
         assert_eq!(b.transcript_path, input.transcript_path);
         assert_eq!(b.message, None);
         assert_eq!(b.claude_pid, Some(7));
+        assert_eq!(b.claude_starttime, Some(77));
     }
 }

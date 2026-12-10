@@ -111,29 +111,29 @@ fn escape_markup(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Whether a region can be dragged to move the window. A pinned widget stays
-/// locked where it is, so no drag area is wrapped in a `WindowHandle`.
+/// Whether a region can be dragged to move the window. The decision is the
+/// model's ([`model::HeaderView::draggable`]); the view only reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Drag {
     Moves,
     Locked,
 }
 
-/// The pin does two things: it keeps the window above others
-/// (`_NET_WM_STATE_ABOVE`, in `ui.rs`) and it locks its position, so this
-/// decides which widget wraps the draggable region.
-pub fn drag(pinned: bool) -> Drag {
-    if pinned {
-        Drag::Locked
-    } else {
+/// The pin keeps the window above others (`_NET_WM_STATE_ABOVE`, in `ui.rs`)
+/// and locks its position, so this decides which widget wraps the draggable
+/// region.
+pub fn drag(draggable: bool) -> Drag {
+    if draggable {
         Drag::Moves
+    } else {
+        Drag::Locked
     }
 }
 
 /// Wraps `child` in a drag area, or in a plain box when the pin locks the
-/// window. Both look the same; only the unpinned one responds to a drag.
-pub fn drag_area(child: &gtk4::Widget, pinned: bool) -> gtk4::Widget {
-    match drag(pinned) {
+/// window. Both look the same; only the draggable one responds to a drag.
+pub fn drag_area(child: &gtk4::Widget, draggable: bool) -> gtk4::Widget {
+    match drag(draggable) {
         Drag::Moves => {
             let handle = gtk4::WindowHandle::new();
             handle.set_hexpand(true);
@@ -179,7 +179,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     count.set_valign(gtk4::Align::Center);
     drag.append(&count);
 
-    row.append(&drag_area(drag.upcast_ref(), header.pinned));
+    row.append(&drag_area(drag.upcast_ref(), header.draggable));
 
     let pin = gtk4::Button::builder()
         .icon_name("view-pin-symbolic")
@@ -499,9 +499,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_pin_locks_the_drag_area() {
-        assert_eq!(drag(true), Drag::Locked);
-        assert_eq!(drag(false), Drag::Moves);
+    fn the_drag_decision_comes_from_the_model() {
+        // The view maps the model's flag: `draggable: false` (the pin on) locks
+        // the window, and the model is what decides that (AD-029).
+        assert_eq!(drag(model::draggable(true)), Drag::Locked);
+        assert_eq!(drag(model::draggable(false)), Drag::Moves);
     }
 
     /// Walks the tree built for a header and reports whether it holds a
@@ -527,6 +529,7 @@ mod tests {
             count_text: "1 sessão".into(),
             down_text: None,
             pinned,
+            draggable: model::draggable(pinned),
         };
         let handlers = Handlers {
             request: Rc::new(|_, _| {}),

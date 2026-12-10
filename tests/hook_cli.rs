@@ -43,12 +43,42 @@ fn hook_home(tag: &str, port: u16, timeout_secs: u64, with_token: bool) -> Paths
     paths
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// A port nobody else can take while the listener lives.
+///
+/// Under the full suite another test can grab a port the instant a probe
+/// listener closes (2 in 12 before the fix). The listener stays bound until the
+/// hook has been spawned; `release()` gives it up then, and the hook connects to
+/// the port right after.
+struct ReservedPort {
+    listener: Option<TcpListener>,
+    /// Kept after `release`, so the test can still name the number.
+    number: u16,
+}
+
+impl ReservedPort {
+    fn bind() -> ReservedPort {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let number = listener.local_addr().unwrap().port();
+        ReservedPort {
+            listener: Some(listener),
+            number,
+        }
+    }
+
+    fn port(&self) -> u16 {
+        self.number
+    }
+
+    /// Closes the listener, leaving the number free for the hook.
+    fn release(&mut self) {
+        self.listener.take();
+    }
+}
+
+impl Drop for ReservedPort {
+    fn drop(&mut self) {
+        self.listener.take();
+    }
 }
 
 struct HookRun {
@@ -61,7 +91,7 @@ struct HookRun {
 /// Spawns `sentinel hook` with `stdin` and waits for it on a blocking thread.
 fn spawn_hook(paths: &Paths, stdin: &str) -> tokio::task::JoinHandle<HookRun> {
     let t = Instant::now();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sentinel"))
+    let child = Command::new(env!("CARGO_BIN_EXE_sentinel"))
         .arg("hook")
         .env_clear()
         .env("PATH", std::env::var("PATH").unwrap_or_default())
@@ -71,6 +101,42 @@ fn spawn_hook(paths: &Paths, stdin: &str) -> tokio::task::JoinHandle<HookRun> {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
+    wait_for_hook(t, child, stdin)
+}
+
+/// Same, behind a fake `claude` process: the hook is its descendant, which is
+/// how the chain walk finds the pid (AD-028). Returns the run, that pid and its
+/// `starttime`, read while the fake is still alive.
+fn spawn_hook_under_claude(
+    paths: &Paths,
+    stdin: &str,
+    claude: &str,
+) -> (tokio::task::JoinHandle<HookRun>, u32, u64) {
+    let t = Instant::now();
+    let child = Command::new(claude)
+        .arg("-c")
+        .arg(format!("\"{}\" hook", env!("CARGO_BIN_EXE_sentinel")))
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", &paths.home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let starttime = starttime_of(pid).expect("the fake claude is alive");
+    (wait_for_hook(t, child, stdin), pid, starttime)
+}
+
+/// Field 22 of `/proc/<pid>/stat`.
+fn starttime_of(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let rest = &stat[stat.rfind(')')? + 1..];
+    rest.split_whitespace().nth(19)?.parse().ok()
+}
+
+fn wait_for_hook(t: Instant, mut child: Child, stdin: &str) -> tokio::task::JoinHandle<HookRun> {
     let mut input = child.stdin.take().unwrap();
     input.write_all(stdin.as_bytes()).unwrap();
     drop(input);
@@ -90,6 +156,28 @@ fn spawn_hook(paths: &Paths, stdin: &str) -> tokio::task::JoinHandle<HookRun> {
             elapsed,
         }
     })
+}
+
+/// Spawns the hook while `port` is still reserved, then releases it: the hook
+/// has the number before anybody else can take it.
+fn spawn_hook_reserved(
+    paths: &Paths,
+    stdin: &str,
+    reserved: &mut ReservedPort,
+) -> tokio::task::JoinHandle<HookRun> {
+    let t = Instant::now();
+    let child = Command::new(env!("CARGO_BIN_EXE_sentinel"))
+        .arg("hook")
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", &paths.home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    reserved.release();
+    wait_for_hook(t, child, stdin)
 }
 
 async fn finish(h: tokio::task::JoinHandle<HookRun>, within: Duration) -> HookRun {
@@ -191,6 +279,22 @@ fn serve_one(
     );
 }
 
+/// Puts an executable named `claude` in a fresh dir: the chain walk finds it
+/// by `comm`, which is the file name.
+fn fake_claude_bin(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "sentinel-claude-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink("/bin/sh", dir.join("claude")).unwrap();
+    dir
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn hook_forwards_permission_request_fields() {
     let delay = Duration::from_millis(500);
@@ -199,7 +303,15 @@ async fn hook_forwards_permission_request_fields() {
         ("/v1/permission", 200, r#"{"decision":"allow"}"#, delay),
     ]);
     let paths = hook_home("fwd", server.port, 120, true);
-    let run = finish(spawn_hook(&paths, PERMISSION), Duration::from_secs(5)).await;
+    // Behind a fake `claude`: the pid the daemon is told is that process, with
+    // its `starttime`, not the hook's parent (AD-028).
+    let claude_dir = fake_claude_bin("fwd");
+    let (hook, claude_pid, starttime) = spawn_hook_under_claude(
+        &paths,
+        PERMISSION,
+        claude_dir.join("claude").to_str().unwrap(),
+    );
+    let run = finish(hook, Duration::from_secs(5)).await;
 
     assert_eq!(run.status.code(), Some(0));
     // It waited for the daemon's answer and printed it.
@@ -226,9 +338,11 @@ async fn hook_forwards_permission_request_fields() {
             "description": "Remove node_modules directory"
         })
     );
-    // claude_pid is the hook's parent: this test process.
-    assert_eq!(body["claude_pid"], std::process::id());
+    // The chain walk found the fake `claude`; its starttime came along too.
+    assert_eq!(body["claude_pid"], claude_pid);
+    assert_eq!(body["claude_starttime"], starttime);
     let _ = std::fs::remove_dir_all(&paths.home);
+    let _ = std::fs::remove_dir_all(&claude_dir);
 }
 
 /// Runs the permission fixture `stdin` through the hook, clicks `key` on the
@@ -391,7 +505,7 @@ async fn timeout_yields_no_decision_and_closes_notification() {
 #[tokio::test(flavor = "multi_thread")]
 async fn hook_exits_zero_silently_when_daemon_down_or_broken() {
     let limit = Duration::from_secs(1);
-    let down = hook_home("down", free_port(), 120, true);
+    let down = hook_home("down", ReservedPort::bind().port(), 120, true);
     let broken_health = FakeHttp::start(vec![
         ("/v1/health", 500, "boom", Duration::ZERO),
         (
@@ -410,7 +524,6 @@ async fn hook_exits_zero_silently_when_daemon_down_or_broken() {
         ("/v1/permission", 200, "{not json", Duration::ZERO),
     ]);
     let cases = [
-        ("refused", down),
         (
             "health 500",
             hook_home("h500", broken_health.port, 120, true),
@@ -430,6 +543,76 @@ async fn hook_exits_zero_silently_when_daemon_down_or_broken() {
         assert!(run.elapsed <= limit, "{name}: {:?}", run.elapsed);
         let _ = std::fs::remove_dir_all(&paths.home);
     }
+
+    // Refused: a closed port. Its number stays reserved while the hook spawns,
+    // so another test cannot bind it first (B3 of the review).
+    let mut reserved = ReservedPort::bind();
+    let handle = spawn_hook_reserved(&down, PERMISSION, &mut reserved);
+    let run = finish(handle, Duration::from_secs(5)).await;
+    assert_silent_success(&run);
+    assert!(run.elapsed <= limit, "{:?}", run.elapsed);
+    let _ = std::fs::remove_dir_all(&down.home);
+}
+
+/// A thief that grabs the number the instant it is free. `spawn_hook` used to
+/// free the port before spawning the hook, and under load another test won the
+/// window (2 in 12); `spawn_hook_reserved` holds it until the hook exists.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_port_stays_reserved_until_the_hook_is_spawned() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let reserved = ReservedPort::bind();
+    let port = reserved.port();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stolen = Arc::new(AtomicUsize::new(0));
+    let thief = {
+        let stop = Arc::clone(&stop);
+        let stolen = Arc::clone(&stolen);
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                if let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) {
+                    stolen.fetch_add(1, Ordering::SeqCst);
+                    drop(listener);
+                }
+            }
+        })
+    };
+    // While the reservation lives, the thief must never get the number.
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        stolen.load(Ordering::SeqCst),
+        0,
+        "the thief took a reserved port"
+    );
+    let mut reserved = reserved;
+    reserved.release();
+    stop.store(true, Ordering::Relaxed);
+    thief.join().unwrap();
+    // Released on purpose, so the number is free again for the caller.
+    assert!(
+        TcpListener::bind(("127.0.0.1", port)).is_ok(),
+        "the release left the number unusable"
+    );
+}
+
+/// The hook spawned while the number is held gets a refused connection, never
+/// a stranger's server: the listener is let go only after the child exists.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_port_is_released_only_after_the_hook_spawns() {
+    let limit = Duration::from_secs(1);
+    let mut reserved = ReservedPort::bind();
+    let paths = hook_home("reserved-port", reserved.port(), 120, true);
+    let handle = spawn_hook_reserved(&paths, STOP, &mut reserved);
+    let run = finish(handle, Duration::from_secs(5)).await;
+    assert_silent_success(&run);
+    assert!(run.elapsed <= limit, "{:?}", run.elapsed);
+    // The listener is gone: nothing listens on the number any more.
+    assert!(
+        std::net::TcpStream::connect(("127.0.0.1", reserved.port())).is_err(),
+        "the probe listener still holds the port"
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -457,9 +640,14 @@ async fn hook_event_returns_within_100ms() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn hook_event_exits_zero_silently_when_daemon_down() {
-    let paths = hook_home("eventdown", free_port(), 120, true);
+    let mut reserved = ReservedPort::bind();
+    let paths = hook_home("eventdown", reserved.port(), 120, true);
     for stdin in [STOP.to_string(), idle_notification()] {
-        let run = finish(spawn_hook(&paths, &stdin), Duration::from_secs(5)).await;
+        let run = finish(
+            spawn_hook_reserved(&paths, &stdin, &mut reserved),
+            Duration::from_secs(5),
+        )
+        .await;
         assert_silent_success(&run);
         assert!(
             run.elapsed <= Duration::from_millis(100),
@@ -580,7 +768,10 @@ fn spawn_daemon(paths: &Paths, bus: &str) -> Child {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn daemon_restart_releases_waiting_hook_without_decision() {
-    let port = free_port();
+    // The daemon has to bind this exact number, so it is freed only after it
+    // starts; `wait_until_ready` below polls the port.
+    let mut reserved = ReservedPort::bind();
+    let port = reserved.port();
     let paths = hook_home("restart", port, 30, false);
     let bus = Bus::start(&paths.home.join("bus"));
     let notified = Arc::new(Mutex::new(0));
@@ -598,6 +789,7 @@ async fn daemon_restart_releases_waiting_hook_without_decision() {
         .build()
         .await
         .unwrap();
+    reserved.release();
     let mut daemon = spawn_daemon(&paths, &bus.address);
 
     // Ready: token written and the port answers.

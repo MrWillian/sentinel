@@ -182,7 +182,6 @@ async fn late_fallback_keeps_arrival_deadline() {
     let d = Daemon::start("quiet-late", config(2)).await;
     let mut sse = SseClient::open(d.addr).await;
     let _ = sse.next_event(Duration::from_secs(2)).await;
-    let started = Instant::now();
     let addr = d.addr;
     let req = tokio::spawn(async move {
         http(
@@ -207,11 +206,33 @@ async fn late_fallback_keeps_arrival_deadline() {
     let (status, raw) = req.await.unwrap();
     assert_eq!(status, 200);
     assert!(serde_json::from_str::<Value>(&raw).unwrap()["decision"].is_null());
+    // The deadline that matters counts from the daemon's arrival, not from this
+    // task spawning the POST: between `tokio::spawn` and the handler running the
+    // request sits in the queue, and under a loaded suite that delay alone once
+    // pushed a test-clock reading past 2600 ms while the daemon kept its own
+    // deadline. `latency_ms` is the daemon's clock (arrival → resolution), so it
+    // is immune to that enqueue delay and still proves the deadline: a timeout
+    // from arrival lands at ~timeout_secs, while one restarted at the late show
+    // (1200 ms later) would land at ~timeout_secs + 1200.
+    let line = d
+        .log_lines()
+        .into_iter()
+        .find(|l| l["session_id"] == "s1" && l["event"] == "PermissionRequest")
+        .expect("no permission line for s1");
+    assert_eq!(line["source"], "timeout", "{line}");
+    let latency = line["latency_ms"].as_u64().expect("latency_ms") as u128;
     assert!(
-        started.elapsed() < Duration::from_millis(2600),
-        "deadline restarted: {:?}",
-        started.elapsed()
+        latency >= 2000,
+        "answered before the arrival deadline: {latency} ms"
     );
+    assert!(
+        latency < 2600,
+        "deadline restarted: resolved {latency} ms after arrival, not the ~2000 ms timeout"
+    );
+    // After the last client left, the banner shows on the arrival deadline, not
+    // a fresh 2000 ms: the wait is the remainder of that deadline (a few hundred
+    // ms), never a new timeout. The daemon-side `latency_ms` above already makes
+    // a restart impossible, so this is only the user-visible side of it.
     assert!(
         left.elapsed() < Duration::from_millis(1200),
         "waited a fresh timeout after show: {:?}",
@@ -257,6 +278,110 @@ async fn quiet_shutdown_answers_null_decision() {
         fake.shown()
     );
     drop(sse);
+}
+
+/// A widget that got `200` from `seen` may never see the banner afterwards:
+/// the shutdown path must not start the show. Repeated because the old handler
+/// spawned the show before its `select!`, losing the draw at random.
+#[tokio::test(flavor = "multi_thread")]
+async fn seen_200_is_seen_before_the_shutdown() {
+    for round in 0..10 {
+        let d = Daemon::start(&format!("seen-stop-{round}"), config(30)).await;
+        let mut sse = SseClient::open(d.addr).await;
+        let _ = sse.next_event(Duration::from_secs(2)).await;
+        let addr = d.addr;
+        let req = tokio::spawn(async move {
+            http(
+                addr,
+                "POST",
+                "/v1/permission",
+                Some(&format!("Bearer {TOKEN}")),
+                Some(&permission_json("s1", "/p/a", "ls", true)),
+            )
+            .await
+        });
+        let id = wait_pending(&d).await;
+        let (status, body) = d
+            .call("POST", &format!("/v1/requests/{id}/seen"), None)
+            .await;
+        assert_eq!(status, 200, "round {round}: {body}");
+        // Right after the 200 the request still is pending (seen is not a
+        // resolution) and nothing reached the screen.
+        let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+        let listed: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            listed["sessions"][0]["pending"][0]["id"].as_str(),
+            Some(id.as_str()),
+            "round {round}: the 200 resolved the request"
+        );
+        assert!(
+            d.fake.shown().is_empty(),
+            "round {round}: banner between the 200 and the shutdown: {:?}",
+            d.fake.shown()
+        );
+        // The fake outlives the daemon, so what the shutdown path does is checked
+        // after Drop.
+        let fake = d.fake.clone();
+        drop(d);
+        let (status, raw) = tokio::time::timeout(Duration::from_secs(2), req)
+            .await
+            .expect("shutdown did not answer")
+            .unwrap();
+        assert_eq!(status, 200, "round {round}");
+        assert!(serde_json::from_str::<Value>(&raw).unwrap()["decision"].is_null());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            fake.shown().is_empty(),
+            "round {round}: shutdown showed the banner it had already confirmed as seen: {:?}",
+            fake.shown()
+        );
+        drop(sse);
+    }
+}
+
+/// The last client leaving *because of* a stop must not show the banner: with a
+/// delayed notifier the show would paint after the daemon had already confirmed
+/// the request as seen. Both branches are ready in the same poll, so the handler
+/// has to prefer `stopping`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_leaving_for_the_shutdown_shows_nothing() {
+    for round in 0..5 {
+        let d = Daemon::start(&format!("left-stop-{round}"), config(30)).await;
+        d.fake.set_delay(Duration::from_millis(100));
+        let mut sse = SseClient::open(d.addr).await;
+        let _ = sse.next_event(Duration::from_secs(2)).await;
+        let addr = d.addr;
+        let req = tokio::spawn(async move {
+            http(
+                addr,
+                "POST",
+                "/v1/permission",
+                Some(&format!("Bearer {TOKEN}")),
+                Some(&permission_json("s1", "/p/a", "ls", false)),
+            )
+            .await
+        });
+        let id = wait_pending(&d).await;
+        let (status, body) = d
+            .call("POST", &format!("/v1/requests/{id}/seen"), None)
+            .await;
+        assert_eq!(status, 200, "round {round}: {body}");
+        let fake = d.fake.clone();
+        drop(d);
+        let (status, raw) = tokio::time::timeout(Duration::from_secs(2), req)
+            .await
+            .expect("shutdown did not answer")
+            .unwrap();
+        assert_eq!(status, 200, "round {round}");
+        assert!(serde_json::from_str::<Value>(&raw).unwrap()["decision"].is_null());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            fake.shown().is_empty(),
+            "round {round}: the leaving client's stop showed a banner: {:?}",
+            fake.shown()
+        );
+        drop(sse);
+    }
 }
 
 async fn wait_pending(d: &Daemon) -> String {
