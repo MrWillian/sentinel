@@ -273,6 +273,22 @@
 - **Date**: 2026-12-07
 - **Status**: active (AD-033)
 
+### AD-034
+- **Decision**: O `sentinel` de release é um binário estático (`x86_64-unknown-linux-musl`) e o `sentinel-widget` é dinâmico (glibc 2.34 no máximo, GTK 4.8 e libadwaita 1.2 no mínimo). O instalador testa o widget com `ldd -r` e, se o host não o carrega, instala só o `sentinel` e diz o que falta.
+- **Reason**: O `sentinel` precisa rodar em qualquer Linux x86_64; o widget depende de GTK, que não se liga estaticamente. A carga real em ubuntu:22.04 (GTK 4.6, libadwaita 1.1) funcionou, então o teste de carga decide, não a versão.
+- **Trade-off**: O widget não roda em distribuições sem GTK 4.8 ou com glibc anterior a 2.34 sem avisar; o aviso é do instalador.
+- **Scope**: instalador-producao — PROD-03, PROD-04, PROD-26
+- **Date**: 2026-12-09
+- **Status**: active (AD-034)
+
+### AD-035
+- **Decision**: Cada release tem dois arquivos: `sentinel-vX.Y.Z-x86_64-linux.tar.gz` (os dois binários) e `SHA256SUMS`. A tag `vX.Y.Z` precisa ser igual à `version` dos dois `Cargo.toml`. O workflow `release.yml` confere a versão, empacota, roda a aceitação em contêineres limpos e só então publica; só o job `publish` escreve. O script `install-release.sh` baixa só por https e confere o SHA-256 antes de extrair.
+- **Reason**: Pedidos do dono e do Tech Lead (2026-12-07 a 2026-12-09): instalação por um comando, verificável, sem Docker.
+- **Trade-off**: A primeira tag e o release são ação do dono; nada publica sem ela.
+- **Scope**: instalador-producao — PROD-01, PROD-02, PROD-05, PROD-06, PROD-07
+- **Date**: 2026-12-09
+- **Status**: active (AD-035)
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)

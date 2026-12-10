@@ -344,7 +344,7 @@ T17 → T18
 **Gate**: build
 **Commit**: `docs: document the release install`
 
-### T18: Decisões e doc do widget
+### T18: Decisões e doc do widget ✅
 
 **What**: AD-034 (`sentinel` musl, widget dinâmico) e AD-035 (formato do release) no `STATE.md`; `docs/widget.md` passa a dizer que o install copia e abre o widget.
 **Where**: `.specs/STATE.md`
@@ -352,8 +352,8 @@ T17 → T18
 **Requirement**: PROD-35
 
 **Done when**:
-- [ ] `docs/PRD Instalador de producao.md` commitado sem mudança (dono, 2026-12-07)
-- [ ] As duas ADs registradas e a seção "Como instalar e iniciar" atualizada
+- [x] `docs/PRD Instalador de producao.md` commitado sem mudança (dono, 2026-12-07)
+- [x] As duas ADs registradas e a seção "Como instalar e iniciar" atualizada
 
 **Tests**: none
 **Gate**: build
