@@ -64,3 +64,44 @@ fn ci_runs_the_acceptance_test() {
         "the acceptance runs on the package just built"
     );
 }
+
+/// The text of one job: from its `  name:` line to the next job or the end.
+fn job<'a>(text: &'a str, name: &str) -> &'a str {
+    let start = text
+        .find(&format!("\n  {name}:\n"))
+        .unwrap_or_else(|| panic!("{name}"))
+        + 1;
+    let rest = &text[start..];
+    // A job header is indented by two spaces; its contents by four or more.
+    let mut offset = 0;
+    for (i, line) in rest.lines().enumerate() {
+        if i > 0 && line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(':') {
+            return &rest[..offset];
+        }
+        offset += line.len() + 1;
+    }
+    rest
+}
+
+#[test]
+fn release_publishes_only_after_version_and_acceptance() {
+    let text = workflow("release.yml");
+    assert!(
+        text.contains("on:\n  push:\n    tags: ['v*.*.*']\n"),
+        "{text}"
+    );
+    // No write permission by default; only the publishing job gets it.
+    assert!(text.contains("\npermissions:\n  contents: read\n"));
+    assert_eq!(text.matches("contents: write").count(), 1);
+    let publish = job(&text, "publish");
+    assert!(publish.contains("contents: write"));
+    assert!(publish.contains("gh release create"));
+    assert!(publish.contains("needs: build"), "{publish}");
+    let build = job(&text, "build");
+    assert!(!build.contains("write") && !build.contains("gh release"));
+    // Version first, then package, then acceptance, in the job the publisher waits for.
+    let at = |needle: &str| build.find(needle).unwrap_or_else(|| panic!("{needle}"));
+    assert!(at("dev/check-version.sh \"$GITHUB_REF_NAME\"") < at("dev/package.sh"));
+    assert!(at("dev/package.sh") < at("dev/accept.sh"));
+    assert_actions_are_pinned(&text);
+}

@@ -302,7 +302,7 @@ T17 → T18
 **Gate**: quick
 **Commit**: `ci: run the clean-machine acceptance`
 
-### T15: Workflow de release
+### T15: Workflow de release ✅
 
 **What**: Em tag `vX.Y.Z`: confere a versão, monta, roda a aceitação e só então publica o release com os dois arquivos. Não é executado sem OK do dono.
 **Where**: `.github/workflows/release.yml`
@@ -310,7 +310,7 @@ T17 → T18
 **Requirement**: PROD-01, PROD-02, PROD-05, PROD-06
 
 **Done when**:
-- [ ] `tests/workflows.rs::release_publishes_only_after_version_and_acceptance` passa
+- [x] `tests/workflows.rs::release_publishes_only_after_version_and_acceptance` passa
 
 **Tests**: integration
 **Gate**: build
