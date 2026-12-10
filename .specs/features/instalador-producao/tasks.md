@@ -316,7 +316,7 @@ T17 → T18
 **Gate**: build
 **Commit**: `ci: publish a release from a version tag`
 
-### T16: `sentinel version`
+### T16: `sentinel version` ✅
 
 **What**: Subcomando que mostra a versão instalada e a última publicada, com timeout de 5 s e token opcional.
 **Where**: `src/version.rs`
@@ -324,7 +324,7 @@ T17 → T18
 **Requirement**: PROD-32, PROD-33, PROD-34, PROD-38, PROD-39
 
 **Done when**:
-- [ ] `tests/version_cli.rs` com os testes de C38 a C42
+- [x] `tests/version_cli.rs` com os testes de C38 a C42
 
 **Tests**: integration
 **Gate**: quick
