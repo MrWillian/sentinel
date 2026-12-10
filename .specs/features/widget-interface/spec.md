@@ -36,7 +36,7 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 | Conteúdo do pedido | Bloco mono do mockup com todas as linhas do corpo atual (assunto, `Novo conteúdo:`, `⚠ fora do sandbox`); a linha de aviso com a cor de aviso | Dono: "Bloco mono com o corpo inteiro (Recommended)" (AD-020) | y |
 | Alfinete | Liga/desliga o sempre no topo de AD-012 e trava a posição da janela (AD-029); estado persistido no `widget.json`; azul quando ligado | Dono: "Liga/desliga sempre no topo (Recommended)" (AD-021) | y |
 | Ponto do cabeçalho | Azul conectado; cinza com `Daemon parado` quando o stream cai | Dono: "Conexão com o daemon (Recommended)" (AD-022) | y |
-| Texto da pílula | Só partes diferentes de zero, singular/plural (`1 pendente`, `2 pendentes`, `1 rodando`); `Nenhuma sessão` quando não há pendente nem rodando | Dono: "Regra do mockup (Recommended)" (AD-023) | y |
+| Texto da pílula | Contagens não zero em quatro partes, na ordem da lista: `pendente`, `rodando`, `esperando`, `terminou`; só `pendente` flexiona (`1 pendente`, `2 pendentes`); `Nenhuma sessão` só sem sessão visível | Dono: "Regra do mockup" (AD-023), revista pelo dono em 2026-12-09 ("Contar esperando e terminou") e aprovada pelo Tech Lead (AD-036) | y |
 | Largura | 340 px | Dono: "340 px como o mockup (Recommended)" (AD-024) | y |
 | Como tirar as fotos de verificação | `sentinel-widget --capture <estado> <arquivo.png>` renderiza a janela com dados fixos num PNG em escala 2, no host | Dono: "Modo de captura no widget (Recommended)" (AD-025) | y |
 | Ícone do app | Incluído: ícone simbólico do Sentinel usado na janela e no `.desktop` do autostart | Dono: "Incluir ícone do app" (AD-026) | y |
