@@ -539,7 +539,7 @@ Proof: run unit | test a_graphical_session_is_display_or_wayland_display_not_emp
 ## Handoff
 
 **Settled mid-build:** coordenador, 2026-12-07: "pode usar um sub-agente, só para a verificação independente"; PR seguinte parte da branch anterior, base main, descrição diz qual PR inclui e quais commits são novos; merge sempre com merge commit; walk na sessão do dono só avisando antes, com o que muda e como desfazer; PR #33 aprovado pelo coordenador; o PRD do instalador só entra no PR 5 depois da decisão do dono sobre estratégia e dados pessoais; dono, 2026-12-07: e-mail dos commits e caminho do home podem ficar públicos sem reescrever histórico, documentos de negócio fora do git continuam fora (sem citar os nomes no repositório), o PRD do instalador entra no PR 5; sem mudança de código
-**Dispatched:** Verifier (sub-agente independente) sobre HEAD 42d6ffe, pendente de retorno
+**Dispatched:** Verifier (sub-agente independente) sobre HEAD 42d6ffe, returned; 7 achados fechados em um commit
 **Walked:** none
 
 Walks pendentes: (1) PR 2 e PR 4 com o workflow verde no GitHub; (2) na sessão do dono, com aviso antes: instalar o pacote local, serviço `systemd --user` ativo, widget abre na hora, abre sozinho num novo login, `uninstall` o fecha; (3) o release real, só com OK do dono (tag, tempo do comando).
