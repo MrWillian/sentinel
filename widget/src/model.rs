@@ -157,6 +157,14 @@ impl Model {
             .filter(|request| request.notice.is_none())
             .count();
         let running = rows.iter().filter(|row| row.running).count();
+        let esperando = rows
+            .iter()
+            .filter(|row| row.rank == state_rank("esperando"))
+            .count();
+        let terminou = rows
+            .iter()
+            .filter(|row| row.rank == state_rank("terminou"))
+            .count();
         let empty = rows.is_empty().then_some(EMPTY);
         let count = rows.len();
         let count_text = if count == 1 {
@@ -179,7 +187,7 @@ impl Model {
             groups: group_views(&rows),
             sessions: rows,
             empty,
-            pill: pill_view(pending, running),
+            pill: pill_view(pending, running, esperando, terminou),
         }
     }
 
@@ -328,8 +336,14 @@ pub struct PillView {
     pub tone: Tone,
 }
 
-fn pill_view(pending: usize, running: usize) -> PillView {
-    if pending == 0 && running == 0 {
+/// The collapsed pill: only the non-zero counts, in the order the list shows
+/// them — pending, running, waiting, finished (AD-036).
+///
+/// Only `pendente` inflects for plural; `rodando`, `esperando` and `terminou`
+/// are state names and stay the same for any count. `Nenhuma sessão` shows only
+/// when no session is visible at all (dismissed ones never reach here).
+fn pill_view(pending: usize, running: usize, esperando: usize, terminou: usize) -> PillView {
+    if pending == 0 && running == 0 && esperando == 0 && terminou == 0 {
         return PillView {
             text_parts: vec![("Nenhuma sessão".to_string(), false)],
             tone: Tone::Neutral,
@@ -347,12 +361,23 @@ fn pill_view(pending: usize, running: usize) -> PillView {
     if running > 0 {
         text_parts.push((format!("{running} rodando"), false));
     }
+    if esperando > 0 {
+        text_parts.push((format!("{esperando} esperando"), false));
+    }
+    if terminou > 0 {
+        text_parts.push((format!("{terminou} terminou"), false));
+    }
     PillView {
         text_parts,
+        // Pending wins, then running, then waiting; finished alone is neutral.
         tone: if pending > 0 {
             Tone::Warning
-        } else {
+        } else if running > 0 {
             Tone::Success
+        } else if esperando > 0 {
+            Tone::Accent
+        } else {
+            Tone::Neutral
         },
     }
 }
@@ -929,7 +954,9 @@ mod tests {
     }
 
     #[test]
-    fn pill_without_pending_or_running() {
+    fn pill_says_no_session_only_when_none_is_visible() {
+        // A finished session used to read as "Nenhuma sessão" here, which is the
+        // bug the owner reported: the session is open in the list.
         let mut model = Model::new();
         model.apply(StreamEvent::Session(session(
             "s1",
@@ -937,6 +964,105 @@ mod tests {
             "terminou",
             "2026-11-29T12:00:00.000Z",
         )));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        assert_eq!(view.pill.tone, Tone::Neutral);
+        assert_eq!(
+            view.pill.text_parts,
+            vec![("1 terminou".to_string(), false)]
+        );
+
+        let empty = Model::new().view(at("2026-11-29T12:00:00.000Z"));
+        assert_eq!(empty.pill.tone, Tone::Neutral);
+        assert_eq!(
+            empty.pill.text_parts,
+            vec![("Nenhuma sessão".to_string(), false)]
+        );
+    }
+
+    #[test]
+    fn pill_counts_waiting_and_finished_with_the_right_tone() {
+        // Only waiting: Accent, the same tone as the "Esperando você" header.
+        let mut waiting = Model::new();
+        waiting.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![session("s1", "a", "esperando", "2026-11-29T12:00:00.000Z")],
+        }));
+        let view = waiting.view(at("2026-11-29T12:00:00.000Z"));
+        assert_eq!(view.pill.tone, Tone::Accent);
+        assert_eq!(
+            view.pill.text_parts,
+            vec![("1 esperando".to_string(), false)]
+        );
+
+        // Waiting with finished: still Accent, both parts, in list order.
+        let mut both = Model::new();
+        both.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![
+                session("s1", "a", "esperando", "2026-11-29T12:00:00.000Z"),
+                session("s2", "b", "terminou", "2026-11-29T12:01:00.000Z"),
+                session("s3", "c", "terminou", "2026-11-29T12:02:00.000Z"),
+            ],
+        }));
+        let view = both.view(at("2026-11-29T12:03:00.000Z"));
+        assert_eq!(view.pill.tone, Tone::Accent);
+        assert_eq!(
+            view.pill.text_parts,
+            vec![
+                ("1 esperando".to_string(), false),
+                ("2 terminou".to_string(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn pill_puts_the_four_parts_in_list_order() {
+        // Two-digit counts, all four parts, and only pending is bold.
+        let mut sessions = Vec::new();
+        for index in 0..12 {
+            let mut asking = session(
+                &format!("ask{index}"),
+                &format!("ask{index}"),
+                "rodando",
+                "2026-11-29T12:00:00.000Z",
+            );
+            asking.pending.push(pending(&format!("r{index}"), false));
+            sessions.push(asking);
+        }
+        for (count, state) in [(10, "rodando"), (11, "esperando"), (13, "terminou")] {
+            for index in 0..count {
+                sessions.push(session(
+                    &format!("{state}{index}"),
+                    &format!("{state}{index}"),
+                    state,
+                    "2026-11-29T12:01:00.000Z",
+                ));
+            }
+        }
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse { sessions }));
+        let view = model.view(at("2026-11-29T12:02:00.000Z"));
+        assert_eq!(
+            view.pill.text_parts,
+            vec![
+                ("12 pendentes".to_string(), true),
+                ("10 rodando".to_string(), false),
+                ("11 esperando".to_string(), false),
+                ("13 terminou".to_string(), false),
+            ]
+        );
+        assert_eq!(view.pill.tone, Tone::Warning);
+    }
+
+    #[test]
+    fn pill_ignores_a_dismissed_session() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![session(
+                "gone",
+                "gone",
+                "dispensada",
+                "2026-11-29T12:00:00.000Z",
+            )],
+        }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
         assert_eq!(view.pill.tone, Tone::Neutral);
         assert_eq!(
