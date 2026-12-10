@@ -6,6 +6,7 @@
 #
 #   SENTINEL_VERSION=v0.1.0   install that version instead of the latest one
 #   SENTINEL_RELEASE_BASE=URL download from somewhere else (used by the tests)
+#   SENTINEL_INSECURE_TEST=1  allow a plain-http base; the tests need it, a user never does
 #
 # Developing Sentinel? Use ./install.sh, which builds from the checkout.
 set -eu
@@ -94,10 +95,19 @@ fail() {
 
 # fetch URL FILE
 fetch() {
+  # Only https, TLS 1.2 or newer, also across redirects; the tests serve plain http.
   if [ "$downloader" = curl ]; then
-    curl -fsSL -o "$2" "$1" || fail "download falhou: $1"
+    if [ "${SENTINEL_INSECURE_TEST:-}" = 1 ]; then
+      curl -fsSL -o "$2" "$1" || fail "download falhou: $1"
+    else
+      curl -fsSL --proto '=https' --tlsv1.2 -o "$2" "$1" || fail "download falhou: $1"
+    fi
   else
-    wget -q -O "$2" "$1" || fail "download falhou: $1"
+    if [ "${SENTINEL_INSECURE_TEST:-}" = 1 ]; then
+      wget -q -O "$2" "$1" || fail "download falhou: $1"
+    else
+      wget -q --https-only -O "$2" "$1" || fail "download falhou: $1"
+    fi
   fi
 }
 

@@ -40,7 +40,7 @@ fn real(tool: &str) -> PathBuf {
 /// A stub downloader: echoes `FETCH <url>` and copies the served file to the `-o`/`-O` target.
 fn downloader(serve: &Path) -> String {
     format!(
-        "#!/bin/sh\nout=; url=\nwhile [ $# -gt 0 ]; do\n case $1 in -o|-O) out=$2; shift;; -*) ;; *) url=$1;; esac\n shift\ndone\necho \"FETCH $url\"\nf=\"{}/${{url#{BASE}/}}\"\n[ -f \"$f\" ] || exit 22\ncat \"$f\" > \"$out\"\n",
+        "#!/bin/sh\nargs=$*; out=; url=\nwhile [ $# -gt 0 ]; do\n case $1 in -o|-O) out=$2; shift;; --proto) shift;; -*) ;; *) url=$1;; esac\n shift\ndone\necho \"FETCH $url\"\necho \"FLAGS $args\"\nf=\"{}/${{url#{BASE}/}}\"\n[ -f \"$f\" ] || exit 22\ncat \"$f\" > \"$out\"\n",
         serve.display()
     )
 }
@@ -129,6 +129,7 @@ fn run_script(fx: &Fixture, script: &Path, envs: &[(&str, &str)]) -> Output {
         .env("HOME", &fx.home)
         .env("TMPDIR", &fx.tmp)
         .env("SENTINEL_RELEASE_BASE", BASE)
+        .env("SENTINEL_INSECURE_TEST", "1")
         .envs(envs.iter().copied())
         .current_dir(&fx.root)
         .output()
@@ -445,4 +446,30 @@ fn home_with_spaces_installs() {
     let out = run(&fx);
     assert!(out.status.success(), "{out:?}");
     assert!(fx.home.join("installed").exists());
+}
+
+#[test]
+fn downloads_only_over_https_unless_a_test_says_otherwise() {
+    for (tool, flags) in [
+        ("curl", "--proto =https --tlsv1.2"),
+        ("wget", "--https-only"),
+    ] {
+        let fx = fixture();
+        release(&fx);
+        if tool == "wget" {
+            std::fs::rename(fx.bin.join("curl"), fx.bin.join("wget")).unwrap();
+        }
+        let out = run_script(&fx, &script(), &[("SENTINEL_INSECURE_TEST", "")]);
+        let stdout = stdout(&out);
+        assert!(
+            stdout
+                .lines()
+                .any(|l| l.starts_with("FLAGS ") && l.contains(flags)),
+            "{tool}: {stdout}"
+        );
+        let relaxed = run(&fx);
+        let stdout = self::stdout(&relaxed);
+        assert!(!stdout.contains(flags), "{tool}: {stdout}");
+        let _ = std::fs::remove_dir_all(&fx.root);
+    }
 }
