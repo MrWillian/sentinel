@@ -288,7 +288,7 @@ T17 → T18
 **Gate**: full
 **Commit**: `test(release): accept the install on clean containers`
 
-### T14: Aceitação no CI
+### T14: Aceitação no CI ✅
 
 **What**: O workflow de PR roda `dev/accept.sh` sobre o pacote que acabou de montar.
 **Where**: `.github/workflows/ci.yml`
@@ -296,7 +296,7 @@ T17 → T18
 **Requirement**: PROD-07
 
 **Done when**:
-- [ ] `tests/workflows.rs::ci_runs_the_acceptance_test` passa e o PR 4 mostra o job verde
+- [x] `tests/workflows.rs::ci_runs_the_acceptance_test` passa e o PR 4 mostra o job verde
 
 **Tests**: integration
 **Gate**: quick
