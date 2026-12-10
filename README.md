@@ -44,3 +44,11 @@ sentinel uninstall
 ```
 
 Removes the Sentinel hooks, the user unit, and `~/.local/bin/sentinel`. It never deletes a `sentinel` binary outside that path (including one in `target/`). There is no `./install.sh --uninstall`.
+
+## Development
+
+Cargo runs in the dev container through `dev/cargo`. The workspace builds and tests both crates by default, so `dev/cargo test` also runs the widget tests; `-p sentinel` limits it to the daemon and CLI.
+
+## License
+
+[Apache-2.0](LICENSE).
