@@ -66,34 +66,63 @@ pub fn unloadable_warning(errors: &[String]) -> String {
     )
 }
 
-/// Starts the widget in its own process group, so closing the terminal does not end it.
+/// Starts the widget in a session of its own, away from the terminal and its signals.
 pub fn start(widget: &Path) -> Result<(), String> {
-    Command::new(widget)
+    let mut command = Command::new(widget);
+    command
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
+        .stderr(Stdio::null());
+    // SAFETY: `setsid` is async-signal-safe and the closure touches no memory of the parent.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    command
         .spawn()
         .map(drop)
         .map_err(|e| format!("não foi possível abrir {}: {e}", widget.display()))
 }
 
-/// Sends `SIGTERM` to this user's processes running `widget` and waits for them to exit.
+/// Ends this user's processes running `widget` and waits for them to exit.
 pub fn stop(widget: &Path) -> Result<(), String> {
-    let proc_root = Path::new("/proc");
-    let uid = fs::metadata("/proc/self")
-        .map_err(|e| format!("não foi possível ler /proc: {e}"))?
-        .uid();
-    let pids = running(proc_root, uid, widget);
-    for pid in &pids {
+    let uid = own_uid()?;
+    terminate(
+        || running(Path::new("/proc"), uid, widget),
+        &widget.display().to_string(),
+    )
+}
+
+/// Ends this user's `sentinel-widget` processes, from any path, and waits for them to exit.
+pub fn stop_any() -> Result<(), String> {
+    let uid = own_uid()?;
+    terminate(|| running_any(Path::new("/proc"), uid), "sentinel-widget")
+}
+
+/// Whether this user has a `sentinel-widget` running.
+pub fn any_running() -> bool {
+    own_uid().is_ok_and(|uid| !running_any(Path::new("/proc"), uid).is_empty())
+}
+
+fn own_uid() -> Result<u32, String> {
+    fs::metadata("/proc/self")
+        .map(|m| m.uid())
+        .map_err(|e| format!("não foi possível ler /proc: {e}"))
+}
+
+/// Sends `SIGTERM` to what `find` returns, until it returns nothing or three seconds pass.
+fn terminate(find: impl Fn() -> Vec<u32>, what: &str) -> Result<(), String> {
+    for pid in find() {
         // SAFETY: `kill` only takes the two integers; a pid that already exited returns an error.
-        unsafe { libc::kill(*pid as libc::pid_t, libc::SIGTERM) };
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
     }
     let start = Instant::now();
-    while !running(proc_root, uid, widget).is_empty() {
+    while !find().is_empty() {
         if start.elapsed() > Duration::from_secs(3) {
-            return Err(format!("{} não encerrou em 3 s", widget.display()));
+            return Err(format!("{what} não encerrou em 3 s"));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -111,7 +140,18 @@ pub fn running(proc_root: &Path, uid: u32, widget: &Path) -> Vec<u32> {
     let mut deleted = OsString::from(&resolved);
     deleted.push(" (deleted)");
     let deleted = PathBuf::from(deleted);
+    processes(proc_root, uid, |exe| exe == resolved || exe == deleted)
+}
 
+/// The processes of `uid` whose executable file is named `sentinel-widget`.
+pub fn running_any(proc_root: &Path, uid: u32) -> Vec<u32> {
+    processes(proc_root, uid, |exe| {
+        exe.file_name()
+            .is_some_and(|name| name == "sentinel-widget" || name == "sentinel-widget (deleted)")
+    })
+}
+
+fn processes(proc_root: &Path, uid: u32, matches: impl Fn(&Path) -> bool) -> Vec<u32> {
     let Ok(entries) = fs::read_dir(proc_root) else {
         return Vec::new();
     };
@@ -121,7 +161,7 @@ pub fn running(proc_root: &Path, uid: u32, widget: &Path) -> Vec<u32> {
             let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
             let owner = entry.metadata().ok()?.uid();
             let exe = fs::read_link(entry.path().join("exe")).ok()?;
-            (owner == uid && (exe == resolved || exe == deleted)).then_some(pid)
+            (owner == uid && matches(&exe)).then_some(pid)
         })
         .collect()
 }

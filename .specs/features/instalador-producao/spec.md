@@ -61,7 +61,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | `GITHUB_TOKEN` | Opcional, só para o limite de taxa da API em `sentinel version`. O script baixa pelas URLs `releases/…/download/…`, que não usam a API, então não lê o token | Coordenador, 2026-12-07: "opcional, só para limite de taxa da API" | n |
 | Última versão no script | Lê `releases/latest/download/SHA256SUMS`; o nome do tarball na linha dá a versão | Dispensa API e parser de JSON em `sh` | n |
 | Origem alternativa para teste | `SENTINEL_RELEASE_BASE` troca a base das URLs; a URL usada aparece na saída | Permite o teste de aceitação sem publicar release | n |
-| Processo do widget a encerrar | Só o do mesmo usuário cujo executável é `~/.local/bin/sentinel-widget`, com `SIGTERM` | Não encerra widgets rodando de `target/` | n |
+| Processo do widget a encerrar | `SIGTERM`, só do mesmo usuário. No install com widget novo, qualquer executável chamado `sentinel-widget`; no uninstall, só `~/.local/bin/sentinel-widget` | Coordenador, 2026-12-08: instância única e instalação de desenvolvimento rodando de `target/`. Isso inclui um widget aberto por `dev/perf/` | y |
 | Publicação | Tornar o repositório público, criar tag e publicar release são ações do dono ou com OK dele | Instrução do coordenador | y |
 
 **Open questions:** none - all resolved or logged above.
@@ -176,10 +176,13 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 **Acceptance Criteria**:
 
 1. WHERE há sessão gráfica (`DISPLAY` ou `WAYLAND_DISPLAY` definida) o instalador SHALL iniciar o widget instalado, desligado do terminal (PROD-29).
-2. WHEN uma atualização substitui o widget em execução THEN o instalador SHALL encerrar o processo antigo do mesmo usuário e iniciar o novo (PROD-30).
+2. WHEN `sentinel install` coloca um widget novo e há sessão gráfica THEN o instalador SHALL encerrar todo processo `sentinel-widget` do mesmo usuário, em qualquer caminho, e iniciar o novo, porque o widget é de instância única e uma instalação de desenvolvimento pode estar rodando (PROD-30).
 3. WHEN o usuário roda `sentinel uninstall` com o widget aberto THEN o instalador SHALL encerrar o processo de `~/.local/bin/sentinel-widget` (PROD-31).
 
 4. IF `DISPLAY` e `WAYLAND_DISPLAY` não estão definidas THEN o instalador SHALL não iniciar o widget e avisar que ele sobe no próximo login (PROD-40).
+
+5. WHEN `sentinel install` não coloca um widget novo THEN o instalador SHALL não reiniciar um widget em execução e só abrir o instalado se nenhum estiver rodando e houver sessão gráfica (PROD-48).
+6. IF encerrar ou iniciar o widget falha THEN `sentinel install` SHALL avisar e terminar com sucesso (PROD-49).
 
 **Independent Test**: Walk na sessão gráfica do dono.
 
@@ -274,6 +277,8 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-40 | métrica < 1 minuto | P2: widget abre | Implementing |
 | PROD-41 | Q1 | P1: público | Implementing |
 | PROD-42 | Q1 | P1: público | Implementing |
+| PROD-48 | métrica < 1 minuto | P2: widget abre | Implementing |
+| PROD-49 | métrica < 1 minuto | P2: widget abre | Implementing |
 | PROD-43 | Q1 | P1: público | Implementing |
 | PROD-44 | Q1 | P1: público | Implementing |
 | PROD-45 | Q1 | P1: público | Implementing |
@@ -286,7 +291,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-33 | INST-07 | P3: versão | Pending |
 | PROD-34 | INST-07 | P3: versão | Pending |
 
-**Coverage:** 47 total, 0 mapped to tasks.
+**Coverage:** 49 total, 0 mapped to tasks.
 
 ---
 

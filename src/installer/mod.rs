@@ -18,6 +18,16 @@ use std::process::Command;
 /// Lowest Claude Code version tested with Sentinel (RNF-09).
 pub const MIN_CLAUDE_VERSION: (u64, u64, u64) = (2, 1, 326);
 
+/// Which widget processes of this user to end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stop {
+    /// Those running the installed binary: uninstall ends only what it installed.
+    Installed,
+    /// Any `sentinel-widget`, wherever it runs from: the widget is single-instance, so a
+    /// development build left running would keep the new one from opening.
+    Any,
+}
+
 /// What the installer needs from the machine; tests pass a fake.
 pub trait System {
     /// Output of `claude --version`, `None` when it cannot run.
@@ -30,8 +40,10 @@ pub trait System {
     fn widget_load_errors(&self, path: &Path) -> Vec<String>;
     /// Whether there is a graphical session to open the widget in.
     fn has_display(&self) -> bool;
-    /// Ends the widget processes running `path`, and waits for them to exit.
-    fn stop_widget(&self, path: &Path) -> Result<(), String>;
+    /// Whether any `sentinel-widget` of this user is running.
+    fn widget_running(&self) -> bool;
+    /// Ends widget processes and waits for them to exit; `path` is the installed widget.
+    fn stop_widget(&self, path: &Path, which: Stop) -> Result<(), String>;
     /// Starts the widget at `path`, detached from the terminal.
     fn start_widget(&self, path: &Path) -> Result<(), String>;
 }
@@ -77,8 +89,15 @@ impl System for RealSystem {
             .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
     }
 
-    fn stop_widget(&self, path: &Path) -> Result<(), String> {
-        widget::stop(path)
+    fn widget_running(&self) -> bool {
+        widget::any_running()
+    }
+
+    fn stop_widget(&self, path: &Path, which: Stop) -> Result<(), String> {
+        match which {
+            Stop::Installed => widget::stop(path),
+            Stop::Any => widget::stop_any(),
+        }
     }
 
     fn start_widget(&self, path: &Path) -> Result<(), String> {
@@ -129,6 +148,7 @@ pub fn install(
     };
     // Asked before anything is copied: afterwards the destination exists either way.
     let updating_from_elsewhere = !binary::same_file(exe, &dest);
+    let new_widget = source.is_file() && !binary::same_file(&source, &widget);
 
     let mut placed = vec![binary::Placed::new(exe, &dest, ".sentinel.prev")?];
     if source.is_file() && unloadable.is_empty() {
@@ -147,7 +167,7 @@ pub fn install(
             report.warnings.extend(systemd::install(paths, &dest, sys)?);
             if unloadable.is_empty() {
                 report.warnings.extend(autostart::install(paths, &dest)?);
-                open_widget(&widget, sys, &mut report);
+                open_widget(&widget, new_widget, sys, &mut report);
             } else {
                 report.warnings.extend(skip_widget(paths, sys, &unloadable));
             }
@@ -167,8 +187,9 @@ pub fn install(
     }
 }
 
-/// Opens the installed widget, replacing one already running, when there is a session for it.
-fn open_widget(widget: &Path, sys: &dyn System, report: &mut Report) {
+/// Opens the installed widget when there is a session for it. A `new` one replaces whatever
+/// widget is running; otherwise a running one is left alone.
+fn open_widget(widget: &Path, new: bool, sys: &dyn System, report: &mut Report) {
     if !widget.is_file() {
         return;
     }
@@ -178,11 +199,15 @@ fn open_widget(widget: &Path, sys: &dyn System, report: &mut Report) {
             .push("sem sessão gráfica: o widget sobe no próximo login".to_string());
         return;
     }
-    // The widget is single-instance: a new one would only raise the old window.
-    match sys
-        .stop_widget(widget)
-        .and_then(|()| sys.start_widget(widget))
-    {
+    if !new && sys.widget_running() {
+        return;
+    }
+    let stopped = if new {
+        sys.stop_widget(widget, Stop::Any)
+    } else {
+        Ok(())
+    };
+    match stopped.and_then(|()| sys.start_widget(widget)) {
         Ok(()) => report.widget_started = Some(widget.to_path_buf()),
         Err(e) => report.warnings.push(format!(
             "widget não aberto ({e}); ele sobe no próximo login"
@@ -195,7 +220,7 @@ fn skip_widget(paths: &Paths, sys: &dyn System, errors: &[String]) -> Vec<String
     let mut warnings = vec![widget::unloadable_warning(errors)];
     let installed = widget_file(paths);
     if installed.is_file() {
-        if let Err(e) = sys.stop_widget(&installed) {
+        if let Err(e) = sys.stop_widget(&installed, Stop::Installed) {
             warnings.push(format!("widget não encerrado: {e}"));
         }
         match binary::remove(&installed) {
@@ -312,7 +337,7 @@ pub fn uninstall(paths: &Paths, sys: &dyn System) -> Result<Report, String> {
     let _ = std::fs::remove_file(install_record(paths));
     report.warnings.extend(systemd::uninstall(paths, sys));
     report.warnings.extend(autostart::uninstall(paths));
-    if let Err(e) = sys.stop_widget(&widget_file(paths)) {
+    if let Err(e) = sys.stop_widget(&widget_file(paths), Stop::Installed) {
         report.warnings.push(format!("widget não encerrado: {e}"));
     }
     for installed in [paths.bin_file(), widget_file(paths)] {

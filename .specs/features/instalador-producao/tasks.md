@@ -212,7 +212,7 @@ T17 → T18
 **Requirement**: PROD-35, PROD-28, PROD-37, PROD-11
 
 **Done when**:
-- [x] Testes de C28, C27, C29 e C46 passam e os testes existentes de `tests/install.rs` não mudam
+- [x] Testes de C28, C27, C29 e C46 passam e os testes existentes de `tests/install.rs` não mudam, com uma exceção decidida pelo coordenador (2026-12-08): a asserção de `install_creates_and_uninstall_removes_autostart` exige exatamente um aviso de "widget não atualizado" quando não há widget ao lado e já existe um instalado
 
 **Tests**: integration
 **Gate**: quick
@@ -459,7 +459,7 @@ Proof: run unit | test install_without_any_widget_warns_and_succeeds ... ok
 **C32** - Com sessão gráfica o widget instalado é iniciado (PROD-29, AC 1)
 Proof: run unit | test install_starts_the_widget_in_a_graphical_session ... ok
 
-**C33** - Na atualização o processo antigo é encerrado e o novo iniciado (PROD-30, AC 2)
+**C33** - Com um widget novo, todo `sentinel-widget` do usuário é encerrado e o novo iniciado (PROD-30, AC 2)
 Proof: run unit | test update_restarts_the_running_widget ... ok
 
 **C34** - Uninstall encerra só o processo de `~/.local/bin/sentinel-widget` do mesmo uid (PROD-31, AC 3)
@@ -518,6 +518,15 @@ Proof: run audit | ok relatorio dentro do git recusado
 
 **C52** - O relatório registra o commit lido e cada ref com seu commit (PROD-47, AC 6)
 Proof: run audit | ok commit e refs lidos registrados
+
+**C53** - O encerramento do install alcança `sentinel-widget` em qualquer caminho, só do mesmo uid (PROD-30, AC 2)
+Proof: run unit | test update_stops_every_sentinel_widget_of_the_user ... ok
+
+**C54** - Sem widget novo, o que está rodando fica; parado, é aberto (PROD-48, AC 5)
+Proof: run unit | test install_without_a_new_widget_leaves_the_running_one ... ok
+
+**C55** - Falha ao encerrar ou iniciar vira aviso e o install termina com sucesso (PROD-49, AC 6)
+Proof: run unit | test widget_stop_or_start_failure_warns_and_install_succeeds ... ok
 
 ---
 
