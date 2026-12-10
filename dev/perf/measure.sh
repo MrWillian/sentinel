@@ -5,7 +5,11 @@
 # median and the min–max as markdown.
 #
 # usage: dev/perf/measure.sh <binary> [--runs 5] [--renderer <name>] [--label <x>] [--settle 30]
-#                            [--size WxH] [--env VAR=VAL]...
+#                            [--size WxH] [--env VAR=VAL]... [--sessions 3 [--sentinel <bin>]]
+# --sessions N starts a daemon on the temporary XDG dirs of each run and, once the window is up
+# (a request nobody can show is released at once), opens N fake sessions (permission request,
+# waiting, running, in turn); the table records how many
+# the daemon held. Nothing is ever approved: the requests die with the daemon.
 # --renderer sets GSK_RENDERER (cairo; gl on GTK < 4.14, ngl on GTK >= 4.14); the table records
 # it as forçado beside the renderer the run reports or the mapped libraries imply.
 # --env VAR=VAL (repeatable) adds an environment variable to the measured binary and the table
@@ -19,7 +23,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-bin="" runs=5 renderer="" label="" settle=30 size="" extra_env=()
+bin="" runs=5 renderer="" label="" settle=30 size="" extra_env=() sessions=0 sentinel=""
 while [ $# -gt 0 ]; do
   case $1 in
     --runs) runs=$2; shift 2 ;;
@@ -28,7 +32,9 @@ while [ $# -gt 0 ]; do
     --settle) settle=$2; shift 2 ;;
     --size) size=$2; shift 2 ;;
     --env) extra_env+=("$2"); shift 2 ;;
-    -h | --help) sed -n 2,14p "$0"; exit 0 ;;
+    --sessions) sessions=$2; shift 2 ;;
+    --sentinel) sentinel=$2; shift 2 ;;
+    -h | --help) sed -n 2,/^set/p "$0" | sed '$d'; exit 0 ;;
     -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
     *) bin=$1; shift ;;
   esac
@@ -37,11 +43,53 @@ done
 [ -n "${DISPLAY:-}" ] || { echo "DISPLAY vazio: sem servidor X (use dev/perf/container.sh)" >&2; exit 2; }
 label=${label:-$(basename "$bin")}
 exe=$(basename "$bin")
+sentinel=${sentinel:-$(dirname "$bin")/sentinel}
+[ "$sessions" -eq 0 ] || [ -x "$sentinel" ] || { echo "binário sentinel não achado em $sentinel (--sentinel)" >&2; exit 2; }
+fixtures=$HERE/../../tests/fixtures
 
 work=$(mktemp -d)
-pid=""
+pid="" daemon_pid=""
+stop_sessions() {
+  [ -n "$daemon_pid" ] && kill "$daemon_pid" 2>/dev/null || true
+  [ -n "$daemon_pid" ] && wait "$daemon_pid" 2>/dev/null || true
+  daemon_pid=""
+}
+# start_daemon <sandbox> <port> <env...>: the daemon of the sandbox.
+start_daemon() {
+  local sb=$1 port=$2 i
+  shift 2
+  printf '{"port": %s, "timeout_secs": 600}\n' "$port" >"$sb/config/sentinel/config.json"
+  env "$@" "$sentinel" daemon >"$sb/daemon.log" 2>&1 &
+  daemon_pid=$!
+  for i in $(seq 50); do
+    [ -s "$sb/config/sentinel/token" ] && curl -fs -o /dev/null -H "Authorization: Bearer $(cat "$sb/config/sentinel/token")" "http://127.0.0.1:$port/v1/health" && break
+    sleep 0.2
+  done
+}
+# open_sessions <sandbox> <env...>: $sessions fake sessions on that daemon.
+open_sessions() {
+  local sb=$1 i src id
+  shift
+  for ((i = 1; i <= sessions; i++)); do
+    id=medida-$i
+    case $(((i - 1) % 3)) in
+      0) src=$fixtures/permission_request.json ;;
+      1) src=$sb/idle.json; sed 's/"notification_type": *"[^"]*"/"notification_type": "idle_prompt"/' "$fixtures/notification.json" >"$src" ;;
+      2) src=$sb/prompt.json; printf '{"session_id": "x", "cwd": "/x", "hook_event_name": "UserPromptSubmit", "prompt": "medida"}\n' >"$src" ;;
+    esac
+    # The permission hook blocks until the request ends, so every hook runs in the background.
+    sed -e "s/\"session_id\": *\"[^\"]*\"/\"session_id\": \"$id\"/" -e "s#\"cwd\": *\"[^\"]*\"#\"cwd\": \"/home/user/$id\"#" "$src" |
+      env "$@" "$sentinel" hook >/dev/null 2>&1 &
+    sleep 0.5
+  done
+}
+count_sessions() { # sandbox port
+  curl -fs -H "Authorization: Bearer $(cat "$1/config/sentinel/token")" "http://127.0.0.1:$2/v1/sessions" |
+    python3 -c 'import json,sys; s=json.load(sys.stdin)["sessions"]; print(len(s), sum(len(x["pending"]) for x in s))'
+}
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  stop_sessions
   perf_bus_stop
   rm -rf "$work"
 }
@@ -49,16 +97,22 @@ trap cleanup EXIT
 monitors=$(perf_monitors)
 perf_bus_start "$work/bus"
 
-declare -a RSS PSS PRIV SHR ANON RENDERERS SCALES SIZES
+declare -a RSS PSS PRIV SHR ANON RENDERERS SCALES SIZES HELD
 for ((n = 1; n <= runs; n++)); do
-  perf_sandbox "$work/sb$n" "$(perf_free_port)"
+  port=$(perf_free_port)
+  perf_sandbox "$work/sb$n" "$port"
   env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state" "${PERF_BUS_ENV[@]}")
   [ -n "$renderer" ] && env_args+=(GSK_RENDERER="$renderer")
   [ -n "$size" ] && env_args+=(SENTINEL_MINIMAL_SIZE="$size")
   [ ${#extra_env[@]} -gt 0 ] && env_args+=("${extra_env[@]}")
+  [ "$sessions" -eq 0 ] || start_daemon "$work/sb$n" "$port" "${env_args[@]}"
   env "${env_args[@]}" "$bin" >"$work/out$n" 2>"$work/err$n" &
   pid=$!
   perf_wait_mapped "$pid" 30 || { echo "run $n: a janela não mapeou em 30 s" >&2; cat "$work/err$n" >&2; exit 1; }
+  if [ "$sessions" -gt 0 ]; then
+    sleep 3 # the widget connects to the daemon
+    open_sessions "$work/sb$n" "${env_args[@]}"
+  fi
   sleep "$settle"
   kill -0 "$pid" 2>/dev/null || { echo "run $n: o processo morreu" >&2; cat "$work/err$n" >&2; exit 1; }
   read -r rss pss priv shr anon < <(perf_mem "$pid")
@@ -66,7 +120,8 @@ for ((n = 1; n <= runs; n++)); do
   # Renderer: the binary's own report, else inferred from the mapped libraries. A forced renderer
   # (--renderer, GSK_RENDERER) is always recorded beside it, so the inference can be checked
   # against a forced run of the same binary.
-  r=$(sed -n 's/^renderer=//p' "$work/err$n" | head -1)
+  # The widget's own line (`sentinel-widget: renderer=… modo=…`) counts as its report.
+  r=$(sed -n -e 's/^renderer=//p' -e 's/^sentinel-widget: renderer=//p' "$work/err$n" | head -1)
   if [ -z "$r" ]; then
     if grep -qE 'libvulkan|vulkan' "/proc/$pid/maps"; then r="vulkan (inferido)"
     elif grep -qE 'libEGL|libGL|/dri/' "/proc/$pid/maps"; then r="gl (inferido)"
@@ -80,9 +135,14 @@ for ((n = 1; n <= runs; n++)); do
   fi
   # Mapped window size, as X reports it (device pixels): the render surfaces scale with it.
   read -r _ sz < <(perf_find_window "$pid" || echo "- n/d")
+  if [ "$sessions" -gt 0 ]; then
+    read -r held pending < <(count_sessions "$work/sb$n" "$port")
+    HELD+=("$held sessões, $pending pedido(s) pendente(s)")
+  fi
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   pid=""
+  stop_sessions
   RSS+=("$rss"); PSS+=("$pss"); PRIV+=("$priv"); SHR+=("$shr"); ANON+=("$anon")
   RENDERERS+=("$r"); SCALES+=("$s"); SIZES+=("$sz")
   echo "run $n/$runs: rss=$rss pss=$pss private=$priv shared=$shr anonymous=$anon renderer=$r escala=$s janela=$sz" >&2
@@ -96,6 +156,7 @@ echo
 echo "Monitores (escala por monitor; a janela abre em 0,0): $monitors"
 echo
 [ ${#extra_env[@]} -gt 0 ] && { echo "Variáveis de ambiente extras: ${extra_env[*]}"; echo; }
+[ "$sessions" -gt 0 ] && { echo "Sessões no daemon do sandbox na hora da leitura: $(printf '%s\n' "${HELD[@]}" | sort -u | paste -sd';')"; echo; }
 echo "$runs execução(ões); valores em KiB: mediana (mín–máx)."
 echo
 echo "| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |"

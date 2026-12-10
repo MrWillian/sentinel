@@ -1,0 +1,28 @@
+# Perf image with the libraries of the owner's desktop (Ubuntu 24.04, GTK 4.14.5, libadwaita 1.5.0):
+# PERF_IMAGE=noble dev/perf/container.sh. It also builds the release binaries (--build), so the same
+# file runs here and on the desktop. The versions are pinned: when the archive moves, the build
+# fails and the pins are updated together with the desktop's.
+FROM rust:1.95-bookworm AS rust
+
+FROM ubuntu:24.04
+ARG GTK=4.14.5+ds-0ubuntu0.10
+ARG ADW=1.5.0-1ubuntu2
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgtk-4-1=$GTK libgtk-4-dev=$GTK libgtk-4-common=$GTK libadwaita-1-0=$ADW libadwaita-1-dev=$ADW \
+    build-essential pkg-config ca-certificates \
+    dbus xvfb xauth xdotool x11-utils x11-xserver-utils procps curl python3 \
+    && rm -rf /var/lib/apt/lists/*
+# What a widget on the desktop also maps, and weighs on its memory: SVG icons (librsvg), the
+# Ubuntu font and Yaru themes, the GL client libraries, and the ibus, gvfs and gstreamer modules.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgtk-4-media-gstreamer=$GTK librsvg2-common fonts-ubuntu yaru-theme-icon yaru-theme-gtk \
+    adwaita-icon-theme hicolor-icon-theme humanity-icon-theme shared-mime-info locales \
+    libegl1 libgl1 libgbm1 ibus-gtk4 gvfs gvfs-libs \
+    && locale-gen en_US.UTF-8 \
+    && rm -rf /var/lib/apt/lists/*
+# The desktop's session settings, which the container has no xsettings or portal to provide.
+ENV LANG=en_US.UTF-8 GTK_IM_MODULE=ibus ADW_DEBUG_COLOR_SCHEME=prefer-dark
+# The same toolchain as dev/Dockerfile.
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+ENV RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH

@@ -3,24 +3,27 @@
 # opens the widget, and cycles 3 fake sessions through Pede permissão, Esperando você, Rodando
 # and Terminou with `sentinel hook` and the fixtures of tests/fixtures. Permission requests end
 # by deny (POST /decision) or by timeout, never by an aprovação. Samples the widget's RSS and
-# PSS, Private and Anonymous every interval into a CSV and prints peak, slope (KiB/h) and the verdict.
+# PSS, Private, Anonymous, Swap and SwapPss (smaps_rollup), plus the host's MemAvailable and
+# SwapFree, every interval into a CSV and prints peak, slope (KiB/h) and the verdict.
 #
 # usage: dev/perf/soak.sh <widget> --minutes N --interval M [--malloc-arena-max 2]
-#                         [--sentinel <bin>] [--csv <path>] [--tick 4] [--rotate 5]
+#                         [--sentinel <bin>] [--csv <path>] [--tick 4] [--rotate 5] [--peak-max KiB]
 # --interval and --minutes are in minutes (fractions allowed); --tick is the seconds between
 # the events of the cycle (4 ticks = one cycle through the 4 states). Three sessions stay alive;
 # every --rotate cycles one of them is replaced by a new id, and the temporary config sets
 # session_ttl_mins to 5, so the daemon prunes the dead ones many times in 2 h. The widget opens a real window on $DISPLAY: use container.sh for a
 # virtual one. Verdict (WPF-10): `estável` when the mean of the last 3 samples is within 5% of
-# the mean of the first 3, else `cresce`; decided on Anonymous (the memory the process allocates), with the
-# RSS verdict beside it; the slope is printed for Anonymous, RSS, Private and PSS.
+# the mean of the first 3, else `cresce`; decided on Anonymous + Swap (the memory the process allocates,
+# wherever the kernel keeps it), with the RSS verdict beside it; the slope is printed for Anonymous + Swap,
+# Anonymous, RSS, Private and PSS. With --peak-max the peak of Anonymous + Swap must also fit in it,
+# else the verdict is `acima do pico`.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-widget="" minutes="" interval="" arena="" sentinel="" csv="" tick=4 rotate=5
+widget="" minutes="" interval="" arena="" sentinel="" csv="" tick=4 rotate=5 peakmax=0
 while [ $# -gt 0 ]; do
   case $1 in
     --minutes) minutes=$2; shift 2 ;;
@@ -30,7 +33,8 @@ while [ $# -gt 0 ]; do
     --csv) csv=$2; shift 2 ;;
     --tick) tick=$2; shift 2 ;;
     --rotate) rotate=$2; shift 2 ;;
-    -h | --help) sed -n 2,18p "$0"; exit 0 ;;
+    --peak-max) peakmax=$2; shift 2 ;;
+    -h | --help) sed -n 2,21p "$0"; exit 0 ;;
     -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
     *) widget=$1; shift ;;
   esac
@@ -124,15 +128,18 @@ permission() {
 count_sessions() {
   curl -fs -H "$auth" "$base/v1/sessions" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["sessions"]))' 2>/dev/null || echo -1
 }
-echo "minuto,rss_kib,pss_kib,private_kib,anonymous_kib,sessoes" >"$csv"
+echo "minuto,rss_kib,pss_kib,private_kib,anonymous_kib,sessoes,swap_kib,swappss_kib,mem_available_kib,swap_free_kib" >"$csv"
 # Window closed or scale/monitor changed during the run: checked at every sample.
 mon0=$(perf_monitors) win_lost="" mon_changed=""
 sample() { # elapsed-seconds
   [ -n "$(perf_find_window "$widget_pid")" ] || win_lost=${win_lost:-"minuto $(awk -v t="$1" 'BEGIN {printf "%.1f", t / 60}')"}
   [ "$(perf_monitors)" = "$mon0" ] || mon_changed=${mon_changed:-"minuto $(awk -v t="$1" 'BEGIN {printf "%.1f", t / 60}')"}
   kill -0 "$widget_pid" 2>/dev/null || { echo "o widget morreu durante o soak" >&2; tail -5 "$work/widget.err" >&2; exit 1; }
-  read -r rss pss priv _ anon < <(perf_mem "$widget_pid")
-  awk -v t="$1" -v r="$rss" -v p="$pss" -v u="$priv" -v a="$anon" -v n="$(count_sessions)" 'BEGIN {printf "%.2f,%d,%d,%d,%d,%d\n", t / 60, r, p, u, a, n}' >>"$csv"
+  read -r _ pss priv _ anon < <(perf_mem "$widget_pid")
+  read -r rss swap swappss < <(awk '/^Rss:/ {r=$2} /^Swap:/ {s=$2} /^SwapPss:/ {p=$2} END {print r+0, s+0, p+0}' "/proc/$widget_pid/smaps_rollup")
+  # /proc/meminfo is not namespaced: inside a container these are the host's numbers.
+  read -r avail swapfree < <(awk '/^MemAvailable:/ {a=$2} /^SwapFree:/ {f=$2} END {print a+0, f+0}' /proc/meminfo)
+  awk -v t="$1" -v r="$rss" -v p="$pss" -v u="$priv" -v a="$anon" -v n="$(count_sessions)" -v s="$swap" -v sp="$swappss" -v m="$avail" -v f="$swapfree" 'BEGIN {printf "%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", t / 60, r, p, u, a, n, s, sp, m, f}' >>"$csv"
 }
 
 total=$(awk -v m="$minutes" 'BEGIN {printf "%d", m * 60}')
@@ -178,6 +185,8 @@ echo "monitores: $mon0"
 echo "janela fechada durante a corrida: ${win_lost:-não}; escala/monitor mudou: ${mon_changed:-não}"
 echo "widget: $widget"
 echo "arena: ${arena:-padrão}"
+renderer=$(sed -n 's/^sentinel-widget: renderer=//p' "$work/widget.err" | head -1)
+echo "renderer (linha do log): ${renderer:-n/d}"
 echo "sessões criadas no total: $created (3 vivas por vez, uma trocada a cada $rotate ciclos)"
 echo "sessões no daemon (início/meio/fim): ${sess_start:-n/d}/${sess_mid:-n/d}/$sess_end (TTL de 5 min; sem poda o fim seria $created)"
 echo "ticks: $events (3 sessões cada); pedidos: $denied negados, $timed deixados ao timeout; aprovados: 0"
@@ -192,9 +201,11 @@ for line in open(sys.argv[1]):
         c[f'{e.get("decision")}/{e.get("source")}'] += 1
 print("log do daemon (decisão/origem):", dict(c) or "vazio")
 PY
-awk -F, '
+awk -F, -v peakmax="$peakmax" '
   NR > 1 {
-    n++; t[n] = $1; r[n] = $2; p[n] = $3; u[n] = $4; an[n] = $5
+    n++; t[n] = $1; r[n] = $2; p[n] = $3; u[n] = $4; an[n] = $5; v[n] = $5 + $7
+    if (v[n] > vpeak) {vpeak = v[n]; vpeakt = t[n]}
+    if ($7 > speak) {speak = $7; speakt = t[n]}
     if (an[n] > peak) {peak = an[n]; peakt = t[n]}
     if (r[n] > rpeak) {rpeak = r[n]; rpeakt = t[n]}
   }
@@ -212,12 +223,16 @@ awk -F, '
     k = (n < 3) ? n : 3
     da = delta(an); aa = A; ab = B
     dr = delta(r); ra = A; rb = B
+    dv = delta(v); va = A; vb = B
     printf "amostras: %d\n", n
     printf "pico: %d KiB Anonymous (minuto %.1f); %d KiB RSS (minuto %.1f)\n", peak, peakt, rpeak, rpeakt
+    printf "pico Anonymous+Swap: %d KiB (minuto %.1f); pico de Swap: %d KiB (minuto %.1f)\n", vpeak, vpeakt, speak, speakt
+    printf "Anonymous+Swap, média das %d primeiras: %.0f KiB; das %d últimas: %.0f KiB; diferença %+.1f%%\n", k, va, k, vb, dv
     printf "Anonymous, média das %d primeiras: %.0f KiB; das %d últimas: %.0f KiB; diferença %+.1f%%\n", k, aa, k, ab, da
     printf "RSS, média das %d primeiras: %.0f KiB; das %d últimas: %.0f KiB; diferença %+.1f%%\n", k, ra, k, rb, dr
-    printf "inclinação: %+.0f KiB/h (Anonymous), %+.0f KiB/h (RSS), %+.0f KiB/h (Private), %+.0f KiB/h (PSS)\n", slope(an), slope(r), slope(u), slope(p)
-    printf "veredito: %s (Anonymous)\n", (da <= 5) ? "estável" : "cresce"
+    printf "inclinação: %+.0f KiB/h (Anonymous+Swap), %+.0f KiB/h (Anonymous), %+.0f KiB/h (RSS), %+.0f KiB/h (Private), %+.0f KiB/h (PSS)\n", slope(v), slope(an), slope(r), slope(u), slope(p)
+    if (peakmax > 0) printf "pico dentro de %d KiB: %s\n", peakmax, (vpeak <= peakmax) ? "sim" : "não"
+    printf "veredito: %s (Anonymous+Swap)\n", (dv > 5) ? "cresce" : (peakmax > 0 && vpeak > peakmax) ? "acima do pico" : "estável"
     printf "veredito RSS: %s\n", (dr <= 5) ? "estável" : "cresce"
     if (n < 6) print "aviso: menos de 6 amostras; as primeiras e as últimas se sobrepõem, o veredito é só indicativo"
   }' "$csv"
