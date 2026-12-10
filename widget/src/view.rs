@@ -652,5 +652,12 @@ mod tests {
             "waiting must never be dropped: {:?}",
             vm.pill.text_parts
         );
+        // AD-036: the full text, including what was dropped, reaches the widget
+        // as the pill's tooltip, so the hidden count is still reachable.
+        assert_eq!(
+            pill.tooltip_text().as_deref(),
+            Some("12 pendentes · 10 rodando · 11 esperando · 13 terminou"),
+            "the dropped parts must survive in the tooltip"
+        );
     }
 }
