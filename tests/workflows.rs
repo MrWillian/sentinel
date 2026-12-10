@@ -47,8 +47,20 @@ fn ci_runs_on_pull_requests_and_cannot_publish() {
         "dev/cargo fmt --all --check",
         "dev/cargo test --workspace --all-targets --locked",
         "dev/package.sh",
+        "dev/accept.sh",
     ] {
         assert!(text.contains(step), "{step}");
     }
     assert_actions_are_pinned(&text);
+}
+
+#[test]
+fn ci_runs_the_acceptance_test() {
+    let text = workflow("ci.yml");
+    let package = text.find("run: dev/package.sh").unwrap();
+    let accept = text.find("run: dev/accept.sh").unwrap();
+    assert!(
+        package < accept,
+        "the acceptance runs on the package just built"
+    );
 }
