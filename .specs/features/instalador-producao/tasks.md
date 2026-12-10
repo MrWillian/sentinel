@@ -528,6 +528,12 @@ Proof: run unit | test install_without_a_new_widget_leaves_the_running_one ... o
 **C55** - Falha ao encerrar ou iniciar vira aviso e o install termina com sucesso (PROD-49, AC 6)
 Proof: run unit | test widget_stop_or_start_failure_warns_and_install_succeeds ... ok
 
+**C56** - O `sentinel-widget` empacotado exige no máximo glibc 2.34 (PROD-04, AC 4)
+Proof: run package | ok widget exige glibc 2.34 (piso 2.34)
+
+**C57** - Sessão gráfica é `DISPLAY` ou `WAYLAND_DISPLAY` definida e não vazia, lida do ambiente real (PROD-40, AC 4)
+Proof: run unit | test a_graphical_session_is_display_or_wayland_display_not_empty ... ok
+
 ---
 
 ## Handoff

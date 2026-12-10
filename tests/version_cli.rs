@@ -109,17 +109,22 @@ fn only_version_talks_to_github() {
                 scan(&path, hits);
             } else if path.extension().is_some_and(|e| e == "rs") {
                 let text = std::fs::read_to_string(&path).unwrap();
-                if text.contains("github.com") {
+                // Case-insensitive, and the name alone (a URL built in pieces still has it); only the
+                // name of the token variable may appear elsewhere.
+                if text
+                    .replace("GITHUB_TOKEN", "")
+                    .to_lowercase()
+                    .contains("github")
+                {
                     hits.push(path.file_name().unwrap().to_string_lossy().into_owned());
                 }
             }
         }
     }
     let mut hits = Vec::new();
-    scan(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut hits,
-    );
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    scan(&root.join("src"), &mut hits);
+    scan(&root.join("widget/src"), &mut hits);
     hits.sort();
     assert_eq!(hits, ["version.rs"]);
 }

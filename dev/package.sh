@@ -13,6 +13,8 @@ fail() { echo "FALHOU $*" >&2; exit 1; }
 
 # `objdump -p` of a static binary names no library and no loader.
 is_static() {
+  # An `objdump` that printed nothing proves nothing.
+  [ -n "$1" ] || return 1
   case $1 in
     *NEEDED* | *INTERP*) return 1 ;;
   esac
@@ -27,6 +29,7 @@ glibc_floor() {
 
 if [ "${1:-}" = --selftest ]; then
   is_static '  LOAD off 0x0' || fail "estático recusado"
+  ! is_static '' || fail "saída vazia aceita"
   ! is_static '  NEEDED               libc.so.6' || fail "NEEDED aceito"
   ! is_static '  INTERP off 0x318' || fail "INTERP aceito"
   [ "$(printf 'GLIBC_2.4\nGLIBC_2.34\nGLIBC_2.2.5\n' | glibc_floor)" = 2.34 ] || fail "2.34 recusado"

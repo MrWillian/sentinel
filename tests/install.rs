@@ -1675,3 +1675,32 @@ fn widget_stop_or_start_failure_warns_and_install_succeeds() {
     assert!(!widget_bin(&paths).exists());
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+#[test]
+fn a_graphical_session_is_display_or_wayland_display_not_empty() {
+    use std::ffi::OsString;
+    let env = |pairs: &'static [(&'static str, &'static str)]| {
+        move |name: &str| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| OsString::from(value))
+        }
+    };
+    assert!(installer::display_in(env(&[("DISPLAY", ":0")])));
+    assert!(installer::display_in(env(&[(
+        "WAYLAND_DISPLAY",
+        "wayland-0"
+    )])));
+    assert!(installer::display_in(env(&[
+        ("DISPLAY", ""),
+        ("WAYLAND_DISPLAY", "wayland-0")
+    ])));
+    assert!(!installer::display_in(env(&[])));
+    assert!(!installer::display_in(env(&[("DISPLAY", "")])));
+    assert!(!installer::display_in(env(&[
+        ("DISPLAY", ""),
+        ("WAYLAND_DISPLAY", "")
+    ])));
+    assert!(!installer::display_in(env(&[("OTHER", ":0")])));
+}

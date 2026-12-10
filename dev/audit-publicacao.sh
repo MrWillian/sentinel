@@ -15,8 +15,9 @@ GITLEAKS = "ghcr.io/gitleaks/gitleaks:v8.28.0"
 HOME_PATH = re.compile(r"/home/[A-Za-z0-9._-]+")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 STRATEGY = re.compile(
-    r"\b(?:modelo de neg[óo]cio|planos? pagos?|pre[çc]os?|pricing|concorrentes?|"
-    r"competidor(?:es)?|monetiza\w*|assinaturas? (?:mensal|anual)|freemium|mercado|receita|"
+    r"\b(?:modelo de neg[óo]cio|business model|planos? pagos?|paid plans?|pre[çc]os?|prices?|"
+    r"pricing|concorrentes?|concorr[êe]ncia|competitors?|competidor(?:es)?|monetiza\w*|"
+    r"assinaturas? (?:mensal|anual)|freemium|mercado|receita|revenue|"
     r"clientes? pagantes?|open source ou produto)\b",
     re.IGNORECASE,
 )
@@ -183,6 +184,16 @@ def audit(repo, report, hostnames):
     Path(report).write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
+def report_path(args):
+    """The report of the argument, or `relatorio.md` in a new temporary directory."""
+    return Path(args[0] if args else Path(tempfile.mkdtemp(prefix="sentinel-auditoria-"),
+                                          "relatorio.md")).resolve()
+
+
+def where(report):
+    return f"relatório (fora do git, não o copie para o repositório): {report}"
+
+
 def selftest(script):
     secret = "ghp_" + "".join(random.SystemRandom().choices(string.ascii_letters + string.digits, k=36))
     with tempfile.TemporaryDirectory() as tmp:
@@ -194,6 +205,8 @@ def selftest(script):
         (repo / "docs/notas.md").write_text("limpo\nver /home/alice/x e alice@corp.dev em caixa-azul\n")
         (repo / "docs/plano.md").write_text("Modelo de negócio e concorrentes.\n")
         (repo / "docs/neutro.md").write_text("Como instalar. Precondition and precompile.\n")
+        (repo / "docs/plan-en.md").write_text("Our business model, prices and competitors.\n")
+        (repo / "docs/outro.md").write_text("Analisar a concorrência e o preço.\n")
         run(*git, "add", "-A")
         run(*git, "commit", "--quiet", "-m", "base")
         run(*git, "switch", "--quiet", "-c", "outra")
@@ -201,7 +214,17 @@ def selftest(script):
         run(*git, "add", "-A")
         run(*git, "commit", "--quiet", "-m", "segredo")
         sha = run(*git, "rev-parse", "HEAD").strip()
+        # A branch that exists only as a remote-tracking ref: the clone of a repository whose
+        # origin is gone still has to be read.
+        remote_secret = "ghp_" + "".join(random.SystemRandom().choices(string.ascii_letters + string.digits, k=36))
+        run(*git, "switch", "--quiet", "-c", "remota")
+        (repo / "outro.env").write_text(f"GITHUB_TOKEN={remote_secret}\n")
+        run(*git, "add", "-A")
+        run(*git, "commit", "--quiet", "-m", "segredo remoto")
+        remote_sha = run(*git, "rev-parse", "HEAD").strip()
+        run(*git, "update-ref", "refs/remotes/origin/remota", remote_sha)
         run(*git, "switch", "--quiet", "main")
+        run(*git, "branch", "--quiet", "-D", "remota")
         head = run(*git, "rev-parse", "HEAD").strip()
 
         stub = Path(tmp, "bin/gh")
@@ -244,6 +267,9 @@ def selftest(script):
     history = section("Segredos no histórico")
     check("segredo em outra branch relatado sem o valor",
           "github-pat | conf.env:1 | commit " + sha[:8] in history and secret not in text)
+    check("segredo so em ref remota relatado sem o valor",
+          "github-pat | outro.env:1 | commit " + remote_sha[:8] in history
+          and remote_secret not in text)
     docs = section("Dados pessoais em .specs/ e docs/")
     check("dados pessoais com arquivo e linha", all(
         f"- docs/notas.md:2: {x}" in docs
@@ -257,8 +283,16 @@ def selftest(script):
           and "revisão em #7: máquina `caixa-azul`" in data_t)
     strategy = section("Documentos que citam")
     check("documentos de estrategia listados",
-          "docs/plano.md" in strategy and "docs/neutro.md" not in strategy)
+          all(f"docs/{d}.md" in strategy for d in ["plano", "plan-en", "outro"])
+          and "docs/neutro.md" not in strategy)
     check("relatorio dentro do git recusado", all(refused))
+    first, second = report_path([]), report_path([])
+    check("sem argumento grava num diretorio temporario novo, fora do git",
+          first.parent != second.parent and first.parent.is_dir() and not first.exists()
+          and not inside_git(first) and first.name == "relatorio.md"
+          and str(first) in where(first))
+    for d in (first.parent, second.parent):
+        d.rmdir()
     check("commit e refs lidos registrados",
           f"na árvore de trabalho em {head} (main)" in text
           and f"- {sha} refs/heads/outra" in section("Refs lidas")
@@ -272,13 +306,12 @@ root, args = sys.argv[1], sys.argv[2:]
 if args == ["--selftest"]:
     selftest(os.path.join(root, "dev/audit-publicacao.sh"))
 elif len(args) <= 1 and not any(a.startswith("-") for a in args):
-    report = Path(args[0] if args else Path(tempfile.mkdtemp(prefix="sentinel-auditoria-"),
-                                            "relatorio.md")).resolve()
+    report = report_path(args)
     if inside_git(report):
         sys.exit(f"{report} fica dentro de um repositório git; o relatório tem dados pessoais. "
                  "Escolha um caminho fora, ou rode sem argumento.")
     audit(Path(root), report, [socket.gethostname()])
-    print(f"relatório (fora do git, não o copie para o repositório): {report}")
+    print(where(report))
 else:
     sys.exit("uso: dev/audit-publicacao.sh [RELATORIO.md] | --selftest")
 EOF
