@@ -87,3 +87,21 @@ O que medir, se um dia for refeito com a tela livre:
 4. `xprop -id <xid> _NET_WM_STATE` continua batendo com o `pinned` de `widget.json`: o segundo lançamento não muda o estado da janela que já existia.
 
 O código a conferir é o guard `app.active_window()` no começo de `widget::ui::build` (`widget/src/ui.rs:34`). Nenhum teste cobre esse caminho, porque `active_window()` só responde com um app mapeado.
+
+## Flakes conhecidos da suíte
+
+Registrados para não virarem investigação nova a cada aparição. Nenhum deles é do produto: são testes.
+
+| Teste | Frequência observada | Situação |
+| --- | --- | --- |
+| `hook_cli::hook_malformed_user_prompt_submit_is_silent` | 1 em 33 rodadas da suíte completa (2026-12-07/08); não reproduzido depois | Conhecido, **não investigado**. Passa 10/10 isolado. Voltar a ele só se reaparecer no CI. |
+| `api::tests::posts_decision_body_and_bearer` | 1 em 40 isolado, antes do conserto | Corrigido: o servidor de teste lê o corpo pelo `Content-Length`. |
+| `widget_fallback::quiet_shutdown_answers_null_decision` | ~1 em 14, antes do conserto | Corrigido: `biased` com `stopping` antes de `left`, e a flag de shutdown é checada antes do `ShowTask::spawn`. |
+| `focus::tests::orca_session_activates_the_worktree_without_notifying` | 1 em 10-20 rodadas completas, antes do conserto | Corrigido: `ETXTBSY` no `Command::spawn` (fork de irmão herdando o fd de escrita), agora com retry só de `ExecutableFileBusy` e orçamento de 1 s. |
+| `tests/widget_fallback.rs::late_fallback_keeps_arrival_deadline` | 1 em 8 rodadas completas, antes do conserto | Corrigido: a asserção passou a usar o `latency_ms` do daemon (chegada → resolução) em vez do relógio do teste antes do `spawn`. |
+
+Duas armadilhas de ambiente que já produziram falhas irregulares e não são flake de código:
+
+- **Disco cheio.** Em 2026-12-09 o `/` chegou a 100% e `sentinel install` devolvia `No space left on device`; `install_prints_installed_binary_path` falhou 2 em 8 rodadas. Conferir `df -h` antes de chamar um teste de intermitente.
+- **Build de outra worktree na mesma máquina.** Os testes deste repositório medem tempo em alguns pontos; dois `cargo test --workspace` simultâneos (por exemplo, de outra worktree do Sentinel) inflam a carga e podem fabricar falha. Rodar uma suíte por vez.
+
