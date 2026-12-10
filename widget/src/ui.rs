@@ -376,10 +376,13 @@ fn paint(
         area.add_css_class("pill-surface");
         body.append(&area);
         // The window takes the pill's own width and height, so the collapsed
-        // state never keeps the 340 px column or a stretched pill.
+        // state never keeps the 340 px column or a stretched pill — and never
+        // grows past the expanded width, whatever the system font measures
+        // (AD-036).
         let (_, natural_width, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
         let (_, natural_height, _, _) = pill.measure(gtk4::Orientation::Vertical, -1);
-        resize(window, natural_width.max(1), natural_height.max(1));
+        let width = natural_width.clamp(1, view::PILL_MAX_WIDTH);
+        resize(window, width, natural_height.max(1));
         return;
     }
     resize(window, 340, 620);

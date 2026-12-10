@@ -58,10 +58,22 @@ pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk
     root.upcast()
 }
 
+/// Widest the collapsed pill may be: the expanded window's width (AD-024,
+/// AD-036). The window shrinks to the pill, so the pill itself has to stop here
+/// and end in `…` instead of widening the window past the expanded one.
+pub const PILL_MAX_WIDTH: i32 = 340;
+
+/// Characters the pill text may take before it ellipsizes. The font is the
+/// system one, so this is a cap in characters, checked against the 340 px in the
+/// host test below; `…` then replaces the tail. 46 characters measured 360 px on
+/// this host (~7.8 px per character), so 40 keeps it inside.
+const PILL_MAX_CHARS: i32 = 40;
+
 pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     pill.add_css_class("pill");
-    // The pill keeps the width of its own content; the window shrinks to it.
+    // The pill keeps the width of its own content, but never past the expanded
+    // window: the window shrinks to it, so this is what keeps it under 340.
     pill.set_halign(gtk4::Align::Start);
     pill.set_hexpand(false);
     if vm.pill.tone == Tone::Warning {
@@ -73,21 +85,28 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     dot.set_valign(gtk4::Align::Center);
     pill.append(&dot);
 
-    let text = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    text.set_valign(gtk4::Align::Center);
+    // One label for the whole text, so the ellipsis can land anywhere in it,
+    // and the pending part stays bold through markup.
+    let mut markup = String::new();
     for (index, (part, bold)) in vm.pill.text_parts.iter().enumerate() {
         if index > 0 {
-            text.append(&gtk4::Label::new(Some(" · ")));
+            markup.push_str(" · ");
         }
-        let label = gtk4::Label::new(None);
         if *bold {
-            label.set_markup(&format!("<b>{}</b>", escape_markup(part)));
+            markup.push_str("<b>");
+            markup.push_str(&escape_markup(part));
+            markup.push_str("</b>");
         } else {
-            label.set_text(part);
+            markup.push_str(&escape_markup(part));
         }
-        text.append(&label);
     }
-    pill.append(&text);
+    let label = gtk4::Label::new(None);
+    label.set_markup(&markup);
+    label.set_valign(gtk4::Align::Center);
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    label.set_max_width_chars(PILL_MAX_CHARS);
+    label.set_single_line_mode(true);
+    pill.append(&label);
 
     let click = gtk4::GestureClick::new();
     let on_expand = Rc::clone(&handlers.expand);
@@ -557,6 +576,57 @@ mod tests {
         assert!(
             !has_window_handle(&header_for(true)),
             "the pinned header must not be draggable"
+        );
+    }
+
+    /// AD-036: the collapsed window shrinks to the pill, so the pill itself has
+    /// to stay inside the expanded width. Needs a display for the font metrics.
+    ///
+    /// GTK can only be initialised once per process, from the thread that did
+    /// it, so this and `a_pinned_header_has_no_window_handle` cannot run in the
+    /// same `cargo test` invocation: run each one with its own filter (that is
+    /// how `tasks.md` names them), e.g.
+    /// `--ignored the_pill_stays_within_the_expanded_width`.
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn the_pill_stays_within_the_expanded_width() {
+        gtk4::init().expect("gtk init");
+        let handlers = Handlers {
+            request: Rc::new(|_, _| {}),
+            session: Rc::new(|_, _| {}),
+            pin: Rc::new(|| {}),
+            collapse: Rc::new(|| {}),
+            expand: Rc::new(|| {}),
+            close: Rc::new(|| {}),
+            select: Rc::new(|_| {}),
+        };
+        // The widest case: all four parts, two digits each.
+        let vm = ViewModel {
+            header: model::HeaderView {
+                connected: true,
+                count_text: "46 sessões".into(),
+                down_text: None,
+                pinned: true,
+                draggable: model::draggable(true),
+            },
+            groups: Vec::new(),
+            sessions: Vec::new(),
+            empty: None,
+            pill: model::PillView {
+                text_parts: vec![
+                    ("12 pendentes".to_string(), true),
+                    ("10 rodando".to_string(), false),
+                    ("11 esperando".to_string(), false),
+                    ("13 terminou".to_string(), false),
+                ],
+                tone: model::Tone::Warning,
+            },
+        };
+        let pill = build_pill(&vm, &handlers);
+        let (_, natural, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
+        assert!(
+            natural <= PILL_MAX_WIDTH,
+            "pill measured {natural} px, over the {PILL_MAX_WIDTH} px of the expanded window"
         );
     }
 }
