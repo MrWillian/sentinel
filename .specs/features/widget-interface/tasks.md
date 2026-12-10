@@ -556,8 +556,8 @@ Proof: run unit | test model::tests::pill_tone_success_when_only_running ... ok
 **C14** - Só contagens não zero, singular/plural (UIW-14, P1 Pílula AC 3)
 Proof: run unit | test model::tests::pill_text_omits_zero_and_pluralizes ... ok
 
-**C15** - `Nenhuma sessão` com tom neutro (UIW-15, P1 Pílula AC 4)
-Proof: run unit | test model::tests::pill_without_pending_or_running ... ok
+**C15** - `Nenhuma sessão` só sem sessão visível, tom neutro (UIW-15, P1 Pílula AC 4, AD-036)
+Proof: run unit | test model::tests::pill_says_no_session_only_when_none_is_visible ... ok; run unit | test model::tests::pill_ignores_a_dismissed_session ... ok
 
 **C16** - Clique na pílula expande (UIW-16, P1 Pílula AC 5)
 Proof: walk - widget recolhido, clique na pílula abre a janela expandida
@@ -648,6 +648,9 @@ Proof: walk - em 2026-12-06, Dev II, binário de debug de `e17328b`: com o widge
 
 **C45** - Abrir pelo worktree do Orca e resume só com o `claude` conhecido e ausente (UIW-42, P2 AC 3, AD-028)
 Proof: run unit | test focus::tests::a_live_claude_process_is_never_resumed_a_second_time ... ok; run unit | test focus::tests::a_reused_pid_is_not_a_live_claude ... ok; run unit | test focus::tests::a_gone_claude_process_may_be_resumed ... ok; run unit | test focus::tests::a_session_without_a_known_claude_only_shows_the_notice ... ok; run unit | test daemon::state::tests::a_pid_that_does_not_match_the_recheck_leaves_the_session_without_one ... ok; run unit | test hook::tests::the_body_carries_the_claude_pid_and_starttime_from_the_chain ... ok; run unit | test focus::tests::only_gnome_terminal_counts_as_a_terminal ... ok — prova o passo 3 e o limite do `gnome-terminal`; a rodada da suíte completa no PR #36 deu 32 de 33 execuções limpas
+
+**C46** - Pílula conta esperando e terminou, com o tom certo e no máximo 340 px (UIW-14, P1 Pílula AC 6, AD-036)
+Proof: run unit | test model::tests::pill_counts_waiting_and_finished_with_the_right_tone ... ok; run unit | test model::tests::pill_puts_the_four_parts_in_list_order ... ok; run host | test view::tests::the_pill_stays_within_the_expanded_width --ignored ... ok (precisa de display; mede a pílula com as quatro partes e números de dois dígitos e reprova acima de 340 px — na primeira medição deu 360 px com 46 caracteres, e o limite ficou em 40); browser captures/recolhido-pilula.running.png
 
 ---
 
