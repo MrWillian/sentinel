@@ -260,7 +260,7 @@ T17 → T18
 **Gate**: build
 **Commit**: `feat(installer): start and stop the widget`
 
-### T12: Script de instalação
+### T12: Script de instalação ✅
 
 **What**: `install-release.sh` POSIX: detecta, anuncia, baixa, confere SHA-256 e chama `sentinel install`.
 **Where**: `install-release.sh`
@@ -268,13 +268,13 @@ T17 → T18
 **Requirement**: PROD-08, PROD-09, PROD-10, PROD-12, PROD-13, PROD-14, PROD-15, PROD-16, PROD-17, PROD-18, PROD-19
 
 **Done when**:
-- [ ] `tests/install_release_sh.rs` com os testes de C8 a C19, C44 e C45
+- [x] `tests/install_release_sh.rs` com os testes de C8 a C19, C44 e C45
 
 **Tests**: integration
 **Gate**: quick
 **Commit**: `feat(installer): one-command install from a release`
 
-### T13: Teste de aceitação em máquina limpa
+### T13: Teste de aceitação em máquina limpa ✅
 
 **What**: Serve `dist/` localmente e roda o script em ubuntu:24.04 e debian:12 (com e sem GTK) e ubuntu:22.04 (GTK 4.6, onde o widget carrega): instala, sobe o daemon à mão, `sentinel status`, atualiza, desinstala, compara `$HOME`.
 **Where**: `dev/accept.sh`
@@ -282,13 +282,13 @@ T17 → T18
 **Requirement**: PROD-04, PROD-11, PROD-19, PROD-20, PROD-21, PROD-22, PROD-26
 
 **Done when**:
-- [ ] Imprime as linhas `ok` de C11, C20, C36 e C37, com o tempo do comando abaixo de 60 s
+- [x] Imprime as linhas `ok` de C11, C20, C36 e C37, com o tempo do comando abaixo de 60 s
 
 **Tests**: e2e
 **Gate**: full
 **Commit**: `test(release): accept the install on clean containers`
 
-### T14: Aceitação no CI
+### T14: Aceitação no CI ✅
 
 **What**: O workflow de PR roda `dev/accept.sh` sobre o pacote que acabou de montar.
 **Where**: `.github/workflows/ci.yml`
@@ -296,13 +296,13 @@ T17 → T18
 **Requirement**: PROD-07
 
 **Done when**:
-- [ ] `tests/workflows.rs::ci_runs_the_acceptance_test` passa e o PR 4 mostra o job verde
+- [x] `tests/workflows.rs::ci_runs_the_acceptance_test` passa e o PR 4 mostra o job verde
 
 **Tests**: integration
 **Gate**: quick
 **Commit**: `ci: run the clean-machine acceptance`
 
-### T15: Workflow de release
+### T15: Workflow de release ✅
 
 **What**: Em tag `vX.Y.Z`: confere a versão, monta, roda a aceitação e só então publica o release com os dois arquivos. Não é executado sem OK do dono.
 **Where**: `.github/workflows/release.yml`
@@ -310,7 +310,7 @@ T17 → T18
 **Requirement**: PROD-01, PROD-02, PROD-05, PROD-06
 
 **Done when**:
-- [ ] `tests/workflows.rs::release_publishes_only_after_version_and_acceptance` passa
+- [x] `tests/workflows.rs::release_publishes_only_after_version_and_acceptance` passa
 
 **Tests**: integration
 **Gate**: build

@@ -246,21 +246,21 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-03 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-04 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-05 | INST-01, RNF-02 | P1: release | Implementing |
-| PROD-06 | INST-01, RNF-02 | P1: release | Pending |
+| PROD-06 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-07 | INST-01, RNF-02 | P1: release | Implementing |
-| PROD-08 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-09 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-10 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
+| PROD-08 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-09 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-10 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
 | PROD-11 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
-| PROD-12 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-13 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-14 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-15 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-16 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-17 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-18 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-19 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-20 | cenário 2 | P1: um comando | Pending |
+| PROD-12 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-13 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-14 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-15 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-16 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-17 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-18 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-19 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-20 | cenário 2 | P1: um comando | Implementing |
 | PROD-21 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
 | PROD-22 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
 | PROD-23 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
