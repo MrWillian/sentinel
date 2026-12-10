@@ -63,6 +63,8 @@
 | C53 | tests/install.rs `update_stops_every_sentinel_widget_of_the_user` | yes |
 | C54 | tests/install.rs `install_without_a_new_widget_leaves_the_running_one` | yes |
 | C55 | tests/install.rs `widget_stop_or_start_failure_warns_and_install_succeeds` | yes |
+| C56 | `dev/package.sh` `glibc_floor` (linha `ok widget exige glibc 2.34`) | yes - check criado para fechar o achado do Verifier; recusa lista vazia e acima de 2.34, com selftest |
+| C57 | tests/install.rs `a_graphical_session_is_display_or_wayland_display_not_empty` | yes - check criado para fechar o achado do Verifier; seis combinações do ambiente |
 
 ## Findings
 

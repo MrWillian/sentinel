@@ -1,9 +1,9 @@
 # instalador-producao proofs
 
-**HEAD**: 42d6ffe
+**HEAD**: 03765f0
 **Tree**: clean
 **Shell**: /bin/sh
-**Result**: 58 pass, 0 fail
+**Result**: 59 pass, 1 fail
 
 | Check | Proof | Result |
 | --- | --- | --- |
@@ -22,7 +22,7 @@
 | C13 | `run unit / test failed_download_names_the_url_and_changes_nothing ... ok` | pass |
 | C14 | `run unit / test unsupported_machine_stops_before_downloading ... ok` | pass |
 | C15 | `run unit / test names_the_missing_program_and_accepts_wget ... ok` | pass |
-| C16 | `run unit / test truncated_script_does_nothing ... ok` | pass |
+| C16 | `run unit / test truncated_script_does_nothing ... ok` | **no test ran** |
 | C17 | `run unit / test temporary_files_are_removed_on_success_and_failure ... ok` | pass |
 | C18 | `run unit / test propagates_the_install_exit_code ... ok` | pass |
 | C19 | `run unit / test runs_under_dash_without_dev_tools_or_sudo ... ok` | pass |
@@ -62,6 +62,8 @@
 | C53 | `run unit / test update_stops_every_sentinel_widget_of_the_user ... ok` | pass |
 | C54 | `run unit / test install_without_a_new_widget_leaves_the_running_one ... ok` | pass |
 | C55 | `run unit / test widget_stop_or_start_failure_warns_and_install_succeeds ... ok` | pass |
+| C56 | `run package / ok widget exige glibc 2.34 (piso 2.34)` | pass |
+| C57 | `run unit / test a_graphical_session_is_display_or_wayland_display_not_empty ... ok` | pass |
 | Build | `dev/cargo build --workspace --all-targets` | pass |
 | Build | `dev/cargo clippy --workspace --all-targets -- -D warnings` | pass |
 | Build | `dev/cargo fmt --all --check` | pass |
@@ -72,10 +74,10 @@
 
 ```
 Compiling sentinel v0.1.0 (/work)
-    Finished `release` profile [optimized] target(s) in 8.22s
+    Finished `release` profile [optimized] target(s) in 7.73s
    Compiling sentinel v0.1.0 (/work)
    Compiling sentinel-widget v0.1.0 (/work/widget)
-    Finished `release` profile [optimized] target(s) in 6.19s
+    Finished `release` profile [optimized] target(s) in 6.49s
 ok build locked na imagem de dev/Dockerfile
 ok tarball e SHA256SUMS
 ok sentinel estatico
@@ -89,7 +91,7 @@ pacote: dist/sentinel-v0.1.0-x86_64-linux.tar.gz
 ok ubuntu:24.04 instala completo
 ok ubuntu:24.04 atualizacao preserva configuracao
 ok ubuntu:24.04 desinstala
-tempo do comando: 1s
+tempo do comando: 0s
 tempo do comando: 0s
 ok ubuntu:24.04 widget abre, reinicia e fecha
 ok debian:12 widget carrega
@@ -120,20 +122,13 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 `Run audit` - exit 0
 
 ```
-daed8b4062ea: Verifying Checksum
-daed8b4062ea: Download complete
-daed8b4062ea: Pull complete
-e590f02e913a: Verifying Checksum
-e590f02e913a: Download complete
-e590f02e913a: Pull complete
-91da3791a8e8: Pull complete
-Digest: sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
-Status: Downloaded newer image for ghcr.io/gitleaks/gitleaks:v8.28.0
 ok segredo em outra branch relatado sem o valor
+ok segredo so em ref remota relatado sem o valor
 ok dados pessoais com arquivo e linha
 ok textos de PRs e issues varridos
 ok documentos de estrategia listados
 ok relatorio dentro do git recusado
+ok sem argumento grava num diretorio temporario novo, fora do git
 ok commit e refs lidos registrados
 ```
 
@@ -141,5 +136,5 @@ ok commit e refs lidos registrados
 
 ```
 Compiling sentinel v0.1.0 (/work)
-    Finished `release` profile [optimized] target(s) in 0.80s
+    Finished `release` profile [optimized] target(s) in 1.53s
 ```
