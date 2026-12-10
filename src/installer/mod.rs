@@ -18,6 +18,14 @@ use std::process::Command;
 /// Lowest Claude Code version tested with Sentinel (RNF-09).
 pub const MIN_CLAUDE_VERSION: (u64, u64, u64) = (2, 1, 326);
 
+/// Whether `var` (the environment, or a stand-in) names a graphical session: `DISPLAY` or
+/// `WAYLAND_DISPLAY`, set and not empty.
+pub fn display_in(var: impl Fn(&str) -> Option<OsString>) -> bool {
+    ["DISPLAY", "WAYLAND_DISPLAY"]
+        .iter()
+        .any(|name| var(name).is_some_and(|value| !value.is_empty()))
+}
+
 /// Which widget processes of this user to end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
@@ -84,9 +92,7 @@ impl System for RealSystem {
     }
 
     fn has_display(&self) -> bool {
-        ["DISPLAY", "WAYLAND_DISPLAY"]
-            .iter()
-            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+        display_in(|name| std::env::var_os(name))
     }
 
     fn widget_running(&self) -> bool {

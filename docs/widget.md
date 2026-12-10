@@ -26,7 +26,11 @@ O ícone do app é o desenho do dono, sem alteração: `docs/assets/icone-sentin
 
 ## Como instalar e iniciar
 
-`sentinel install` grava os hooks e, quando `sentinel-widget` está ao lado do binário `sentinel`, cria `~/.config/autostart/sentinel-widget.desktop` com `Icon=sentinel` e copia o ícone para o hicolor (`scalable/apps/sentinel.svg` e `128x128/apps/sentinel.png`, sob `$XDG_DATA_HOME` ou `~/.local/share`). `sentinel uninstall` remove o atalho e os dois ícones. Sem o binário do widget, o install avisa `widget não encontrado, autostart não criado`, não cria o atalho e apaga um `.desktop` e ícones que tenham ficado.
+O jeito normal é o comando do [README](../README.md#install), que baixa o release e roda `sentinel install`. O release traz `sentinel` e `sentinel-widget`; o install copia os dois para `~/.local/bin`.
+
+Quando `sentinel-widget` está ao lado do binário `sentinel`, `sentinel install` o copia, cria `~/.config/autostart/sentinel-widget.desktop` com `Icon=sentinel` e copia o ícone para o hicolor (`scalable/apps/sentinel.svg` e `128x128/apps/sentinel.png`, sob `$XDG_DATA_HOME` ou `~/.local/share`). Com sessão gráfica (`DISPLAY` ou `WAYLAND_DISPLAY`), abre o widget na hora; ao colocar um widget novo, encerra antes qualquer `sentinel-widget` do usuário, porque o widget é de instância única. Sem sessão gráfica, ele abre no próximo login. O widget precisa de GTK 4.8 e libadwaita 1.2: se o host não o carrega, o install segue sem ele e diz o que falta.
+
+`sentinel uninstall` encerra o widget instalado e remove o binário, o atalho e os dois ícones. Sem o binário do widget ao lado, o install mantém o que já estava instalado e avisa que ele não foi atualizado; se não há widget algum, avisa e não cria o atalho.
 
 O daemon segue o serviço de usuário (`sentinel daemon` em `127.0.0.1:7777`). O widget lê o mesmo token e conecta sozinho.
 
