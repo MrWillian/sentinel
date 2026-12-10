@@ -124,6 +124,22 @@ Resumo impresso pelo script (indicativo): pico de Anonymous 15376 KiB (minuto 11
 - A mesma queda apareceu na corrida interrompida (Anonymous 15476 → 6272 KiB, Rss 63140 → 33032 KiB), que não gravava Swap; esta corrida sustenta a hipótese que ficou lá.
 - **Consequência para as leituras do uso real:** num widget ocioso por horas, Anonymous e Rss podem estar subestimados por páginas no swap. Ler `Swap` e `SwapPss` do `smaps_rollup` junto, e julgar Anonymous + Swap.
 
+### Fechamento da T8 (decisão do Tech Lead)
+
+O Tech Lead decidiu que os 48 min fecham a T8 junto com a corrida interrompida de 112 min, com a condição de a Anonymous do minuto 50 ao 112 estar plana. Inclinação (mínimos quadrados) da Anonymous em `soak-interrompido.csv`:
+
+| Janela | Amostras | Inclinação | Mín–máx | Maior degrau para cima |
+| --- | --- | --- | --- | --- |
+| minuto 50 a 112 | 13 | **−7390 KiB/h** | 6272–15436 KiB | 4 KiB |
+| minuto 65 a 112 (depois da queda) | 10 | **−21 KiB/h** | 6272–6324 KiB | 4 KiB |
+| minuto 50 a 65 (a queda) | 3 | −17034 KiB/h | 12612–15436 KiB | 0 |
+
+- **Sem crescimento.** Nenhum degrau para cima (o maior é 4 KiB) e, depois da queda, a inclinação é −21 KiB/h, praticamente zero. Atenção: a inclinação da janela inteira (50 a 112) **não** é próxima de zero, porque a janela contém a queda de 15,4 para 6,3 MB; o que o critério pedia, e o que vale, é a ausência de crescimento.
+- **Na corrida de 48 min:** Anonymous + Swap com inclinação de +534 KiB/h (maior degrau para cima, 776 KiB) e pico de 15592 KiB; a Anonymous sozinha, do minuto 15 em diante, −138 KiB/h. As sessões foram trocadas a cada 5 ciclos nas duas corridas (38 criadas na de 48 min, 3 a 7 no daemon, podadas pelo TTL), sem crescimento ligado às rotações.
+- **A queda é swap por pressão do host, não liberação real:** na corrida de 48 min o Swap do processo subiu de 0 para 9,2 MB no mesmo minuto em que a Anonymous caiu, e o `SwapFree` do host foi de 7,8 para 4,7 GB. A corrida de 112 min não gravava Swap; a atribuição dela vem da corrida de 48 min, com a mesma queda de mesmo tamanho.
+
+**Veredito da T8 (critério do Tech Lead): estável.** Anonymous + Swap plano em 48 min, mais Anonymous plana em 112 min (depois da queda por swap), sem crescimento nas rotações de sessão. Não é um soak de 2 h seguido; o LEVE-12 só fecha com a 2ª leitura do uso real.
+
 ## T9: aprovar e negar no widget leve
 
 ### Daemon do dono atualizado (autorizado pelo dono: "Sim, atualizar e reiniciar")
