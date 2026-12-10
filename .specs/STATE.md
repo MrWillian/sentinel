@@ -276,7 +276,7 @@
 ### AD-034
 - **Decision**: O `sentinel` de release é um binário estático (`x86_64-unknown-linux-musl`) e o `sentinel-widget` é dinâmico (glibc 2.34 no máximo, GTK 4.8 e libadwaita 1.2 no mínimo). O instalador testa o widget com `ldd -r` e, se o host não o carrega, instala só o `sentinel` e diz o que falta.
 - **Reason**: O `sentinel` precisa rodar em qualquer Linux x86_64; o widget depende de GTK, que não se liga estaticamente. A carga real em ubuntu:22.04 (GTK 4.6, libadwaita 1.1) funcionou, então o teste de carga decide, não a versão.
-- **Trade-off**: O widget não roda em distribuições sem GTK 4.8 ou com glibc anterior a 2.34 sem avisar; o aviso é do instalador.
+- **Trade-off**: Em hosts onde a carga falha, o instalador não instala o widget e diz o que falta. Abaixo de GTK 4.8 e libadwaita 1.2 o widget pode carregar, mas não é suportado.
 - **Scope**: instalador-producao — PROD-03, PROD-04, PROD-26
 - **Date**: 2026-12-09
 - **Status**: active (AD-034)

@@ -24,6 +24,14 @@ less install-release.sh
 sh install-release.sh
 ```
 
+To check the checksum by hand, download the tarball and `SHA256SUMS` of the release page and compare:
+
+```sh
+wget https://github.com/MrWillian/sentinel/releases/download/v0.1.0/sentinel-v0.1.0-x86_64-linux.tar.gz
+wget https://github.com/MrWillian/sentinel/releases/download/v0.1.0/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
 To install a specific version instead of the latest one:
 
 ```sh
@@ -37,7 +45,7 @@ wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-rele
 - writes `~/.config/systemd/user/sentinel.service` and runs `daemon-reload`, `enable`, `restart`
 - creates the widget autostart and, in a graphical session, opens the widget (without one, it opens at your next login)
 
-`sentinel` is a static binary and runs on any x86_64 Linux. The widget needs GTK 4.8 and libadwaita 1.2 (Ubuntu 24.04 and Debian 12 have them; Ubuntu 22.04 does not guarantee them, though the widget also loaded there). Without them the install still succeeds: it skips the widget and says what is missing.
+`sentinel` is a static binary and runs on any x86_64 Linux. The widget is a GTK 4 program: GTK 4.8 and libadwaita 1.2 are the minimum supported (Ubuntu 24.04 and Debian 12 have them). The installer checks that the widget loads on your machine and decides: where it does not, it installs `sentinel` without the widget and says what is missing. Below 4.8 / 1.2 the widget may still load, but that is not supported.
 
 If `~/.local/bin` is not on your `PATH`, install prints a warning. Hooks still work (they use the absolute path). To run the CLI yourself:
 

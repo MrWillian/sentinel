@@ -22,7 +22,7 @@ pub fn run(api_base: &str, token: Option<&str>, timeout: Duration, mut out: impl
     match latest(api_base, token, timeout) {
         Some(tag) => {
             let _ = writeln!(out, "Última publicada: {tag}");
-            if tag.trim_start_matches('v') != installed {
+            if is_newer(&tag, installed) {
                 let _ = writeln!(out, "Para atualizar: {UPDATE_COMMAND}");
             }
         }
@@ -31,6 +31,20 @@ pub fn run(api_base: &str, token: Option<&str>, timeout: Duration, mut out: impl
         }
     }
     0
+}
+
+/// Whether `latest` is a higher X.Y.Z than `installed`; a tag that is not X.Y.Z never is.
+fn is_newer(latest: &str, installed: &str) -> bool {
+    fn parse(v: &str) -> Option<(u64, u64, u64)> {
+        let mut parts = v.trim_start_matches('v').split('.');
+        let found = (
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        );
+        parts.next().is_none().then_some(found)
+    }
+    matches!((parse(latest), parse(installed)), (Some(l), Some(i)) if l > i)
 }
 
 fn latest(api_base: &str, token: Option<&str>, timeout: Duration) -> Option<String> {

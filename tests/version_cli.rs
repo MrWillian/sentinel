@@ -65,6 +65,19 @@ fn version_shows_installed_latest_and_update_command() {
 }
 
 #[test]
+fn version_does_not_offer_an_older_release() {
+    // Compared as numbers: 0.0.9 is older than 0.1.0, and 0.10.0 would be newer than 0.9.0.
+    for tag in ["v0.0.9", "v0.0.0", "nightly"] {
+        let body: &'static str = Box::leak(format!(r#"{{"tag_name":"{tag}"}}"#).into_boxed_str());
+        let (base, _) = server(Some(body));
+        let (code, out) = run(&base, None, SECOND);
+        assert_eq!(code, 0);
+        assert!(out.contains(&format!("Última publicada: {tag}")), "{out}");
+        assert!(!out.contains("Para atualizar"), "{tag}: {out}");
+    }
+}
+
+#[test]
 fn version_survives_failure_and_timeout() {
     let installed = env!("CARGO_PKG_VERSION");
     // Nothing listens.
