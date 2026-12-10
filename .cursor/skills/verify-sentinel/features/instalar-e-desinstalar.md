@@ -24,7 +24,8 @@ the settings back and removes what install added.
   unknown Claude Code, a failing `systemctl`, and the widget: `widget não
   carrega` when it exists but does not load on this host, `widget não
   encontrado, autostart não criado` when there is none, and `widget não
-  atualizado` when the source had none beside the `sentinel` being installed.
+  atualizado` when a widget was already installed and the source had none
+  beside the `sentinel` being installed.
 - `install-reject` refuses an invalid `settings.json` without writing anything.
 - `uninstall-restore` restores the pre-install settings (except allow rules the
   user accumulated), removes the unit, the autostart entry with its two hicolor
