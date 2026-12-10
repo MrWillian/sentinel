@@ -1,6 +1,8 @@
 # instalador-producao proofs
 
-**HEAD**: fcecd3c
+Provas geradas no head 52f4f29. O commit que traz este arquivo muda só ele, então o gate não foi refeito depois dele.
+
+**HEAD**: 52f4f29
 **Tree**: clean
 **Shell**: /bin/sh
 **Result**: 60 pass, 0 fail
@@ -73,8 +75,11 @@
 `Run package` - exit 0
 
 ```
-Finished `release` profile [optimized] target(s) in 0.30s
-    Finished `release` profile [optimized] target(s) in 0.21s
+Compiling sentinel v0.1.0 (/work)
+    Finished `release` profile [optimized] target(s) in 7.56s
+   Compiling sentinel v0.1.0 (/work)
+   Compiling sentinel-widget v0.1.0 (/work/widget)
+    Finished `release` profile [optimized] target(s) in 7.21s
 ok build locked na imagem de dev/Dockerfile
 ok tarball e SHA256SUMS
 ok sentinel estatico
@@ -132,5 +137,6 @@ ok commit e refs lidos registrados
 `rm -f target/release/sentinel-widget && dev/cargo build --release && test -x target/release/sentinel-widget &&` - exit 0
 
 ```
-Finished `release` profile [optimized] target(s) in 0.10s
+Compiling sentinel v0.1.0 (/work)
+    Finished `release` profile [optimized] target(s) in 1.38s
 ```
