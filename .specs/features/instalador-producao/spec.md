@@ -39,6 +39,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | --------------------- | -------------- | --------- | ---------- |
 | Q1: distribuição | O repositório vira público; o script baixa anonimamente, sem token | Dono, 2026-12-07: opção B | y |
 | Q2: host sem GTK 4.8 / libadwaita 1.2 | Instala daemon, hooks e CLI sem o widget, avisa o que falta, sai 0 | Dono, 2026-12-07: opção A | y |
+| Quem decide se o widget entra | O teste de carga (`ldd -r`), não o número de versão. 4.8 / 1.2 é o mínimo suportado e o que o aviso cita; em 2026-12-09 o binário também carregou e desenhou em ubuntu:22.04 (GTK 4.6, libadwaita 1.1) num X virtual, e lá ele é instalado | Medido; corrige a suposição anterior de que o 22.04 ficaria sem widget | n |
 | Q3: quando o widget abre | Na hora; reinicia numa atualização; o uninstall fecha. Sem `DISPLAY` nem `WAYLAND_DISPLAY`, não abre e avisa que sobe no próximo login | Dono, 2026-12-07: opção A | y |
 | Q4: versão instalada e última | Subcomando `sentinel version`; `status` continua sem rede; consulta anônima à API de releases, timeout curto, falha de rede não é erro | Dono, 2026-12-07: opção A | y |
 | Q5: INST-07 neste ciclo | Entra, na última fase, sem atualização automática | Dono, 2026-12-07: opção A | y |
@@ -60,7 +61,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | `GITHUB_TOKEN` | Opcional, só para o limite de taxa da API em `sentinel version`. O script baixa pelas URLs `releases/…/download/…`, que não usam a API, então não lê o token | Coordenador, 2026-12-07: "opcional, só para limite de taxa da API" | n |
 | Última versão no script | Lê `releases/latest/download/SHA256SUMS`; o nome do tarball na linha dá a versão | Dispensa API e parser de JSON em `sh` | n |
 | Origem alternativa para teste | `SENTINEL_RELEASE_BASE` troca a base das URLs; a URL usada aparece na saída | Permite o teste de aceitação sem publicar release | n |
-| Processo do widget a encerrar | Só o do mesmo usuário cujo executável é `~/.local/bin/sentinel-widget`, com `SIGTERM` | Não encerra widgets rodando de `target/` | n |
+| Processo do widget a encerrar | `SIGTERM`, só do mesmo usuário. No install com widget novo, qualquer executável chamado `sentinel-widget`; no uninstall, só `~/.local/bin/sentinel-widget` | Coordenador, 2026-12-08: instância única e instalação de desenvolvimento rodando de `target/`. Isso inclui um widget aberto por `dev/perf/` | y |
 | Publicação | Tornar o repositório público, criar tag e publicar release são ações do dono ou com OK dele | Instrução do coordenador | y |
 
 **Open questions:** none - all resolved or logged above.
@@ -175,10 +176,13 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 **Acceptance Criteria**:
 
 1. WHERE há sessão gráfica (`DISPLAY` ou `WAYLAND_DISPLAY` definida) o instalador SHALL iniciar o widget instalado, desligado do terminal (PROD-29).
-2. WHEN uma atualização substitui o widget em execução THEN o instalador SHALL encerrar o processo antigo do mesmo usuário e iniciar o novo (PROD-30).
+2. WHEN `sentinel install` coloca um widget novo e há sessão gráfica THEN o instalador SHALL encerrar todo processo `sentinel-widget` do mesmo usuário, em qualquer caminho, e iniciar o novo, porque o widget é de instância única e uma instalação de desenvolvimento pode estar rodando (PROD-30).
 3. WHEN o usuário roda `sentinel uninstall` com o widget aberto THEN o instalador SHALL encerrar o processo de `~/.local/bin/sentinel-widget` (PROD-31).
 
 4. IF `DISPLAY` e `WAYLAND_DISPLAY` não estão definidas THEN o instalador SHALL não iniciar o widget e avisar que ele sobe no próximo login (PROD-40).
+
+5. WHEN `sentinel install` não coloca um widget novo THEN o instalador SHALL não reiniciar um widget em execução e só abrir o instalado se nenhum estiver rodando e houver sessão gráfica (PROD-48).
+6. IF encerrar ou iniciar o widget falha THEN `sentinel install` SHALL avisar e terminar com sucesso (PROD-49).
 
 **Independent Test**: Walk na sessão gráfica do dono.
 
@@ -242,50 +246,52 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-03 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-04 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-05 | INST-01, RNF-02 | P1: release | Implementing |
-| PROD-06 | INST-01, RNF-02 | P1: release | Pending |
+| PROD-06 | INST-01, RNF-02 | P1: release | Implementing |
 | PROD-07 | INST-01, RNF-02 | P1: release | Implementing |
-| PROD-08 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-09 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-10 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-11 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-12 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-13 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-14 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-15 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-16 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-17 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-18 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-19 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Pending |
-| PROD-20 | cenário 2 | P1: um comando | Pending |
-| PROD-21 | RNF-02, RNF-05 | P1: bibliotecas | Pending |
-| PROD-22 | RNF-02, RNF-05 | P1: bibliotecas | Pending |
-| PROD-23 | RNF-02, RNF-05 | P1: bibliotecas | Pending |
-| PROD-24 | INST-05, RNF-03 | P1: uninstall | Pending |
-| PROD-25 | INST-05, RNF-03 | P1: uninstall | Pending |
-| PROD-26 | INST-05, RNF-03 | P1: uninstall | Pending |
+| PROD-08 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-09 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-10 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-11 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-12 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-13 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-14 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-15 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-16 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-17 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-18 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-19 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
+| PROD-20 | cenário 2 | P1: um comando | Implementing |
+| PROD-21 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
+| PROD-22 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
+| PROD-23 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
+| PROD-24 | INST-05, RNF-03 | P1: uninstall | Implementing |
+| PROD-25 | INST-05, RNF-03 | P1: uninstall | Implementing |
+| PROD-26 | INST-05, RNF-03 | P1: uninstall | Implementing |
 | PROD-27 | INST-08 | P1: dev | Implementing |
-| PROD-28 | INST-08 | P1: dev | Pending |
-| PROD-35 | INST-03, INST-08 | P1: dev | Pending |
+| PROD-28 | INST-08 | P1: dev | Implementing |
+| PROD-35 | INST-03, INST-08 | P1: dev | Implementing |
 | PROD-36 | INST-08 | P1: dev | Implementing |
-| PROD-37 | INST-08 | P1: dev | Pending |
+| PROD-37 | INST-08 | P1: dev | Implementing |
 | PROD-38 | INST-07 | P3: versão | Pending |
 | PROD-39 | INST-07 | P3: versão | Pending |
-| PROD-40 | métrica < 1 minuto | P2: widget abre | Pending |
+| PROD-40 | métrica < 1 minuto | P2: widget abre | Implementing |
 | PROD-41 | Q1 | P1: público | Implementing |
 | PROD-42 | Q1 | P1: público | Implementing |
+| PROD-48 | métrica < 1 minuto | P2: widget abre | Implementing |
+| PROD-49 | métrica < 1 minuto | P2: widget abre | Implementing |
 | PROD-43 | Q1 | P1: público | Implementing |
 | PROD-44 | Q1 | P1: público | Implementing |
 | PROD-45 | Q1 | P1: público | Implementing |
 | PROD-46 | Q1 | P1: público | Implementing |
 | PROD-47 | Q1 | P1: público | Implementing |
-| PROD-29 | métrica < 1 minuto | P2: widget abre | Pending |
-| PROD-30 | métrica < 1 minuto | P2: widget abre | Pending |
-| PROD-31 | métrica < 1 minuto | P2: widget abre | Pending |
+| PROD-29 | métrica < 1 minuto | P2: widget abre | Implementing |
+| PROD-30 | métrica < 1 minuto | P2: widget abre | Implementing |
+| PROD-31 | métrica < 1 minuto | P2: widget abre | Implementing |
 | PROD-32 | INST-07 | P3: versão | Pending |
 | PROD-33 | INST-07 | P3: versão | Pending |
 | PROD-34 | INST-07 | P3: versão | Pending |
 
-**Coverage:** 47 total, 0 mapped to tasks.
+**Coverage:** 49 total, 0 mapped to tasks.
 
 ---
 

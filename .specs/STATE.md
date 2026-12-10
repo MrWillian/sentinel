@@ -268,7 +268,8 @@
 - **Decision**: O repositório `MrWillian/sentinel` vai ficar público e o código é licenciado sob Apache-2.0 (`LICENSE`, `license` nos dois `Cargo.toml`, uma linha no README), sem cabeçalho de licença em cada arquivo. O instalador baixa o release anonimamente. Tornar o repositório público é ação do dono.
 - **Reason**: Dono (2026-12-07), passado pelo Tech Lead: distribuição do instalador de produção, opção "repositório público", e licença Apache-2.0.
 - **Trade-off**: Todo o histórico, as PRs, as issues e os comentários ficam públicos; a varredura de `dev/audit-publicacao.sh` vem antes.
-- **Scope**: projeto inteiro; instalador-producao — PROD-41 a PROD-45.
+- **Dados expostos**: Dono (2026-12-07), sobre o relatório da varredura: o e-mail dos commits e o caminho do home que aparece em `.specs/` podem ficar públicos, sem reescrever o histórico; os documentos de negócio que estão fora do git continuam fora e não entram em nenhum commit; `docs/PRD Instalador de producao.md` entra no repositório, sem mudança, no PR da fase 5.
+- **Scope**: projeto inteiro; instalador-producao — PROD-41 a PROD-47.
 - **Date**: 2026-12-07
 - **Status**: active (AD-033)
 

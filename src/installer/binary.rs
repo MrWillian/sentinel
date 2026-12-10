@@ -1,9 +1,9 @@
-//! Copy and remove the installed binary at `~/.local/bin/sentinel`.
+//! Copy and remove the installed binaries in `~/.local/bin`.
 
 use std::fs;
 use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Copies `src` onto `dest` (mode `0755`) via a temp file and `rename`.
 /// Same file (`dev`+`ino`) is a no-op.
@@ -24,6 +24,54 @@ pub fn place(src: &Path, dest: &Path) -> Result<(), String> {
     fs::set_permissions(&tmp, perms).map_err(err)?;
     fs::rename(&tmp, dest).map_err(err)?;
     Ok(())
+}
+
+/// A binary put in place, with what it replaced kept aside until the install is known to work.
+pub struct Placed {
+    dest: PathBuf,
+    /// Copy of the previous `dest`, when there was one.
+    previous: Option<PathBuf>,
+}
+
+impl Placed {
+    /// `place`s `src` on `dest`, saving the old `dest` as `previous_name` beside it.
+    /// On error `dest` is as it was and nothing extra is left.
+    pub fn new(src: &Path, dest: &Path, previous_name: &str) -> Result<Placed, String> {
+        let previous = dest.exists().then(|| dest.with_file_name(previous_name));
+        if let Some(p) = &previous {
+            fs::copy(dest, p)
+                .map_err(|e| format!("não foi possível gravar {}: {e}", dest.display()))?;
+        }
+        if let Err(e) = place(src, dest) {
+            if let Some(p) = &previous {
+                let _ = fs::remove_file(p);
+            }
+            return Err(e);
+        }
+        Ok(Placed {
+            dest: dest.to_path_buf(),
+            previous,
+        })
+    }
+
+    /// Puts back what was there before.
+    pub fn restore(&self) {
+        match &self.previous {
+            Some(p) => {
+                let _ = fs::rename(p, &self.dest);
+            }
+            None => {
+                let _ = fs::remove_file(&self.dest);
+            }
+        }
+    }
+
+    /// Drops the saved copy.
+    pub fn keep(&self) {
+        if let Some(p) = &self.previous {
+            let _ = fs::remove_file(p);
+        }
+    }
 }
 
 /// Deletes `dest`. Missing is fine; any other failure is a warning that names the path.
@@ -55,7 +103,7 @@ fn remove_stale_temps(dir: &Path, keep: &Path) {
     }
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     let Ok(ma) = fs::metadata(a) else {
         return false;
     };
@@ -69,7 +117,6 @@ fn same_file(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
     use std::io::Read;
-    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     fn temp_root(tag: &str) -> PathBuf {
