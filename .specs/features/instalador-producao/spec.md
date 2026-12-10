@@ -260,7 +260,7 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-17 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
 | PROD-18 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
 | PROD-19 | INST-02/03/04/06, RNF-01/04/05 | P1: um comando | Implementing |
-| PROD-20 | cenário 2 | P1: um comando | Pending |
+| PROD-20 | cenário 2 | P1: um comando | Implementing |
 | PROD-21 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
 | PROD-22 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |
 | PROD-23 | RNF-02, RNF-05 | P1: bibliotecas | Implementing |

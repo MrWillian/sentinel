@@ -274,7 +274,7 @@ T17 → T18
 **Gate**: quick
 **Commit**: `feat(installer): one-command install from a release`
 
-### T13: Teste de aceitação em máquina limpa
+### T13: Teste de aceitação em máquina limpa ✅
 
 **What**: Serve `dist/` localmente e roda o script em ubuntu:24.04 e debian:12 (com e sem GTK) e ubuntu:22.04 (GTK 4.6, onde o widget carrega): instala, sobe o daemon à mão, `sentinel status`, atualiza, desinstala, compara `$HOME`.
 **Where**: `dev/accept.sh`
@@ -282,7 +282,7 @@ T17 → T18
 **Requirement**: PROD-04, PROD-11, PROD-19, PROD-20, PROD-21, PROD-22, PROD-26
 
 **Done when**:
-- [ ] Imprime as linhas `ok` de C11, C20, C36 e C37, com o tempo do comando abaixo de 60 s
+- [x] Imprime as linhas `ok` de C11, C20, C36 e C37, com o tempo do comando abaixo de 60 s
 
 **Tests**: e2e
 **Gate**: full
