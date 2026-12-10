@@ -272,8 +272,8 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-35 | INST-03, INST-08 | P1: dev | Implementing |
 | PROD-36 | INST-08 | P1: dev | Implementing |
 | PROD-37 | INST-08 | P1: dev | Implementing |
-| PROD-38 | INST-07 | P3: versão | Pending |
-| PROD-39 | INST-07 | P3: versão | Pending |
+| PROD-38 | INST-07 | P3: versão | Implementing |
+| PROD-39 | INST-07 | P3: versão | Implementing |
 | PROD-40 | métrica < 1 minuto | P2: widget abre | Implementing |
 | PROD-41 | Q1 | P1: público | Implementing |
 | PROD-42 | Q1 | P1: público | Implementing |
@@ -287,9 +287,9 @@ Linhas marcadas `Q` são decisões de produto, respondidas pelo dono em 2026-12-
 | PROD-29 | métrica < 1 minuto | P2: widget abre | Implementing |
 | PROD-30 | métrica < 1 minuto | P2: widget abre | Implementing |
 | PROD-31 | métrica < 1 minuto | P2: widget abre | Implementing |
-| PROD-32 | INST-07 | P3: versão | Pending |
-| PROD-33 | INST-07 | P3: versão | Pending |
-| PROD-34 | INST-07 | P3: versão | Pending |
+| PROD-32 | INST-07 | P3: versão | Implementing |
+| PROD-33 | INST-07 | P3: versão | Implementing |
+| PROD-34 | INST-07 | P3: versão | Implementing |
 
 **Coverage:** 49 total, 0 mapped to tasks.
 

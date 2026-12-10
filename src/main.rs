@@ -25,6 +25,8 @@ enum Command {
     Uninstall,
     /// List sessions and pending requests
     Status,
+    /// Show the installed version and the latest release
+    Version,
 }
 
 fn main() {
@@ -57,6 +59,12 @@ fn main() {
             installer::uninstall(&Paths::from_env(), &RealSystem),
             "Hooks do Sentinel removidos de",
         ),
+        Command::Version => std::process::exit(sentinel::version::run(
+            sentinel::version::API_BASE,
+            std::env::var("GITHUB_TOKEN").ok().as_deref(),
+            sentinel::version::TIMEOUT,
+            std::io::stdout().lock(),
+        )),
         Command::Status => {
             let paths = Paths::from_env();
             let cfg = Config::load(&paths);

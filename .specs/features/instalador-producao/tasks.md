@@ -316,7 +316,7 @@ T17 → T18
 **Gate**: build
 **Commit**: `ci: publish a release from a version tag`
 
-### T16: `sentinel version`
+### T16: `sentinel version` ✅
 
 **What**: Subcomando que mostra a versão instalada e a última publicada, com timeout de 5 s e token opcional.
 **Where**: `src/version.rs`
@@ -324,13 +324,13 @@ T17 → T18
 **Requirement**: PROD-32, PROD-33, PROD-34, PROD-38, PROD-39
 
 **Done when**:
-- [ ] `tests/version_cli.rs` com os testes de C38 a C42
+- [x] `tests/version_cli.rs` com os testes de C38 a C42
 
 **Tests**: integration
 **Gate**: quick
 **Commit**: `feat(cli): show the installed and the latest version`
 
-### T17: README
+### T17: README ✅
 
 **What**: Instalação por um comando (`wget` e `curl`), como ler o script e conferir o checksum antes, versão fixada, requisitos do widget, `sentinel version`; o caminho de desenvolvimento continua.
 **Where**: `README.md`
@@ -338,13 +338,13 @@ T17 → T18
 **Requirement**: PROD-12, PROD-22
 
 **Done when**:
-- [ ] Os comandos do README são os que `dev/accept.sh` executa
+- [x] Os comandos do README são os que `dev/accept.sh` executa
 
 **Tests**: none
 **Gate**: build
 **Commit**: `docs: document the release install`
 
-### T18: Decisões e doc do widget
+### T18: Decisões e doc do widget ✅
 
 **What**: AD-034 (`sentinel` musl, widget dinâmico) e AD-035 (formato do release) no `STATE.md`; `docs/widget.md` passa a dizer que o install copia e abre o widget.
 **Where**: `.specs/STATE.md`
@@ -352,8 +352,8 @@ T17 → T18
 **Requirement**: PROD-35
 
 **Done when**:
-- [ ] `docs/PRD Instalador de producao.md` commitado sem mudança (dono, 2026-12-07)
-- [ ] As duas ADs registradas e a seção "Como instalar e iniciar" atualizada
+- [x] `docs/PRD Instalador de producao.md` commitado sem mudança (dono, 2026-12-07)
+- [x] As duas ADs registradas e a seção "Como instalar e iniciar" atualizada
 
 **Tests**: none
 **Gate**: build
@@ -528,12 +528,18 @@ Proof: run unit | test install_without_a_new_widget_leaves_the_running_one ... o
 **C55** - Falha ao encerrar ou iniciar vira aviso e o install termina com sucesso (PROD-49, AC 6)
 Proof: run unit | test widget_stop_or_start_failure_warns_and_install_succeeds ... ok
 
+**C56** - O `sentinel-widget` empacotado exige no máximo glibc 2.34 (PROD-04, AC 4)
+Proof: run package | ok widget exige glibc 2.34 (piso 2.34)
+
+**C57** - Sessão gráfica é `DISPLAY` ou `WAYLAND_DISPLAY` definida e não vazia, lida do ambiente real (PROD-40, AC 4)
+Proof: run unit | test a_graphical_session_is_display_or_wayland_display_not_empty ... ok
+
 ---
 
 ## Handoff
 
 **Settled mid-build:** coordenador, 2026-12-07: "pode usar um sub-agente, só para a verificação independente"; PR seguinte parte da branch anterior, base main, descrição diz qual PR inclui e quais commits são novos; merge sempre com merge commit; walk na sessão do dono só avisando antes, com o que muda e como desfazer; PR #33 aprovado pelo coordenador; o PRD do instalador só entra no PR 5 depois da decisão do dono sobre estratégia e dados pessoais; dono, 2026-12-07: e-mail dos commits e caminho do home podem ficar públicos sem reescrever histórico, documentos de negócio fora do git continuam fora (sem citar os nomes no repositório), o PRD do instalador entra no PR 5; sem mudança de código
-**Dispatched:** none
+**Dispatched:** Verifier (sub-agente independente) sobre HEAD 42d6ffe, returned; 7 achados fechados em um commit
 **Walked:** none
 
 Walks pendentes: (1) PR 2 e PR 4 com o workflow verde no GitHub; (2) na sessão do dono, com aviso antes: instalar o pacote local, serviço `systemd --user` ativo, widget abre na hora, abre sozinho num novo login, `uninstall` o fecha; (3) o release real, só com OK do dono (tag, tempo do comando).

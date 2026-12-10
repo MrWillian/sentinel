@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 8,
+  "next_id": 15,
   "lessons": [
     {
       "id": "L-001",
@@ -130,6 +130,132 @@
       ],
       "created": "2026-11-27T01:32:14Z",
       "last_seen": "2026-11-27T01:32:14Z"
+    },
+    {
+      "id": "L-008",
+      "key": "weak_test::a shell check that reads a tool s output must refuse empty output or a failing tool makes it pass give each check a selftest case for the empty input",
+      "text": "A shell check that reads a tool's output must refuse empty output, or a failing tool makes it pass; give each check a selftest case for the empty input.",
+      "signal": "weak_test",
+      "scope": "dev/package.sh",
+      "status": "candidate",
+      "features": [
+        "instalador-producao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C3 (dev/package.sh)"
+      ],
+      "created": "2026-12-10T00:56:31Z",
+      "last_seen": "2026-12-10T00:56:31Z"
+    },
+    {
+      "id": "L-009",
+      "key": "spec_precision_gap::when a criterion states a numeric ceiling cite the proof line that fixes that number not one that only shows the artifact works on a newer host",
+      "text": "When a criterion states a numeric ceiling, cite the proof line that fixes that number, not one that only shows the artifact works on a newer host.",
+      "signal": "spec_precision_gap",
+      "scope": "specs",
+      "status": "candidate",
+      "features": [
+        "instalador-producao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C4 (specs)"
+      ],
+      "created": "2026-12-10T00:56:31Z",
+      "last_seen": "2026-12-10T00:56:31Z"
+    },
+    {
+      "id": "L-010",
+      "key": "weak_test::a rule read from the real environment needs a test of the real reader pass the environment as a function so the test does not touch process state",
+      "text": "A rule read from the real environment needs a test of the real reader; pass the environment as a function so the test does not touch process state.",
+      "signal": "weak_test",
+      "scope": "src/installer",
+      "status": "candidate",
+      "features": [
+        "instalador-producao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C35 (src/installer)"
+      ],
+      "created": "2026-12-10T00:56:31Z",
+      "last_seen": "2026-12-10T00:56:31Z"
+    },
+    {
+      "id": "L-011",
+      "key": "weak_test::a scan that proves only this file does x must cover every crate and match the name case insensitively not one literal",
+      "text": "A scan that proves 'only this file does X' must cover every crate and match the name case-insensitively, not one literal.",
+      "signal": "weak_test",
+      "scope": "tests",
+      "status": "candidate",
+      "features": [
+        "instalador-producao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C40 (tests)"
+      ],
+      "created": "2026-12-10T00:56:31Z",
+      "last_seen": "2026-12-10T00:56:31Z"
+    },
+    {
+      "id": "L-012",
+      "key": "weak_test::prove a repository scan on each kind of ref it claims to read including refs that exist only as remote tracking",
+      "text": "Prove a repository scan on each kind of ref it claims to read, including refs that exist only as remote-tracking.",
+      "signal": "weak_test",
+      "scope": "dev/audit-publicacao.sh",
+      "status": "candidate",
+      "features": [
+        "instalador-producao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C43 (dev/audit-publicacao.sh)"
+      ],
+      "created": "2026-12-10T00:56:31Z",
+      "last_seen": "2026-12-10T00:56:31Z"
+    },
+    {
+      "id": "L-013",
+      "key": "weak_test::a keyword list needs selftest documents in every language the repository uses not just one",
+      "text": "A keyword list needs selftest documents in every language the repository uses, not just one.",
+      "signal": "weak_test",
+      "scope": "dev/audit-publicacao.sh",
+      "status": "candidate",
+      "features": [
+        "instalador-producao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C50 (dev/audit-publicacao.sh)"
+      ],
+      "created": "2026-12-10T00:56:31Z",
+      "last_seen": "2026-12-10T00:56:31Z"
+    },
+    {
+      "id": "L-014",
+      "key": "weak_test::both branches of an if argument else default rule need a test the default branch is the one that gets skipped",
+      "text": "Both branches of an 'if argument, else default' rule need a test; the default branch is the one that gets skipped.",
+      "signal": "weak_test",
+      "scope": "dev/audit-publicacao.sh",
+      "status": "candidate",
+      "features": [
+        "instalador-producao"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C51 (dev/audit-publicacao.sh)"
+      ],
+      "created": "2026-12-10T00:56:31Z",
+      "last_seen": "2026-12-10T00:56:31Z"
     }
   ]
 }
