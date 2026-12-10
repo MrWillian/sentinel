@@ -56,6 +56,48 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: C11 (installer)
 - last seen: 2026-11-27T01:32:14Z
 
+### L-008 - A shell check that reads a tool's output must refuse empty output, or a failing tool makes it pass; give each check a selftest case for the empty input.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `dev/package.sh` · harmful: 0
+- features: instalador-producao
+- evidence: C3 (dev/package.sh)
+- last seen: 2026-12-10T00:56:31Z
+
+### L-009 - When a criterion states a numeric ceiling, cite the proof line that fixes that number, not one that only shows the artifact works on a newer host.
+- signal: `spec_precision_gap` · recurrence: 1 feature(s) · scope: `specs` · harmful: 0
+- features: instalador-producao
+- evidence: C4 (specs)
+- last seen: 2026-12-10T00:56:31Z
+
+### L-010 - A rule read from the real environment needs a test of the real reader; pass the environment as a function so the test does not touch process state.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `src/installer` · harmful: 0
+- features: instalador-producao
+- evidence: C35 (src/installer)
+- last seen: 2026-12-10T00:56:31Z
+
+### L-011 - A scan that proves 'only this file does X' must cover every crate and match the name case-insensitively, not one literal.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `tests` · harmful: 0
+- features: instalador-producao
+- evidence: C40 (tests)
+- last seen: 2026-12-10T00:56:31Z
+
+### L-012 - Prove a repository scan on each kind of ref it claims to read, including refs that exist only as remote-tracking.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `dev/audit-publicacao.sh` · harmful: 0
+- features: instalador-producao
+- evidence: C43 (dev/audit-publicacao.sh)
+- last seen: 2026-12-10T00:56:31Z
+
+### L-013 - A keyword list needs selftest documents in every language the repository uses, not just one.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `dev/audit-publicacao.sh` · harmful: 0
+- features: instalador-producao
+- evidence: C50 (dev/audit-publicacao.sh)
+- last seen: 2026-12-10T00:56:31Z
+
+### L-014 - Both branches of an 'if argument, else default' rule need a test; the default branch is the one that gets skipped.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `dev/audit-publicacao.sh` · harmful: 0
+- features: instalador-producao
+- evidence: C51 (dev/audit-publicacao.sh)
+- last seen: 2026-12-10T00:56:31Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.

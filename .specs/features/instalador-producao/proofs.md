@@ -1,9 +1,9 @@
 # instalador-producao proofs
 
-**HEAD**: 03765f0
+**HEAD**: fcecd3c
 **Tree**: clean
 **Shell**: /bin/sh
-**Result**: 59 pass, 1 fail
+**Result**: 60 pass, 0 fail
 
 | Check | Proof | Result |
 | --- | --- | --- |
@@ -22,7 +22,7 @@
 | C13 | `run unit / test failed_download_names_the_url_and_changes_nothing ... ok` | pass |
 | C14 | `run unit / test unsupported_machine_stops_before_downloading ... ok` | pass |
 | C15 | `run unit / test names_the_missing_program_and_accepts_wget ... ok` | pass |
-| C16 | `run unit / test truncated_script_does_nothing ... ok` | **no test ran** |
+| C16 | `run unit / test truncated_script_does_nothing ... ok` | pass |
 | C17 | `run unit / test temporary_files_are_removed_on_success_and_failure ... ok` | pass |
 | C18 | `run unit / test propagates_the_install_exit_code ... ok` | pass |
 | C19 | `run unit / test runs_under_dash_without_dev_tools_or_sudo ... ok` | pass |
@@ -73,11 +73,8 @@
 `Run package` - exit 0
 
 ```
-Compiling sentinel v0.1.0 (/work)
-    Finished `release` profile [optimized] target(s) in 7.73s
-   Compiling sentinel v0.1.0 (/work)
-   Compiling sentinel-widget v0.1.0 (/work/widget)
-    Finished `release` profile [optimized] target(s) in 6.49s
+Finished `release` profile [optimized] target(s) in 0.30s
+    Finished `release` profile [optimized] target(s) in 0.21s
 ok build locked na imagem de dev/Dockerfile
 ok tarball e SHA256SUMS
 ok sentinel estatico
@@ -135,6 +132,5 @@ ok commit e refs lidos registrados
 `rm -f target/release/sentinel-widget && dev/cargo build --release && test -x target/release/sentinel-widget &&` - exit 0
 
 ```
-Compiling sentinel v0.1.0 (/work)
-    Finished `release` profile [optimized] target(s) in 1.53s
+Finished `release` profile [optimized] target(s) in 0.10s
 ```
