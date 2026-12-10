@@ -98,7 +98,31 @@ O CSV parcial (`target/perf/soak-leve-noble-b449053.csv`, não versionado) tem 2
 | 55–60 | 12612 KiB | 43752 KiB | 6–7 |
 | 65–110 | 6272–6324 KiB | 32948–33240 KiB | 6–7 |
 
-Pico de Anonymous: 15476 KiB. A queda a partir do minuto 45 (Rss) e do 55 (Anonymous) não foi investigada. Hipótese: páginas levadas para a swap, que saem de Anonymous e Rss; o CSV não grava `Swap`, então não dá para conferir.
+Pico de Anonymous: 15476 KiB. A queda a partir do minuto 45 (Rss) e do 55 (Anonymous) não foi investigada. Hipótese: páginas levadas para a swap, que saem de Anonymous e Rss; o CSV não grava `Swap`, então não dava para conferir (a corrida parcial abaixo conferiu).
+
+## T8: corrida parcial de 48 min (só indicativa)
+
+Feita em 2026-12-08, das 22:12 às 23:00, no mesmo contêiner de GTK 4.14.5 (`PERF_IMAGE=noble`), sem a tela do dono (Xvfb), **sem limite de memória** (`PERF_MEMORY=none`; a corrida interrompida acima usou o `--memory 4g` do `container.sh`, que não chegou a pesar) e com `--minutes 48 --interval 1`. Não é o soak de 2 h: foi encurtada de propósito porque o dono ia desligar o PC cerca de 1 h depois (o desligamento veio às 23:53; a corrida terminou sozinha, às 23:00). **Corrida parcial, só indicativa; sem veredito da T8, que segue aberta.**
+
+O `soak.sh` passou a gravar por amostra Anonymous, Rss e Pss/Private, mais `Swap` e `SwapPss` do `smaps_rollup` e `MemAvailable` e `SwapFree` do host (o `/proc/meminfo` não é isolado no contêiner), e a julgar Anonymous + Swap, com `--peak-max 25600`. CSV: `soak-parcial.csv` (49 amostras, esta pasta); a corrida interrompida está em `soak-interrompido.csv` (só as colunas antigas). Dados completos intactos; nada se perdeu.
+
+Resumo impresso pelo script (indicativo): pico de Anonymous 15376 KiB (minuto 11,1); pico de Anonymous + Swap 15592 KiB (minuto 16,0), dentro de 25600 KiB; Anonymous + Swap das 3 primeiras amostras 14820 KiB, das 3 últimas 15560 KiB (+5,0%), inclinação +534 KiB/h. 38 sessões criadas, 3 a 7 no daemon (TTL de 5 min), 355 pedidos negados, 177 deixados ao timeout, 0 aprovados. Com 49 amostras e só 48 min, isto não substitui as 2 h.
+
+### A queda da Anonymous coincidiu com o Swap
+
+| Minuto | Rss | Anonymous | Swap | SwapPss | `SwapFree` do host |
+| --- | --- | --- | --- | --- | --- |
+| 13,05 | 62612 KiB | 15376 KiB | 0 | 0 | 7812792 KiB |
+| 14,05 | 41428 KiB | 15376 KiB | 0 | 0 | 7779388 KiB |
+| 15,02 | 26736 KiB | 6212 KiB | 9168 KiB | 9164 KiB | 7275680 KiB |
+| 16,02 | 26664 KiB | 5844 KiB | 9748 KiB | 9536 KiB | 6353572 KiB |
+| 48,00 | 20744 KiB | 5832 KiB | 9728 KiB | 9556 KiB | 4958220 KiB |
+
+- **O swap explica a queda.** A Anonymous caiu de 15376 para 6212 KiB entre os minutos 14 e 15, e o Swap do processo subiu de 0 para 9168 KiB (9748 KiB no pico). Anonymous + Swap ficou em 15,4 a 15,6 MB o tempo todo: nenhuma liberação real (malloc trim ou cache do GTK) apareceu nesta corrida.
+- O Rss caiu antes, no minuto 14 (62612 → 41428 KiB, com Anonymous ainda em 15376): páginas de arquivo (bibliotecas) devolvidas primeiro; as anônimas foram para o swap no minuto seguinte. O Rss continuou caindo até 20744 KiB.
+- O swap veio do host, não do widget: o `SwapFree` do host caiu de 7,8 para 4,7 GB nos minutos 14 a 18 (cerca de 3 GB de swap-out no total), com o contêiner sem limite próprio. O `MemAvailable` do host ficou entre 4,9 e 9,4 GB, sem sinal claro de falta; a causa da pressão no host não foi investigada.
+- A mesma queda apareceu na corrida interrompida (Anonymous 15476 → 6272 KiB, Rss 63140 → 33032 KiB), que não gravava Swap; esta corrida sustenta a hipótese que ficou lá.
+- **Consequência para as leituras do uso real:** num widget ocioso por horas, Anonymous e Rss podem estar subestimados por páginas no swap. Ler `Swap` e `SwapPss` do `smaps_rollup` junto, e julgar Anonymous + Swap.
 
 ## T9: aprovar e negar no widget leve
 
