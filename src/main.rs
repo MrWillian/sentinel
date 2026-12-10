@@ -82,6 +82,9 @@ fn finish(cmd: &str, result: Result<installer::Report, String>, done: &str) {
             if let Some(b) = &report.binary {
                 println!("Binário: {}", b.display());
             }
+            if let Some(w) = &report.widget_started {
+                println!("Widget aberto: {}", w.display());
+            }
             println!("{done} {}", report.settings.display());
         }
         Err(e) => {

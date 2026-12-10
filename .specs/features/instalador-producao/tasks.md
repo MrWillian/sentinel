@@ -197,13 +197,13 @@ T17 → T18
 
 **Done when**:
 - [x] `tests/workflows.rs::ci_runs_on_pull_requests_and_cannot_publish` passa
-- [ ] O PR 2 mostra o workflow verde
+- [x] O PR 2 mostra o workflow verde
 
 **Tests**: integration
 **Gate**: quick
 **Commit**: `ci: build, test and package on pull requests`
 
-### T8: `sentinel install` copia o widget
+### T8: `sentinel install` copia o widget ✅
 
 **What**: Copia o `sentinel-widget` ao lado do binário executado; sem ele, mantém o instalado ou avisa; falha de cópia não altera nada.
 **Where**: `src/installer/mod.rs`
@@ -212,13 +212,13 @@ T17 → T18
 **Requirement**: PROD-35, PROD-28, PROD-37, PROD-11
 
 **Done when**:
-- [ ] Testes de C28, C27, C29 e C46 passam e os testes existentes de `tests/install.rs` não mudam
+- [x] Testes de C28, C27, C29 e C46 passam e os testes existentes de `tests/install.rs` não mudam, com uma exceção decidida pelo coordenador (2026-12-08): a asserção de `install_creates_and_uninstall_removes_autostart` exige exatamente um aviso de "widget não atualizado" quando não há widget ao lado e já existe um instalado
 
 **Tests**: integration
 **Gate**: quick
 **Commit**: `feat(installer): install the widget next to sentinel`
 
-### T9: Widget que não carrega no host
+### T9: Widget que não carrega no host ✅
 
 **What**: Antes de copiar, testa a carga do widget; se falha, não instala (e remove o antigo com o autostart), avisa o que falta e as versões mínimas, sai 0.
 **Where**: `src/installer/widget.rs`
@@ -226,13 +226,13 @@ T17 → T18
 **Requirement**: PROD-21, PROD-22, PROD-23
 
 **Done when**:
-- [ ] Testes de C21 a C23 passam, mais o parser de `ldd -r` com biblioteca ausente e símbolo ausente
+- [x] Testes de C21 a C23 passam, mais o parser de `ldd -r` com biblioteca ausente e símbolo ausente
 
 **Tests**: integration
 **Gate**: quick
 **Commit**: `feat(installer): skip a widget the host cannot load`
 
-### T10: Uninstall remove o widget
+### T10: Uninstall remove o widget ✅
 
 **What**: Apaga `~/.local/bin/sentinel-widget`, nunca um binário fora dessa pasta.
 **Where**: `src/installer/mod.rs`
@@ -240,13 +240,13 @@ T17 → T18
 **Requirement**: PROD-24, PROD-25, PROD-26
 
 **Done when**:
-- [ ] Testes de C24 a C26 passam
+- [x] Testes de C24 a C26 passam
 
 **Tests**: integration
 **Gate**: quick
 **Commit**: `feat(installer): uninstall removes the widget`
 
-### T11: Abrir, reiniciar e fechar o widget
+### T11: Abrir, reiniciar e fechar o widget ✅
 
 **What**: Install inicia (ou reinicia) o widget quando há sessão gráfica, senão avisa; uninstall o encerra.
 **Where**: `src/installer/widget.rs`
@@ -254,7 +254,7 @@ T17 → T18
 **Requirement**: PROD-29, PROD-30, PROD-31, PROD-40
 
 **Done when**:
-- [ ] Testes de C32 a C35 passam, com `/proc` falso para a escolha do processo
+- [x] Testes de C32 a C35 passam, com `/proc` falso para a escolha do processo
 
 **Tests**: integration
 **Gate**: build
@@ -276,7 +276,7 @@ T17 → T18
 
 ### T13: Teste de aceitação em máquina limpa
 
-**What**: Serve `dist/` localmente e roda o script em ubuntu:24.04 e debian:12 (com e sem GTK) e ubuntu:22.04 (GTK antigo): instala, sobe o daemon à mão, `sentinel status`, atualiza, desinstala, compara `$HOME`.
+**What**: Serve `dist/` localmente e roda o script em ubuntu:24.04 e debian:12 (com e sem GTK) e ubuntu:22.04 (GTK 4.6, onde o widget carrega): instala, sobe o daemon à mão, `sentinel status`, atualiza, desinstala, compara `$HOME`.
 **Where**: `dev/accept.sh`
 **Depends on**: T12
 **Requirement**: PROD-04, PROD-11, PROD-19, PROD-20, PROD-21, PROD-22, PROD-26
@@ -352,7 +352,7 @@ T17 → T18
 **Requirement**: PROD-35
 
 **Done when**:
-- [ ] `docs/PRD Instalador de producao.md` commitado sem mudança, a menos que o relatório da T1 o aponte como estratégia interna (então espera o dono)
+- [ ] `docs/PRD Instalador de producao.md` commitado sem mudança (dono, 2026-12-07)
 - [ ] As duas ADs registradas e a seção "Como instalar e iniciar" atualizada
 
 **Tests**: none
@@ -459,7 +459,7 @@ Proof: run unit | test install_without_any_widget_warns_and_succeeds ... ok
 **C32** - Com sessão gráfica o widget instalado é iniciado (PROD-29, AC 1)
 Proof: run unit | test install_starts_the_widget_in_a_graphical_session ... ok
 
-**C33** - Na atualização o processo antigo é encerrado e o novo iniciado (PROD-30, AC 2)
+**C33** - Com um widget novo, todo `sentinel-widget` do usuário é encerrado e o novo iniciado (PROD-30, AC 2)
 Proof: run unit | test update_restarts_the_running_widget ... ok
 
 **C34** - Uninstall encerra só o processo de `~/.local/bin/sentinel-widget` do mesmo uid (PROD-31, AC 3)
@@ -468,7 +468,7 @@ Proof: run unit | test uninstall_stops_only_the_installed_widget ... ok
 **C35** - Sem `DISPLAY` nem `WAYLAND_DISPLAY` nada é iniciado e o aviso cita o próximo login (PROD-40, AC 4)
 Proof: run unit | test without_a_display_the_widget_waits_for_next_login ... ok
 
-**C36** - debian:12 sem GTK e ubuntu:22.04 com GTK antigo: instala sem widget, avisa, sai 0 (PROD-21, AC 1)
+**C36** - debian:12 sem GTK: instala sem widget, avisa, sai 0 (PROD-21, AC 1)
 Proof: run accept | ok sem GTK suficiente instala sem widget
 
 **C37** - Num container, o `$HOME` depois de desinstalar só difere em config, estado e backups (PROD-26, AC 3)
@@ -519,11 +519,20 @@ Proof: run audit | ok relatorio dentro do git recusado
 **C52** - O relatório registra o commit lido e cada ref com seu commit (PROD-47, AC 6)
 Proof: run audit | ok commit e refs lidos registrados
 
+**C53** - O encerramento do install alcança `sentinel-widget` em qualquer caminho, só do mesmo uid (PROD-30, AC 2)
+Proof: run unit | test update_stops_every_sentinel_widget_of_the_user ... ok
+
+**C54** - Sem widget novo, o que está rodando fica; parado, é aberto (PROD-48, AC 5)
+Proof: run unit | test install_without_a_new_widget_leaves_the_running_one ... ok
+
+**C55** - Falha ao encerrar ou iniciar vira aviso e o install termina com sucesso (PROD-49, AC 6)
+Proof: run unit | test widget_stop_or_start_failure_warns_and_install_succeeds ... ok
+
 ---
 
 ## Handoff
 
-**Settled mid-build:** coordenador, 2026-12-07: "pode usar um sub-agente, só para a verificação independente"; PR seguinte parte da branch anterior, base main, descrição diz qual PR inclui e quais commits são novos; merge sempre com merge commit; walk na sessão do dono só avisando antes, com o que muda e como desfazer; PR #33 aprovado pelo coordenador; o PRD do instalador só entra no PR 5 depois da decisão do dono sobre estratégia e dados pessoais
+**Settled mid-build:** coordenador, 2026-12-07: "pode usar um sub-agente, só para a verificação independente"; PR seguinte parte da branch anterior, base main, descrição diz qual PR inclui e quais commits são novos; merge sempre com merge commit; walk na sessão do dono só avisando antes, com o que muda e como desfazer; PR #33 aprovado pelo coordenador; o PRD do instalador só entra no PR 5 depois da decisão do dono sobre estratégia e dados pessoais; dono, 2026-12-07: e-mail dos commits e caminho do home podem ficar públicos sem reescrever histórico, documentos de negócio fora do git continuam fora (sem citar os nomes no repositório), o PRD do instalador entra no PR 5; sem mudança de código
 **Dispatched:** none
 **Walked:** none
 
