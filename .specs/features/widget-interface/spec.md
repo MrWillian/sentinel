@@ -105,7 +105,7 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 3. The pílula SHALL mostrar só as contagens diferentes de zero, na ordem `pendente · rodando · esperando · terminou`, separadas por ` · `, com `pendente`/`pendentes` conforme o número e `rodando`, `esperando` e `terminou` invariáveis (UIW-14, AD-036).
 4. WHEN não há sessão visível THEN a pílula SHALL mostrar `Nenhuma sessão` com ponto cinza; sessões dispensadas não contam (UIW-15, AD-036).
 5. WHEN o usuário clica na pílula THEN o widget SHALL expandir (UIW-16).
-6. The pílula SHALL usar o tom de aviso com pendente, o de sucesso com rodando e sem pendente, o de destaque com só esperando e o neutro com só terminou, e SHALL NOT passar de 340 px de largura, terminando em `…` quando não couber (UIW-14, AD-036).
+6. The pílula SHALL usar o tom de aviso com pendente, o de sucesso com rodando e sem pendente, o de destaque com só esperando e o neutro com só terminou. Ela SHALL NOT cortar uma parte ao meio: quando o texto completo não couber em 340 px, SHALL tirar partes inteiras, primeiro `terminou` e depois `rodando`, sem nunca tirar `pendente` nem `esperando`, e SHALL levar o texto completo ao tooltip; o `…` SHALL aparecer só se `pendente` e `esperando` sozinhos ainda não couberem (UIW-14, AD-036).
 
 **Independent Test**: Teste unitário do texto e do tom da pílula para (1,1), (0,2), (2,0), (0,0), só esperando, só terminou e as quatro partes juntas.
 

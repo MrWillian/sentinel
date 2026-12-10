@@ -63,15 +63,16 @@ pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk
 /// and end in `…` instead of widening the window past the expanded one.
 pub const PILL_MAX_WIDTH: i32 = 340;
 
-/// Characters the pill text may take before it ellipsizes. The font is the
-/// system one, so this is a cap in characters, checked against the 340 px in the
-/// host test below; `…` then replaces the tail.
+/// Characters the pill text may take before it ellipsizes. The model already
+/// drops whole parts to fit [`model::PILL_BUDGET_CHARS`] (AD-036), so this is
+/// the last resort for the two parts that never drop, and it matches the budget
+/// measured against the 340 px of the expanded window.
 ///
 /// Measured on this host with the stylesheet loaded (the `.pill` padding and
 /// border are part of the width): 39 characters gave 362 px, 38 → 354, 37 → 346,
 /// 36 → 340 or less. Without the stylesheet the same pill under-reports by
 /// ~26 px, which is why the host test loads `style.css`.
-const PILL_MAX_CHARS: i32 = 36;
+const PILL_MAX_CHARS: i32 = model::PILL_BUDGET_CHARS as i32;
 
 pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -111,6 +112,11 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     label.set_max_width_chars(PILL_MAX_CHARS);
     label.set_single_line_mode(true);
     pill.append(&label);
+    // When the ladder dropped a part, the tooltip carries the full text, so the
+    // hidden count is still reachable (AD-036).
+    if let Some(full) = &vm.pill.tooltip {
+        pill.set_tooltip_text(Some(full));
+    }
 
     let click = gtk4::GestureClick::new();
     let on_expand = Rc::clone(&handlers.expand);
@@ -615,7 +621,8 @@ mod tests {
             close: Rc::new(|| {}),
             select: Rc::new(|_| {}),
         };
-        // The widest case: all four parts, two digits each.
+        // The widest case: all four parts, two digits each. Built through the
+        // model, so the parts the ladder drops are the ones actually measured.
         let vm = ViewModel {
             header: model::HeaderView {
                 connected: true,
@@ -627,21 +634,23 @@ mod tests {
             groups: Vec::new(),
             sessions: Vec::new(),
             empty: None,
-            pill: model::PillView {
-                text_parts: vec![
-                    ("12 pendentes".to_string(), true),
-                    ("10 rodando".to_string(), false),
-                    ("11 esperando".to_string(), false),
-                    ("13 terminou".to_string(), false),
-                ],
-                tone: model::Tone::Warning,
-            },
+            pill: model::pill_view(12, 10, 11, 13),
         };
         let pill = build_pill(&vm, &handlers);
         let (_, natural, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
         assert!(
             natural <= PILL_MAX_WIDTH,
             "pill measured {natural} px, over the {PILL_MAX_WIDTH} px of the expanded window"
+        );
+        // And the two parts that never drop still fit on their own.
+        assert!(vm.pill.text_parts.len() >= 2);
+        assert!(
+            vm.pill
+                .text_parts
+                .iter()
+                .any(|(t, _)| t.ends_with("esperando")),
+            "waiting must never be dropped: {:?}",
+            vm.pill.text_parts
         );
     }
 }
