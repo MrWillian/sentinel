@@ -184,7 +184,7 @@
 - **Trade-off**: Muda o texto de WID-44.
 - **Scope**: widget-interface — UIW-14, UIW-15; substitui o texto de WID-44.
 - **Date**: 2026-12-02
-- **Status**: active (AD-023)
+- **Status**: superseded by AD-036 (a pílula passou a contar também esperando e terminou)
 
 ### AD-024
 - **Decision**: A janela expandida tem 340 px de largura.
@@ -288,6 +288,14 @@
 - **Scope**: instalador-producao — PROD-01, PROD-02, PROD-05, PROD-06, PROD-07
 - **Date**: 2026-12-09
 - **Status**: active (AD-035)
+
+### AD-036
+- **Decision**: A pílula recolhida conta `pendente · rodando · esperando · terminou`, só as partes diferentes de zero, nessa ordem (a mesma da lista). Só `pendente(s)` flexiona; `rodando`, `esperando` e `terminou` são nomes de estado e ficam invariáveis (`2 terminou`). `Nenhuma sessão` aparece só quando não há sessão visível; `dispensada` não conta. Tom: aviso com pendente, sucesso com rodando sem pendente, destaque (`Accent`, o mesmo do rótulo "Esperando você") quando só há esperando, e neutro quando só há terminou. A pílula nunca passa de 340 px, a largura da janela expandida, e termina em `…` quando não couber.
+- **Reason**: Bug relatado pelo dono e decisão dele ("Contar esperando e terminou", ex.: `1 esperando · 2 terminou`), aprovada pelo Tech Lead em 2026-12-09. A regra anterior (AD-023) só olhava pendente e rodando, então uma sessão aberta em Esperando você ou Terminou fazia a pílula dizer `Nenhuma sessão`.
+- **Trade-off**: A pílula fica mais larga do que a versão de duas contagens no caso cheio; o limite de 340 px com reticências é o que impede a janela recolhida de crescer além da expandida. Uma sessão com pedido pendente conta como pendente e não como esperando, porque o modelo já a move para `pede_permissao`.
+- **Scope**: widget-interface — UIW-14, UIW-15; substitui o texto da AD-023.
+- **Date**: 2026-12-09
+- **Status**: active (AD-036)
 
 ## Handoff
 
