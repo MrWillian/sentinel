@@ -330,7 +330,7 @@ T17 → T18
 **Gate**: quick
 **Commit**: `feat(cli): show the installed and the latest version`
 
-### T17: README
+### T17: README ✅
 
 **What**: Instalação por um comando (`wget` e `curl`), como ler o script e conferir o checksum antes, versão fixada, requisitos do widget, `sentinel version`; o caminho de desenvolvimento continua.
 **Where**: `README.md`
@@ -338,7 +338,7 @@ T17 → T18
 **Requirement**: PROD-12, PROD-22
 
 **Done when**:
-- [ ] Os comandos do README são os que `dev/accept.sh` executa
+- [x] Os comandos do README são os que `dev/accept.sh` executa
 
 **Tests**: none
 **Gate**: build
