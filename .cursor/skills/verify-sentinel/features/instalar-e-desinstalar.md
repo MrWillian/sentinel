@@ -21,12 +21,15 @@ the settings back and removes what install added.
   the installed `sentinel-widget` is beside the *installed* binary; install
   places it there itself, from the one beside the running `sentinel`.
 - `install-warn` warns about `~/.local/bin` missing from `PATH`, an old or
-  unknown Claude Code, a widget that does not load on this host, and a failing
-  `systemctl`.
+  unknown Claude Code, a failing `systemctl`, and the widget: `widget não
+  carrega` when it exists but does not load on this host, `widget não
+  encontrado, autostart não criado` when there is none, and `widget não
+  atualizado` when the source had none beside the `sentinel` being installed.
 - `install-reject` refuses an invalid `settings.json` without writing anything.
 - `uninstall-restore` restores the pre-install settings (except allow rules the
-  user accumulated), removes the unit, the autostart entry and both binaries at
-  `~/.local/bin/sentinel` and `~/.local/bin/sentinel-widget`.
+  user accumulated), removes the unit, the autostart entry with its two hicolor
+  icons (`scalable/apps/sentinel.svg` and `128x128/apps/sentinel.png`), and both
+  binaries at `~/.local/bin/sentinel` and `~/.local/bin/sentinel-widget`.
 
 ## How to get to it (user POV)
 
@@ -45,10 +48,11 @@ Preconditions:
 
 - **Install.** Run `control-sentinel cli -- install`. Exit `0`, stdout names the
   binary and the settings file, stderr carries the warnings
-  (`não está no PATH`; `widget não atualizado` when the source has no
-  `sentinel-widget` beside it; `widget não encontrado, autostart não criado`
-  only when there is no widget anywhere). From a checkout that built both,
-  install places the widget next to the installed binary itself.
+  (`não está no PATH`; `widget não encontrado, autostart não criado` only when
+  there is no widget anywhere; `widget não atualizado` only when a widget was
+  already installed and the source has no `sentinel-widget` beside it, in which
+  case the installed one is kept). From a checkout that built both, install
+  places the widget next to the installed binary itself.
 - **Hooks are registered.** Run `control-sentinel settings | jq '.hooks | keys'`.
   It lists `Notification`, `PermissionRequest`, `Stop`, `UserPromptSubmit`, and
   each command is the absolute `<home>/.local/bin/sentinel hook`.
