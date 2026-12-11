@@ -36,7 +36,7 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 | Conteúdo do pedido | Bloco mono do mockup com todas as linhas do corpo atual (assunto, `Novo conteúdo:`, `⚠ fora do sandbox`); a linha de aviso com a cor de aviso | Dono: "Bloco mono com o corpo inteiro (Recommended)" (AD-020) | y |
 | Alfinete | Liga/desliga o sempre no topo de AD-012 e trava a posição da janela (AD-029); estado persistido no `widget.json`; azul quando ligado | Dono: "Liga/desliga sempre no topo (Recommended)" (AD-021) | y |
 | Ponto do cabeçalho | Azul conectado; cinza com `Daemon parado` quando o stream cai | Dono: "Conexão com o daemon (Recommended)" (AD-022) | y |
-| Texto da pílula | Só partes diferentes de zero, singular/plural (`1 pendente`, `2 pendentes`, `1 rodando`); `Nenhuma sessão` quando não há pendente nem rodando | Dono: "Regra do mockup (Recommended)" (AD-023) | y |
+| Texto da pílula | Contagens não zero em quatro partes, na ordem da lista: `pendente`, `rodando`, `esperando`, `terminou`; só `pendente` flexiona (`1 pendente`, `2 pendentes`); `Nenhuma sessão` só sem sessão visível | Dono: "Regra do mockup" (AD-023), revista pelo dono em 2026-12-09 ("Contar esperando e terminou") e aprovada pelo Tech Lead (AD-036) | y |
 | Largura | 340 px | Dono: "340 px como o mockup (Recommended)" (AD-024) | y |
 | Como tirar as fotos de verificação | `sentinel-widget --capture <estado> <arquivo.png>` renderiza a janela com dados fixos num PNG em escala 2, no host | Dono: "Modo de captura no widget (Recommended)" (AD-025) | y |
 | Ícone do app | Incluído: ícone simbólico do Sentinel usado na janela e no `.desktop` do autostart | Dono: "Incluir ícone do app" (AD-026) | y |
@@ -102,11 +102,12 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 
 1. WHEN o widget está recolhido com pelo menos um pedido pendente THEN o widget SHALL mostrar a pílula de cima de `.specs/features/widget-interface/captures/recolhido-pilula.png` (ponto âmbar, borda de aviso, contagem de pendentes em negrito) (UIW-12).
 2. WHEN o widget está recolhido sem pedido pendente e com sessões rodando THEN o widget SHALL mostrar a pílula de baixo de `.specs/features/widget-interface/captures/recolhido-pilula.png` (ponto verde) (UIW-13).
-3. The pílula SHALL mostrar só as contagens diferentes de zero, `pendente`/`pendentes` e `rodando` conforme o número, separadas por ` · ` (UIW-14).
-4. WHEN não há pedido pendente nem sessão rodando THEN a pílula SHALL mostrar `Nenhuma sessão` com ponto cinza (UIW-15).
+3. The pílula SHALL mostrar só as contagens diferentes de zero, na ordem `pendente · rodando · esperando · terminou`, separadas por ` · `, com `pendente`/`pendentes` conforme o número e `rodando`, `esperando` e `terminou` invariáveis (UIW-14, AD-036).
+4. WHEN não há sessão visível THEN a pílula SHALL mostrar `Nenhuma sessão` com ponto cinza; sessões dispensadas não contam (UIW-15, AD-036).
 5. WHEN o usuário clica na pílula THEN o widget SHALL expandir (UIW-16).
+6. The pílula SHALL usar o tom de aviso com pendente, o de sucesso com rodando e sem pendente, o de destaque com só esperando e o neutro com só terminou. Ela SHALL NOT cortar uma parte ao meio: quando o texto completo não couber em 340 px, SHALL tirar partes inteiras, primeiro `terminou` e depois `rodando`, sem nunca tirar `pendente` nem `esperando`, e SHALL levar o texto completo ao tooltip; o `…` SHALL aparecer só se `pendente` e `esperando` sozinhos ainda não couberem (UIW-14, AD-036).
 
-**Independent Test**: Teste unitário do texto e da variante da pílula para (1,1), (0,2), (2,0), (0,0).
+**Independent Test**: Teste unitário do texto e do tom da pílula para (1,1), (0,2), (2,0), (0,0), só esperando, só terminou e as quatro partes juntas.
 
 ---
 
@@ -225,8 +226,8 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 | UIW-11 | P1: Pedido | Phase 2 | In progress |
 | UIW-12 | P1: Pílula (UI-04) | - | Pending |
 | UIW-13 | P1: Pílula (UI-04) | - | Pending |
-| UIW-14 | P1: Pílula (AD-023) | Phase 2 | Done |
-| UIW-15 | P1: Pílula (AD-023) | Phase 2 | Done |
+| UIW-14 | P1: Pílula (AD-036) | Phase 6 | Done - texto com as quatro partes e limite de 340 px |
+| UIW-15 | P1: Pílula (AD-036) | Phase 6 | Done - Nenhuma sessão só sem sessão visível |
 | UIW-16 | P1: Pílula | - | Pending |
 | UIW-17 | P1: Tema (UI-05) | - | Pending |
 | UIW-18 | P1: Tema (RNF-03) | Phase 3 | Done |
@@ -268,7 +269,7 @@ As capturas do mockup são a fonte e valem como estão. O produto se afasta dela
 | Mockup: não desenha o estado sem conexão | Ponto cinza e `Daemon parado` no cabeçalho | y - AD-022 |
 | `widget-flutuante` WID-49: `Sempre permitir`, `Abrir sessão`, `Dispensar` escritos | `Sempre`, `Abrir`, `×` com tooltip completo | y - AD-019 |
 | `widget-flutuante` WID-42: ~310 px | 340 px | y - AD-024 |
-| `widget-flutuante` WID-44: `N pendentes · M rodando` | Só contagens não zero, singular/plural | y - AD-023 |
+| `widget-flutuante` WID-44: `N pendentes · M rodando` | Contagens não zero em quatro partes: pendente, rodando, esperando, terminou | y - AD-036 (substitui o texto da AD-023) |
 | `widget-flutuante` WID-41: Dispensar em Terminou e Esperando você | `×` só em Terminou, como o mockup | y - AD-019 |
 
 ## Sources

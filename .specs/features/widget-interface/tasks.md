@@ -556,8 +556,8 @@ Proof: run unit | test model::tests::pill_tone_success_when_only_running ... ok
 **C14** - Só contagens não zero, singular/plural (UIW-14, P1 Pílula AC 3)
 Proof: run unit | test model::tests::pill_text_omits_zero_and_pluralizes ... ok
 
-**C15** - `Nenhuma sessão` com tom neutro (UIW-15, P1 Pílula AC 4)
-Proof: run unit | test model::tests::pill_without_pending_or_running ... ok
+**C15** - `Nenhuma sessão` só sem sessão visível, tom neutro (UIW-15, P1 Pílula AC 4, AD-036)
+Proof: run unit | test model::tests::pill_says_no_session_only_when_none_is_visible ... ok; run unit | test model::tests::pill_ignores_a_dismissed_session ... ok
 
 **C16** - Clique na pílula expande (UIW-16, P1 Pílula AC 5)
 Proof: walk - widget recolhido, clique na pílula abre a janela expandida
@@ -648,6 +648,9 @@ Proof: walk - em 2026-12-06, Dev II, binário de debug de `e17328b`: com o widge
 
 **C45** - Abrir pelo worktree do Orca e resume só com o `claude` conhecido e ausente (UIW-42, P2 AC 3, AD-028)
 Proof: run unit | test focus::tests::a_live_claude_process_is_never_resumed_a_second_time ... ok; run unit | test focus::tests::a_reused_pid_is_not_a_live_claude ... ok; run unit | test focus::tests::a_gone_claude_process_may_be_resumed ... ok; run unit | test focus::tests::a_session_without_a_known_claude_only_shows_the_notice ... ok; run unit | test daemon::state::tests::a_pid_that_does_not_match_the_recheck_leaves_the_session_without_one ... ok; run unit | test hook::tests::the_body_carries_the_claude_pid_and_starttime_from_the_chain ... ok; run unit | test focus::tests::only_gnome_terminal_counts_as_a_terminal ... ok — prova o passo 3 e o limite do `gnome-terminal`; a rodada da suíte completa no PR #36 deu 32 de 33 execuções limpas
+
+**C46** - Pílula conta esperando e terminou, com o tom certo e no máximo 340 px (UIW-14, P1 Pílula AC 6, AD-036)
+Proof: run unit | test model::tests::pill_counts_waiting_and_finished_with_the_right_tone ... ok; run unit | test model::tests::pill_drops_finished_whole_when_four_parts_do_not_fit ... ok; run unit | test model::tests::pill_drops_running_too_when_the_rest_still_does_not_fit ... ok; run unit | test model::tests::pill_never_drops_pending_or_waiting ... ok; run host | test view::tests::the_pill_stays_within_the_expanded_width --ignored ... ok (precisa de display; carrega o `style.css` como o app, mede a pílula que o modelo produz para as quatro contagens, reprova acima de 340 px e confere que o texto completo chega ao tooltip — a asserção do tooltip falha se o `set_tooltip_text` for removido; o teto de caracteres sozinho já seguraria a largura, então a escada em si é provada pelos testes de unidade). A captura `captures/recolhido-pilula.running.png` NÃO prova este check: ela mostra só os dois casos do mockup e serve para confirmar que esse caso não mudou
 
 ---
 

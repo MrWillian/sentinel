@@ -424,6 +424,7 @@ fn running_pill() -> ViewModel {
         empty: None,
         pill: PillView {
             text_parts: vec![("2 rodando".to_string(), false)],
+            tooltip: None,
             tone: Tone::Success,
         },
     }
@@ -435,6 +436,7 @@ fn pending_parts() -> PillView {
             ("1 pendente".to_string(), true),
             ("1 rodando".to_string(), false),
         ],
+        tooltip: None,
         tone: Tone::Warning,
     }
 }
