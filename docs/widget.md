@@ -149,6 +149,7 @@ O `sentinel` de release não liga `libgtk-4` nem `libadwaita`. O `sentinel-widge
 | `~/.config/autostart/sentinel-widget.desktop` | Abre o widget no login |
 | `~/.local/state/sentinel/events.jsonl` | Log do daemon, inclusive `source` e `latency_ms` |
 | `~/.local/state/sentinel/widget.json` | `x`, `y`, `collapsed` e `pinned` |
+| `~/.local/state/sentinel/widget.log` | Falhas do X11 e cada pedido de `_NET_WM_STATE_ABOVE`; rotaciona em 256 KiB para `widget.log.1` (AD-037) |
 | `$XDG_DATA_HOME/icons/hicolor/scalable/apps/sentinel.svg` | Ícone do app, nome `sentinel` no `.desktop` |
 | `$XDG_DATA_HOME/icons/hicolor/128x128/apps/sentinel.png` | O mesmo ícone em 128 px |
 
@@ -156,7 +157,7 @@ O widget não grava trecho de mensagem.
 
 ## Limites
 
-Sempre no topo segue o AD-012 e vem do alfinete junto com a trava de posição (AD-021, AD-029). O processo pede `GDK_BACKEND=x11` e manda `_NET_WM_STATE_ABOVE` depois do map com o valor lido do `pinned` vivo, ADD quando ligado e REMOVE quando desligado. Com o alfinete ligado, a região arrastável é um `gtk4::Box` comum em vez de um `GtkWindowHandle`, então o arraste não acontece nem no cabeçalho nem na pílula recolhida. O Mutter regrava esse estado ao focar a janela, então o pedido se repete no map, no foco, no `is-active` e no clique, sempre a partir do mesmo `pinned`. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
+Sempre no topo segue o AD-012 e vem do alfinete junto com a trava de posição (AD-021, AD-029). O processo pede `GDK_BACKEND=x11` e manda `_NET_WM_STATE_ABOVE` depois do map com o valor lido do `pinned` vivo, ADD quando ligado e REMOVE quando desligado. Com o alfinete ligado, a região arrastável é um `gtk4::Box` comum em vez de um `GtkWindowHandle`, então o arraste não acontece nem no cabeçalho nem na pílula recolhida. Uma **conexão X11 só**, guardada no processo, envia os pedidos e observa `PropertyNotify` de `_NET_WM_STATE` na própria janela (AD-037): o pin é reenviado quando a propriedade chega sem o que ele pede, e não por timers, porque o Mutter regrava o estado ao focar e adivinhar o instante do reenvio falhava em silêncio. Toda falha desse caminho vai para `~/.local/state/sentinel/widget.log` (rotação em 256 KiB), e não para stderr: o autostart abre o widget com o stdio em `/dev/null`. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
 
 O widget é instância única (AD-031): uma segunda execução só traz a janela existente para a frente (`active_window().present()`, sem reconstruir). Sem isso, a segunda execução criava uma segunda janela em cima da primeira, com o seu próprio `pinned`, e uma delas ficava sempre no topo enquanto o arquivo dizia outra coisa. O `×` do cabeçalho chama `window.close()`, que passa pelo `close_request`: grava `x`, `y`, `collapsed` e `pinned` e deixa o GTK destruir a janela; como o app é instância única, a última janela fechada encerra o processo, e o daemon, que é outro processo, continua (AD-030).
 

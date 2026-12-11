@@ -1,0 +1,464 @@
+//! One X11 connection for the whole widget (AD-037).
+//!
+//! Before this, every call to `set_above`, `place` and `current_origin` opened
+//! its own connection and threw away every error, so a failure looked exactly
+//! like a success: the pin stopped working and nothing said why. This module
+//! opens the connection once, keeps it, logs what fails, and watches
+//! `_NET_WM_STATE` on our own window so the window manager rewriting it is
+//! noticed instead of guessed at with timers.
+
+use crate::log::Log;
+use std::cell::{Cell, RefCell};
+use std::os::fd::{AsFd, AsRawFd, RawFd};
+use std::rc::Rc;
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::{
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux, ConnectionExt,
+    EventMask,
+};
+use x11rb::rust_connection::RustConnection;
+
+/// What to do about `_NET_WM_STATE_ABOVE` once the current state is known.
+///
+/// The pin is the only source of truth: the widget never asks for `above` when
+/// the pin is off, and never removes it when the pin is on. `None` means the
+/// state could not be read yet, and the caller leaves it alone.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PinAction {
+    Nothing,
+    Add,
+    Remove,
+}
+
+pub fn pin_action(has_above: Option<bool>, pinned: bool) -> PinAction {
+    match (has_above, pinned) {
+        (Some(false), true) => PinAction::Add,
+        (Some(true), false) => PinAction::Remove,
+        _ => PinAction::Nothing,
+    }
+}
+
+struct Atoms {
+    state: u32,
+    above: u32,
+}
+
+struct Handle {
+    conn: RustConnection,
+    root: u32,
+    atoms: Atoms,
+}
+
+type Watch = (gtk4::glib::SourceId, RawFd);
+type OnStateChanged = Rc<dyn Fn(u32)>;
+
+/// The shared connection, opened on first use and kept for the process.
+#[derive(Clone)]
+pub struct X11 {
+    inner: Rc<RefCell<Option<Handle>>>,
+    log: Log,
+    /// Seconds to wait before the next retry; 0 when no retry is in flight.
+    retry_delay: Rc<Cell<u32>>,
+    /// The glib watch on the connection's fd, with the fd it was made for.
+    watch: Rc<RefCell<Option<Watch>>>,
+    /// Called for each window whose `_NET_WM_STATE` changed.
+    on_state: Rc<RefCell<Option<OnStateChanged>>>,
+}
+
+impl X11 {
+    pub fn new(log: Log) -> Self {
+        Self {
+            inner: Rc::new(RefCell::new(None)),
+            log,
+            retry_delay: Rc::new(Cell::new(0)),
+            watch: Rc::new(RefCell::new(None)),
+            on_state: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    fn open(&self) -> Option<Handle> {
+        let (conn, screen) = match x11rb::connect(None) {
+            Ok(pair) => pair,
+            Err(err) => {
+                self.log.write(&format!("x11: connect failed: {err}"));
+                return None;
+            }
+        };
+        let Some(root) = conn.setup().roots.get(screen).map(|s| s.root) else {
+            self.log.write("x11: the connection reported no screen");
+            return None;
+        };
+        let atom = |name: &[u8]| -> Option<u32> {
+            conn.intern_atom(false, name)
+                .ok()?
+                .reply()
+                .ok()
+                .map(|reply| reply.atom)
+        };
+        let (Some(state), Some(above)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_ABOVE"))
+        else {
+            self.log
+                .write("x11: could not intern the _NET_WM_STATE atoms");
+            return None;
+        };
+        Some(Handle {
+            conn,
+            root,
+            atoms: Atoms { state, above },
+        })
+    }
+
+    /// Connects if needed, and points the glib watch at the new fd.
+    fn ensure_connected(&self) -> bool {
+        if self.inner.borrow().is_some() {
+            return true;
+        }
+        match self.open() {
+            Some(handle) => {
+                *self.inner.borrow_mut() = Some(handle);
+                self.install_watch();
+                true
+            }
+            None => {
+                self.schedule_retry();
+                false
+            }
+        }
+    }
+
+    /// Runs `f` on the shared connection, connecting first if needed.
+    fn with<R>(&self, f: impl FnOnce(&Handle) -> R) -> Option<R> {
+        if !self.ensure_connected() {
+            return None;
+        }
+        let borrow = self.inner.borrow();
+        let handle = borrow.as_ref()?;
+        Some(f(handle))
+    }
+
+    fn install_watch(&self) {
+        let Some(fd) = self.fd() else {
+            return;
+        };
+        let mut watch = self.watch.borrow_mut();
+        if watch.as_ref().is_some_and(|(_, watched)| *watched == fd) {
+            return;
+        }
+        if let Some((source, _)) = watch.take() {
+            source.remove();
+        }
+        let this = self.clone();
+        let source = gtk4::glib::unix_fd_add_local(fd, gtk4::glib::IOCondition::IN, move |_, _| {
+            this.dispatch_events();
+            gtk4::glib::ControlFlow::Continue
+        });
+        *watch = Some((source, fd));
+    }
+
+    /// Reads what is waiting on the connection and reports each `_NET_WM_STATE`
+    /// change to the caller's handler.
+    fn dispatch_events(&self) {
+        let changed = self.pump_state_changes();
+        if changed.is_empty() {
+            return;
+        }
+        let handler = self.on_state.borrow().clone();
+        if let Some(handler) = handler {
+            for window in changed {
+                handler(window);
+            }
+        }
+    }
+
+    fn schedule_retry(&self) {
+        // One retry chain at a time.
+        if self.retry_delay.get() != 0 {
+            return;
+        }
+        self.retry_tick(1);
+    }
+
+    /// Reconnects after `delay` seconds, doubling the wait up to 30 s. Each
+    /// failure is logged, so a session that lost its X server shows why.
+    fn retry_tick(&self, delay: u32) {
+        self.retry_delay.set(delay);
+        let this = self.clone();
+        gtk4::glib::timeout_add_seconds_local_once(delay, move || {
+            this.retry_delay.set(0);
+            if this.inner.borrow().is_some() {
+                return;
+            }
+            match this.open() {
+                Some(handle) => {
+                    *this.inner.borrow_mut() = Some(handle);
+                    this.install_watch();
+                    this.log.write("x11: connection restored");
+                }
+                None => this.retry_tick((delay * 2).min(30)),
+            }
+        });
+    }
+
+    fn drop_connection(&self) {
+        if let Some((source, _)) = self.watch.borrow_mut().take() {
+            source.remove();
+        }
+        *self.inner.borrow_mut() = None;
+    }
+
+    /// Moves the window to `origin`, on the shared connection.
+    pub fn place(&self, xid: u32, origin: (i32, i32)) {
+        if origin.0 == 0 && origin.1 == 0 {
+            return;
+        }
+        let outcome = self
+            .with(|handle| {
+                handle
+                    .conn
+                    .configure_window(xid, &ConfigureWindowAux::new().x(origin.0).y(origin.1))
+                    .map_err(|err| err.to_string())
+                    .and_then(|cookie| cookie.check().map_err(|err| err.to_string()))
+                    .and_then(|()| handle.conn.flush().map_err(|err| format!("flush: {err}")))
+            })
+            .unwrap_or_else(|| Err("no connection".to_string()));
+        if let Err(err) = outcome {
+            self.log
+                .write(&format!("x11: place {xid:#x} at {origin:?} failed: {err}"));
+            self.drop_connection();
+        }
+    }
+
+    /// Asks for `_NET_WM_STATE_ABOVE` to be on or off. Returns whether the
+    /// request was written, so the caller can log the attempt that matters.
+    pub fn set_above(&self, xid: u32, on: bool) -> bool {
+        let outcome = self
+            .with(|handle| {
+                let mode = if on { 1 } else { 0 };
+                let event = ClientMessageEvent::new(
+                    32,
+                    xid,
+                    handle.atoms.state,
+                    [mode, handle.atoms.above, 0, 0, 0],
+                );
+                handle
+                    .conn
+                    .send_event(
+                        false,
+                        handle.root,
+                        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                        event,
+                    )
+                    .map_err(|err| err.to_string())
+                    .and_then(|cookie| cookie.check().map_err(|err| err.to_string()))
+                    .and_then(|()| handle.conn.flush().map_err(|err| format!("flush: {err}")))
+            })
+            .unwrap_or_else(|| Err("no connection".to_string()));
+        match outcome {
+            Ok(()) => true,
+            Err(err) => {
+                let what = if on { "add" } else { "remove" };
+                self.log
+                    .write(&format!("x11: set_above {what} on {xid:#x} failed: {err}"));
+                self.drop_connection();
+                false
+            }
+        }
+    }
+
+    /// Reads `_NET_WM_STATE` and says whether `_NET_WM_STATE_ABOVE` is in it.
+    /// `None` when the state cannot be read, so nothing is assumed.
+    pub fn read_above(&self, xid: u32) -> Option<bool> {
+        self.with(|handle| {
+            handle
+                .conn
+                .get_property(false, xid, handle.atoms.state, AtomEnum::ATOM, 0, 64)
+                .ok()?
+                .reply()
+                .ok()
+                .map(|reply| {
+                    reply
+                        .value32()
+                        .map(|values| values.into_iter().any(|atom| atom == handle.atoms.above))
+                        .unwrap_or(false)
+                })
+        })
+        .flatten()
+    }
+
+    /// Asks to receive `PropertyNotify` for this window on our own connection.
+    /// X11 event masks are per client, so GDK's selection is untouched.
+    pub fn watch_state(&self, xid: u32) -> bool {
+        let outcome = self
+            .with(|handle| {
+                handle
+                    .conn
+                    .change_window_attributes(
+                        xid,
+                        &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+                    )
+                    .map_err(|err| err.to_string())
+                    .and_then(|cookie| cookie.check().map_err(|err| err.to_string()))
+                    .and_then(|()| handle.conn.flush().map_err(|err| format!("flush: {err}")))
+            })
+            .unwrap_or_else(|| Err("no connection".to_string()));
+        match outcome {
+            Ok(()) => true,
+            Err(err) => {
+                self.log
+                    .write(&format!("x11: watching {xid:#x} failed: {err}"));
+                self.drop_connection();
+                false
+            }
+        }
+    }
+
+    /// Reads the window's position on the shared connection.
+    pub fn origin(&self, xid: u32) -> Option<(i32, i32)> {
+        self.with(|handle| {
+            let point = handle
+                .conn
+                .translate_coordinates(xid, handle.root, 0, 0)
+                .ok()?
+                .reply()
+                .ok()?;
+            Some((i32::from(point.dst_x), i32::from(point.dst_y)))
+        })
+        .flatten()
+    }
+
+    /// Sets the handler for `_NET_WM_STATE` changes and starts watching.
+    pub fn on_state_changed(&self, handler: OnStateChanged) {
+        *self.on_state.borrow_mut() = Some(handler);
+        if self.ensure_connected() {
+            self.install_watch();
+        }
+    }
+
+    /// Reads everything waiting on the connection. Returns the windows whose
+    /// `_NET_WM_STATE` changed.
+    fn pump_state_changes(&self) -> Vec<u32> {
+        let mut changed = Vec::new();
+        let borrow = self.inner.borrow();
+        let Some(handle) = borrow.as_ref() else {
+            return changed;
+        };
+        loop {
+            match handle.conn.poll_for_event() {
+                Ok(Some(x11rb::protocol::Event::PropertyNotify(notify))) => {
+                    if notify.atom == handle.atoms.state {
+                        changed.push(notify.window);
+                    }
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(err) => {
+                    self.log
+                        .write(&format!("x11: reading events failed: {err}"));
+                    break;
+                }
+            }
+        }
+        changed
+    }
+
+    fn fd(&self) -> Option<RawFd> {
+        let borrow = self.inner.borrow();
+        let handle = borrow.as_ref()?;
+        Some(handle.conn.stream().as_fd().as_raw_fd())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pin_decides_and_the_current_state_only_says_what_is_missing() {
+        // Pinned: add only when the state is known to be without `above`.
+        assert_eq!(pin_action(Some(false), true), PinAction::Add);
+        assert_eq!(pin_action(Some(true), true), PinAction::Nothing);
+        // Unpinned: the same in the other direction.
+        assert_eq!(pin_action(Some(true), false), PinAction::Remove);
+        assert_eq!(pin_action(Some(false), false), PinAction::Nothing);
+        // An unreadable state is never guessed at, so nothing is sent.
+        assert_eq!(pin_action(None, true), PinAction::Nothing);
+        assert_eq!(pin_action(None, false), PinAction::Nothing);
+    }
+
+    /// Host test: needs an X server (`DISPLAY`), like the other `--ignored`
+    /// tests here. Proves that a `_NET_WM_STATE` write by someone else reaches
+    /// the shared connection's handler, which is what replaced the timers.
+    #[test]
+    #[ignore = "needs a display; run with --ignored"]
+    fn a_state_write_by_someone_else_reaches_the_watch() {
+        use std::time::{Duration, Instant};
+        use x11rb::protocol::xproto::WindowClass;
+        use x11rb::protocol::xproto::{CreateWindowAux as Create, PropMode};
+        use x11rb::wrapper::ConnectionExt as _;
+
+        let Ok((conn, screen)) = x11rb::connect(None) else {
+            eprintln!("no display; skipping");
+            return;
+        };
+        let root = conn.setup().roots[screen].root;
+        let win = conn.generate_id().unwrap();
+        conn.create_window(
+            x11rb::COPY_DEPTH_FROM_PARENT,
+            win,
+            root,
+            0,
+            0,
+            1,
+            1,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            x11rb::COPY_FROM_PARENT,
+            &Create::new().event_mask(EventMask::PROPERTY_CHANGE),
+        )
+        .unwrap();
+        conn.flush().unwrap();
+
+        let paths = sentinel::config::Paths::from_vars(Some("/tmp"), None, None);
+        let log = Log::new(&paths);
+        let x11 = Rc::new(X11::new(log));
+        assert!(x11.watch_state(win), "the watch was installed");
+
+        let fired = Rc::new(Cell::new(0u32));
+        let counter = Rc::clone(&fired);
+        x11.on_state_changed(Rc::new(move |window| {
+            if window == win {
+                counter.set(counter.get() + 1);
+            }
+        }));
+
+        // Someone else writes the property, as the window manager does.
+        let state = conn
+            .intern_atom(false, b"_NET_WM_STATE")
+            .unwrap()
+            .reply()
+            .unwrap()
+            .atom;
+        let above = conn
+            .intern_atom(false, b"_NET_WM_STATE_ABOVE")
+            .unwrap()
+            .reply()
+            .unwrap()
+            .atom;
+        conn.change_property32(PropMode::REPLACE, win, state, AtomEnum::ATOM, &[above])
+            .unwrap();
+        conn.flush().unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let context = gtk4::glib::MainContext::default();
+        while fired.get() == 0 && Instant::now() < deadline {
+            let _ = context.iteration(false);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(fired.get(), 1, "the change was reported once");
+        assert_eq!(x11.read_above(win), Some(true), "and the state is readable");
+        assert_eq!(pin_action(x11.read_above(win), false), PinAction::Remove);
+
+        let _ = conn.destroy_window(win);
+        let _ = conn.flush();
+    }
+}

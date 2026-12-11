@@ -88,6 +88,60 @@ O que medir, se um dia for refeito com a tela livre:
 
 O código a conferir é o guard `app.active_window()` no começo de `widget::ui::build` (`widget/src/ui.rs:34`). Nenhum teste cobre esse caminho, porque `active_window()` só responde com um app mapeado.
 
+## Pin (`_NET_WM_STATE_ABOVE`): diagnóstico de 2026-12-11
+
+Bug do dono: com o alfinete ligado o widget travava a posição mas não ficava por cima das
+outras janelas. GNOME Wayland, widget via XWayland (`GDK_BACKEND=x11`).
+
+**O caso é (a) da ordem do Tech Lead: a mensagem não saía do processo.** Nada de o Mutter
+recusar, nada de empilhamento entre XWayland e Wayland nativo, nada de o estado ser
+desfeito depois.
+
+Medido na sessão do dono, sem reiniciar o widget dele (PID 6371, janela `0x800004`):
+
+1. **A mensagem do widget está certa.** A mesma mensagem, vinda de fora — `ClientMessage`
+   para a raiz, `_NET_WM_STATE`, `data=[1, 264, 0, 0, 0]`, máscara
+   `SubstructureRedirect|SubstructureNotify`, fonte 0 —, aplica o `ABOVE` na hora, e o
+   estado fica. É o que o `wmctrl` já tinha mostrado.
+2. **Nada do widget chegava à raiz.** Com um observador de `ClientMessage` na raiz e um
+   `xprop -spy` na janela, acionando o pin: as únicas mensagens de `_NET_WM_STATE` eram as
+   do próprio Mutter (`data=[0, 267, 0, 1, 0]`, o state interno dele). Nenhuma do widget.
+3. **O processo do autostart já começou errado.** O widget aberto pelo autostart às 21:08
+   tinha `pinned:true` no `widget.json` e `_NET_WM_STATE` vazio: o envio do map e os
+   retries de 50/400/1200 ms não pegaram. Com o pin desligado, o estado continuou com o
+   `ABOVE` — a remoção também não saía. Ou seja, o estado não acompanhava o pin em
+   nenhuma direção.
+4. **Processos abertos depois aplicaram o `ABOVE`.** Instâncias novas do mesmo binário
+   instalado, numa sessão e num HOME próprios, terminaram com `_NET_WM_STATE_ABOVE` na
+   janela, e as mensagens do widget apareceram na raiz. Recolher e expandir não estragou
+   o xid.
+
+**Por que passou despercebido:** o caminho todo descartava retorno (`let Ok(..) else
+{ return; }` e `let _ =`), e o autostart abre o widget com o stdio em `/dev/null`, então
+nem stderr sobrava. Não foi possível ver o `write` no socket: `strace` é bloqueado nesta
+máquina (`ptrace_scope=1`, attach negado), e reiniciar o widget esconde o sintoma, porque
+o processo novo funciona.
+
+**Correção (AD-037):** uma conexão X11 só, guardada no processo, que envia os pedidos e
+observa `PropertyNotify` de `_NET_WM_STATE` na própria janela; os timers saíram; o pin é
+reenviado só quando a propriedade chega sem o que ele pede (`x11::pin_action`); falhas e
+reenvios vão para `~/.local/state/sentinel/widget.log`.
+
+Provas desta correção:
+
+- `run unit | test x11::tests::the_pin_decides_and_the_current_state_only_says_what_is_missing ... ok`
+  — a função pura: com o estado ilegível nunca manda nada; com o pin ligado só manda
+  `Add` quando falta o `ABOVE`; com o pin desligado só manda `Remove` quando ele está lá.
+- `run host | test x11::tests::a_state_write_by_someone_else_reaches_the_watch --ignored ... ok`
+  — escreve `_NET_WM_STATE` numa janela própria, como o Mutter faz, e exige que a conexão
+  compartilhada reporte a mudança uma vez. Desligando o `unix_fd_add_local`, o teste falha
+  com "the change was reported once", então ele prova a observação e não só a conexão.
+- `run unit | test log::tests::a_line_is_appended_to_the_state_file ... ok` e
+  `run unit | test log::tests::a_big_file_rotates_once_and_a_new_one_starts ... ok`.
+
+**A prova final depende do dono:** no próximo login, o widget aberto pelo autostart, com o
+pin ligado, tem de ficar com o `ABOVE`, e o `widget.log` tem de mostrar o pedido.
+
 ## Flakes conhecidos da suíte
 
 Registrados para não virarem investigação nova a cada aparição. Nenhum deles é do produto: são testes.

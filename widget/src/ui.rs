@@ -1,6 +1,11 @@
 //! GTK window (WID-42 to WID-47, WID-49). Tests of the list stay in `model`.
 
-use crate::{api, env, model, persist, sse, view};
+use crate::{
+    api, env,
+    log::Log,
+    model, persist, sse, view,
+    x11::{self, PinAction, X11},
+};
 use gdk4_x11::X11Surface;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
@@ -55,6 +60,17 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     let (replies_tx, replies_rx) = mpsc::channel::<(String, api::Outcome)>();
     let replies_rx = Rc::new(RefCell::new(replies_rx));
     let origin = Rc::new(Cell::new((placement.x, placement.y)));
+    // The log goes to a file, not stderr: the autostart launches the widget with
+    // stdio on /dev/null, so a stderr log would lose exactly the failures that
+    // matter (AD-037).
+    let log = Log::new(&paths);
+    log.write(&format!(
+        "widget: started pid={} pinned={} collapsed={}",
+        std::process::id(),
+        placement.pinned,
+        placement.collapsed
+    ));
+    let x11 = Rc::new(X11::new(log.clone()));
 
     let window = libadwaita::ApplicationWindow::builder()
         .application(app)
@@ -85,6 +101,8 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let origin = Rc::clone(&origin);
         let refresh = Rc::clone(&refresh);
         let replies_tx = replies_tx.clone();
+        let x11 = Rc::clone(&x11);
+        let log = log.clone();
         Rc::new(move || {
             // The `Ref` from `borrow` lasts the whole statement. Drop it before
             // `paint`, which borrows the model again to mark requests seen.
@@ -103,6 +121,8 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 &model,
                 &refresh,
                 &replies_tx,
+                &x11,
+                &log,
             );
         })
     };
@@ -149,46 +169,48 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let window = window.clone();
         let origin = Rc::clone(&origin);
         let pinned = Rc::clone(&pinned);
+        let x11 = Rc::clone(&x11);
+        let log = log.clone();
         move |_| {
-            let window = window.clone();
-            let saved = origin.get();
-            let pinned = Rc::clone(&pinned);
-            // Mutter replaces `_NET_WM_STATE` when it focuses the window. A
-            // message sent before that is dropped, so the request is repeated.
-            for delay in [50, 400, 1200] {
-                let window = window.clone();
-                let pinned = Rc::clone(&pinned);
-                gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
-                    let Some(xid) = x11_xid(&window) else {
-                        return;
-                    };
-                    if delay == 50 {
-                        place(xid, saved);
-                    }
-                    // Always sent, so a `false` flag actively removes the state
-                    // instead of leaving a stale "above" from an earlier run.
-                    if let Some(above) = above_for(true, pinned.get()) {
-                        set_above(xid, above);
-                    }
-                });
-            }
+            let Some(xid) = x11_xid(&window) else {
+                log.write("pin: the window is mapped but has no X11 id; the pin was not sent");
+                return;
+            };
+            x11.place(xid, origin.get());
+            x11.watch_state(xid);
+            apply_pin(&x11, &log, xid, pinned.get());
         }
     });
+    // The window manager rewrites `_NET_WM_STATE` when the window gains or
+    // loses focus. Instead of guessing with timers, the shared connection
+    // watches the property and the pin is re-stated only when it is missing.
+    x11.on_state_changed(Rc::new({
+        let window = window.clone();
+        let pinned = Rc::clone(&pinned);
+        let x11 = Rc::clone(&x11);
+        let log = log.clone();
+        move |changed| {
+            let Some(xid) = x11_xid(&window) else {
+                return;
+            };
+            if changed != xid {
+                return;
+            }
+            apply_pin(&x11, &log, xid, pinned.get());
+        }
+    }));
     let focus = gtk4::EventControllerFocus::new();
     focus.connect_enter({
         let window = window.clone();
         let pinned = Rc::clone(&pinned);
+        let x11 = Rc::clone(&x11);
+        let log = log.clone();
         move |_| {
-            let window = window.clone();
-            let pinned = Rc::clone(&pinned);
-            gtk4::glib::timeout_add_local_once(Duration::from_millis(50), move || {
-                let Some(xid) = x11_xid(&window) else {
-                    return;
-                };
-                if let Some(above) = above_for(true, pinned.get()) {
-                    set_above(xid, above);
-                }
-            });
+            let Some(xid) = x11_xid(&window) else {
+                log.write("pin: focus entered a window with no X11 id");
+                return;
+            };
+            apply_pin(&x11, &log, xid, pinned.get());
         }
     });
     window.add_controller(focus);
@@ -197,22 +219,17 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // active, on or off, so a rewrite cannot leave the two out of step.
     window.connect_is_active_notify({
         let pinned = Rc::clone(&pinned);
+        let x11 = Rc::clone(&x11);
+        let log = log.clone();
         move |window| {
             if !window.is_active() {
                 return;
             }
-            for delay in [0, 60, 300] {
-                let window = window.clone();
-                let pinned = Rc::clone(&pinned);
-                gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
-                    let Some(xid) = x11_xid(&window) else {
-                        return;
-                    };
-                    if let Some(above) = above_for(true, pinned.get()) {
-                        set_above(xid, above);
-                    }
-                });
-            }
+            let Some(xid) = x11_xid(window) else {
+                log.write("pin: the window became active without an X11 id");
+                return;
+            };
+            apply_pin(&x11, &log, xid, pinned.get());
         }
     });
     window.connect_close_request({
@@ -221,8 +238,9 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let collapsed = Rc::clone(&collapsed);
         let pinned = Rc::clone(&pinned);
         let origin = Rc::clone(&origin);
+        let x11 = Rc::clone(&x11);
         move |_| {
-            let (x, y) = current_origin(&window).unwrap_or(origin.get());
+            let (x, y) = current_origin(&x11, &window).unwrap_or(origin.get());
             // One path for both the header's `×` and any other close: save x/y,
             // `collapsed` and `pinned`, then let the default handler destroy the
             // window. With a single-instance app, the last window gone ends the
@@ -351,6 +369,8 @@ fn paint(
     model: &Rc<RefCell<Model>>,
     refresh: &Rc<Cell<bool>>,
     replies: &mpsc::Sender<(String, api::Outcome)>,
+    x11: &Rc<X11>,
+    log: &Log,
 ) {
     let collapsed = collapsed_flag.get();
     while let Some(child) = body.first_child() {
@@ -366,6 +386,8 @@ fn paint(
         model,
         refresh,
         replies,
+        x11,
+        log,
     );
     if collapsed {
         let pill = view::build_pill(view_model, &handlers);
@@ -408,6 +430,8 @@ fn handlers_for(
     model: &Rc<RefCell<Model>>,
     refresh: &Rc<Cell<bool>>,
     replies: &mpsc::Sender<(String, api::Outcome)>,
+    x11: &Rc<X11>,
+    log: &Log,
 ) -> view::Handlers {
     let request_paths = paths.clone();
     let request_cfg = cfg.clone();
@@ -461,27 +485,21 @@ fn handlers_for(
             let origin = Rc::clone(origin);
             let paths = paths.clone();
             let refresh = Rc::clone(refresh);
+            let x11 = Rc::clone(x11);
+            let log = log.clone();
             move || {
                 let next = !pinned_flag.get();
                 pinned_flag.set(next);
-                save_placement(&window, &paths, &origin, collapsed_flag.get(), next);
-                // Mutter rewrites `_NET_WM_STATE` when the click focuses the
-                // window, so the request is repeated after that, like the map
-                // path does; otherwise a single message is silently lost. Each
-                // timer reads the flag when it fires, so a fast second click is
-                // never overwritten by the earlier one's late request.
-                for delay in [0, 120, 500] {
-                    let window = window.clone();
-                    let pinned_flag = Rc::clone(&pinned_flag);
-                    gtk4::glib::timeout_add_local_once(Duration::from_millis(delay), move || {
-                        let Some(xid) = x11_xid(&window) else {
-                            return;
-                        };
-                        if let Some(above) = above_for(true, pinned_flag.get()) {
-                            set_above(xid, above);
-                        }
-                    });
-                }
+                save_placement(&x11, &window, &paths, &origin, collapsed_flag.get(), next);
+                // The property watch re-states the pin if the window manager
+                // rewrites the state after the click focuses the window, so a
+                // single request here is enough (AD-037).
+                let Some(xid) = x11_xid(&window) else {
+                    log.write("pin: the click came before the window had an X11 id");
+                    refresh.set(true);
+                    return;
+                };
+                apply_pin(&x11, &log, xid, next);
                 refresh.set(true);
             }
         }),
@@ -492,9 +510,10 @@ fn handlers_for(
             let origin = Rc::clone(origin);
             let paths = paths.clone();
             let refresh = Rc::clone(refresh);
+            let x11 = Rc::clone(x11);
             move || {
                 collapsed_flag.set(true);
-                save_placement(&window, &paths, &origin, true, pinned_flag.get());
+                save_placement(&x11, &window, &paths, &origin, true, pinned_flag.get());
                 refresh.set(true);
             }
         }),
@@ -505,9 +524,10 @@ fn handlers_for(
             let origin = Rc::clone(origin);
             let paths = paths.clone();
             let refresh = Rc::clone(refresh);
+            let x11 = Rc::clone(x11);
             move || {
                 collapsed_flag.set(false);
-                save_placement(&window, &paths, &origin, false, pinned_flag.get());
+                save_placement(&x11, &window, &paths, &origin, false, pinned_flag.get());
                 refresh.set(true);
             }
         }),
@@ -540,13 +560,14 @@ fn handlers_for(
 }
 
 fn save_placement(
+    x11: &X11,
     window: &libadwaita::ApplicationWindow,
     paths: &Paths,
     origin: &Rc<Cell<(i32, i32)>>,
     collapsed: bool,
     pinned: bool,
 ) {
-    let (x, y) = current_origin(window).unwrap_or(origin.get());
+    let (x, y) = current_origin(x11, window).unwrap_or(origin.get());
     origin.set((x, y));
     let _ = persist::save(
         paths,
@@ -594,16 +615,6 @@ fn x11_xid(window: &libadwaita::ApplicationWindow) -> Option<u32> {
     Some(x11.xid() as u32)
 }
 
-/// Whether the window should ask the WM to stay above others. `None` while the
-/// window has no X11 surface yet, so the caller can skip the message.
-///
-/// The pin flag is the single source of truth; every caller (map, focus,
-/// `notify::is-active`, the pin click) routes through here so no path can
-/// re-assert "on" from a stale read.
-fn above_for(has_surface: bool, pinned: bool) -> Option<bool> {
-    has_surface.then_some(pinned)
-}
-
 /// Resizes the X11 window in this turn, so the frame that already holds the new
 /// content is presented at the new size instead of the previous allocation.
 /// Resizes through GTK so the toolkit's buffer and the X11 window never
@@ -649,62 +660,35 @@ fn close_widget(
     end();
 }
 
-fn place(xid: u32, origin: (i32, i32)) {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt};
-    if origin.0 == 0 && origin.1 == 0 {
+/// Asks for the pin's state, reading `_NET_WM_STATE` first so a rewrite by the
+/// window manager is repaired instead of blindly re-sent. Every path (map,
+/// focus, `notify::is-active`, the pin click, a `PropertyNotify`) comes here.
+fn apply_pin(x11: &X11, log: &Log, xid: u32, pinned: bool) {
+    let current = x11.read_above(xid);
+    if current.is_none() {
+        log.write(&format!(
+            "pin: could not read _NET_WM_STATE on {xid:#x}; leaving it alone"
+        ));
         return;
     }
-    let Ok((conn, _)) = x11rb::connect(None) else {
-        return;
-    };
-    let _ = conn.configure_window(xid, &ConfigureWindowAux::new().x(origin.0).y(origin.1));
-    let _ = conn.flush();
+    match x11::pin_action(current, pinned) {
+        PinAction::Nothing => {}
+        PinAction::Add => {
+            if x11.set_above(xid, true) {
+                log.write(&format!("pin: asked for _NET_WM_STATE_ABOVE on {xid:#x}"));
+            }
+        }
+        PinAction::Remove => {
+            if x11.set_above(xid, false) {
+                log.write(&format!("pin: removed _NET_WM_STATE_ABOVE on {xid:#x}"));
+            }
+        }
+    }
 }
 
-fn set_above(xid: u32, on: bool) {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
-    let Ok((conn, screen)) = x11rb::connect(None) else {
-        return;
-    };
-    let Some(root) = conn.setup().roots.get(screen).map(|s| s.root) else {
-        return;
-    };
-    let atom = |name: &[u8]| -> Option<u32> {
-        conn.intern_atom(false, name)
-            .ok()?
-            .reply()
-            .ok()
-            .map(|r| r.atom)
-    };
-    let (Some(state), Some(above)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_ABOVE")) else {
-        return;
-    };
-    // `_NET_WM_STATE_ADD` is 1 and `_NET_WM_STATE_REMOVE` is 0. The source stays 0.
-    let mode = if on { 1 } else { 0 };
-    let event = ClientMessageEvent::new(32, xid, state, [mode, above, 0, 0, 0]);
-    let _ = conn.send_event(
-        false,
-        root,
-        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-        event,
-    );
-    let _ = conn.flush();
-}
-
-fn current_origin(window: &libadwaita::ApplicationWindow) -> Option<(i32, i32)> {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::ConnectionExt;
+fn current_origin(x11: &X11, window: &libadwaita::ApplicationWindow) -> Option<(i32, i32)> {
     let xid = x11_xid(window)?;
-    let (conn, screen) = x11rb::connect(None).ok()?;
-    let root = conn.setup().roots.get(screen)?.root;
-    let point = conn
-        .translate_coordinates(xid, root, 0, 0)
-        .ok()?
-        .reply()
-        .ok()?;
-    Some((i32::from(point.dst_x), i32::from(point.dst_y)))
+    x11.origin(xid)
 }
 
 #[cfg(test)]
@@ -787,16 +771,6 @@ mod tests {
         let raw = server.join().unwrap();
         assert!(raw.starts_with("POST /v1/requests/r-1/seen "), "{raw}");
         let _ = std::fs::remove_dir_all(&home);
-    }
-
-    #[test]
-    fn the_pin_flag_is_the_only_source_of_the_x11_state() {
-        // Every path (map, focus, is-active, click) asks this function, so a
-        // pinned=false window can never be asked to stay above.
-        assert_eq!(above_for(true, true), Some(true));
-        assert_eq!(above_for(true, false), Some(false));
-        assert_eq!(above_for(false, true), None, "no surface yet");
-        assert_eq!(above_for(false, false), None);
     }
 
     #[test]
