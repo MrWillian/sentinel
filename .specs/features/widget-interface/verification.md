@@ -88,6 +88,103 @@ O que medir, se um dia for refeito com a tela livre:
 
 O código a conferir é o guard `app.active_window()` no começo de `widget::ui::build` (`widget/src/ui.rs:34`). Nenhum teste cobre esse caminho, porque `active_window()` só responde com um app mapeado.
 
+## Pin (`_NET_WM_STATE_ABOVE`): diagnóstico de 2026-12-11
+
+Bug do dono: com o alfinete ligado o widget travava a posição mas não ficava por cima das
+outras janelas. GNOME Wayland, widget via XWayland (`GDK_BACKEND=x11`).
+
+**O caso é (a) da ordem do Tech Lead: a mensagem não saía do processo.** Nada de o Mutter
+recusar, nada de empilhamento entre XWayland e Wayland nativo, nada de o estado ser
+desfeito depois.
+
+Medido na sessão do dono, sem reiniciar o widget dele (PID 6371, janela `0x800004`):
+
+1. **A mensagem do widget está certa.** A mesma mensagem, vinda de fora — `ClientMessage`
+   para a raiz, `_NET_WM_STATE`, `data=[1, 264, 0, 0, 0]`, máscara
+   `SubstructureRedirect|SubstructureNotify`, fonte 0 —, aplica o `ABOVE` na hora, e o
+   estado fica. É o que o `wmctrl` já tinha mostrado.
+2. **Nada do widget chegava à raiz.** Com um observador de `ClientMessage` na raiz e um
+   `xprop -spy` na janela, acionando o pin: as únicas mensagens de `_NET_WM_STATE` eram as
+   do próprio Mutter (`data=[0, 267, 0, 1, 0]`, o state interno dele). Nenhuma do widget.
+3. **O processo do autostart já começou errado.** O widget aberto pelo autostart às 21:08
+   tinha `pinned:true` no `widget.json` e `_NET_WM_STATE` vazio: o envio do map e os
+   retries de 50/400/1200 ms não pegaram. Com o pin desligado, o estado continuou com o
+   `ABOVE` — a remoção também não saía. Ou seja, o estado não acompanhava o pin em
+   nenhuma direção.
+4. **Processos abertos depois aplicaram o `ABOVE`.** Instâncias novas do mesmo binário
+   instalado, numa sessão e num HOME próprios, terminaram com `_NET_WM_STATE_ABOVE` na
+   janela, e as mensagens do widget apareceram na raiz. Recolher e expandir não estragou
+   o xid.
+
+**Por que passou despercebido:** o caminho todo descartava retorno (`let Ok(..) else
+{ return; }` e `let _ =`), e o autostart abre o widget com o stdio em `/dev/null`, então
+nem stderr sobrava. Não foi possível ver o `write` no socket: `strace` é bloqueado nesta
+máquina (`ptrace_scope=1`, attach negado), e reiniciar o widget esconde o sintoma, porque
+o processo novo funciona.
+
+**Correção (AD-037):** uma conexão X11 só, guardada no processo, que envia os pedidos e
+observa `PropertyNotify` de `_NET_WM_STATE` **e** do ICCCM `WM_STATE` na própria janela; os
+timers saíram; o pin só é enviado quando o WM já tomou a janela (antes disso a EWMH manda o
+WM ignorar, e no autostart a janela abre sem foco, então nada viria corrigir); a posição
+salva é reposta no mesmo gatilho; falhas e envios vão para `~/.local/state/sentinel/widget.log`.
+
+Provas desta correção:
+
+- `run unit | test x11::tests::the_pin_decides_and_the_current_state_only_says_what_is_missing ... ok`
+  — a função pura: com o estado ilegível nunca manda nada; com o pin ligado só manda
+  `Add` quando falta o `ABOVE`; com o pin desligado só manda `Remove` quando ele está lá.
+- `run unit | test x11::tests::only_a_lost_connection_is_worth_dropping_the_connection ... ok`
+  — `ReplyError::X11Error` (erro de protocolo) não derruba a conexão; `ConnectionError`
+  derruba. É o que evita perder a seleção de `PROPERTY_CHANGE` por um `BadWindow`.
+- `run unit | test x11::tests::the_saved_position_is_restored_only_when_it_did_not_take ... ok`
+  — reposição da posição: não mexe quando já está lá, nem pela moldura do WM (2 px), e
+  nunca move quando não havia posição salva.
+- `run host | test x11::tests::becoming_managed_is_reported_so_the_pin_waits_for_it --ignored ... ok`
+  — a ordem real: a janela mapeia, `is_managed` lê `false`, o WM grava `WM_STATE` e a
+  notificação chega ao handler, que é o que faz o `apply_pin` sair sem timer. Ignorando o
+  `WM_STATE` no `pump_state_changes`, o teste falha com "taking the window over reached the
+  handler".
+- `run unit | test x11::tests::the_pin_waits_until_the_window_is_managed ... ok` — o pin só
+  é pedido com `WM_STATE` presente; estado ilegível não é motivo para mandar.
+- `run host | test x11::tests::a_state_write_by_someone_else_reaches_the_watch --ignored ... ok`
+  — escreve `_NET_WM_STATE` numa janela própria, como o Mutter faz, e exige que a conexão
+  compartilhada reporte a mudança. Desligando o `unix_fd_add_local`, falha com "the change
+  was reported once".
+- `run host | test x11::tests::a_write_queued_during_a_reply_still_reaches_the_watch --ignored ... ok`
+  — a escrita chega e é lida pela resposta de um `get_property`; sem a drenagem agendada o
+  evento fica na fila interna do x11rb e o teste falha com "the queued event still reached
+  the handler". Este é o caso que o review apontou: é o instante em que o Mutter regrava o
+  estado ao focar.
+- `run host | test x11::tests::the_watch_and_the_pin_come_back_after_a_reconnect --ignored ... ok`
+  — depois de derrubar a conexão, o próximo uso reconecta, refaz a seleção e volta a ver as
+  escritas; sem a reposição no reconectar o teste falha com "the watch came back with the
+  new connection".
+- `run unit | test log::tests::a_line_is_appended_to_the_state_file ... ok` e
+  `run unit | test log::tests::a_big_file_rotates_once_and_a_new_one_starts ... ok`.
+
+Os três testes de host precisam cada um da sua própria invocação (`--ignored` com o nome do
+teste), porque o GTK só inicializa uma vez por processo, como os outros testes de host
+deste repositório.
+
+Ponta a ponta, num servidor X privado (`Xephyr`) com um gerenciador mínimo que aplica
+`_NET_WM_STATE`, sem tocar na sessão do dono: o widget pediu o `ABOVE` **uma vez** (o código
+antigo mandava de três a seis) e o estado terminou como `_NET_WM_STATE_ABOVE`. Limpando a
+propriedade por fora, como uma regravação do WM faz, o widget reparou, registrou o reenvio e
+parou; a contagem não voltou a subir, então não há laço de reenvio.
+
+E, na ordem que o autostart reproduz — mapear, esperar, **só então** o WM gravar `WM_STATE`,
+ignorando todo `_NET_WM_STATE` e todo `ConfigureRequest` antes disso —, com a janela abrindo
+sem foco: o log mostrou `not managed yet; waiting for WM_STATE`, dois segundos e meio depois
+`the window manager took … over`, a reposição da posição, e por fim
+`asked for _NET_WM_STATE_ABOVE`. A janela terminou em `_NET_WM_STATE_ABOVE`, na posição
+`999,125` do `widget.json`, e o log parou em 5 linhas (sem laço).
+
+**A prova final depende do dono** e tem de cobrir os dois pontos que o código novo assume:
+no próximo login, o widget aberto pelo autostart (sem foco), com o pin ligado, tem de
+terminar com `_NET_WM_STATE_ABOVE`, e a janela tem de voltar ao `x`/`y` do `widget.json`
+(o log registra `pin: the window is at … restoring` quando a reposição acontece). O
+`widget.log` tem de mostrar o pedido.
+
 ## Flakes conhecidos da suíte
 
 Registrados para não virarem investigação nova a cada aparição. Nenhum deles é do produto: são testes.
