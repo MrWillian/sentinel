@@ -1,0 +1,57 @@
+## idle
+amostras: 25, de 1797088301 a 1797095505 (120 min); janela final: 60 min
+tipo     grupo                                                   início       fim  MB/h tudo  MB/h janela     ΔRss   (Anonymous+Swap, KiB)
+total    rollup                                                   13980     14728      +0.51        +0.17   -22944
+soma     file                                                      3828      4656      +0.52        +0.17   -16144
+soma     anon                                                       688       688      +0.00        +0.00     -320
+soma     heap                                                      9004      9004      +0.00        +0.00    -6056
+soma     stack                                                      460       380      -0.01        +0.00     -424
+file     /SYSV00000000                                                0       828      +0.52        +0.17     -828
+file     /usr/lib/x86_64-linux-gnu/libstemmer.so.0d.0.0             332       332      +0.00        +0.00     -516
+file     /usr/lib/x86_64-linux-gnu/libp11-kit.so.0.3.1              104       104      +0.00        +0.00     -120
+file     /usr/lib/x86_64-linux-gnu/libGL.so.1.7.0                    60        60      +0.00        +0.00     -100
+file     /usr/lib/x86_64-linux-gnu/libkrb5.so.3.3                    60        60      +0.00        +0.00      -60
+file     /usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0                 60        60      +0.00        +0.00     -300
+file     /usr/lib/x86_64-linux-gnu/libappstream.so.1.0.2             52        52      +0.00        +0.00     -160
+anon     anon-sem-nome                                              688       688      +0.00        +0.00     -320
+
+O grupo que mais cresce na janela: file /SYSV00000000 (+0.17 MB/h).
+
+## real
+amostras: 25, de 1797088301 a 1797095504 (120 min); janela final: 60 min
+tipo     grupo                                                   início       fim  MB/h tudo  MB/h janela     ΔRss   (Anonymous+Swap, KiB)
+total    rollup                                                   13980     34400      +6.25        +4.16   +18580
+soma     heap                                                      8996     29400      +6.25        +4.07   +15560
+soma     stack                                                      464       464      -0.00        +0.07     -196
+soma     file                                                      3828      3844      +0.01        +0.02    +3464
+soma     anon                                                       692       692      -0.00        +0.00     -248
+heap     [heap]                                                    5256     24292      +5.96        +4.06   +16336
+stack    pilhas                                                     464       464      -0.00        +0.07     -196
+file     /SYSV00000000                                                0        16      +0.01        +0.02     +648
+heap     malloc-arenas                                             3740      5108      +0.28        +0.01     -776
+anon     anon-sem-nome                                              692       692      -0.00        +0.00     -248
+file     /usr/lib/x86_64-linux-gnu/librsvg-2.so.2.50.0              608       608      -0.00        +0.00     -820
+file     /usr/lib/x86_64-linux-gnu/libcrypto.so.3                   380       380      +0.00        +0.00     -492
+file     /usr/lib/x86_64-linux-gnu/libstemmer.so.0d.0.0             332       332      +0.00        +0.00     -524
+
+O grupo que mais cresce na janela: heap [heap] (+4.06 MB/h).
+
+## real-ht
+amostras: 25, de 1797095543 a 1797102746 (120 min); janela final: 60 min
+tipo     grupo                                                   início       fim  MB/h tudo  MB/h janela     ΔRss   (Anonymous+Swap, KiB)
+total    rollup                                                   43180     68228      +8.01        +4.27   +41028
+soma     heap                                                     35280     60668      +8.18        +4.53   +25388
+soma     file                                                      3836      3836      +0.00        +0.00   +15980
+soma     stack                                                      508       424      -0.04        -0.06      -84
+soma     anon                                                      3556      3300      -0.13        -0.20     -256
+heap     [heap]                                                   31016     55020      +7.90        +4.52   +24004
+heap     malloc-arenas                                             4264      5648      +0.28        +0.02    +1384
+file     /usr/lib/x86_64-linux-gnu/librsvg-2.so.2.50.0              608       608      +0.00        +0.00       +0
+file     /usr/lib/x86_64-linux-gnu/libcrypto.so.3                   380       380      +0.00        +0.00       +0
+file     /usr/lib/x86_64-linux-gnu/libstemmer.so.0d.0.0             332       332      +0.00        +0.00       +0
+file     /usr/lib/x86_64-linux-gnu/libgtk-4.so.1.1400.5             156       156      +0.00        +0.00       +0
+file     /usr/lib/x86_64-linux-gnu/libp11-kit.so.0.3.1              104       104      +0.00        +0.00       +0
+file     /perf-bin/sentinel-widget                                   92        92      -0.00        +0.00       +0
+
+O grupo que mais cresce na janela: heap [heap] (+4.52 MB/h).
+

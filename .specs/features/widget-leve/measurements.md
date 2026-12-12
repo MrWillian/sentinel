@@ -198,11 +198,13 @@ A 2ª leitura (≥ 8 h de uso, por lembrete do coordenador) fecha o LEVE-12.
 
 ## LEVE-12: investigação do crescimento (sem correção)
 
+Os CSVs e as saídas citados nesta seção estão em `dev/perf/leve12/`.
+
 Decisão do Tech Lead: medir e dizer onde a memória cresce antes de qualquer correção. Nada foi mudado no widget nem no daemon; só `dev/perf/` ganhou ferramentas (`growth.sh`, `growth_driver.py`, `growth-report.sh`, `Dockerfile.heaptrack`, `heaptrack-print.sh`, `heaptrack-growth.py`, modo `--growth` e imagem `noble-ht` no `container.sh`).
 
 ### Evidência no uso real: crescimento sem platô
 
-Widget instalado, modo leve (PID 6371, `GskCairoRenderer`), leituras em `uso-real-leitura-3h.csv` (esta pasta). Anonymous + Swap:
+Widget instalado, modo leve (PID 6371, `GskCairoRenderer`), leituras em `uso-real-leitura-3h.csv`. Anonymous + Swap:
 
 | Leitura | Anonymous | Swap | Anonymous + Swap | Sessões |
 | --- | --- | --- | --- | --- |
@@ -231,7 +233,7 @@ Mesma build de release (de `origin/main`, `6e68854`), 4 sessões de nome longo (
 | (b) uso real | 14020 KiB | 15272 KiB (+8,9%) | +0,25 MB/h | **+0,02 MB/h** | −10,6 MB/h (swap) |
 | (c) uso real, heaptrack | 43636 KiB | 46860 KiB (+7,4%) | +0,52 MB/h | **+0,01 MB/h** | −24,0 MB/h (swap) |
 
-- **O crescimento no contêiner é por evento, e satura.** O controle ocioso ficou plano (+108 KiB em 2 h). A corrida (b) subiu 1,2 MB nos primeiros 40 min (14020 → 15244 KiB, +0,8 MB só nos primeiros 5) e depois ficou plana (15244 → 15272 KiB nos 80 min seguintes). Não há crescimento sem fim: o que a carga de eventos faz é encher caches.
+- **O crescimento no contêiner é por evento, e satura** (com texto repetido; a rodada 2, abaixo, mostra que com texto variado não satura em 2 h). O controle ocioso ficou plano (+108 KiB em 2 h). A corrida (b) subiu 1,2 MB nos primeiros 40 min (14020 → 15244 KiB, +0,8 MB só nos primeiros 5) e depois ficou plana (15244 → 15272 KiB nos 80 min seguintes). Não há crescimento sem fim: o que a carga de eventos faz é encher caches.
 - **Não reproduziu o uso real.** O dono tem ~1,4 a 1,9 MB/h sem platô em 3 h; no contêiner, a última hora de (b) tem +0,02 MB/h. Anonymous e Rss caem nas três corridas por swap (o host levou páginas ao swap em torno do minuto 60 e do 100), então julgar Anonymous + Swap.
 - Diferenças da carga real que o contêiner não tem, hipóteses para a próxima rodada: texto muito mais variado (o `LOREM` repete e enche o cache de glifos uma vez só; texto real com muitos caracteres, emoji e idiomas continua enchendo), notificações em um serviço D-Bus real (no contêiner o barramento é privado e sem serviço), vários monitores/escala, tema e ícones da sessão do dono.
 
@@ -254,3 +256,39 @@ Imagem `noble-ht` (noble mais heaptrack). Os símbolos do GTK, libadwaita, pango
 - **Nenhum é do Sentinel.** O único quadro do Sentinel entre os que crescem é `sentinel_widget::ui::paint` → `glib::source::timeout_add_local` (192 B em 2 h): nada.
 - Os pontos 2 a 5 são caches de glifos e métricas de fonte, que crescem com o texto novo que o widget desenha; o ponto 1 é carga de ícone SVG que não devolve o que o librsvg guarda. São caches de biblioteca, limitados por quantos glifos e ícones existem, o que combina com a saturação de (b) depois de 40 min.
 - Limite desta medida: o heaptrack só vê `malloc`; e o texto da carga é repetido, então o cache de glifos enche cedo. Não explica os 1,4 a 1,9 MB/h do dono.
+
+### Rodada 2: texto variado, notificações por D-Bus e smaps por mapeamento
+
+Decisão do Tech Lead: repetir a corrida (b) com texto variado e notificações reais, e dizer qual grupo de mapeamento cresce. Feita em 2026-12-12 (12:11 a 14:11; sob heaptrack, 14:12 a 16:15) com a build de `origin/main` `757191d` (v0.1.1, a que o dono usa; widget sha256 `3bf9b116f11e`), no mesmo contêiner noble, sem a tela do dono. Uma primeira tentativa, na noite de 11 para 12, foi interrompida aos ~18 min (o PC ia ser desligado); os dados foram descartados.
+
+O que mudou na carga (`growth.sh --mode real --text varied --notifier --pause-every 2400 --pause-secs 240 --smaps`):
+
+- **Texto:** a cada ciclo, nome de sessão novo (60 a 90 caracteres, o `cwd` muda), e comando, caminho, prompt, corpo da notificação e `last_assistant_message` novos, com palavras aleatórias em latino com acentos, cirílico, grego, árabe, hebraico, CJK, tailandês, devanágari e emoji. As 4 sessões continuam as mesmas (o id é fixo).
+- **Notificações:** `dunst` como `org.freedesktop.Notifications` no barramento privado; o daemon usa o caminho de D-Bus de verdade (histórico do dunst cheio, 20, no fim).
+- **Sem widget respondendo:** 3 vezes, o widget recebe SIGSTOP por 4 min e depois SIGCONT (não é derrubado). Sem o `seen` em 3 s, o daemon mostra os pedidos de permissão como notificação. O stream continua aberto, então não é o mesmo que o widget fechado.
+- **Smaps:** `smaps-groups.py` a cada 5 min. 993 eventos, 240 pedidos (160 aprovados, 80 negados), ~76 trocas de recolher/expandir.
+
+| Corrida | Anon+Swap início | 15 min | 60 min | 120 min | **Inclinação, última 1 h** |
+| --- | --- | --- | --- | --- | --- |
+| ocioso (`leve12-r2-idle-120.csv`) | 13980 KiB | 13900 KiB | — | 14728 KiB | +0,17 MB/h |
+| uso real, texto variado (`leve12-r2-real-120.csv`) | 13980 KiB | 26100 KiB | 30332 KiB | 34400 KiB | **+4,16 MB/h** |
+| a mesma sob heaptrack (`leve12-r2-real-ht-120.csv`) | 43180 KiB | 58352 KiB | 64028 KiB | 68228 KiB | **+4,09 MB/h** |
+
+- **Cresce sem platô em 2 h.** De 13980 para 34400 KiB (+146%), em degraus de ~1 MB; acima do limite de 0,2 MB/h do Tech Lead. O ocioso ficou quase plano (os +0,17 MB/h são um segmento de memória compartilhada do X, `/SYSV00000000`).
+- **O grupo que cresce é o heap do malloc, o principal (`[heap]`):** +4,06 MB/h na última hora (5256 → 24292 KiB em 2 h). As arenas, o anônimo sem nome, os mmaps de arquivo e as pilhas ficam planos (`leve12-r2-smaps-resumo.txt`).
+
+**De quem é o heap: do cache de glifos.** Heaptrack, memória viva no fim das 2 h contra a base de 15 min (`leve12-r2-heaptrack-real120-vs-real15.txt`): 21,7 MB contra 13,7 MB vivos, **+7,97 MB**, o mesmo tamanho do crescimento do heap no smaps (+8,1 MB de 15 a 120 min na corrida sem heaptrack).
+
+| # | Crescimento (15 → 120 min) | Ponto de alocação (da folha para quem chama) | De quem é |
+| --- | --- | --- | --- |
+| 1 | +3,91 MB | `cairo_show_glyphs` ← `pango_renderer_draw_glyphs` ← `pango_cairo_show_glyph_string` ← `gsk_render_node_draw` | cache de glifos (cairo, desenho) |
+| 2 | +1,82 MB | `cairo_scaled_font_glyph_extents` ← `pango_glyph_string_extents_range` ← `pango_layout_get_size` ← `gtk_layout_manager_measure` | cache de glifos (cairo, medidas) |
+| 3 | +1,14 MB | `pixman_glyph_cache_insert` ← `cairo_show_glyphs` ← `pango_renderer_draw_glyphs` ← `gsk_render_node_draw` | cache de glifos (pixman) |
+| 4 | +0,22 MB | `rsvg_handle_get_pixbuf` ← `gdk_pixbuf_loader_close` ← `gdk_pixbuf_new_from_stream_at_scale` ← `__clone` | ícone SVG (librsvg, gdk-pixbuf) |
+| 5 | +0,21 MB | `g_hash_table_insert` ← `pango_layout_get_size` ← `gtk_layout_manager_measure` | pango (medidas de layout) |
+
+- Os pontos 1 a 3, mais `FT_Load_Glyph` (+0,13 MB) e um segundo caminho de `cairo_scaled_font_glyph_extents` (+0,10 MB), somam ~7,1 MB de 7,97 (~89%): **glifos**. O pixbuf/SVG é pouco (+0,22 MB, o mesmo valor da rodada 1) e nenhum ponto é código do Sentinel. Os quadros internos do cairo, do pango e do GTK aparecem sem nome.
+- **Pelo critério do Tech Lead** (malloc vindo de cache de glifos ou de pixbuf), a correção é limitar o cache ou carregar o ícone uma vez só; aqui o que pesa é o cache de glifos. Nada foi corrigido.
+- **Limites:** o texto da carga é muito mais variado que o real (CJK aleatório traz glifos novos o tempo todo), então os 4 MB/h não são uma previsão do uso do dono (~1,4 a 1,8 MB/h). Não foi medido se o cairo e o pixman têm um teto desses caches, nem em quanto tempo ele seria atingido. A leitura por mapeamento do uso real (comando em `dev/perf/README-smaps.md`) é o que confirma se o que cresce no dono é o `[heap]`.
+
+**O LEVE-12 e a AD-032 seguem abertos.**

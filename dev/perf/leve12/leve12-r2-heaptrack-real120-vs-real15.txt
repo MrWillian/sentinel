@@ -1,0 +1,91 @@
+leaked, late 21708466 B, early 13736541 B, delta +7971925 B
+
++3912762 B (late 5769510, early 1856748); 39 unnamed frames dropped
+    cairo_show_glyphs
+    pango_renderer_draw_glyphs
+    pango_cairo_show_glyph_string
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+
++1823120 B (late 2730760, early 907640); 45 unnamed frames dropped
+    cairo_scaled_font_glyph_extents
+    pango_glyph_string_extents_range
+    pango_layout_get_size
+    pango_layout_get_size
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+
++1141356 B (late 1636472, early 495116); 37 unnamed frames dropped
+    pixman_glyph_cache_insert
+    cairo_show_glyphs
+    pango_renderer_draw_glyphs
+    pango_cairo_show_glyph_string
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+
++221442 B (late 778850, early 557408); 42 unnamed frames dropped
+    rsvg_handle_get_pixbuf
+    gdk_pixbuf_loader_close
+    gdk_pixbuf_new_from_stream_at_scale
+    __clone
+
++205056 B (late 283648, early 78592); 40 unnamed frames dropped
+    g_realloc
+    g_hash_table_insert
+    pango_layout_get_size
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+
++131688 B (late 220128, early 88440); 40 unnamed frames dropped
+    g_malloc
+    pango_layout_get_size
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    g_closure_invoke
+
++131501 B (late 156963, early 25462); 41 unnamed frames dropped
+    FT_Load_Glyph
+    cairo_show_glyphs
+    pango_renderer_draw_glyphs
+    pango_cairo_show_glyph_string
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+    gsk_render_node_draw
+
++95672 B (late 549392, early 453720); 47 unnamed frames dropped
+    cairo_scaled_font_glyph_extents
+    pango_glyph_string_extents_range
+    pango_layout_get_size
+    pango_layout_get_size
+    pango_layout_get_size
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
+    gtk_layout_manager_measure
