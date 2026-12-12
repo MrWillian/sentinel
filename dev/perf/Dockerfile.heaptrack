@@ -1,0 +1,7 @@
+# Perf image of the owner desktop libraries plus heaptrack and dunst (a notification server for the real D-Bus path), for the memory-growth investigation
+# (LEVE-12): PERF_IMAGE=noble-ht dev/perf/container.sh --growth ... --wrap "heaptrack -o ...".
+# Built on top of sentinel-perf:noble so the libraries stay the same.
+FROM sentinel-perf:noble
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends heaptrack elfutils dunst \
+    && rm -rf /var/lib/apt/lists/*

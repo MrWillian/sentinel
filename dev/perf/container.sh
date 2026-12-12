@@ -7,6 +7,7 @@
 #
 # usage: dev/perf/container.sh <binary> [measure.sh args...]       e.g. --runs 1
 #        dev/perf/container.sh --soak <widget> [soak.sh args...]     e.g. --minutes 120 --interval 5
+#        dev/perf/container.sh --growth <widget> --mode idle|real --minutes 120   growth.sh (LEVE-12)
 #        PERF_IMAGE=noble dev/perf/container.sh --build            release binaries in target/noble
 # PERF_IMAGE picks the libraries: `bookworm` (default, GTK 4.8.3) or `noble` (Dockerfile.noble,
 # the owner's GTK 4.14.5 and libadwaita 1.5). In noble the table is printed once, with whatever
@@ -38,7 +39,17 @@ case $flavor in
       docker build -q -t "$image" -f "$HERE/Dockerfile.noble" "$HERE" >&2
     fi
     ;;
-  *) echo "PERF_IMAGE desconhecida: $flavor (bookworm ou noble)" >&2; exit 2 ;;
+  noble-ht)
+    # noble plus heaptrack (Dockerfile.heaptrack): the same libraries, for --growth --wrap "heaptrack ...".
+    if ! docker image inspect sentinel-perf:noble >/dev/null 2>&1; then
+      docker build -q -t sentinel-perf:noble -f "$HERE/Dockerfile.noble" "$HERE" >&2
+    fi
+    image=sentinel-perf:noble-ht
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+      docker build -q -t "$image" -f "$HERE/Dockerfile.heaptrack" "$HERE" >&2
+    fi
+    ;;
+  *) echo "PERF_IMAGE desconhecida: $flavor (bookworm, noble ou noble-ht)" >&2; exit 2 ;;
 esac
 
 if [ "${1:-}" = --build ]; then
@@ -51,7 +62,7 @@ fi
 # noble also gets the fonts of the host, read-only: how many fontconfig knows weighs on the
 # widget's memory, and the numbers are compared with the desktop's.
 mounts=()
-if [ "$flavor" = noble ]; then
+if [ "$flavor" != bookworm ]; then
   for dir in /usr/share/fonts /etc/fonts /var/cache/fontconfig; do
     [ -d "$dir" ] && mounts+=(-v "$dir":"$dir":ro)
   done
@@ -59,11 +70,12 @@ fi
 
 mode=measure
 if [ "${1:-}" = --soak ]; then mode=soak; shift; fi
+if [ "${1:-}" = --growth ]; then mode=growth; shift; fi
 [ $# -ge 1 ] && [ -x "$1" ] || { echo "uso: container.sh [--soak] <binário> [args do script]" >&2; exit 2; }
 bin=$(readlink -f "$1"); shift
 mounts+=(-v "$(dirname "$bin")":/perf-bin:ro -v "$HERE":/repo/dev/perf:ro
   -v "$ROOT/tests/fixtures":/repo/tests/fixtures:ro)
-if [ "$mode" = soak ]; then
+if [ "$mode" = soak ] || [ "$mode" = growth ]; then
   mkdir -p "$ROOT/target/perf" # else docker creates it owned by root
   mounts+=(-v "$ROOT/target/perf":/repo/target/perf)
 fi
@@ -78,7 +90,7 @@ docker run --name "$name" --cpus 2 "${limit[@]}" -u "$(id -u):$(id -g)" \
   "${mounts[@]}" \
   -e HOME=/tmp/home -e MODE="$mode" -e FLAVOR="$flavor" "$image" bash -c '
     mkdir -p /tmp/home
-    if [ "$FLAVOR" = noble ]; then
+    if [ "$FLAVOR" != bookworm ]; then
       # perf_sandbox copies gtk-4.0 into the sandbox of every run: the font and themes of the desktop.
       mkdir -p /tmp/home/.config/gtk-4.0
       printf "[Settings]\ngtk-font-name=Ubuntu Sans 11\ngtk-icon-theme-name=Yaru-bark-dark\n" > /tmp/home/.config/gtk-4.0/settings.ini
@@ -90,6 +102,8 @@ docker run --name "$name" --cpus 2 "${limit[@]}" -u "$(id -u):$(id -g)" \
     perf=/repo/dev/perf
     if [ "$MODE" = soak ]; then
       "$perf/soak.sh" "$b" "$@"
+    elif [ "$MODE" = growth ]; then
+      "$perf/growth.sh" "$b" "$@"
     else
       case "$FLAVOR $* " in
         noble* | *" --renderer "*) "$perf/measure.sh" "$b" "$@" ;;
