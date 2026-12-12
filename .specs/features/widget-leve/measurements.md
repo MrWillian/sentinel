@@ -292,3 +292,27 @@ O que mudou na carga (`growth.sh --mode real --text varied --notifier --pause-ev
 - **Limites:** o texto da carga é muito mais variado que o real (CJK aleatório traz glifos novos o tempo todo), então os 4 MB/h não são uma previsão do uso do dono (~1,4 a 1,8 MB/h). Não foi medido se o cairo e o pixman têm um teto desses caches, nem em quanto tempo ele seria atingido. A leitura por mapeamento do uso real (comando em `dev/perf/README-smaps.md`) é o que confirma se o que cresce no dono é o `[heap]`.
 
 **O LEVE-12 e a AD-032 seguem abertos.**
+
+### Rodada 3: saturação e corpus fechado
+
+Pedido do Tech Lead antes de qualquer mudança de código. Duas corridas de 2 h em paralelo em 2026-12-12 (16:42 a 18:43), mesma build (v0.1.1, widget sha256 `3bf9b116f11e`), contêiner noble, `dunst` por D-Bus, pausas do widget e recolher/expandir como na rodada 2, sem a tela do dono. CSVs e resumos de smaps em `dev/perf/leve12/` (`r3-*`). No PC rodava também a leitura de uso real do dono.
+
+- **(A) saturação** (`--text varied --round 6 --speed 5`): o texto variado da rodada 2 com os eventos 5x mais rápidos. 4929 eventos, 1200 pedidos (800 aprovados, 400 negados).
+- **(B) corpus fechado** (`--text corpus --round 30`): os mesmos alfabetos, 300 textos fixos (60 nomes de sessão, 30 comandos, 30 caminhos, 60 prompts, 60 corpos de notificação, 60 mensagens de Stop) em ciclo de 60 rodadas. 993 eventos, 240 pedidos. **O primeiro ciclo termina no minuto 30,0** (anotado pelo driver); a corrida tem 4 ciclos.
+
+| Corrida | Anon+Swap início | 15 min | 30 min | 60 min | 120 min | Inclinação, última 1 h | última 30 min |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| (A) | 14300 KiB | 34384 KiB | 36396 KiB | 37948 KiB | 38144 KiB | +0,21 MB/h | 0,00 MB/h |
+| (B) | 14308 KiB | 24092 KiB | 26796 KiB | 26960 KiB | 26976 KiB | +0,01 MB/h | −0,13 MB/h |
+
+- **(A) chega a um platô: ~38144 KiB (37,3 MB).** 37948 KiB a partir do minuto 50 (~2060 eventos), um último degrau para 38144 no minuto ~80 a 90 e plano até o fim. A inclinação da última hora (+0,21 MB/h, um fio acima de 0,2) é esse degrau; nos últimos 30 min é zero.
+- **(B) fica plano depois do primeiro ciclo.** Do minuto 30 ao 35 ainda sobe 212 KiB (26796 → 27008, começo do segundo ciclo); do 35 ao 120 oscila entre 26960 e 27056 KiB e termina em 26976.
+- **O mapeamento que cresce é o `[heap]`** (A: 5508 → 27604 KiB; B: 5504 → 16528 KiB). Na última hora, A tem +0,20 MB/h no `[heap]` e B, zero; arenas, anônimo sem nome, arquivos e pilhas ficam planos.
+
+**Contra o critério do Tech Lead:**
+
+- Há platô em (A) e (B) é plano depois do primeiro ciclo: não há sinal de que o Sentinel crie fontes ou layouts novos sem fim por evento. O comportamento é o de um cache com teto. (Não foi rodado heaptrack nesta rodada; de quem é o heap vem da rodada 2.)
+- **Mas o platô de (A) não cabe na meta do AD-032.** Anonymous ≤ 25 MB (25600 KiB) e o platô é de 38144 KiB; (B), com um corpus pequeno, também fica um pouco acima (26976 KiB). O Rss de pico foi de 111112 KiB em (A) e 95820 KiB em (B), acima dos 80 MB; o que o Rss soma a mais são em boa parte páginas de arquivo (+19 MB em (A), provavelmente as fontes de CJK e emoji), que o `smaps` mostra fora do heap.
+- Ressalvas da comparação: a meta é medida no desktop, com até 3 sessões; aqui são 4 sessões, em contêiner, e um texto muito mais variado que o real (com texto repetido, na rodada 1, o platô foi de ~15 MB).
+
+Por isso o LEVE-12 não fecha por esta rodada, e o AD-032 não foi mudado: a decisão é do Tech Lead. Nada foi corrigido no widget.
