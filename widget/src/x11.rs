@@ -632,6 +632,9 @@ mod tests {
         conn.change_property32(PropMode::REPLACE, win, state, AtomEnum::ATOM, atoms)
             .unwrap();
         conn.flush().unwrap();
+        // A round trip on this connection, so the server has processed the
+        // write before the other connection's watch is expected to see it.
+        conn.get_input_focus().unwrap().reply().unwrap();
     }
 
     /// Runs the main loop until `done` says so, for the host tests.
