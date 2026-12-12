@@ -161,6 +161,7 @@ def main():
     if not pid:
         sys.exit("sentinel-widget não encontrado: passe --pid")
     out = a.out or f"smaps-groups-{pid}-{time.strftime('%Y%m%d-%H%M%S')}.csv"
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     new = not os.path.exists(out) or os.path.getsize(out) == 0
     start = time.time()
     with open(out, "a", newline="") as f:

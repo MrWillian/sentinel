@@ -265,7 +265,7 @@ O que mudou na carga (`growth.sh --mode real --text varied --notifier --pause-ev
 
 - **Texto:** a cada ciclo, nome de sessão novo (60 a 90 caracteres, o `cwd` muda), e comando, caminho, prompt, corpo da notificação e `last_assistant_message` novos, com palavras aleatórias em latino com acentos, cirílico, grego, árabe, hebraico, CJK, tailandês, devanágari e emoji. As 4 sessões continuam as mesmas (o id é fixo).
 - **Notificações:** `dunst` como `org.freedesktop.Notifications` no barramento privado; o daemon usa o caminho de D-Bus de verdade (histórico do dunst cheio, 20, no fim).
-- **Sem widget respondendo:** 3 vezes, o widget recebe SIGSTOP por 4 min e depois SIGCONT (não é derrubado). Sem o `seen` em 3 s, o daemon mostra os pedidos de permissão como notificação. O stream continua aberto, então não é o mesmo que o widget fechado.
+- **Sem widget respondendo:** 2 vezes (aos ~40 e ~80 min; uma 3ª começou junto da última amostra e não entra em nenhuma medida), o widget recebe SIGSTOP por 4 min e depois SIGCONT (não é derrubado). Sem o `seen` em 3 s, o daemon mostra os pedidos de permissão como notificação. O stream continua aberto, então não é o mesmo que o widget fechado.
 - **Smaps:** `smaps-groups.py` a cada 5 min. 993 eventos, 240 pedidos (160 aprovados, 80 negados), ~76 trocas de recolher/expandir.
 
 | Corrida | Anon+Swap início | 15 min | 60 min | 120 min | **Inclinação, última 1 h** |
