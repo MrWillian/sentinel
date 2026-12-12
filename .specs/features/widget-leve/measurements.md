@@ -297,7 +297,7 @@ O que mudou na carga (`growth.sh --mode real --text varied --notifier --pause-ev
 
 Pedido do Tech Lead antes de qualquer mudança de código. Duas corridas de 2 h em paralelo em 2026-12-12 (16:42 a 18:43), mesma build (v0.1.1, widget sha256 `3bf9b116f11e`), contêiner noble, `dunst` por D-Bus, pausas do widget e recolher/expandir como na rodada 2, sem a tela do dono. CSVs e resumos de smaps em `dev/perf/leve12/` (`r3-*`). No PC rodava também a leitura de uso real do dono.
 
-- **(A) saturação** (`--text varied --round 6 --speed 5`): o texto variado da rodada 2 com os eventos 5x mais rápidos. 4929 eventos, 1200 pedidos (800 aprovados, 400 negados).
+- **(A) saturação** (`--text varied --round 6 --speed 5`): texto variado com os mesmos alfabetos e tamanhos da rodada 2, com os eventos 5x mais rápidos. A sequência de textos não é a mesma: nesta rodada o `growth_driver.py` passou a sortear o corpo da notificação antes do comando, então a rodada 2 não se repete letra por letra com o script atual. 4929 eventos, 1200 pedidos (800 aprovados, 400 negados).
 - **(B) corpus fechado** (`--text corpus --round 30`): os mesmos alfabetos, 300 textos fixos (60 nomes de sessão, 30 comandos, 30 caminhos, 60 prompts, 60 corpos de notificação, 60 mensagens de Stop) em ciclo de 60 rodadas. 993 eventos, 240 pedidos. **O primeiro ciclo termina no minuto 30,0** (anotado pelo driver); a corrida tem 4 ciclos.
 
 | Corrida | Anon+Swap início | 15 min | 30 min | 60 min | 120 min | Inclinação, última 1 h | última 30 min |
