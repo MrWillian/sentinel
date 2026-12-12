@@ -7,7 +7,7 @@ posts to /v1/event and /v1/permission; a request is answered by POST /v1/request
 XTest) on the widget window, so the widget handles them like the owner's mouse.
 
   growth_driver.py --mode idle|real --sentinel BIN --base URL --token-file F --widget-pid PID
-                   [--round 30] [--collapse-every 180] [--stats-file F] [--text varied]
+                   [--round 30] [--collapse-every 180] [--stats-file F] [--text varied|corpus] [--speed 1]
                    [--pause-every 0 --pause-secs 240]
 
 idle: the 4 sessions are created (UserPromptSubmit then Stop) and nothing else happens.
@@ -17,6 +17,11 @@ Notification, and a Stop with a long last_assistant_message; every ~10 rounds an
 --text varied: the session names, tool inputs, prompts and Stop messages are new at every cycle
 (random words in Latin with accents, Cyrillic, Greek, Arabic, Hebrew, CJK, Thai, Devanagari and
 emoji, seeded, so the two runs get the same text) instead of the fixed ones.
+--text corpus: the same alphabets, but a closed set of 300 texts (60 session names, 30 commands, 30
+paths, 60 prompts, 60 notification bodies, 60 Stop messages) repeated in a loop: after 60 cycles every
+text has been sent once and the run sends exactly the same ones again. The minute that happens is
+written to the stats (first_cycle_min).
+--speed F: the waits inside a cycle are divided by F (use with --round 30/F for F times the events).
 --pause-every N: every N seconds the widget gets SIGSTOP for --pause-secs, then SIGCONT. It is not
 killed: it only stops answering `seen`, so after 3 s the daemon shows the permission request as a
 notification (the path of no widget on screen) while the stream stays open.
@@ -74,6 +79,22 @@ def varied_name():
     return "-".join(parts)
 
 
+CORPUS = None
+
+
+def make_corpus():
+    return {"name": [varied_name() for _ in range(60)],
+            "command": [words(rng.randint(6, 18)) for _ in range(30)],
+            "path": ["/home/user/" + "/".join(word().replace("/", "-") for _ in range(rng.randint(3, 6))) for _ in range(30)],
+            "prompt": [words(rng.randint(5, 14)) for _ in range(60)],
+            "note": [words(rng.randint(3, 10)) for _ in range(60)],
+            "stop": [words(rng.randint(40, 140)) for _ in range(60)]}
+
+
+def nap(seconds):
+    time.sleep(seconds / args.speed)
+
+
 def bump(key, n=1):
     with lock:
         stats[key] += n
@@ -129,7 +150,13 @@ def permission(idx, n, approve):
     tool, mk = TOOLS[n % len(TOOLS)]
     payload = base(idx, "PermissionRequest")
     tool_input = mk(n)
-    if args.text == "varied":
+    if args.text == "corpus":  # even cycles a command, odd cycles a path
+        k = (n % 60) // 2
+        if n % 2 == 0:
+            tool, tool_input = "Bash", {"command": CORPUS["command"][k]}
+        else:
+            tool, tool_input = "Edit", {"file_path": CORPUS["path"][k], "old_string": "a", "new_string": "b"}
+    elif args.text == "varied":
         tool_input = {k: (words(rng.randint(6, 18)) if isinstance(v, str) else v) for k, v in tool_input.items()}
     payload.update(tool_name=tool, tool_input=tool_input)
     before = pending_ids(payload["session_id"])
@@ -144,7 +171,7 @@ def permission(idx, n, approve):
         if rid is None:
             time.sleep(0.2)
     if rid is not None:
-        time.sleep(random.uniform(4, 8) if paused.is_set() else random.uniform(1, 4))  # the owner reads it first; paused: let the 3 s window of `seen` pass
+        time.sleep(random.uniform(4, 8) if paused.is_set() else random.uniform(1, 4) / args.speed)  # the owner reads it first; paused: let the 3 s window of `seen` pass
         try:
             api(f"/v1/requests/{rid}/decision", {"action": "approve" if approve else "deny"})
             bump("approved" if approve else "denied")
@@ -158,21 +185,31 @@ def permission(idx, n, approve):
 
 
 def cycle(idx, n):
+    k = n % 60
     if args.text == "varied":
         current_names[idx] = varied_name()  # the cwd of the session changes: the daemon renames it
-    ev = base(idx, "UserPromptSubmit")
-    ev["prompt"] = words(rng.randint(5, 14)) if args.text == "varied" else f"tarefa {n}: ajuste o módulo e rode os testes"
-    send(ev); time.sleep(5)
-    permission(idx, n, approve=(n % 3 != 1)); time.sleep(3)
-    ev = base(idx, "Notification"); ev.update(notification_type="permission_prompt",
-        title="Permission needed", message=(f"Claude needs your permission to use {TOOLS[n % len(TOOLS)][0]} ({n})"
-        + (" " + words(rng.randint(3, 10)) if args.text == "varied" else "")))
-    send(ev); time.sleep(4)
-    ev = base(idx, "Stop"); ev.update(stop_hook_active=False,
-        last_assistant_message=(words(rng.randint(40, 140)) if args.text == "varied" else f"[{n}] " + LOREM * (1 + n % 3)))
+        prompt, note, stop = words(rng.randint(5, 14)), words(rng.randint(3, 10)), None
+    elif args.text == "corpus":
+        current_names[idx] = CORPUS["name"][k]
+        prompt, note, stop = CORPUS["prompt"][k], CORPUS["note"][k], CORPUS["stop"][k]
+    else:
+        prompt, note, stop = f"tarefa {n}: ajuste o módulo e rode os testes", "", f"[{n}] " + LOREM * (1 + n % 3)
+    ev = base(idx, "UserPromptSubmit"); ev["prompt"] = prompt
+    send(ev); nap(5)
+    permission(idx, n, approve=(n % 3 != 1)); nap(3)
+    tool = TOOLS[n % len(TOOLS)][0]
+    if args.text == "corpus":
+        message = note  # no counter: the same 60 bodies again
+    else:
+        message = f"Claude needs your permission to use {tool} ({n})" + (" " + note if note else "")
+    ev = base(idx, "Notification"); ev.update(notification_type="permission_prompt", title="Permission needed", message=message)
+    send(ev); nap(4)
+    if stop is None:
+        stop = words(rng.randint(40, 140))
+    ev = base(idx, "Stop"); ev.update(stop_hook_active=False, last_assistant_message=stop)
     send(ev)
     if n % 10 == 9:
-        time.sleep(3)
+        nap(3)
         ev = base(idx, "Notification"); ev.update(notification_type="idle_prompt", message="Claude is waiting for your input")
         send(ev)
 
@@ -210,13 +247,16 @@ ap.add_argument("--widget-pid", type=int, required=True)
 ap.add_argument("--round", type=float, default=30)
 ap.add_argument("--collapse-every", type=float, default=180)
 ap.add_argument("--stats-file")
-ap.add_argument("--text", choices=["fixed", "varied"], default="fixed")
+ap.add_argument("--text", choices=["fixed", "varied", "corpus"], default="fixed")
+ap.add_argument("--speed", type=float, default=1)
 ap.add_argument("--pause-every", type=float, default=0)
 ap.add_argument("--pause-secs", type=float, default=240)
 args = ap.parse_args()
 token = open(args.token_file).read().strip()
 random.seed(12)
 stats["pauses"] = 0
+if args.text == "corpus":
+    CORPUS = make_corpus()
 
 for i in range(4):  # the live sessions, the same in both modes
     ev = base(i, "UserPromptSubmit"); ev["prompt"] = "começar"; send(ev)
@@ -248,6 +288,8 @@ while True:
         toggle(); expand_at = time.monotonic() + 20; next_collapse += args.collapse_every
     if now - start >= n * args.round:
         t0 = time.monotonic()
+        if args.text == "corpus" and n == 60:
+            stats["first_cycle_min"] = round((time.monotonic() - start) / 60, 1); bump("events", 0)
         cycle(n % 4, n); n += 1
         continue
     time.sleep(1)

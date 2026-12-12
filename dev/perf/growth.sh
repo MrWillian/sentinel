@@ -11,6 +11,7 @@
 # usage: dev/perf/growth.sh <widget> --mode idle|real --minutes N [--interval 5] [--csv path]
 #                           [--round 30] [--collapse-every 180] [--sentinel bin] [--wrap "cmd ..."]
 # --text varied: new names and texts in many scripts at every cycle (growth_driver.py).
+# --text corpus: a closed set of 300 such texts repeated in a loop. --speed F: waits inside a cycle / F.
 # --notifier: dunst on the private session bus, so the daemon's notifications take the real
 #   D-Bus path (org.freedesktop.Notifications); the image needs dunst (noble-ht has it).
 # --pause-every N --pause-secs S: the widget is stopped (SIGSTOP, not killed) for S s every N s, so
@@ -27,7 +28,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 . "$HERE/lib.sh"
 
 widget="" mode="" minutes="" interval=5 csv="" round=30 collapse=180 sentinel="" wrap=""
-text=fixed notifier="" pause_every=0 pause_secs=240 smaps=""
+text=fixed speed=1 notifier="" pause_every=0 pause_secs=240 smaps=""
 while [ $# -gt 0 ]; do
   case $1 in
     --mode) mode=$2; shift 2 ;;
@@ -39,6 +40,7 @@ while [ $# -gt 0 ]; do
     --sentinel) sentinel=$2; shift 2 ;;
     --wrap) wrap=$2; shift 2 ;;
     --text) text=$2; shift 2 ;;
+    --speed) speed=$2; shift 2 ;;
     --notifier) notifier=1; shift ;;
     --pause-every) pause_every=$2; shift 2 ;;
     --pause-secs) pause_secs=$2; shift 2 ;;
@@ -121,7 +123,7 @@ dpid=$daemon_pid
 # The driver gets the same environment as the daemon and widget (port, token, bus).
 env "${xdg[@]}" python3 -I "$HERE/growth_driver.py" --mode "$mode" --sentinel "$sentinel" --base "$base" \
   --token-file "$tokenfile" --widget-pid "$widget_pid" --round "$round" --collapse-every "$collapse" \
-  --stats-file "$work/stats.json" --text "$text" --pause-every "$pause_every" --pause-secs "$pause_secs" >"$work/driver.out" 2>&1 &
+  --stats-file "$work/stats.json" --text "$text" --speed "$speed" --pause-every "$pause_every" --pause-secs "$pause_secs" >"$work/driver.out" 2>&1 &
 driver_pid=$!
 
 count_sessions() {
