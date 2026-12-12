@@ -1375,7 +1375,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sentinel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "clap",
@@ -1394,7 +1394,7 @@ dependencies = [
 
 [[package]]
 name = "sentinel-widget"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gdk4-x11",
  "gtk4",
