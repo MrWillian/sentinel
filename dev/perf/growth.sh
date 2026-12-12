@@ -10,6 +10,12 @@
 #
 # usage: dev/perf/growth.sh <widget> --mode idle|real --minutes N [--interval 5] [--csv path]
 #                           [--round 30] [--collapse-every 180] [--sentinel bin] [--wrap "cmd ..."]
+# --text varied: new names and texts in many scripts at every cycle (growth_driver.py).
+# --notifier: dunst on the private session bus, so the daemon's notifications take the real
+#   D-Bus path (org.freedesktop.Notifications); the image needs dunst (noble-ht has it).
+# --pause-every N --pause-secs S: the widget is stopped (SIGSTOP, not killed) for S s every N s, so
+#   the daemon shows the permission requests as notifications (no widget answering `seen`).
+# --smaps: every sample also appends the groups of mappings (smaps-groups.py) to <csv>.smaps.csv.
 # --wrap runs the widget under a prefix command, e.g. --wrap "heaptrack -o /repo/target/perf/ht";
 # the pid sampled is then the widget's, found by its executable. Run it inside the container
 # (dev/perf/container.sh --growth ...): the widget opens a window on $DISPLAY.
@@ -21,6 +27,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 . "$HERE/lib.sh"
 
 widget="" mode="" minutes="" interval=5 csv="" round=30 collapse=180 sentinel="" wrap=""
+text=fixed notifier="" pause_every=0 pause_secs=240 smaps=""
 while [ $# -gt 0 ]; do
   case $1 in
     --mode) mode=$2; shift 2 ;;
@@ -31,6 +38,11 @@ while [ $# -gt 0 ]; do
     --collapse-every) collapse=$2; shift 2 ;;
     --sentinel) sentinel=$2; shift 2 ;;
     --wrap) wrap=$2; shift 2 ;;
+    --text) text=$2; shift 2 ;;
+    --notifier) notifier=1; shift ;;
+    --pause-every) pause_every=$2; shift 2 ;;
+    --pause-secs) pause_secs=$2; shift 2 ;;
+    --smaps) smaps=1; shift ;;
     -h | --help) sed -n 2,17p "$0"; exit 0 ;;
     -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
     *) widget=$1; shift ;;
@@ -44,9 +56,11 @@ csv=${csv:-$ROOT/target/perf/growth-$mode-$(date +%Y%m%d-%H%M%S).csv}
 mkdir -p "$(dirname "$csv")"
 
 work=$(mktemp -d)
-daemon_pid="" launch_pid="" widget_pid="" driver_pid=""
+daemon_pid="" launch_pid="" widget_pid="" driver_pid="" notifier_pid=""
 cleanup() {
   [ -n "$driver_pid" ] && kill "$driver_pid" 2>/dev/null || true
+  [ -n "$widget_pid" ] && kill -CONT "$widget_pid" 2>/dev/null || true
+  [ -n "$notifier_pid" ] && kill "$notifier_pid" 2>/dev/null || true
   [ -n "$widget_pid" ] && kill "$widget_pid" 2>/dev/null || true
   # With --wrap the launcher (heaptrack) must write its data after the widget ends.
   [ -n "$launch_pid" ] && wait "$launch_pid" 2>/dev/null || true
@@ -65,6 +79,17 @@ perf_bus_start "$work/bus"
 xdg=(XDG_CONFIG_HOME="$work/sb/config" XDG_STATE_HOME="$work/sb/state" "${PERF_BUS_ENV[@]}")
 base="http://127.0.0.1:$port"
 
+if [ -n "$notifier" ]; then
+  command -v dunst >/dev/null || { echo "dunst ausente na imagem (use PERF_IMAGE=noble-ht)" >&2; exit 2; }
+  env "${xdg[@]}" dunst >"$work/dunst.log" 2>&1 &
+  notifier_pid=$!
+  sleep 1
+  kill -0 "$notifier_pid" 2>/dev/null || { echo "dunst não subiu" >&2; cat "$work/dunst.log" >&2; exit 1; }
+  # Proof the real D-Bus path has a server: the name is owned on the private bus.
+  env "${xdg[@]}" gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+    --method org.freedesktop.DBus.GetNameOwner org.freedesktop.Notifications >/dev/null ||
+    { echo "org.freedesktop.Notifications sem dono no barramento" >&2; exit 1; }
+fi
 env "${xdg[@]}" "$sentinel" daemon >"$work/daemon.log" 2>&1 &
 daemon_pid=$!
 tokenfile=$work/sb/config/sentinel/token
@@ -96,7 +121,7 @@ dpid=$daemon_pid
 # The driver gets the same environment as the daemon and widget (port, token, bus).
 env "${xdg[@]}" python3 -I "$HERE/growth_driver.py" --mode "$mode" --sentinel "$sentinel" --base "$base" \
   --token-file "$tokenfile" --widget-pid "$widget_pid" --round "$round" --collapse-every "$collapse" \
-  --stats-file "$work/stats.json" >"$work/driver.out" 2>&1 &
+  --stats-file "$work/stats.json" --text "$text" --pause-every "$pause_every" --pause-secs "$pause_secs" >"$work/driver.out" 2>&1 &
 driver_pid=$!
 
 count_sessions() {
@@ -115,6 +140,9 @@ sample() { # elapsed seconds
     -v e="$(dstat events)" -v pe="$(dstat permissions)" -v ap="$(dstat approved)" -v de="$(dstat denied)" -v tg="$(dstat toggles)" \
     -v dr="$drss" -v da="$danon" -v m="$avail" -v f="$swapfree" \
     'BEGIN {printf "%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", t / 60, r, a, s, a + s, p, u, n, e, pe, ap, de, tg, dr, da, m, f}' >>"$csv"
+  if [ -n "$smaps" ]; then
+    python3 -I "$HERE/smaps-groups.py" --pid "$widget_pid" --once --port "$port" --token-file "$tokenfile" --out "$csv.smaps.csv" >/dev/null || true
+  fi
 }
 
 total=$(awk -v m="$minutes" 'BEGIN {printf "%d", m * 60}')
@@ -132,6 +160,7 @@ while :; do
 done
 echo "modo: $mode; widget: $widget; wrap: ${wrap:-nenhum}"
 echo "renderer (linha do log): $(sed -n 's/^sentinel-widget: renderer=//p' "$work/widget.err" | head -1)"
+[ -n "$notifier" ] && echo "notificações: dunst no barramento privado; histórico do dunst: $(env "${xdg[@]}" dunstctl count history 2>/dev/null || echo n/d)"
 echo "stats do driver: $(cat "$work/stats.json" 2>/dev/null || echo n/d)"
 echo "csv: $csv"
 "$HERE/growth-report.sh" "$csv"

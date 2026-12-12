@@ -7,12 +7,19 @@ posts to /v1/event and /v1/permission; a request is answered by POST /v1/request
 XTest) on the widget window, so the widget handles them like the owner's mouse.
 
   growth_driver.py --mode idle|real --sentinel BIN --base URL --token-file F --widget-pid PID
-                   [--round 30] [--collapse-every 180] [--stats-file F]
+                   [--round 30] [--collapse-every 180] [--stats-file F] [--text varied]
+                   [--pause-every 0 --pause-secs 240]
 
 idle: the 4 sessions are created (UserPromptSubmit then Stop) and nothing else happens.
 real: every --round seconds one session (in turn) runs a cycle: UserPromptSubmit, a
 PermissionRequest answered after 1-4 s (2 approved for 1 denied), a permission_prompt
 Notification, and a Stop with a long last_assistant_message; every ~10 rounds an idle_prompt.
+--text varied: the session names, tool inputs, prompts and Stop messages are new at every cycle
+(random words in Latin with accents, Cyrillic, Greek, Arabic, Hebrew, CJK, Thai, Devanagari and
+emoji, seeded, so the two runs get the same text) instead of the fixed ones.
+--pause-every N: every N seconds the widget gets SIGSTOP for --pause-secs, then SIGCONT. It is not
+killed: it only stops answering `seen`, so after 3 s the daemon shows the permission request as a
+notification (the path of no widget on screen) while the stream stays open.
 Every --collapse-every seconds the widget is collapsed, and expanded 20 s later.
 The stats (events, approved, denied, toggles) are rewritten to --stats-file after every step.
 """
@@ -37,6 +44,34 @@ LOREM = ("Terminei a refatoração do módulo e atualizei os testes. Os pontos p
 
 stats = {"events": 0, "permissions": 0, "approved": 0, "denied": 0, "toggles": 0, "missed_clicks": 0, "hook_errors": 0}
 lock = threading.Lock()
+current_names = list(NAMES)
+paused = threading.Event()
+
+
+ALPHABETS = [  # (weight, first code point, last code point)
+    (30, 0x61, 0x7A), (10, 0xE0, 0xFF), (8, 0x410, 0x44F), (5, 0x3B1, 0x3C9), (8, 0x627, 0x64A),
+    (4, 0x5D0, 0x5EA), (14, 0x4E00, 0x9FFF), (4, 0x3042, 0x3093), (3, 0x0E01, 0x0E2E),
+    (3, 0x0915, 0x0939), (6, 0x1F300, 0x1F64F), (3, 0x1F680, 0x1F6C5),
+]
+rng = random.Random(12)
+
+
+def word(lo=2, hi=9):
+    w, a, b = rng.choices(ALPHABETS, weights=[x[0] for x in ALPHABETS])[0]
+    return "".join(chr(rng.randint(a, b)) for _ in range(rng.randint(lo, hi) if a < 0x300 or a > 0x1F000 else rng.randint(1, 5)))
+
+
+def words(n):
+    return " ".join(word() for _ in range(n))
+
+
+def varied_name():
+    # A directory name of 60 to 90 characters; no "/" in it.
+    parts, size = [], 0
+    target = rng.randint(60, 90)
+    while size < target:
+        w = word().replace("/", "-"); parts.append(w); size += len(w) + 1
+    return "-".join(parts)
 
 
 def bump(key, n=1):
@@ -74,8 +109,8 @@ def send(payload):
 
 
 def base(idx, event):
-    name = NAMES[idx]
-    return {"session_id": f"real-{idx}-{name[:8]}", "cwd": f"/home/user/projetos/{name}",
+    name = current_names[idx]
+    return {"session_id": f"real-{idx}", "cwd": f"/home/user/projetos/{name}",
             "transcript_path": f"/home/user/.claude/projects/{name}/t.jsonl", "permission_mode": "default",
             "hook_event_name": event}
 
@@ -93,7 +128,10 @@ def pending_ids(sid):
 def permission(idx, n, approve):
     tool, mk = TOOLS[n % len(TOOLS)]
     payload = base(idx, "PermissionRequest")
-    payload.update(tool_name=tool, tool_input=mk(n))
+    tool_input = mk(n)
+    if args.text == "varied":
+        tool_input = {k: (words(rng.randint(6, 18)) if isinstance(v, str) else v) for k, v in tool_input.items()}
+    payload.update(tool_name=tool, tool_input=tool_input)
     before = pending_ids(payload["session_id"])
     p = hook_proc(payload)
     p.stdin.write(json.dumps(payload)); p.stdin.close()
@@ -106,7 +144,7 @@ def permission(idx, n, approve):
         if rid is None:
             time.sleep(0.2)
     if rid is not None:
-        time.sleep(random.uniform(1, 4))  # the owner reads it first
+        time.sleep(random.uniform(4, 8) if paused.is_set() else random.uniform(1, 4))  # the owner reads it first; paused: let the 3 s window of `seen` pass
         try:
             api(f"/v1/requests/{rid}/decision", {"action": "approve" if approve else "deny"})
             bump("approved" if approve else "denied")
@@ -120,14 +158,18 @@ def permission(idx, n, approve):
 
 
 def cycle(idx, n):
-    ev = base(idx, "UserPromptSubmit"); ev["prompt"] = f"tarefa {n}: ajuste o módulo e rode os testes"
+    if args.text == "varied":
+        current_names[idx] = varied_name()  # the cwd of the session changes: the daemon renames it
+    ev = base(idx, "UserPromptSubmit")
+    ev["prompt"] = words(rng.randint(5, 14)) if args.text == "varied" else f"tarefa {n}: ajuste o módulo e rode os testes"
     send(ev); time.sleep(5)
     permission(idx, n, approve=(n % 3 != 1)); time.sleep(3)
     ev = base(idx, "Notification"); ev.update(notification_type="permission_prompt",
-        title="Permission needed", message=f"Claude needs your permission to use {TOOLS[n % len(TOOLS)][0]} ({n})")
+        title="Permission needed", message=(f"Claude needs your permission to use {TOOLS[n % len(TOOLS)][0]} ({n})"
+        + (" " + words(rng.randint(3, 10)) if args.text == "varied" else "")))
     send(ev); time.sleep(4)
     ev = base(idx, "Stop"); ev.update(stop_hook_active=False,
-        last_assistant_message=(f"[{n}] " + LOREM * (1 + n % 3)))
+        last_assistant_message=(words(rng.randint(40, 140)) if args.text == "varied" else f"[{n}] " + LOREM * (1 + n % 3)))
     send(ev)
     if n % 10 == 9:
         time.sleep(3)
@@ -168,9 +210,13 @@ ap.add_argument("--widget-pid", type=int, required=True)
 ap.add_argument("--round", type=float, default=30)
 ap.add_argument("--collapse-every", type=float, default=180)
 ap.add_argument("--stats-file")
+ap.add_argument("--text", choices=["fixed", "varied"], default="fixed")
+ap.add_argument("--pause-every", type=float, default=0)
+ap.add_argument("--pause-secs", type=float, default=240)
 args = ap.parse_args()
 token = open(args.token_file).read().strip()
 random.seed(12)
+stats["pauses"] = 0
 
 for i in range(4):  # the live sessions, the same in both modes
     ev = base(i, "UserPromptSubmit"); ev["prompt"] = "começar"; send(ev)
@@ -183,11 +229,20 @@ if args.mode == "idle":
 
 start = time.monotonic()
 n = 0
+next_pause = start + args.pause_every if args.pause_every else None
+resume_at = None
 next_collapse = start + args.collapse_every
 expand_at = None
 while True:
     now = time.monotonic()
-    if expand_at and now >= expand_at:
+    if resume_at and now >= resume_at:
+        os.kill(args.widget_pid, 18); resume_at = None; paused.clear()  # SIGCONT
+    elif next_pause and now >= next_pause and not resume_at and not expand_at:
+        paused.set(); os.kill(args.widget_pid, 19); resume_at = now + args.pause_secs  # SIGSTOP
+        next_pause += args.pause_every; bump("pauses")
+    if resume_at:
+        pass
+    elif expand_at and now >= expand_at:
         toggle(); expand_at = None
     elif not expand_at and now >= next_collapse:
         toggle(); expand_at = time.monotonic() + 20; next_collapse += args.collapse_every
