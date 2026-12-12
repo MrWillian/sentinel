@@ -39,6 +39,15 @@ pub fn pin_action(has_above: Option<bool>, pinned: bool) -> PinAction {
     }
 }
 
+/// Whether a pin request may be sent yet.
+///
+/// EWMH: a window the manager has not taken over ignores `_NET_WM_STATE`, so
+/// sending then would be lost silently. Only `Some(true)` (ICCCM `WM_STATE`
+/// present) allows the request; an unreadable state is not a reason to guess.
+pub fn may_send_pin(managed: Option<bool>) -> bool {
+    managed == Some(true)
+}
+
 /// Whether the window still needs to be moved to the saved position.
 ///
 /// Used once, a second after the map: `place` can run before the window
@@ -95,6 +104,10 @@ fn connection(err: x11rb::errors::ConnectionError) -> Failure {
 struct Atoms {
     state: u32,
     above: u32,
+    /// ICCCM `WM_STATE`: the window manager writes it when it takes the window
+    /// over. Until then a `_NET_WM_STATE` request is ignored, which is why the
+    /// pin waits for this instead of a delay (AD-037).
+    wm_state: u32,
 }
 
 struct Handle {
@@ -122,6 +135,10 @@ pub struct X11 {
     watched: Rc<Cell<Option<u32>>>,
     /// Whether a drain of the queued events is already scheduled.
     drain_scheduled: Rc<Cell<bool>>,
+    /// The window already reported as not managed, so a window that is mapped
+    /// and focused before the manager takes it over writes that notice once
+    /// instead of on every path.
+    unmanaged_noted: Rc<Cell<Option<u32>>>,
 }
 
 impl X11 {
@@ -134,7 +151,21 @@ impl X11 {
             on_state: Rc::new(RefCell::new(None)),
             watched: Rc::new(Cell::new(None)),
             drain_scheduled: Rc::new(Cell::new(false)),
+            unmanaged_noted: Rc::new(Cell::new(None)),
         }
+    }
+
+    /// Reports the window as not managed yet, once: a window that is mapped and
+    /// focused before the manager takes it over would otherwise say it on every
+    /// path.
+    pub fn note_unmanaged(&self, xid: u32) {
+        if self.unmanaged_noted.get() == Some(xid) {
+            return;
+        }
+        self.unmanaged_noted.set(Some(xid));
+        self.log.write(&format!(
+            "pin: {xid:#x} is not managed yet; waiting for WM_STATE"
+        ));
     }
 
     fn open(&self) -> Option<Handle> {
@@ -156,16 +187,23 @@ impl X11 {
                 .ok()
                 .map(|reply| reply.atom)
         };
-        let (Some(state), Some(above)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_ABOVE"))
-        else {
+        let (Some(state), Some(above), Some(wm_state)) = (
+            atom(b"_NET_WM_STATE"),
+            atom(b"_NET_WM_STATE_ABOVE"),
+            atom(b"WM_STATE"),
+        ) else {
             self.log
-                .write("x11: could not intern the _NET_WM_STATE atoms");
+                .write("x11: could not intern the window state atoms");
             return None;
         };
         Some(Handle {
             conn,
             root,
-            atoms: Atoms { state, above },
+            atoms: Atoms {
+                state,
+                above,
+                wm_state,
+            },
         })
     }
 
@@ -259,15 +297,28 @@ impl X11 {
             source.remove();
         }
         let this = self.clone();
-        let source = gtk4::glib::unix_fd_add_local(fd, gtk4::glib::IOCondition::IN, move |_, _| {
-            // A dead fd reports HUP forever; breaking the source stops the hot
-            // loop. The retry chain reconnects and re-installs the watch.
-            if this.dispatch_events() {
-                gtk4::glib::ControlFlow::Continue
-            } else {
-                gtk4::glib::ControlFlow::Break
-            }
-        });
+        let source = gtk4::glib::unix_fd_add_local(
+            fd,
+            gtk4::glib::IOCondition::IN
+                | gtk4::glib::IOCondition::HUP
+                | gtk4::glib::IOCondition::ERR,
+            move |_, condition| {
+                // A dead or broken fd reports HUP/ERR forever; breaking the
+                // source stops the hot loop. The retry chain reconnects, which
+                // restores the watch and the pin.
+                if condition.intersects(gtk4::glib::IOCondition::HUP | gtk4::glib::IOCondition::ERR)
+                {
+                    this.log.write("x11: the connection reported HUP/ERR");
+                    this.drop_connection();
+                    return gtk4::glib::ControlFlow::Break;
+                }
+                if this.dispatch_events() {
+                    gtk4::glib::ControlFlow::Continue
+                } else {
+                    gtk4::glib::ControlFlow::Break
+                }
+            },
+        );
         *watch = Some((source, fd));
     }
 
@@ -458,6 +509,23 @@ impl X11 {
         .unwrap_or(Err(Failure::Connection("no connection".to_string())))
     }
 
+    /// Reads `WM_STATE`. `Some(true)` once the window manager has taken the
+    /// window over: from then on a `_NET_WM_STATE` request is honoured, and
+    /// before then it is ignored. `None` when it cannot be read.
+    pub fn is_managed(&self, xid: u32) -> Option<bool> {
+        self.with(|handle| {
+            let reply = handle
+                .conn
+                .get_property(false, xid, handle.atoms.wm_state, AtomEnum::ANY, 0, 2)
+                .ok()?
+                .reply()
+                .ok()?;
+            // A property that does not exist comes back with type None (0).
+            Some(reply.type_ != 0)
+        })
+        .flatten()
+    }
+
     /// Reads the window's position on the shared connection.
     pub fn origin(&self, xid: u32) -> Option<(i32, i32)> {
         self.with(|handle| {
@@ -481,7 +549,9 @@ impl X11 {
     }
 
     /// Reads everything waiting on the connection. Returns the windows whose
-    /// `_NET_WM_STATE` changed.
+    /// `_NET_WM_STATE` or `WM_STATE` changed: the first means the state may
+    /// need repairing, the second that the window manager has just taken the
+    /// window over and a request will be honoured from now on.
     fn pump_state_changes(&self) -> Result<Vec<u32>, Failure> {
         let mut changed = Vec::new();
         let borrow = self.inner.borrow();
@@ -491,7 +561,9 @@ impl X11 {
         loop {
             match handle.conn.poll_for_event() {
                 Ok(Some(x11rb::protocol::Event::PropertyNotify(notify))) => {
-                    if notify.atom == handle.atoms.state {
+                    let atoms = &handle.atoms;
+                    let relevant = notify.atom == atoms.state || notify.atom == atoms.wm_state;
+                    if relevant && !changed.contains(&notify.window) {
                         changed.push(notify.window);
                     }
                 }
@@ -556,6 +628,16 @@ mod tests {
             std::io::Error::from(std::io::ErrorKind::BrokenPipe),
         ));
         assert!(classify(lost).is_connection());
+    }
+
+    #[test]
+    fn the_pin_waits_until_the_window_is_managed() {
+        // Only a window the manager has taken over may be asked: before that
+        // the request is ignored, and an unreadable state is not a reason to
+        // guess.
+        assert!(may_send_pin(Some(true)));
+        assert!(!may_send_pin(Some(false)));
+        assert!(!may_send_pin(None));
     }
 
     #[test]
@@ -635,6 +717,58 @@ mod tests {
         // A round trip on this connection, so the server has processed the
         // write before the other connection's watch is expected to see it.
         conn.get_input_focus().unwrap().reply().unwrap();
+    }
+
+    /// Host test: the real order is map, then the WM writes `WM_STATE` when it
+    /// takes the window over. Before that a `_NET_WM_STATE` request is ignored,
+    /// so the pin waits for it; this proves both halves: `is_managed` reads
+    /// false first and true after, and the write reaches the handler, which is
+    /// what wakes `apply_pin` without a timer.
+    #[test]
+    #[ignore = "needs a display; run with --ignored"]
+    fn becoming_managed_is_reported_so_the_pin_waits_for_it() {
+        let Some((conn, win, _state, _above)) = probe_window() else {
+            return;
+        };
+        use x11rb::protocol::xproto::PropMode;
+        use x11rb::wrapper::ConnectionExt as _;
+
+        let paths = temp_paths();
+        let x11 = Rc::new(X11::new(Log::new(&paths)));
+        assert!(x11.watch_state(win), "the watch was installed");
+
+        let fired = Rc::new(Cell::new(0u32));
+        let counter = Rc::clone(&fired);
+        x11.on_state_changed(Rc::new(move |window| {
+            if window == win {
+                counter.set(counter.get() + 1);
+            }
+        }));
+
+        // Just mapped, not managed: a request would be dropped by the WM.
+        assert_eq!(x11.is_managed(win), Some(false), "not managed yet");
+
+        // The window manager takes it over and records that in WM_STATE.
+        let wm_state = conn
+            .intern_atom(false, b"WM_STATE")
+            .unwrap()
+            .reply()
+            .unwrap()
+            .atom;
+        conn.change_property32(PropMode::REPLACE, win, wm_state, wm_state, &[1, 0])
+            .unwrap();
+        conn.flush().unwrap();
+        conn.get_input_focus().unwrap().reply().unwrap();
+
+        assert!(
+            pump_until(|| fired.get() > 0),
+            "taking the window over reached the handler"
+        );
+        assert_eq!(x11.is_managed(win), Some(true), "and now it is managed");
+
+        let _ = conn.destroy_window(win);
+        let _ = conn.flush();
+        let _ = std::fs::remove_dir_all(&paths.home);
     }
 
     /// Runs the main loop until `done` says so, for the host tests.

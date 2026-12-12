@@ -165,60 +165,77 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     }
     window.add_controller(keys);
 
+    // Set once the window manager has taken the window over: from then on the
+    // pin is honoured and the saved position can stick.
+    let managed = Rc::new(Cell::new(false));
+    // The property selection goes in at realize, before the map is sent: a
+    // `PropertyNotify` for a property we did not select never arrives, and the
+    // first one that matters is the window manager writing `WM_STATE`.
+    window.connect_realize({
+        let x11 = Rc::clone(&x11);
+        let log = log.clone();
+        move |window| {
+            let Some(xid) = x11_xid(window) else {
+                log.write("pin: the window was realized without an X11 id; no state watch");
+                return;
+            };
+            if !x11.watch_state(xid) {
+                log.write(&format!("pin: could not watch _NET_WM_STATE on {xid:#x}"));
+            }
+        }
+    });
+
     window.connect_map({
         let window = window.clone();
         let origin = Rc::clone(&origin);
         let pinned = Rc::clone(&pinned);
         let x11 = Rc::clone(&x11);
         let log = log.clone();
+        let managed = Rc::clone(&managed);
         move |_| {
             let Some(xid) = x11_xid(&window) else {
                 log.write("pin: the window is mapped but has no X11 id; the pin was not sent");
                 return;
             };
-            x11.place(xid, origin.get());
+            // The selection normally exists already (realize); this is the
+            // belt-and-braces for a map that happened without a realize.
             x11.watch_state(xid);
+            // The pin may only go out once the window manager has taken the
+            // window over (ICCCM `WM_STATE`); before that it ignores the
+            // request. A window that is already managed (a remap) is settled
+            // here, because no new `WM_STATE` notification is coming.
+            if x11::may_send_pin(x11.is_managed(xid)) {
+                settle(&x11, &log, &origin, &managed, xid);
+            } else {
+                x11.note_unmanaged(xid);
+            }
             apply_pin(&x11, &log, xid, pinned.get());
-            // One check a second after the map, not a ladder: a window mapped
-            // by the autostart may not be managed yet, so the first request can
-            // be dropped before Mutter has a frame for it. Both checks read
-            // before acting, so neither re-sends blindly.
-            let x11 = Rc::clone(&x11);
-            let log = log.clone();
-            let pinned = Rc::clone(&pinned);
-            let saved = origin.get();
-            gtk4::glib::timeout_add_local_once(Duration::from_secs(1), move || {
-                // The position: `place` at map can run before the WM manages
-                // the window, and then the restore is lost. Read where the
-                // window is and put it back only if the saved spot did not
-                // take. One attempt, so the owner can move the window freely
-                // after this second.
-                if let Some(now) = x11.origin(xid) {
-                    if x11::position_needs_restore(saved, now) {
-                        log.write(&format!(
-                            "pin: the window is at {now:?}, not {saved:?}; restoring"
-                        ));
-                        x11.place(xid, saved);
-                    }
-                }
-                apply_pin(&x11, &log, xid, pinned.get());
-            });
         }
     });
-    // The window manager rewrites `_NET_WM_STATE` when the window gains or
-    // loses focus. Instead of guessing with timers, the shared connection
-    // watches the property and the pin is re-stated only when it is missing.
+    // Once the window manager has taken the window over, the pin is honoured
+    // and the saved position can finally be applied: a `place` sent before that
+    // is dropped. Both are done here, once, on the `WM_STATE` notification.
     x11.on_state_changed(Rc::new({
         let window = window.clone();
         let pinned = Rc::clone(&pinned);
         let x11 = Rc::clone(&x11);
         let log = log.clone();
+        let origin = Rc::clone(&origin);
+        let managed = Rc::clone(&managed);
         move |changed| {
             let Some(xid) = x11_xid(&window) else {
                 return;
             };
             if changed != xid {
                 return;
+            }
+            if !managed.get() {
+                // Still not managed: the request would be ignored, and the
+                // `WM_STATE` notification that changes that comes back here.
+                if !x11::may_send_pin(x11.is_managed(xid)) {
+                    return;
+                }
+                settle(&x11, &log, &origin, &managed, xid);
             }
             apply_pin(&x11, &log, xid, pinned.get());
         }
@@ -684,10 +701,48 @@ fn close_widget(
     end();
 }
 
+/// Marks the window as taken over by the window manager and moves it to the
+/// saved position, once. The move is read-then-act (`position_needs_restore`),
+/// so a window already in place is left alone, and it happens only here so the
+/// owner can move the window freely afterwards.
+fn settle(x11: &X11, log: &Log, origin: &Rc<Cell<(i32, i32)>>, managed: &Rc<Cell<bool>>, xid: u32) {
+    if !managed.replace(true) {
+        log.write(&format!("pin: the window manager took {xid:#x} over"));
+    }
+    // Also on a remap, where the window was managed before but may have lost
+    // its position.
+    let saved = origin.get();
+    let Some(now) = x11.origin(xid) else {
+        return;
+    };
+    if x11::position_needs_restore(saved, now) {
+        log.write(&format!(
+            "pin: the window is at {now:?}, not {saved:?}; restoring"
+        ));
+        x11.place(xid, saved);
+    }
+}
+
 /// Asks for the pin's state, reading `_NET_WM_STATE` first so a rewrite by the
-/// window manager is repaired instead of blindly re-sent. Every path (map,
-/// focus, `notify::is-active`, the pin click, a `PropertyNotify`) comes here.
+/// window manager is repaired instead of blindly re-sent. Every path (realize,
+/// map, focus, `notify::is-active`, the pin click, a property change) comes
+/// here.
+///
+/// A window the manager has not taken over yet ignores `_NET_WM_STATE` (EWMH):
+/// sending then would be lost without a trace. So nothing is sent until
+/// `WM_STATE` says the window is managed; the `WM_STATE` notification brings
+/// the caller back here, which is why no delay or timer is needed (AD-037).
 fn apply_pin(x11: &X11, log: &Log, xid: u32, pinned: bool) {
+    let managed = x11.is_managed(xid);
+    if !x11::may_send_pin(managed) {
+        match managed {
+            Some(_) => x11.note_unmanaged(xid),
+            None => log.write(&format!(
+                "pin: couldn't read WM_STATE on {xid:#x}; leaving the pin alone"
+            )),
+        }
+        return;
+    }
     let current = x11.read_above(xid);
     if current.is_none() {
         log.write(&format!(

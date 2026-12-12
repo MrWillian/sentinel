@@ -123,9 +123,10 @@ máquina (`ptrace_scope=1`, attach negado), e reiniciar o widget esconde o sinto
 o processo novo funciona.
 
 **Correção (AD-037):** uma conexão X11 só, guardada no processo, que envia os pedidos e
-observa `PropertyNotify` de `_NET_WM_STATE` na própria janela; os timers saíram; o pin é
-reenviado só quando a propriedade chega sem o que ele pede (`x11::pin_action`); falhas e
-reenvios vão para `~/.local/state/sentinel/widget.log`.
+observa `PropertyNotify` de `_NET_WM_STATE` **e** do ICCCM `WM_STATE` na própria janela; os
+timers saíram; o pin só é enviado quando o WM já tomou a janela (antes disso a EWMH manda o
+WM ignorar, e no autostart a janela abre sem foco, então nada viria corrigir); a posição
+salva é reposta no mesmo gatilho; falhas e envios vão para `~/.local/state/sentinel/widget.log`.
 
 Provas desta correção:
 
@@ -138,6 +139,13 @@ Provas desta correção:
 - `run unit | test x11::tests::the_saved_position_is_restored_only_when_it_did_not_take ... ok`
   — reposição da posição: não mexe quando já está lá, nem pela moldura do WM (2 px), e
   nunca move quando não havia posição salva.
+- `run host | test x11::tests::becoming_managed_is_reported_so_the_pin_waits_for_it --ignored ... ok`
+  — a ordem real: a janela mapeia, `is_managed` lê `false`, o WM grava `WM_STATE` e a
+  notificação chega ao handler, que é o que faz o `apply_pin` sair sem timer. Ignorando o
+  `WM_STATE` no `pump_state_changes`, o teste falha com "taking the window over reached the
+  handler".
+- `run unit | test x11::tests::the_pin_waits_until_the_window_is_managed ... ok` — o pin só
+  é pedido com `WM_STATE` presente; estado ilegível não é motivo para mandar.
 - `run host | test x11::tests::a_state_write_by_someone_else_reaches_the_watch --ignored ... ok`
   — escreve `_NET_WM_STATE` numa janela própria, como o Mutter faz, e exige que a conexão
   compartilhada reporte a mudança. Desligando o `unix_fd_add_local`, falha com "the change
@@ -163,6 +171,13 @@ Ponta a ponta, num servidor X privado (`Xephyr`) com um gerenciador mínimo que 
 antigo mandava de três a seis) e o estado terminou como `_NET_WM_STATE_ABOVE`. Limpando a
 propriedade por fora, como uma regravação do WM faz, o widget reparou, registrou o reenvio e
 parou; a contagem não voltou a subir, então não há laço de reenvio.
+
+E, na ordem que o autostart reproduz — mapear, esperar, **só então** o WM gravar `WM_STATE`,
+ignorando todo `_NET_WM_STATE` e todo `ConfigureRequest` antes disso —, com a janela abrindo
+sem foco: o log mostrou `not managed yet; waiting for WM_STATE`, dois segundos e meio depois
+`the window manager took … over`, a reposição da posição, e por fim
+`asked for _NET_WM_STATE_ABOVE`. A janela terminou em `_NET_WM_STATE_ABOVE`, na posição
+`999,125` do `widget.json`, e o log parou em 5 linhas (sem laço).
 
 **A prova final depende do dono** e tem de cobrir os dois pontos que o código novo assume:
 no próximo login, o widget aberto pelo autostart (sem foco), com o pin ligado, tem de
