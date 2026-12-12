@@ -1,0 +1,83 @@
+leaked, late 5354170 B, early 5129733 B, delta +224437 B
+
++222962 B (late 777330, early 554368); 42 unnamed frames dropped
+    rsvg_handle_get_pixbuf
+    gdk_pixbuf_loader_close
+    gdk_pixbuf_new_from_stream_at_scale
+    __clone
+
++12288 B (late 12288, early 0); 16 unnamed frames dropped
+    g_realloc
+    g_hash_table_add
+    g_param_spec_pool_insert
+    g_object_class_install_properties
+    g_type_class_ref
+    g_type_class_ref
+    g_type_class_ref
+    g_object_new_valist
+    g_object_new
+
++968 B (late 968, early 0); 15 unnamed frames dropped
+    xmlGetGlobalState
+    __xmlDefaultBufferSize
+    xmlAllocParserInputBuffer
+    xmlCreateIOParserCtxt
+    rsvg_handle_close
+    gdk_pixbuf_loader_close
+    gdk_pixbuf_new_from_stream_at_scale
+    __clone
+
++768 B (late 1536, early 768); 37 unnamed frames dropped
+    g_realloc
+    pango_glyph_string_set_size
+    pango_glyph_item_split
+    pango_layout_get_pixel_extents
+    gtk_widget_snapshot_child
+    gtk_widget_snapshot_child
+    gtk_widget_snapshot_child
+    gtk_widget_snapshot_child
+    gtk_widget_snapshot_child
+
++240 B (late 680, early 440); 43 unnamed frames dropped
+    g_malloc
+    gsk_text_node_new
+    pango_renderer_draw_glyph_item
+    pango_renderer_draw_layout_line
+    pango_renderer_draw_layout
+    gtk_snapshot_append_layout
+    gtk_widget_snapshot_child
+    gtk_widget_snapshot_child
+    gtk_widget_snapshot_child
+
++192 B (late 192, early 0); 8 unnamed frames dropped
+    g_realloc
+    g_hash_table_add
+    g_source_attach
+    g_timeout_add_full
+    glib::source::timeout_add_local::hef775cae322e469d
+    sentinel_widget::ui::paint::hc68ea7eb6813f744
+    sentinel_widget::ui::build::_$u7b$$u7b$closure$u7d$$u7d$::h5dd346840d12becd
+    _ZN4glib6source16trampoline_local17hfb836bcbbb17fc53E.llvm.15655705853761984544
+    g_main_context_iteration
+
++112 B (late 112, early 0); 6 unnamed frames dropped
+    g_malloc0
+    g_source_new
+    g_timeout_add_full
+    gtk_window_set_resizable
+    _ZN4glib6source16trampoline_local17hd878b97a9d7d55aeE.llvm.15655705853761984544
+    g_main_context_iteration
+    g_application_run
+    gio::application::ApplicationExtManual::run::hbb34b0072e64c728
+    sentinel_widget::ui::run::h985b2d59f7f59954
+
++112 B (late 112, early 0); 12 unnamed frames dropped
+    g_malloc0
+    g_source_new
+    g_timeout_add_full
+    g_closure_invoke
+    g_signal_emit_valist
+    g_signal_emit
+    g_main_context_iteration
+    g_application_run
+    gio::application::ApplicationExtManual::run::hbb34b0072e64c728

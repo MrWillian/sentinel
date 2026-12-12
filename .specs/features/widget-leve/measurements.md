@@ -195,3 +195,62 @@ Mesmo binário (`~/.local/lib/sentinel-widget-leve/sentinel-widget`, sha256 `596
 | 1ª | 2026-12-08 22:07:47 | 20626 | 16264 KiB | 67108 KiB | 0 KiB | 6 (0 pendentes) | 5 min |
 
 A 2ª leitura (≥ 8 h de uso, por lembrete do coordenador) fecha o LEVE-12.
+
+## LEVE-12: investigação do crescimento (sem correção)
+
+Decisão do Tech Lead: medir e dizer onde a memória cresce antes de qualquer correção. Nada foi mudado no widget nem no daemon; só `dev/perf/` ganhou ferramentas (`growth.sh`, `growth_driver.py`, `growth-report.sh`, `Dockerfile.heaptrack`, `heaptrack-print.sh`, `heaptrack-growth.py`, modo `--growth` e imagem `noble-ht` no `container.sh`).
+
+### Evidência no uso real: crescimento sem platô
+
+Widget instalado, modo leve (PID 6371, `GskCairoRenderer`), leituras em `uso-real-leitura-3h.csv` (esta pasta). Anonymous + Swap:
+
+| Leitura | Anonymous | Swap | Anonymous + Swap | Sessões |
+| --- | --- | --- | --- | --- |
+| 2026-12-10 21:58 | 15536 KiB | 0 | 15536 KiB | 4 |
+| 22:10 | 16764 KiB | 0 | 16764 KiB | 5 |
+| 23:10 | 17552 KiB | 0 | 17552 KiB | 2 |
+| 12-11 00:12 | 18484 KiB | 0 | 18484 KiB | 4 |
+| 00:32 | 17300 KiB | 1108 KiB | 18408 KiB | 5 |
+| 01:02 | 15888 KiB | 5260 KiB | 21148 KiB | 5 |
+
+- Anonymous + Swap subiu de 15536 para 21148 KiB (**+36%**) sem platô; a "queda" da Anonymous depois das 00:12 é swap (0 → 5260 KiB), como nas corridas de contêiner da T8. O número de sessões não explica (subiu com 2 sessões).
+- Inclinação: o CSV cobre 3 h 04 min entre a primeira e a última leitura (+5612 KiB, cerca de 1,8 MB/h); o coordenador citou ~3 h 54 e ~1,4 MB/h (a idade do processo, provavelmente). Dos dois jeitos, ~1,4 a 1,8 MB/h; nas últimas 2 h, ~1,9 MB/h.
+- O daemon não tem contador de eventos, então não se sabe quantos eventos houve.
+
+### Corridas de 2 h no contêiner (noble, GTK 4.14.5, `GSK_RENDERER=cairo`, modo leve, Xvfb)
+
+Mesma build de release (de `origin/main`, `6e68854`), 4 sessões de nome longo (75 a 77 caracteres), `session_ttl_mins` 1440, 2 CPUs por contêiner, as corridas em paralelo (um daemon e um widget por contêiner, sem tela do dono), amostra a cada 5 min. Iniciadas em 2026-12-11 às 21:42.
+
+- **(a) controle ocioso** (`growth-idle-120.csv`): as 4 sessões criadas (UserPromptSubmit e Stop) e depois nenhum evento. `growth.sh --mode idle`.
+- **(b) uso real** (`growth-real-120.csv`): a cada 30 s uma sessão (em rodízio) faz um ciclo: UserPromptSubmit, `PermissionRequest` pelo `sentinel hook` de verdade (decidido por `POST /v1/requests/<id>/decision` depois de 1 a 4 s, 2 aprovados para 1 negado), `Notification` `permission_prompt`, `Stop` com `last_assistant_message` de 0,3 a 1 KB e, a cada 10 ciclos, `idle_prompt`. A cada 3 min, recolher o widget, e expandir 20 s depois, com cliques reais (xdotool, XTest) na janela do Xvfb, conferidos pela mudança de tamanho. `growth.sh --mode real`. Total: 992 eventos, 240 pedidos (150 aprovados, 80 negados, 10 sem resposta do hook no tempo), 78 trocas de recolher/expandir, 0 cliques perdidos.
+- **(c) (b) sob heaptrack 1.5.0** (`growth-real-ht-120.csv`): a mesma carga, `--wrap "heaptrack -o ..."`. Os números absolutos são de 30 MB maiores (o heaptrack mapeia memória no processo); só a inclinação serve.
+
+| Corrida | Anon+Swap início | fim | Inclinação, corrida inteira | **Inclinação, última 1 h** | Rss, última 1 h |
+| --- | --- | --- | --- | --- | --- |
+| (a) ocioso | 13076 KiB | 13184 KiB (+0,8%) | +0,03 MB/h | **+0,12 MB/h** | −10,6 MB/h (swap) |
+| (b) uso real | 14020 KiB | 15272 KiB (+8,9%) | +0,25 MB/h | **+0,02 MB/h** | −10,6 MB/h (swap) |
+| (c) uso real, heaptrack | 43636 KiB | 46860 KiB (+7,4%) | +0,52 MB/h | **+0,01 MB/h** | −24,0 MB/h (swap) |
+
+- **O crescimento no contêiner é por evento, e satura.** O controle ocioso ficou plano (+108 KiB em 2 h). A corrida (b) subiu 1,2 MB nos primeiros 40 min (14020 → 15244 KiB, +0,8 MB só nos primeiros 5) e depois ficou plana (15244 → 15272 KiB nos 80 min seguintes). Não há crescimento sem fim: o que a carga de eventos faz é encher caches.
+- **Não reproduziu o uso real.** O dono tem ~1,4 a 1,9 MB/h sem platô em 3 h; no contêiner, a última hora de (b) tem +0,02 MB/h. Anonymous e Rss caem nas três corridas por swap (o host levou páginas ao swap em torno do minuto 60 e do 100), então julgar Anonymous + Swap.
+- Diferenças da carga real que o contêiner não tem, hipóteses para a próxima rodada: texto muito mais variado (o `LOREM` repete e enche o cache de glifos uma vez só; texto real com muitos caracteres, emoji e idiomas continua enchendo), notificações em um serviço D-Bus real (no contêiner o barramento é privado e sem serviço), vários monitores/escala, tema e ícones da sessão do dono.
+
+### Heaptrack: onde cresce o que não é liberado
+
+Imagem `noble-ht` (noble mais heaptrack). Os símbolos do GTK, libadwaita, pango, cairo e glib vêm só pelos nomes exportados (as bibliotecas do Ubuntu não trazem símbolos internos); as pilhas foram comparadas por função, pois os endereços mudam a cada execução (ASLR). Dois recortes, por `heaptrack-growth.py` (saídas completas em `heaptrack-real15-vs-idle15.txt` e `heaptrack-real120-vs-real15.txt`):
+
+- Heap rastreado pelo heaptrack: pico de 6,7 MB, **5,35 MB vivos no fim das 2 h** (5,13 MB aos 15 min). Ou seja, de 15 para 120 min a memória vazada do heap cresceu **+224 KB**, bate com a Anonymous de (b) no mesmo trecho (+232 KB). O restante da Anonymous (15 MB) não é `malloc`: dados das bibliotecas, pilhas, `mmap` direto.
+
+**Os 5 maiores pontos que crescem e não são liberados** (carga real em 15 min contra ocioso em 15 min; o mesmo ponto 1 aparece em 120 min contra 15 min com +223 KB):
+
+| # | Crescimento | Ponto de alocação (da folha para quem chama) | De quem é |
+| --- | --- | --- | --- |
+| 1 | +218 KB (também +223 KB de 15 a 120 min) | `rsvg_handle_get_pixbuf` ← `gdk_pixbuf_loader_close` ← `gdk_pixbuf_new_from_stream_at_scale` ← `__clone` (thread do carregamento de ícone SVG; 42 quadros internos do librsvg sem nome) | librsvg e gdk-pixbuf (ícones SVG do tema) |
+| 2 | +75 KB | `cairo_show_glyphs` ← `pango_renderer_draw_glyphs` ← `pango_cairo_show_glyph_string` ← `gsk_render_node_draw` (cache de glifos do cairo renderer) | cairo, pango e GSK |
+| 3 | +28 KB | `pixman_glyph_cache_insert` ← `cairo_show_glyphs` ← `pango_renderer_draw_glyphs` ← `gsk_render_node_draw` | pixman e cairo |
+| 4 | +18 KB | `hb_ot_metrics_get_position` ← `pango_fc_font_create_base_metrics_for_context` ← `pango_layout_get_size` ← `gtk_layout_manager_measure` | harfbuzz, pango e GTK |
+| 5 | +11 KB | `FT_Load_Glyph` ← `cairo_show_glyphs` ← `pango_renderer_draw_glyphs` ← `gsk_render_node_draw` | freetype e cairo |
+
+- **Nenhum é do Sentinel.** O único quadro do Sentinel entre os que crescem é `sentinel_widget::ui::paint` → `glib::source::timeout_add_local` (192 B em 2 h): nada.
+- Os pontos 2 a 5 são caches de glifos e métricas de fonte, que crescem com o texto novo que o widget desenha; o ponto 1 é carga de ícone SVG que não devolve o que o librsvg guarda. São caches de biblioteca, limitados por quantos glifos e ícones existem, o que combina com a saturação de (b) depois de 40 min.
+- Limite desta medida: o heaptrack só vê `malloc`; e o texto da carga é repetido, então o cache de glifos enche cedo. Não explica os 1,4 a 1,9 MB/h do dono.
