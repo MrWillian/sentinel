@@ -132,15 +132,43 @@ Provas desta correção:
 - `run unit | test x11::tests::the_pin_decides_and_the_current_state_only_says_what_is_missing ... ok`
   — a função pura: com o estado ilegível nunca manda nada; com o pin ligado só manda
   `Add` quando falta o `ABOVE`; com o pin desligado só manda `Remove` quando ele está lá.
+- `run unit | test x11::tests::only_a_lost_connection_is_worth_dropping_the_connection ... ok`
+  — `ReplyError::X11Error` (erro de protocolo) não derruba a conexão; `ConnectionError`
+  derruba. É o que evita perder a seleção de `PROPERTY_CHANGE` por um `BadWindow`.
+- `run unit | test x11::tests::the_saved_position_is_restored_only_when_it_did_not_take ... ok`
+  — reposição da posição: não mexe quando já está lá, nem pela moldura do WM (2 px), e
+  nunca move quando não havia posição salva.
 - `run host | test x11::tests::a_state_write_by_someone_else_reaches_the_watch --ignored ... ok`
   — escreve `_NET_WM_STATE` numa janela própria, como o Mutter faz, e exige que a conexão
-  compartilhada reporte a mudança uma vez. Desligando o `unix_fd_add_local`, o teste falha
-  com "the change was reported once", então ele prova a observação e não só a conexão.
+  compartilhada reporte a mudança. Desligando o `unix_fd_add_local`, falha com "the change
+  was reported once".
+- `run host | test x11::tests::a_write_queued_during_a_reply_still_reaches_the_watch --ignored ... ok`
+  — a escrita chega e é lida pela resposta de um `get_property`; sem a drenagem agendada o
+  evento fica na fila interna do x11rb e o teste falha com "the queued event still reached
+  the handler". Este é o caso que o review apontou: é o instante em que o Mutter regrava o
+  estado ao focar.
+- `run host | test x11::tests::the_watch_and_the_pin_come_back_after_a_reconnect --ignored ... ok`
+  — depois de derrubar a conexão, o próximo uso reconecta, refaz a seleção e volta a ver as
+  escritas; sem a reposição no reconectar o teste falha com "the watch came back with the
+  new connection".
 - `run unit | test log::tests::a_line_is_appended_to_the_state_file ... ok` e
   `run unit | test log::tests::a_big_file_rotates_once_and_a_new_one_starts ... ok`.
 
-**A prova final depende do dono:** no próximo login, o widget aberto pelo autostart, com o
-pin ligado, tem de ficar com o `ABOVE`, e o `widget.log` tem de mostrar o pedido.
+Os três testes de host precisam cada um da sua própria invocação (`--ignored` com o nome do
+teste), porque o GTK só inicializa uma vez por processo, como os outros testes de host
+deste repositório.
+
+Ponta a ponta, num servidor X privado (`Xephyr`) com um gerenciador mínimo que aplica
+`_NET_WM_STATE`, sem tocar na sessão do dono: o widget pediu o `ABOVE` **uma vez** (o código
+antigo mandava de três a seis) e o estado terminou como `_NET_WM_STATE_ABOVE`. Limpando a
+propriedade por fora, como uma regravação do WM faz, o widget reparou, registrou o reenvio e
+parou; a contagem não voltou a subir, então não há laço de reenvio.
+
+**A prova final depende do dono** e tem de cobrir os dois pontos que o código novo assume:
+no próximo login, o widget aberto pelo autostart (sem foco), com o pin ligado, tem de
+terminar com `_NET_WM_STATE_ABOVE`, e a janela tem de voltar ao `x`/`y` do `widget.json`
+(o log registra `pin: the window is at … restoring` quando a reposição acontece). O
+`widget.log` tem de mostrar o pedido.
 
 ## Flakes conhecidos da suíte
 

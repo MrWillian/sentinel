@@ -179,6 +179,30 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             x11.place(xid, origin.get());
             x11.watch_state(xid);
             apply_pin(&x11, &log, xid, pinned.get());
+            // One check a second after the map, not a ladder: a window mapped
+            // by the autostart may not be managed yet, so the first request can
+            // be dropped before Mutter has a frame for it. Both checks read
+            // before acting, so neither re-sends blindly.
+            let x11 = Rc::clone(&x11);
+            let log = log.clone();
+            let pinned = Rc::clone(&pinned);
+            let saved = origin.get();
+            gtk4::glib::timeout_add_local_once(Duration::from_secs(1), move || {
+                // The position: `place` at map can run before the WM manages
+                // the window, and then the restore is lost. Read where the
+                // window is and put it back only if the saved spot did not
+                // take. One attempt, so the owner can move the window freely
+                // after this second.
+                if let Some(now) = x11.origin(xid) {
+                    if x11::position_needs_restore(saved, now) {
+                        log.write(&format!(
+                            "pin: the window is at {now:?}, not {saved:?}; restoring"
+                        ));
+                        x11.place(xid, saved);
+                    }
+                }
+                apply_pin(&x11, &log, xid, pinned.get());
+            });
         }
     });
     // The window manager rewrites `_NET_WM_STATE` when the window gains or
