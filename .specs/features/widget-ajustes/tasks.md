@@ -210,11 +210,11 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Janela `decorated(false)` no XWayland redimensiona pelas bordas e cantos com `begin_resize`
-- [ ] Com `set_resizable(false)`, nem as bordas nem Alt+F8 mudam o tamanho
-- [ ] O Pin (`_NET_WM_STATE_ABOVE`, AD-037) continua valendo depois de redimensionar e de alternar `resizable`
-- [ ] `notify::default-width/height` avisa o tamanho novo
-- [ ] Memória anônima e RSS no modo leve com a janela maximizada, anotadas
+- [ ] Janela `decorated(false)` no XWayland redimensiona pelas bordas e cantos com `begin_resize` — **não provado**: o pedido sai (`_NET_WM_MOVERESIZE` com a direção e o ponteiro certos), mas a entrada sintética (XTEST) não inicia o arraste no Mutter. `wmctrl -e` redimensiona, então a janela é redimensionável. Falta o arraste com o mouse do dono.
+- [x] Com `set_resizable(false)`, nem as bordas nem Alt+F8 mudam o tamanho — provado pelas hints: mínimo = máximo (400 × 400) quando desligado, faixa de volta quando ligado, com ~600 ms de atraso
+- [x] O Pin (`_NET_WM_STATE_ABOVE`, AD-037) continua valendo depois de redimensionar e de alternar `resizable`
+- [x] `notify::default-width/height` avisa o tamanho novo
+- [x] Memória anônima e RSS no modo leve com a janela maximizada, anotadas: 12,1 MB anônima e 51,3 MB RSS em 2560 × 1048
 - [ ] O dono viu o resultado e o número de memória e mandou seguir, adiar ou só alargar (a resposta fica no `spike.md`)
 
 **Tests**: none
