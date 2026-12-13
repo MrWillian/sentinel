@@ -402,8 +402,10 @@ fn advance_expiry(
     if expired {
         redraw();
     }
-    // Only the newly expired session shows up in the log; the timeout is
-    // re-armed below from the deadline the model now reports.
+    // One timeout for the nearest deadline, replaced on every advance. A
+    // deadline that already passed is not a deadline: `next_deadline` leaves
+    // out sessions that have used up their time, so this does not re-arm a
+    // timeout for a moment that is gone.
     if let Some(source) = slot.borrow_mut().take() {
         source.remove();
     }
