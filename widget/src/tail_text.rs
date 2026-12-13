@@ -178,12 +178,9 @@ mod tests {
     /// and stay within two lines (AJU-02 AC 6 and 10). With the default `Word`
     /// wrap it stayed on one line and drew past the card edge.
     #[test]
-    #[ignore = "needs a display; run with --ignored"]
+    #[ignore = "needs a display; run with --ignored on the host"]
     fn a_long_word_wraps_inside_the_width() {
-        if gtk4::init().is_err() {
-            eprintln!("no display; skipping");
-            return;
-        }
+        gtk4::init().expect("gtk init");
         let text = "a".repeat(200);
         let widget = TailText::new(&text, "dim-label");
         let width = 200;
