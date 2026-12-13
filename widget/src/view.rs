@@ -622,15 +622,17 @@ mod tests {
     #[test]
     #[ignore = "needs a display; run with --ignored on the host"]
     fn a_pinned_header_has_no_window_handle() {
-        gtk4::init().expect("gtk init");
-        assert!(
-            has_window_handle(&header_for(false)),
-            "the unpinned header must be draggable"
-        );
-        assert!(
-            !has_window_handle(&header_for(true)),
-            "the pinned header must not be draggable"
-        );
+        // On the shared GTK thread, so it can run beside the pill test.
+        crate::gtk_test::with_gtk(|| {
+            assert!(
+                has_window_handle(&header_for(false)),
+                "the unpinned header must be draggable"
+            );
+            assert!(
+                !has_window_handle(&header_for(true)),
+                "the pinned header must not be draggable"
+            );
+        });
     }
 
     /// AD-036: the collapsed window shrinks to the pill, so the pill itself has
@@ -640,68 +642,66 @@ mod tests {
     /// border: measuring without it under-reports the width by ~26 px, which is
     /// the difference between a passing and a failing window.
     ///
-    /// GTK can only be initialised once per process, from the thread that did
-    /// it, so this and `a_pinned_header_has_no_window_handle` cannot run in the
-    /// same `cargo test` invocation: run each one with its own filter (that is
-    /// how `tasks.md` names them), e.g.
-    /// `--ignored the_pill_stays_within_the_expanded_width`.
+    /// Runs on the shared GTK thread (see `crate::gtk_test`), so it can run in
+    /// the same `cargo test` invocation as the other GTK tests.
     #[test]
     #[ignore = "needs a display; run with --ignored on the host"]
     fn the_pill_stays_within_the_expanded_width() {
-        gtk4::init().expect("gtk init");
-        let css = gtk4::CssProvider::new();
-        css.load_from_data(include_str!("style.css"));
-        gtk4::style_context_add_provider_for_display(
-            &gtk4::gdk::Display::default().expect("display"),
-            &css,
-            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-        let handlers = Handlers {
-            request: Rc::new(|_, _| {}),
-            session: Rc::new(|_, _| {}),
-            pin: Rc::new(|| {}),
-            collapse: Rc::new(|| {}),
-            expand: Rc::new(|| {}),
-            close: Rc::new(|| {}),
-            select: Rc::new(|_| {}),
-        };
-        // The widest case: all four parts, two digits each. Built through the
-        // model, so the parts the ladder drops are the ones actually measured.
-        let vm = ViewModel {
-            header: model::HeaderView {
-                connected: true,
-                count_text: "46 sessões".into(),
-                down_text: None,
-                pinned: true,
-                draggable: model::draggable(true),
-            },
-            groups: Vec::new(),
-            sessions: Vec::new(),
-            empty: None,
-            pill: model::pill_view(12, 10, 11, 13),
-        };
-        let pill = build_pill(&vm, &handlers);
-        let (_, natural, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
-        assert!(
-            natural <= PILL_MAX_WIDTH,
-            "pill measured {natural} px, over the {PILL_MAX_WIDTH} px of the expanded window"
-        );
-        // And the two parts that never drop still fit on their own.
-        assert!(vm.pill.text_parts.len() >= 2);
-        assert!(
-            vm.pill
-                .text_parts
-                .iter()
-                .any(|(t, _)| t.ends_with("esperando")),
-            "waiting must never be dropped: {:?}",
-            vm.pill.text_parts
-        );
-        // AD-036: the full text, including what was dropped, reaches the widget
-        // as the pill's tooltip, so the hidden count is still reachable.
-        assert_eq!(
-            pill.tooltip_text().as_deref(),
-            Some("12 pendentes · 10 rodando · 11 esperando · 13 terminou"),
-            "the dropped parts must survive in the tooltip"
-        );
+        crate::gtk_test::with_gtk(|| {
+            let css = gtk4::CssProvider::new();
+            css.load_from_data(include_str!("style.css"));
+            gtk4::style_context_add_provider_for_display(
+                &gtk4::gdk::Display::default().expect("display"),
+                &css,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+            let handlers = Handlers {
+                request: Rc::new(|_, _| {}),
+                session: Rc::new(|_, _| {}),
+                pin: Rc::new(|| {}),
+                collapse: Rc::new(|| {}),
+                expand: Rc::new(|| {}),
+                close: Rc::new(|| {}),
+                select: Rc::new(|_| {}),
+            };
+            // The widest case: all four parts, two digits each. Built through the
+            // model, so the parts the ladder drops are the ones actually measured.
+            let vm = ViewModel {
+                header: model::HeaderView {
+                    connected: true,
+                    count_text: "46 sessões".into(),
+                    down_text: None,
+                    pinned: true,
+                    draggable: model::draggable(true),
+                },
+                groups: Vec::new(),
+                sessions: Vec::new(),
+                empty: None,
+                pill: model::pill_view(12, 10, 11, 13),
+            };
+            let pill = build_pill(&vm, &handlers);
+            let (_, natural, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
+            assert!(
+                natural <= PILL_MAX_WIDTH,
+                "pill measured {natural} px, over the {PILL_MAX_WIDTH} px of the expanded window"
+            );
+            // And the two parts that never drop still fit on their own.
+            assert!(vm.pill.text_parts.len() >= 2);
+            assert!(
+                vm.pill
+                    .text_parts
+                    .iter()
+                    .any(|(t, _)| t.ends_with("esperando")),
+                "waiting must never be dropped: {:?}",
+                vm.pill.text_parts
+            );
+            // AD-036: the full text, including what was dropped, reaches the widget
+            // as the pill's tooltip, so the hidden count is still reachable.
+            assert_eq!(
+                pill.tooltip_text().as_deref(),
+                Some("12 pendentes · 10 rodando · 11 esperando · 13 terminou"),
+                "the dropped parts must survive in the tooltip"
+            );
+        });
     }
 }

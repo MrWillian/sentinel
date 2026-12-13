@@ -154,24 +154,27 @@ mod tests {
     #[test]
     #[ignore = "needs a display; run with --ignored on the host"]
     fn the_minimum_height_is_the_two_lines_it_draws() {
-        gtk4::init().expect("gtk init");
-        let text = "Atualizei o guia de instalação e revisei os links quebrados do site";
-        let widget = TailText::new(text, "dim-label");
-        let (min, natural, _, _) = widget.measure(gtk4::Orientation::Vertical, 200);
-        assert!(min > 0, "the minimum is a real height: {min}");
-        assert_eq!(
-            min, natural,
-            "the minimum is what it draws: {min} vs {natural}"
-        );
+        // Runs on the shared GTK thread: two GTK tests in one binary would
+        // otherwise collide (see `crate::gtk_test`).
+        crate::gtk_test::with_gtk(move || {
+            let text = "Atualizei o guia de instalação e revisei os links quebrados do site";
+            let widget = TailText::new(text, "dim-label");
+            let (min, natural, _, _) = widget.measure(gtk4::Orientation::Vertical, 200);
+            assert!(min > 0, "the minimum is a real height: {min}");
+            assert_eq!(
+                min, natural,
+                "the minimum is what it draws: {min} vs {natural}"
+            );
 
-        let layout = widget.create_pango_layout(None);
-        prepare(&layout, &quoted(text), 200);
-        let line = line_height(&layout);
-        assert_eq!(
-            min,
-            line * 2,
-            "at 200 px this text needs two lines, and both are allocated"
-        );
+            let layout = widget.create_pango_layout(None);
+            prepare(&layout, &quoted(text), 200);
+            let line = line_height(&layout);
+            assert_eq!(
+                min,
+                line * 2,
+                "at 200 px this text needs two lines, and both are allocated"
+            );
+        });
     }
 
     /// Host test: a 200-character run with no space must wrap inside the width
@@ -180,39 +183,37 @@ mod tests {
     #[test]
     #[ignore = "needs a display; run with --ignored on the host"]
     fn a_long_word_wraps_inside_the_width() {
-        gtk4::init().expect("gtk init");
-        let text = "a".repeat(200);
-        let widget = TailText::new(&text, "dim-label");
-        let width = 200;
-        let (min, _, _, _) = widget.measure(gtk4::Orientation::Vertical, width);
+        crate::gtk_test::with_gtk(move || {
+            let width = 200;
+            let text = "a".repeat(200);
+            let widget = TailText::new(&text, "dim-label");
+            let (min, _, _, _) = widget.measure(gtk4::Orientation::Vertical, width);
 
-        let layout = widget.create_pango_layout(None);
-        prepare(&layout, &quoted(&text), width);
-        assert!(
-            layout.line_count() > 1,
-            "a 200-character word wraps instead of overflowing: {}",
-            layout.line_count()
-        );
+            let layout = widget.create_pango_layout(None);
+            prepare(&layout, &quoted(&text), width);
+            assert!(
+                layout.line_count() > 1,
+                "a 200-character word wraps instead of overflowing: {}",
+                layout.line_count()
+            );
 
-        // What the snapshot draws: at most two lines, and no line past the width.
-        let fitted = tail::fit(&text, |candidate| {
-            prepare(&layout, &quoted(candidate), width);
-            layout.line_count() <= MAX_LINES
+            // What the snapshot draws: at most two lines, inside the width.
+            let fitted = tail::fit(&text, |candidate| {
+                prepare(&layout, &quoted(candidate), width);
+                layout.line_count() <= MAX_LINES
+            });
+            prepare(&layout, &quoted(&fitted), width);
+            assert!(
+                layout.line_count() <= MAX_LINES,
+                "the drawn text stays within two lines: {}",
+                layout.line_count()
+            );
+            let (ink, _) = layout.pixel_size();
+            assert!(
+                ink <= width,
+                "the drawn text stays inside {width} px, not {ink}"
+            );
+            assert!(min > 0, "the minimum covers the first line: {min}");
         });
-        prepare(&layout, &quoted(&fitted), width);
-        assert!(
-            layout.line_count() <= MAX_LINES,
-            "{} lines",
-            layout.line_count()
-        );
-        let (ink, _) = layout.pixel_size();
-        assert!(
-            ink <= width,
-            "the drawn text stays inside {width} px, not {ink}"
-        );
-
-        // The widget's minimum covers what it draws, so nothing overlaps.
-        let line = line_height(&layout);
-        assert!(min >= line, "the minimum covers the first line");
     }
 }

@@ -4,6 +4,8 @@ pub mod api;
 pub mod capture;
 pub mod env;
 pub mod expiry;
+#[cfg(test)]
+mod gtk_test;
 pub mod log;
 pub mod model;
 pub mod persist;
