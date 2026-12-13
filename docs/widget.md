@@ -145,7 +145,7 @@ O `sentinel` de release não liga `libgtk-4` nem `libadwaita`. O `sentinel-widge
 | Caminho | Conteúdo |
 | --- | --- |
 | `~/.config/sentinel/token` | Bearer, já usado pelo hook |
-| `~/.config/sentinel/config.json` | Opcional: `port` (7777), `timeout_secs` (120), `session_ttl_mins` (60) |
+| `~/.config/sentinel/config.json` | Opcional: `port` (7777), `timeout_secs` (120), `session_ttl_mins` (60), `widget_renderer` (`leve`; veja [Performance](#performance)) |
 | `~/.config/autostart/sentinel-widget.desktop` | Abre o widget no login |
 | `~/.local/state/sentinel/events.jsonl` | Log do daemon, inclusive `source` e `latency_ms` |
 | `~/.local/state/sentinel/widget.json` | `x`, `y`, `collapsed` e `pinned` |
@@ -157,7 +157,7 @@ O widget não grava trecho de mensagem.
 
 ## Limites
 
-Sempre no topo segue o AD-012 e vem do alfinete junto com a trava de posição (AD-021, AD-029). O processo pede `GDK_BACKEND=x11` e manda `_NET_WM_STATE_ABOVE` depois do map com o valor lido do `pinned` vivo, ADD quando ligado e REMOVE quando desligado. Com o alfinete ligado, a região arrastável é um `gtk4::Box` comum em vez de um `GtkWindowHandle`, então o arraste não acontece nem no cabeçalho nem na pílula recolhida. Uma **conexão X11 só**, guardada no processo, envia os pedidos e observa `PropertyNotify` de `_NET_WM_STATE` **e** do ICCCM `WM_STATE` na própria janela (AD-037): o pin só é enviado quando o WM já tomou a janela — antes disso a EWMH manda o WM ignorar o pedido, e no autostart a janela abre sem foco, então nada viria corrigir; depois, ele é reenviado quando a propriedade chega sem o que o pin pede, e não por timers, porque o Mutter regrava o estado ao focar e adivinhar o instante do reenvio falhava em silêncio. Toda falha desse caminho vai para `~/.local/state/sentinel/widget.log` (rotação em 256 KiB), e não para stderr: o autostart abre o widget com o stdio em `/dev/null`. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
+Sempre no topo segue o AD-012 e vem do alfinete junto com a trava de posição (AD-021, AD-029). O processo pede `GDK_BACKEND=x11` e manda `_NET_WM_STATE_ABOVE` depois do map com o valor lido do `pinned` vivo, ADD quando ligado e REMOVE quando desligado. Com o alfinete ligado, a região arrastável é um `gtk4::Box` comum em vez de um `GtkWindowHandle`, então o arraste não acontece nem no cabeçalho nem na pílula recolhida. Uma **conexão X11 só**, guardada no processo, envia os pedidos e observa `PropertyNotify` de `_NET_WM_STATE` **e** do ICCCM `WM_STATE` na própria janela (AD-037): o pin só é enviado quando o WM já tomou a janela — antes disso a EWMH manda o WM ignorar o pedido, e no autostart a janela abre sem foco, então nada viria corrigir; depois, ele é reenviado quando a propriedade chega sem o que o pin pede, e não por timers, porque o Mutter regrava o estado ao focar e adivinhar o instante do reenvio falhava em silêncio. Toda falha desse caminho vai para `~/.local/state/sentinel/widget.log` (rotação em 256 KiB), e não para stderr: o widget aberto pelo `sentinel install` tem o stdio em `/dev/null`, e o destino do stderr no autostart depende do desktop. Em 2026-11-29, nesta máquina, `xprop` mostrou `_NET_WM_STATE_ABOVE` e `_NET_WM_STATE_FOCUSED`. O spike segurou a janela sobre um navegador que também era XWayland. Um app em Wayland nativo não foi medido. Nesse caso o caminho é manual: Alt+Espaço, "Sempre no topo".
 
 O widget é instância única (AD-031): uma segunda execução só traz a janela existente para a frente (`active_window().present()`, sem reconstruir). Sem isso, a segunda execução criava uma segunda janela em cima da primeira, com o seu próprio `pinned`, e uma delas ficava sempre no topo enquanto o arquivo dizia outra coisa. O `×` do cabeçalho chama `window.close()`, que passa pelo `close_request`: grava `x`, `y`, `collapsed` e `pinned` e deixa o GTK destruir a janela; como o app é instância única, a última janela fechada encerra o processo, e o daemon, que é outro processo, continua (AD-030).
 
@@ -186,22 +186,45 @@ Medido de 5 a 6 de dezembro de 2026 no widget de release (`28077a3`), num deskto
 
 **Causa.** O peso está no caminho GL (o GL que o GDK abre, a Mesa e o driver), não no código do Sentinel, que acrescenta cerca de 4,6 MB ao app mínimo. `strip` e LTO não mudam a Anonymous. Em 2 h de soak com o renderer padrão a memória ficou estável (+3,3%), em dois degraus e sem crescimento contínuo.
 
-**Versão leve (decidida como padrão, ainda não implementada no widget).** É o renderer cairo com o GL do GDK desligado. No GTK 4.14 dá para usar hoje, à mão:
+**Modo leve (padrão).** O widget desenha com o renderer cairo e com o GL do GDK desligado (AD-032). Ele mesmo define isso antes de iniciar o GTK: `GSK_RENDERER=cairo`, mais `GDK_DEBUG=gl-disable` até o GTK 4.15 ou `GDK_DISABLE=gl` no 4.16 ou mais novo (esse último caminho não foi medido). Itens que você já tenha em `GDK_DEBUG` ou `GDK_DISABLE` são mantidos.
 
-```sh
-GSK_RENDERER=cairo GDK_DEBUG=gl-disable sentinel-widget
+**Voltar ao modo normal.** Em `~/.config/sentinel/config.json`:
+
+```json
+{
+  "widget_renderer": "padrao"
+}
 ```
 
-No GTK 4.16 ou mais novo o equivalente documentado é `GDK_DISABLE=gl`, que não foi medido. `GDK_DEBUG` é variável de depuração, sem garantia entre versões. A versão leve não passou por soak nem teve a CPU medida. O plano é o widget definir essas variáveis antes de iniciar o GTK, com uma opção para voltar ao renderer padrão.
+Os valores são `leve` (padrão) e `padrao`; arquivo ausente, JSON inválido ou outro valor dão `leve`. A chave convive com `port`, `timeout_secs` e `session_ttl_mins` no mesmo objeto. Vale na próxima abertura do widget: feche-o pelo `×` e abra de novo. Um `GSK_RENDERER` diferente de `cairo` no ambiente também deixa o widget no modo normal. A variável `SENTINEL_WIDGET_RENDERER=leve|padrao` passa por cima da chave e existe só para teste.
 
-**Meta (AD-032, provisória).** Para a versão leve, que passa a ser o padrão do widget numa spec de correção, com opção para voltar ao modo normal: Anonymous ≤ 25 MB e Rss ≤ 80 MB, medidas com `dev/perf/` no desktop, ociosa ou com até 3 sessões. Será revista depois do soak de 2 h da versão leve, que é critério de entrega da correção. Substitui a meta anterior de 80 MB de Rss.
+**Linha do renderer no log.** Quando a janela aparece, o widget escreve uma linha no stderr:
+
+```
+sentinel-widget: renderer=GskCairoRenderer modo=leve
+```
+
+`renderer=` é o que o GTK escolheu e `modo=` é o que o widget aplicou (`leve` ou `padrao`). Se o modo é `leve` e o renderer não é o cairo, a linha termina com ` aviso=renderer-ignorado`: o GTK ignorou as variáveis e o consumo de memória é o do modo normal. No GNOME, a linha do widget aberto pelo autostart vai para o journal do usuário:
+
+```sh
+journalctl --user -g sentinel-widget
+```
+
+```
+sentinel-widget.desktop[7147]: sentinel-widget: renderer=GskCairoRenderer modo=leve
+```
+
+Em outros desktops o destino pode ser outro. O widget que o `sentinel install` abre na hora (é o que o `install.sh` e o `install-release.sh` chamam no fim) tem stdin, stdout e stderr em `/dev/null`; nesse caso, feche-o e rode `sentinel-widget` num terminal (com um widget já aberto, a segunda execução só o traz para a frente e não escreve nada).
+
+**Meta (AD-032, mantida pelo dono na AD-039).** Anonymous mais swap ≤ 25 MB e Rss ≤ 80 MB no uso real. Numa noite de uso leve no desktop (12 de dezembro de 2026), o widget instalado ficou em 14,6 MB de Anonymous e 44,8 MB de Rss, sem crescer. A memória cresce com a variedade do texto desenhado (cache de glifos): com texto sintético muito variado, em contêiner, chegou a cerca de 37 MB de Anonymous. O critério desse teste sintético e a regra para reabrir o assunto estão na AD-032, em `.specs/STATE.md`; os números, em `.specs/features/widget-leve/measurements.md`.
 
 **Como medir.** Os scripts ficam em `dev/perf/` e usam só binários de release (`dev/cargo build --release`; o app mínimo é `dev/cargo build --release -p sentinel-widget --example minimal`).
 
 ```sh
 # memória ociosa, 5 execuções (abre uma janela de verdade no $DISPLAY)
 dev/perf/measure.sh target/release/sentinel-widget --runs 5
-dev/perf/measure.sh target/release/sentinel-widget --renderer cairo --env GDK_DEBUG=gl-disable
+# o mesmo no modo normal, para comparar
+dev/perf/measure.sh target/release/sentinel-widget --env SENTINEL_WIDGET_RENDERER=padrao
 # o mesmo num contêiner sem GPU, 2 CPUs e 4 GB
 dev/perf/container.sh target/release/sentinel-widget
 # soak de 2 h, com daemon e sessões falsas em diretórios temporários; nunca aprova pedidos

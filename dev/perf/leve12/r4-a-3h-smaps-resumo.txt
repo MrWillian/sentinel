@@ -1,0 +1,17 @@
+amostras: 37, de 1797166475 a 1797177279 (180 min); janela final: 60 min
+tipo     grupo                                                   início       fim  MB/h tudo  MB/h janela     ΔRss   (Anonymous+Swap, KiB)
+total    rollup                                                   14308     38416      +2.60        +0.04     +204
+soma     heap                                                      9324     33496      +2.62        +0.07   +18504
+soma     anon                                                       688       688      +0.00        +0.00     -184
+soma     file                                                      3828      3844      +0.01        +0.00   -17844
+soma     stack                                                      468       388      -0.03        -0.03     -272
+heap     [heap]                                                    5504     27904      +2.45        +0.06   +19968
+heap     malloc-arenas                                             3820      5592      +0.17        +0.01    -1464
+file     /usr/lib/x86_64-linux-gnu/librsvg-2.so.2.50.0              608       608      +0.00        +0.00    -2936
+file     /usr/lib/x86_64-linux-gnu/libcrypto.so.3                   380       380      +0.00        +0.00    -1508
+file     /usr/lib/x86_64-linux-gnu/libGL.so.1.7.0                    60        60      +0.00        +0.00     -380
+file     /usr/lib/x86_64-linux-gnu/libkrb5.so.3.3                    60        60      +0.00        +0.00     -232
+file     /usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0                 60        60      +0.00        +0.00     -572
+anon     anon-sem-nome                                              688       688      +0.00        +0.00     -184
+
+O grupo que mais cresce na janela: heap [heap] (+0.06 MB/h).

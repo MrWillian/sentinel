@@ -316,3 +316,50 @@ Pedido do Tech Lead antes de qualquer mudança de código. Duas corridas de 2 h 
 - Ressalvas da comparação: a meta é medida no desktop, com até 3 sessões; aqui são 4 sessões, em contêiner, e um texto muito mais variado que o real (com texto repetido, na rodada 1, o platô foi de ~15 MB).
 
 Por isso o LEVE-12 não fecha por esta rodada, e o AD-032 não foi mudado: a decisão é do Tech Lead. Nada foi corrigido no widget.
+
+## LEVE-12 fechado: noite de uso real (2026-12-12)
+
+Decisão do Tech Lead (2026-12-13), registrada no AD-032. Widget instalado, PID 6111, aberto em 12/12 às 12:08; leitura com `smaps-groups.py` a cada 30 min. CSV em `dev/perf/leve12/uso-real-smaps-groups.csv` (os caminhos do diretório pessoal foram trocados por `~`).
+
+| Leitura | Anonymous | Swap | Rss | Sessões |
+| --- | --- | --- | --- | --- |
+| 16:46 | 14924 KiB | 1496 KiB | 45876 KiB | 5 |
+| 17:16 | 14924 KiB | 1496 KiB | 45876 KiB | 5 |
+| 19:01 | 14940 KiB | 1496 KiB | 45792 KiB | 4 |
+| 19:31 | 14940 KiB | 1496 KiB | 45792 KiB | 5 |
+| 20:01 | 14940 KiB | 1496 KiB | 45792 KiB | 2 |
+| 20:31 | 14940 KiB | 1496 KiB | 45792 KiB | 0 |
+
+- **Inclinação: +0,00 MB/h** (Anonymous + Swap de 16420 para 16436 KiB). Dentro da meta: Anonymous ≤ 25 MB e Rss ≤ 80 MB.
+- Ressalvas: só 6 leituras em 3h45 (16:46 a 20:31), com lacuna de 17:16 a 19:01 porque a coleta caiu; o PC parou depois das 20:55; uso leve (39 eventos no log do daemon entre 16:46 e 20:55). Entre 16:46 e 18:43 o mesmo PC rodava as corridas de contêiner da rodada 3.
+
+### O que o fechamento não mostra
+
+O LEVE-12 foi aberto por um crescimento de ~1,4 a 1,9 MB/h sem platô no uso real (PID 6371, 10 a 11/12). A noite nova, com 39 eventos, mostra que o widget quase parado não cresce; não mostra que o crescimento sob uso sumiu. Fechar é aceitar esse risco, coberto pela regra de reabertura.
+
+### Regras daqui em diante
+
+- **Meta de uso real:** Anonymous ≤ 25 MB e Rss ≤ 80 MB.
+- **Contêiner sintético** (teste de regressão, não meta de uso): com texto variado, platô com inclinação abaixo de 0,2 MB/h na última hora de uma corrida de 3 h e Anonymous ≤ 40 MB, as duas medidas em Anonymous + Swap.
+- **Reabrir o LEVE-12** se o uso real passar de 25 MB em Anonymous + Swap (confirmado pelo Tech Lead em 13/12; a Anonymous sozinha cai quando há swap).
+
+Até 13/12 o critério valia para uma corrida de 2 h; nela a (A) da rodada 3 ficou em +0,21 MB/h, um fio acima de 0,2 (um degrau aos ~80 min). O Tech Lead passou a corrida para 3 h, sem mudar o limite. Na velocidade normal (rodada 2) a memória ainda subia a +4,16 MB/h em 2 h, então o teste precisa da carga acelerada (`--round 6 --speed 5`) ou de mais tempo.
+
+### Linha de base do critério: (A) por 3 h (2026-12-13)
+
+Mesmo comando da (A), com `--minutes 180`; binário do build de `757191d` (v0.1.1), `GskCairoRenderer modo=leve`, contêiner sem GPU. 7389 eventos, 1800 pedidos, 4 pausas, 0 erros de hook, 2 cliques perdidos. Dados em `dev/perf/leve12/r4-a-3h.csv` e `r4-a-3h-smaps-resumo.txt`.
+
+| Minuto | Anonymous | Swap | Anonymous + Swap |
+| --- | --- | --- | --- |
+| 0 | 14308 KiB | 0 KiB | 14308 KiB |
+| 30 | 30152 KiB | 5940 KiB | 36092 KiB |
+| 60 | 31288 KiB | 5872 KiB | 37160 KiB |
+| 120 | 29148 KiB | 9360 KiB | 38508 KiB |
+| 150 | 28764 KiB | 9072 KiB | 37836 KiB |
+| 180 | 29416 KiB | 9000 KiB | 38416 KiB |
+
+- **Passa:** +0,04 MB/h em Anonymous + Swap na última hora (minutos 120 a 180) e no máximo 38852 KiB (37,9 MB) em toda a corrida.
+- **A Anonymous sozinha marca +0,28 MB/h na última hora**, acima de 0,2. O host levou até 11404 KiB do widget ao swap, e a Anonymous muda quando páginas vão e voltam; por isso o critério é julgado na soma, como nas rodadas anteriores.
+- **Não é uma curva lisa.** A última hora oscila entre 37800 e 38852 KiB e termina 576 KiB acima da leitura anterior. Cortada no minuto 120, esta mesma corrida daria +2,03 MB/h (minutos 60 a 120), e não passaria: o platô chegou mais tarde que na (A) de 2 h.
+- O `[heap]` segue sendo o grupo que cresce (5504 → 27904 KiB), com +0,06 MB/h na última hora.
+- É uma corrida só; não mede a variação entre corridas.

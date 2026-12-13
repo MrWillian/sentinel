@@ -108,7 +108,7 @@ O spike `widget-performance` mostrou que o código do Sentinel custa pouco (o re
 
 1. WHEN o widget leve de release está ocioso, medido com `dev/perf/measure.sh` no desktop do dono (5 execuções, 340x620) THEN a mediana SHALL ficar em Anonymous ≤ 25 MB e RSS ≤ 80 MB (LEVE-10).
 2. WHEN o widget leve tem 3 sessões abertas THEN a medida SHALL ficar em Anonymous ≤ 25 MB e RSS ≤ 80 MB (LEVE-11).
-3. WHEN o soak de 2 h roda com o widget leve (`dev/perf/soak.sh`, rotação de sessões, TTL 5 min) THEN o veredito sobre a Anonymous SHALL ser `estável` pela regra de 5%, com pico, inclinação e sessões criadas registrados (LEVE-12).
+3. WHEN o soak de 2 h roda com o widget leve (`dev/perf/soak.sh`, rotação de sessões, TTL 5 min) THEN o veredito sobre a Anonymous SHALL ser `estável` pela regra de 5%, com pico, inclinação e sessões criadas registrados (LEVE-12). **Substituído em 2026-12-13:** o LEVE-12 foi fechado pelos critérios da atualização do AD-032 (`.specs/STATE.md`).
 4. WHEN o widget leve fica 5 min ocioso THEN a CPU média SHALL ser ≤ 1% (LEVE-13).
 5. The CPU durante 1 min de animação (pílula expandindo e recolhendo) SHALL ser registrada (LEVE-14).
 6. WHEN o soak termina THEN o spike SHALL propor ao dono manter ou rever a meta, registrando a decisão como AD (LEVE-15).
@@ -180,19 +180,19 @@ O spike `widget-performance` mostrou que o código do Sentinel custa pouco (o re
 | LEVE-04 | P1: Leve por padrão | Fase 1 | Implemented |
 | LEVE-05 | P1: Leve por padrão | Fase 1 | Implemented |
 | LEVE-06 | P1: Voltar ao normal | Fase 1 | Implemented |
-| LEVE-07 | P1: Voltar ao normal | - | Pending |
+| LEVE-07 | P1: Voltar ao normal | Fase 3 | Implemented |
 | LEVE-08 | P1: Renderer no log | Fase 1 | Implemented |
 | LEVE-09 | P1: Renderer no log | Fase 1 | Implemented |
-| LEVE-10 | P1: Meta, soak e CPU | - | Pending |
-| LEVE-11 | P1: Meta, soak e CPU | - | Pending |
-| LEVE-12 | P1: Meta, soak e CPU | - | Pending |
-| LEVE-13 | P1: Meta, soak e CPU | - | Pending |
-| LEVE-14 | P1: Meta, soak e CPU | - | Pending |
-| LEVE-15 | P1: Meta, soak e CPU | - | Pending |
-| LEVE-16 | P1: Segurança do clique | - | Pending |
+| LEVE-10 | P1: Meta, soak e CPU | Fase 2 | Implemented |
+| LEVE-11 | P1: Meta, soak e CPU | Fase 2 | Implemented |
+| LEVE-12 | P1: Meta, soak e CPU | - | Closed (Tech Lead, 2026-12-13; AD-032) |
+| LEVE-13 | P1: Meta, soak e CPU | Fase 2 | Implemented |
+| LEVE-14 | P1: Meta, soak e CPU | Fase 2 | Implemented |
+| LEVE-15 | P1: Meta, soak e CPU | Fase 3 | Implemented |
+| LEVE-16 | P1: Segurança do clique | Fase 2 | Implemented |
 | LEVE-17 | P1: Segurança do clique | - | Pending |
 | LEVE-18 | P2: Capturas e docs | - | Pending |
-| LEVE-19 | P2: Capturas e docs | - | Pending |
+| LEVE-19 | P2: Capturas e docs | Fase 3 | Implemented |
 | LEVE-20 | Edge cases | Fase 1 | Implemented |
 | LEVE-21 | Edge cases | - | Pending |
 | LEVE-22 | P1: Voltar ao normal | Fase 1 | Implemented |
