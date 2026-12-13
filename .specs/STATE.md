@@ -326,6 +326,14 @@
 - **Date**: 2026-12-13
 - **Status**: active (AD-038)
 
+### AD-039
+- **Decision**: O dono mantém a meta de memória do widget leve depois do soak: **25 MB de Anonymous (mais swap) e 80 MB de Rss**, no uso real.
+- **Reason**: Dono (2026-12-13), em resposta à proposta do LEVE-15, passada pelo coordenador.
+- **Trade-off**: A meta vale para o uso real; o texto sintético muito variado, em contêiner, fica acima dela.
+- **Scope**: widget-leve — LEVE-15. Confirma a meta da AD-032 e diz que os 25 MB contam a Anonymous mais o swap.
+- **Date**: 2026-12-13
+- **Status**: active (AD-039); decisão do dono
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)

@@ -216,7 +216,7 @@ sentinel-widget.desktop[7147]: sentinel-widget: renderer=GskCairoRenderer modo=l
 
 Em outros desktops o destino pode ser outro. O widget que o `sentinel install` abre na hora (é o que o `install.sh` e o `install-release.sh` chamam no fim) tem stdin, stdout e stderr em `/dev/null`; nesse caso, feche-o e rode `sentinel-widget` num terminal (com um widget já aberto, a segunda execução só o traz para a frente e não escreve nada).
 
-**Meta (AD-032).** Anonymous ≤ 25 MB e Rss ≤ 80 MB no uso real. Numa noite de uso leve no desktop (12 de dezembro de 2026), o widget instalado ficou em 14,6 MB de Anonymous e 44,8 MB de Rss, sem crescer. A memória cresce com a variedade do texto desenhado (cache de glifos): com texto sintético muito variado, em contêiner, chegou a cerca de 37 MB de Anonymous. O critério desse teste sintético e a regra para reabrir o assunto estão na AD-032, em `.specs/STATE.md`; os números, em `.specs/features/widget-leve/measurements.md`.
+**Meta (AD-032, mantida pelo dono na AD-039).** Anonymous mais swap ≤ 25 MB e Rss ≤ 80 MB no uso real. Numa noite de uso leve no desktop (12 de dezembro de 2026), o widget instalado ficou em 14,6 MB de Anonymous e 44,8 MB de Rss, sem crescer. A memória cresce com a variedade do texto desenhado (cache de glifos): com texto sintético muito variado, em contêiner, chegou a cerca de 37 MB de Anonymous. O critério desse teste sintético e a regra para reabrir o assunto estão na AD-032, em `.specs/STATE.md`; os números, em `.specs/features/widget-leve/measurements.md`.
 
 **Como medir.** Os scripts ficam em `dev/perf/` e usam só binários de release (`dev/cargo build --release`; o app mínimo é `dev/cargo build --release -p sentinel-widget --example minimal`).
 

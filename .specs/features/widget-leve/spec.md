@@ -188,7 +188,7 @@ O spike `widget-performance` mostrou que o código do Sentinel custa pouco (o re
 | LEVE-12 | P1: Meta, soak e CPU | - | Closed (Tech Lead, 2026-12-13; AD-032) |
 | LEVE-13 | P1: Meta, soak e CPU | Fase 2 | Implemented |
 | LEVE-14 | P1: Meta, soak e CPU | Fase 2 | Implemented |
-| LEVE-15 | P1: Meta, soak e CPU | Fase 3 | Pending (falta a confirmação do dono) |
+| LEVE-15 | P1: Meta, soak e CPU | Fase 3 | Implemented |
 | LEVE-16 | P1: Segurança do clique | Fase 2 | Implemented |
 | LEVE-17 | P1: Segurança do clique | - | Pending |
 | LEVE-18 | P2: Capturas e docs | - | Pending |
