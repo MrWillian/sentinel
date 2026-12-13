@@ -232,8 +232,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Testes: sem valor, abaixo do mínimo, acima da área, área menor que o mínimo, monitor do ponto, ponto fora de todos, escala 2, as quatro combinações de Pin e recolhido
-- [ ] Gate quick passa
+- [x] Testes: sem valor, abaixo do mínimo, acima da área, área menor que o mínimo, monitor do ponto, ponto fora de todos, escala 2, as quatro combinações de Pin e recolhido
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
