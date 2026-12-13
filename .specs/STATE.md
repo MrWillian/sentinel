@@ -374,6 +374,14 @@
 - **Date**: 2026-12-13
 - **Status**: active (AD-044)
 
+### AD-045
+- **Decision**: O cartão reserva **sempre duas linhas** para o trecho da saída, mesmo quando o texto cabe em uma. A altura do `TailText` é `2 × altura de linha` em qualquer largura; um texto curto deixa a segunda linha vazia. Com a saída curta ou ausente, o `<Estado> · <tempo>` continua em uma linha, como antes.
+- **Reason**: Decisão do dono em 2026-12-13, no item dos ajustes de uso: "Reserva 2 linhas sempre (novo AD)". O cartão com uma linha ficava 19 px mais baixo que os vizinhos de duas (98 contra 117 px medidos), o que deixa a lista irregular. O AC 8 da spec dizia o contrário, e por isso a mudança entrou como AD em vez de ajuste silencioso.
+- **Trade-off**: Um cartão com saída de uma linha mostra espaço vazio na segunda. O cartão fica mais alto do que precisaria nesse caso. A memória com saídas longas foi medida na T14 (11,9 MB anônima, 57,3 MB RSS, dentro da meta de AD-032); a memória com saída curta não foi medida.
+- **Scope**: widget-ajustes — AJU-02; substitui o AC 8 da P1 (o texto passa a exigir duas linhas sempre) e refina o "1 ou 2 linhas" do `design.md`.
+- **Date**: 2026-12-13
+- **Status**: active (AD-045)
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)

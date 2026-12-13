@@ -97,7 +97,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [x] Altura de 1 ou 2 linhas conforme a largura; largura mínima 0
+- [x] Altura de **2 linhas sempre** (AD-045) e largura mínima 0
 - [x] Texto puro (`set_text`), nome acessível com o texto inteiro
 - [x] Gate build passa
 
@@ -374,8 +374,8 @@ Proof: walk - resposta de várias frases aparece em 2 linhas
 **C7** - Saída maior que 2 linhas mostra o final, com `…` no começo (AJU-02, AC 7)
 Proof: run unit | test tail::tests::long_text_keeps_the_end_with_a_leading_ellipsis ... ok
 
-**C8** - Saída que cabe aparece inteira, sem `…` (AJU-02, AC 8)
-Proof: run unit | test tail::tests::text_that_fits_is_unchanged ... ok
+**C8** - Saída que cabe aparece inteira, sem `…`, dentro das duas linhas reservadas (AJU-02, AC 8, AD-045)
+Proof: run unit | test tail::tests::text_that_fits_is_unchanged ... ok; run host | test tail_text::tests::a_short_text_still_reserves_two_lines --ignored ... ok (o texto cabe numa linha e o cartão reserva duas, então um cartão com saída curta tem a mesma altura de um com saída longa)
 
 **C9** - Sem saída o cartão mostra `<Estado> · <tempo>` (AJU-02, AC 9)
 Proof: run unit | test model::tests::view_lists_name_state_and_elapsed ... ok

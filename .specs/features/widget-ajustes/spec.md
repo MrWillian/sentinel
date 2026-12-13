@@ -58,7 +58,7 @@ No uso diário o cartão de sessão mostra cerca de três palavras da saída, a 
 5. The widget SHALL manter sem `Abrir` e sem `×` os cartões de sessão em `Rodando` e em `Pede permissão`, e os botões do pedido onde estão (AJU-01).
 6. WHEN a saída da sessão não cabe em uma linha THEN o widget SHALL mostrá-la em 2 linhas na coluna de texto, quebrando entre palavras e, se a palavra não couber, entre caracteres (AJU-02).
 7. WHEN a saída não cabe em 2 linhas THEN o widget SHALL mostrar o final dela, com `…` no começo (AJU-02).
-8. WHEN a saída cabe em uma linha THEN o widget SHALL mostrá-la em 1 linha, sem `…` (AJU-02).
+8. WHEN a saída cabe em uma linha THEN o widget SHALL mostrá-la em 1 linha, sem `…`, dentro das **duas** linhas reservadas para o trecho (AJU-02, AD-045).
 9. WHEN a sessão em `Esperando você` ou `Terminou` não tem saída THEN o widget SHALL mostrar `<Estado> · <tempo>` em 1 linha, como hoje (AJU-02).
 10. IF a saída tem 200 caracteres sem nenhum espaço THEN a janela SHALL continuar com a mesma largura (AJU-02).
 11. The widget SHALL mostrar a saída como texto puro, com os escapes que o daemon entrega, sem interpretar marcação (AJU-08).
