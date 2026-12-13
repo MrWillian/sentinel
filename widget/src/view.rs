@@ -328,12 +328,16 @@ fn session_card(
     row.append(&text);
 
     // The actions split by place: `×` sits in the top-right corner beside the
-    // name, `Abrir` gets a row of its own below the text (AD-040 keeps `×` off
-    // the waiting card, and the model decides that, not this function).
+    // name, flat and aligned to the top so it reads as a corner control and not
+    // as a block the height of the text; `Abrir` gets a row of its own below
+    // (AD-040 keeps `×` off the waiting card, and the model decides that).
     let mut below: Vec<&model::ActionButton> = Vec::new();
     for action in &session.actions {
         if action.action == model::ButtonAction::Dismiss {
-            row.append(&card_action_button(session, action, handlers));
+            let button = card_action_button(session, action, handlers);
+            button.add_css_class("flat");
+            button.set_valign(gtk4::Align::Start);
+            row.append(&button);
         } else {
             below.push(action);
         }

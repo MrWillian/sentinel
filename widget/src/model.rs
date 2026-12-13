@@ -821,7 +821,7 @@ mod tests {
         assert_eq!(
             view.sessions[0].excerpt.as_deref(),
             Some("Atualizei o guia de instalação."),
-            "the excerpt is the plain output, without the card's quotes"
+            "the model holds the plain output; the card's TailText adds the quotes and cuts inside them (design.md:59)"
         );
 
         // No output: the card shows the state line instead.
