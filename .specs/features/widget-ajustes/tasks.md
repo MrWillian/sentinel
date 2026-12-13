@@ -9,7 +9,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `.specs/features/widget-ajustes/design.md`
-**Status**: Draft
+**Status**: Draft (design aprovado pelo Tech Lead, 2026-12-13)
 **Approved**:
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
@@ -39,6 +39,8 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ## Execution Plan
 
 Um PR por fase, empilhados.
+
+A T8 não depende de nada e decide se as fases 3 e 4 existem: roda em paralelo com a fase 1, assim que o dono der o OK.
 
 ### Phase 1: Cartão (P1)
 
@@ -152,7 +154,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Testes com `Instant` injetado: expira aos 120 s, pausa recolhido, continua ao expandir, zera com `state_since` novo, mantém no mesmo `state_since`
+- [ ] Testes com `Instant` injetado: expira aos 120 s, pausa recolhido, continua ao expandir, zera com `state_since` novo, mantém no mesmo `state_since`, `next_deadline` é o menor prazo e `None` recolhido
 - [ ] Gate quick passa
 
 **Tests**: unit
@@ -181,7 +183,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 ### T7: Ligar a contagem à janela
 
-**What**: chamar `advance` nos eventos, no tick de 1 s e ao recolher e expandir; redesenhar só quando algo expira.
+**What**: chamar `advance` nos eventos, ao recolher e expandir e no timeout; um único timeout para `next_deadline()`, reagendado a cada `advance`, nenhum recolhido; redesenhar só quando algo expira.
 **Where**: `widget/src/ui.rs`
 **Depends on**: T6
 **Requirement**: AJU-03, AJU-04
@@ -200,7 +202,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 ### T8: Teste técnico de redimensionamento
 
-**What**: protótipo descartável no desktop do dono, com o resultado escrito. Depois dele a execução para.
+**What**: protótipo descartável no desktop do dono, com o resultado escrito. Depois dele as fases 3 e 4 só seguem com a resposta do dono.
+**Antes de rodar**: avisar o dono e esperar o OK para abrir janela, clicar ou mexer no widget dele. Usar um binário de teste separado, com outro app id e outro diretório de estado, sem tocar no widget instalado nem no `widget.json` dele.
 **Where**: `.specs/features/widget-ajustes/spike.md`
 **Depends on**: None
 **Requirement**: AJU-06
@@ -284,6 +287,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 **Done when**:
 
 - [ ] Walk: Pin desligado redimensiona nos dois eixos; Pin ligado não muda por borda, canto, cabeçalho nem Alt+F8, e segue no topo
+- [ ] Margem de 8 px nos quatro lados; o gesto só reclama cliques que começam nela
+- [ ] Walk: com o `Abrir` do último cartão encostado na borda de baixo, o clique abre a sessão
 - [ ] Gate build passa
 
 **Tests**: none
@@ -453,6 +458,9 @@ Proof: walk - recolher, esperar 2 s: `widget-size.json` guarda o tamanho expandi
 **C35** - Gravar o tamanho não muda o `widget.json`, que um widget anterior continua lendo (AJU-07, AC 14)
 Proof: run unit | test persist::tests::saving_the_size_leaves_widget_json_alone ... ok
 
+**C36** - O gesto de redimensionar não rouba o clique do `Abrir` encostado na borda de baixo (AJU-01, AC 3)
+Proof: walk - rolar até o último cartão encostar na borda de baixo e clicar em `Abrir` com o Pin desligado
+
 ---
 
 ## Handoff
@@ -468,6 +476,6 @@ Proof: run unit | test persist::tests::saving_the_size_leaves_widget_json_alone 
 ```
 Phase 1:  T1 → T2 → T3 → T4
 Phase 2:  T5 → T6 → T7
-Phase 3:  T8 (para: dono decide)
+Phase 3:  T8 (em paralelo com a fase 1; fases 3 e 4 esperam o dono)
 Phase 4:  T9 → T10 → T11 → T12 → T13 → T14 → T15
 ```

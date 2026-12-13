@@ -1,7 +1,7 @@
 # Ajustes de uso do widget Design
 
 **Spec**: `.specs/features/widget-ajustes/spec.md`
-**Status**: Draft
+**Status**: Approved (Tech Lead, 2026-12-13)
 
 ---
 
@@ -12,7 +12,7 @@ Tudo fica no `sentinel-widget`. O daemon, o protocolo e o `widget.json` não mud
 ```mermaid
 flowchart LR
     S[stream SSE] --> M[Model]
-    T[tick de 1 s, recolher, expandir] --> E[expiry: tempo expandido por sessão]
+    T[timeout único, recolher, expandir] --> E[expiry: tempo expandido por sessão]
     E --> M
     M --> V[view: cartão]
     V --> L[TailText: 2 linhas com o final]
@@ -77,8 +77,9 @@ As regras que mudam o que o usuário vê (corte do texto, expiração, limite de
 - **Interfaces**:
   - `advance(now: Instant, expanded: bool, finished: &[(id, state_since)]) -> bool`: fecha o intervalo aberto de cada sessão, abre outro se `expanded`, e devolve `true` quando uma sessão acabou de passar de 120 s.
   - `is_expired(id, state_since) -> bool`
+  - `next_deadline() -> Option<Duration>`: o menor tempo que falta entre as sessões com intervalo aberto; `None` se recolhido ou sem sessão a expirar.
 - Sessão terminada = `state == "terminou"` e `pending` vazio. Mudou o `state_since` ou saiu da lista: a contagem é descartada. Só memória.
-- `ui.rs` chama `advance` depois de cada evento do stream, num tick de 1 s, e ao recolher e expandir (antes de trocar o modo). O tick só redesenha quando `advance` devolve `true`: redesenhar a árvore a cada segundo custaria CPU e memória.
+- `ui.rs` chama `advance` depois de cada evento do stream, ao recolher e expandir (antes de trocar o modo) e quando o timeout dispara. Não há tick periódico: existe no máximo um timeout, agendado para `next_deadline()` e reagendado a cada `advance`; recolhido, nenhum. Só redesenha quando `advance` devolve `true` (meta de CPU ociosa do modo leve).
 - `Instant` é `CLOCK_MONOTONIC` no Linux e não anda com o PC suspenso.
 
 ### Tamanho da janela
@@ -89,7 +90,7 @@ As regras que mudam o que o usuário vê (corte do texto, expiração, limite de
   - `pick_workarea(origin, monitors, primary) -> Rect`: o monitor que contém `(x, y)`; sem nenhum, o primário (`X11Display::primary_monitor`, `X11Monitor::workarea`). `x, y` do `widget.json` são pixels do X11 e a geometria do GDK é lógica: divide pela escala antes de comparar.
   - `resizable(pinned, collapsed) -> bool`: `!pinned && !collapsed`.
 - **Janela**: `set_resizable(resizable(..))`. Desligado, o GTK publica mínimo igual ao máximo, e o gerenciador não redimensiona. Expandido, `set_size_request(340, 360)`; recolhido, sem mínimo.
-- **Bordas**: a janela é `decorated(false)`, então não há borda do sistema. Um gesto na fase de captura, numa faixa de 8 px das bordas e cantos, chama `gdk::Toplevel::begin_resize`; o cursor muda na faixa. Sem efeito com `resizable` falso.
+- **Bordas**: a janela é `decorated(false)`, então não há borda do sistema. Expandida, o conteúdo fica com margem de pelo menos 8 px nos quatro lados (o `padding` de `.sentinel` é reduzido para o desenho não andar). Um gesto na fase de captura chama `gdk::Toplevel::begin_resize` e só reclama o clique quando ele começa nessa margem, então nenhum botão perde clique; o cursor muda na margem. Sem efeito com `resizable` falso. Recolhida, a pílula não tem margem.
 - **Redesenho**: hoje `paint` chama `resize(window, 340, 620)` a cada evento, o que desfaria o tamanho do usuário. Passa a redimensionar só quando o modo muda (recolhido ↔ expandido), com o tamanho salvo; `resize` devolve `resizable` ao valor de `resizable(..)`, não a `false`.
 - **Gravação**: `notify::default-width/height` com espera de 500 ms; ignora quando recolhido. Ao recolher e ao fechar, grava o que estiver pendente antes de mudar o modo. Redimensionar pela borda esquerda ou de cima muda `x, y`: grava a posição junto.
 
@@ -138,4 +139,4 @@ Lido com tipos fixos; inválido ou ausente → 340 × 620. Sem `deny_unknown_fie
 | -------- | ------ | --------- |
 | Onde guardar o tamanho | Arquivo próprio `widget-size.json` | O `widget.json` tem `deny_unknown_fields`; campo novo faria o 0.1.1 perder posição, modo e Pin num downgrade (AD-042, AD-016) |
 | Expiração | Só no widget, em memória | AD-043 |
-| Tick da expiração | 1 s, redesenha só quando algo expira | Precisão de 1 s sem redesenho contínuo |
+| Relógio da expiração | Um timeout único para o menor prazo | Sem acordar o processo a cada segundo |
