@@ -71,13 +71,17 @@ impl Expiry {
         self.counted.get(&key).copied().unwrap_or_default() >= LIFETIME
     }
 
-    /// Time left until the nearest session expires. `None` while collapsed or
-    /// when nothing is counting, so the caller schedules no timeout at all.
+    /// Time left until the nearest session **still counting** expires. `None`
+    /// while collapsed, when nothing is counting, or when every session has
+    /// already expired: an expired entry stays in the map so `is_expired` keeps
+    /// hiding it, and it must not produce a deadline of zero, which would make
+    /// the caller re-arm a timeout for a moment already past, forever.
     pub fn next_deadline(&self, now: Instant) -> Option<Duration> {
         self.open_since?;
         self.counted
             .values()
             .map(|counted| LIFETIME.saturating_sub(*counted + self.open_elapsed(now)))
+            .filter(|left| !left.is_zero())
             .min()
     }
 
@@ -207,6 +211,33 @@ mod tests {
             true,
             &[session("s1", "12:00")]
         ));
+    }
+
+    #[test]
+    fn an_expired_session_is_not_a_deadline() {
+        // An expired session stays in the map on purpose: `is_expired` keeps
+        // hiding it. But it must not be a deadline any more, or the widget
+        // re-arms a timeout for a moment that already passed, over and over.
+        let t0 = Instant::now();
+        let mut expiry = Expiry::new();
+        let live = vec![session("s1", "12:00")];
+        expiry.advance(t0, true, &live);
+        expiry.advance(t0 + Duration::from_secs(120), true, &live);
+        assert!(expiry.is_expired("s1", "12:00"));
+        assert_eq!(
+            expiry.next_deadline(t0 + Duration::from_secs(121)),
+            None,
+            "nothing left to wait for"
+        );
+
+        // With a second, still-counting session, the deadline is that one.
+        let with_new = vec![session("s1", "12:00"), session("s2", "12:05")];
+        expiry.advance(t0 + Duration::from_secs(121), true, &with_new);
+        let deadline = expiry.next_deadline(t0 + Duration::from_secs(121));
+        assert!(
+            deadline.is_some_and(|left| left > Duration::from_secs(1)),
+            "the fresh session gives a real wait, not zero: {deadline:?}"
+        );
     }
 
     #[test]
