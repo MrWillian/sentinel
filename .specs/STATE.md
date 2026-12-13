@@ -376,11 +376,12 @@
 
 ## Handoff
 
-- **Feature**: instalador-binario (`.specs/features/instalador-binario/`)
-- **Phase / Task**: Execute complete — validate_verification 0 errors
-- **Completed**: T1–T6; Verifier findings closed (c67b8c9, 11f5cc4); proofs 23/23
+- **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)
+- **Phase / Task**: Fase 4, T11 a seguir (T9 e T10 prontas)
+- **Completed**: T1–T4 e T5–T7 na `main` (#48 em `c4c7010`, #49 em `74a6179`); correção do laço de expiração `0e7d71b`; helper de testes de GTK `52620b5`; comentário do rearme `dbe9466`; T9 `74df6f9` e T10 `6cfd767` no ramo `fase4-resize`
 - **In-progress** (file:line): none
-- **Next step**: Feature done. Push `feat/instalador-binario` and open a PR when asked.
-- **Blockers**: none
+- **Next step**: T11 em `widget/src/ui.rs`: o `paint` deixa de impor 340x620 a cada redesenho e abre/expande no tamanho salvo e limitado
+- **Blockers**: none. T8 aprovada pelo dono em 2026-12-13; fase 4 liberada
 - **Uncommitted files**: none
-- **Branch**: feat/instalador-binario
+- **Branch**: fase4-resize (empurrado; PR a abrir quando o dono pedir ou ao fim da fase)
+
