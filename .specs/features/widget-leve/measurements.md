@@ -340,7 +340,26 @@ O LEVE-12 foi aberto por um crescimento de ~1,4 a 1,9 MB/h sem platô no uso rea
 ### Regras daqui em diante
 
 - **Meta de uso real:** Anonymous ≤ 25 MB e Rss ≤ 80 MB.
-- **Contêiner sintético** (teste de regressão, não meta de uso): com texto variado, platô com inclinação abaixo de 0,2 MB/h na última hora e Anonymous ≤ 40 MB.
-- **Reabrir o LEVE-12** se o uso real passar de 25 MB em Anonymous + Swap (a soma é leitura proposta no review do PR 46, porque a Anonymous sozinha cai quando há swap; o Tech Lead confirma ao revisar).
+- **Contêiner sintético** (teste de regressão, não meta de uso): com texto variado, platô com inclinação abaixo de 0,2 MB/h na última hora de uma corrida de 3 h e Anonymous ≤ 40 MB, as duas medidas em Anonymous + Swap.
+- **Reabrir o LEVE-12** se o uso real passar de 25 MB em Anonymous + Swap (confirmado pelo Tech Lead em 13/12; a Anonymous sozinha cai quando há swap).
 
-Como as corridas já feitas ficam contra o critério do contêiner: a (A) da rodada 3 (eventos 5x) tem Anonymous de ~37 MB, dentro dos 40 MB, mas +0,21 MB/h na última hora, um fio acima de 0,2 (um degrau aos ~80 min; 0,00 nos últimos 30 min). A (B) passa (~26 MB, +0,01 MB/h). Na velocidade normal (rodada 2) a memória ainda subia a +4,16 MB/h em 2 h, então o teste precisa da carga acelerada (`--round 6 --speed 5`) ou de mais tempo.
+Até 13/12 o critério valia para uma corrida de 2 h; nela a (A) da rodada 3 ficou em +0,21 MB/h, um fio acima de 0,2 (um degrau aos ~80 min). O Tech Lead passou a corrida para 3 h, sem mudar o limite. Na velocidade normal (rodada 2) a memória ainda subia a +4,16 MB/h em 2 h, então o teste precisa da carga acelerada (`--round 6 --speed 5`) ou de mais tempo.
+
+### Linha de base do critério: (A) por 3 h (2026-12-13)
+
+Mesmo comando da (A), com `--minutes 180`; binário do build de `757191d` (v0.1.1), `GskCairoRenderer modo=leve`, contêiner sem GPU. 7389 eventos, 1800 pedidos, 4 pausas, 0 erros de hook, 2 cliques perdidos. Dados em `dev/perf/leve12/r4-a-3h.csv` e `r4-a-3h-smaps-resumo.txt`.
+
+| Minuto | Anonymous | Swap | Anonymous + Swap |
+| --- | --- | --- | --- |
+| 0 | 14308 KiB | 0 KiB | 14308 KiB |
+| 30 | 30152 KiB | 5940 KiB | 36092 KiB |
+| 60 | 31288 KiB | 5872 KiB | 37160 KiB |
+| 120 | 29148 KiB | 9360 KiB | 38508 KiB |
+| 150 | 28764 KiB | 9072 KiB | 37836 KiB |
+| 180 | 29416 KiB | 9000 KiB | 38416 KiB |
+
+- **Passa:** +0,04 MB/h em Anonymous + Swap na última hora (minutos 120 a 180) e no máximo 38852 KiB (37,9 MB) em toda a corrida.
+- **A Anonymous sozinha marca +0,28 MB/h na última hora**, acima de 0,2. O host levou até 11404 KiB do widget ao swap, e a Anonymous muda quando páginas vão e voltam; por isso o critério é julgado na soma, como nas rodadas anteriores.
+- **Não é uma curva lisa.** A última hora oscila entre 37800 e 38852 KiB e termina 576 KiB acima da leitura anterior. Cortada no minuto 120, esta mesma corrida daria +2,03 MB/h (minutos 60 a 120), e não passaria: o platô chegou mais tarde que na (A) de 2 h.
+- O `[heap]` segue sendo o grupo que cresce (5504 → 27904 KiB), com +0,06 MB/h na última hora.
+- É uma corrida só; não mede a variação entre corridas.
