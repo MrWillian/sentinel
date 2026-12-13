@@ -60,9 +60,9 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     let (replies_tx, replies_rx) = mpsc::channel::<(String, api::Outcome)>();
     let replies_rx = Rc::new(RefCell::new(replies_rx));
     let origin = Rc::new(Cell::new((placement.x, placement.y)));
-    // The log goes to a file, not stderr: the autostart launches the widget with
-    // stdio on /dev/null, so a stderr log would lose exactly the failures that
-    // matter (AD-037).
+    // The log goes to a file, not stderr: `sentinel install` opens the widget with
+    // stdio on /dev/null, and where the autostart's stderr goes depends on the
+    // desktop, so a stderr log could lose exactly the failures that matter (AD-037).
     let log = Log::new(&paths);
     log.write(&format!(
         "widget: started pid={} pinned={} collapsed={}",
