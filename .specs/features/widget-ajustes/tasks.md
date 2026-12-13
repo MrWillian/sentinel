@@ -154,8 +154,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Testes com `Instant` injetado: expira aos 120 s, pausa recolhido, continua ao expandir, zera com `state_since` novo, mantém no mesmo `state_since`, `next_deadline` é o menor prazo e `None` recolhido
-- [ ] Gate quick passa
+- [x] Testes com `Instant` injetado: expira aos 120 s, pausa recolhido, continua ao expandir, zera com `state_since` novo, mantém no mesmo `state_since`, `next_deadline` é o menor prazo e `None` recolhido
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -172,8 +172,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Testes: fora da lista, do cabeçalho e da pílula; `Nenhuma sessão ativa`; `Esperando você`, `Pede permissão` e `Rodando` nunca expiram
-- [ ] Gate quick passa
+- [x] Testes: fora da lista, do cabeçalho e da pílula; `Nenhuma sessão ativa`; `Esperando você`, `Pede permissão` e `Rodando` nunca expiram
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -190,9 +190,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Walk: some em 2 minutos expandido; recolhido por 3 minutos a pílula ainda conta; expandir e some 2 minutos depois
-- [ ] `sentinel status` continua listando a sessão
-- [ ] Gate build passa
+- [x] Walk: some em 2 minutos expandido; recolhido por 3 minutos a pílula ainda conta; expandir e some 2 minutos depois — rodado em 2026-12-13 num X privado com um daemon falso que serve uma sessão em `Terminou`: a sessão sumiu entre 120 e 150 s expandida; recolhido, a pílula ainda dizia `1 termi…` após 3 min; expandir e sumir 2 min depois
+- [x] `sentinel status` continua listando a sessão — o daemon falso recebeu só `GET /v1/stream` e `GET /v1/sessions`, nenhum `POST`, e continuou listando a sessão depois de ela sumir do widget
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build

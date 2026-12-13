@@ -2,7 +2,9 @@
 
 use sentinel::protocol::{PendingInfo, RequestEvent, SessionInfo, StreamEvent};
 use std::collections::HashSet;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
+
+use crate::expiry::Expiry;
 
 pub const APPROVE: &str = "Aprovar";
 pub const DENY: &str = "Negar";
@@ -40,6 +42,8 @@ pub struct Model {
     held: Vec<Held>,
     /// Pending ids already confirmed on this connection. A snapshot clears it.
     seen: HashSet<String>,
+    /// Expanded time per finished session; only the widget knows it (AD-043).
+    expiry: Expiry,
 }
 
 #[derive(Debug)]
@@ -52,6 +56,27 @@ struct Held {
 impl Model {
     pub fn new() -> Model {
         Model::default()
+    }
+
+    /// Counts expanded time for the sessions in `Terminou` (AJU-03, AJU-04).
+    ///
+    /// Called after each stream event, when the widget collapses or expands,
+    /// and when the expiry timeout fires. Returns true when a session crossed
+    /// the 2 minutes with this call, so the caller knows to redraw.
+    pub fn advance(&mut self, now: Instant, expanded: bool) -> bool {
+        let finished: Vec<(String, String)> = self
+            .sessions
+            .iter()
+            .filter(|session| session.pending.is_empty() && session.state == "terminou")
+            .map(|session| (session.id.clone(), session.state_since.clone()))
+            .collect();
+        self.expiry.advance(now, expanded, &finished)
+    }
+
+    /// How long until the nearest finished session expires, or `None` when the
+    /// widget is collapsed or nothing is counting (AJU-04).
+    pub fn next_deadline(&self, now: Instant) -> Option<Duration> {
+        self.expiry.next_deadline(now)
     }
 
     /// `snapshot` replaces the list. `session` inserts or replaces one session.
@@ -569,6 +594,12 @@ impl Model {
         if state == "dispensada" {
             return None;
         }
+        // A finished session the widget has shown for 2 minutes expanded is
+        // gone from the list, the header and the pill (AJU-03). The daemon
+        // still knows it (AD-043).
+        if state == "terminou" && self.expiry.is_expired(&session.id, &session.state_since) {
+            return None;
+        }
         let since = parse_time(&session.state_since).unwrap_or(now);
         let label = state_label(state);
         let elapsed = format_elapsed(since, now);
@@ -809,6 +840,97 @@ mod tests {
             can_always,
             created_at: "2026-11-29T12:00:00.000Z".into(),
         }
+    }
+
+    #[test]
+    fn an_expired_session_leaves_the_counts() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(session(
+            "s1",
+            "alpha",
+            "terminou",
+            "2026-11-29T12:00:00.000Z",
+        )));
+        let t0 = Instant::now();
+        assert!(!model.advance(t0, true));
+        assert_eq!(model.view(at("2026-11-29T12:00:30.000Z")).sessions.len(), 1);
+
+        // Past the two minutes: out of the list, the header and the pill.
+        assert!(model.advance(t0 + Duration::from_secs(120), true));
+        let view = model.view(at("2026-11-29T12:02:30.000Z"));
+        assert!(view.sessions.is_empty(), "the finished session is gone");
+        assert_eq!(view.header.count_text, "0 sessões");
+        assert_eq!(
+            view.pill
+                .text_parts
+                .iter()
+                .map(|(t, _)| t.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Nenhuma sessão"]
+        );
+    }
+
+    #[test]
+    fn expiring_the_last_session_shows_the_empty_message() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(session(
+            "s1",
+            "alpha",
+            "terminou",
+            "2026-11-29T12:00:00.000Z",
+        )));
+        let t0 = Instant::now();
+        model.advance(t0, true);
+        model.advance(t0 + Duration::from_secs(120), true);
+        let view = model.view(at("2026-11-29T12:03:00.000Z"));
+        assert_eq!(view.empty, Some(EMPTY));
+    }
+
+    #[test]
+    fn a_snapshot_keeps_the_finished_count() {
+        let mut model = Model::new();
+        let done = session("s1", "alpha", "terminou", "2026-11-29T12:00:00.000Z");
+        model.apply(StreamEvent::Session(done.clone()));
+        let t0 = Instant::now();
+        model.advance(t0, true);
+        model.advance(t0 + Duration::from_secs(60), true);
+        // A reconnect sends the same session with the same state_since.
+        model.apply(StreamEvent::Snapshot(
+            sentinel::protocol::SessionsResponse {
+                sessions: vec![done],
+            },
+        ));
+        assert!(!model.advance(t0 + Duration::from_secs(119), true));
+        assert!(model.advance(t0 + Duration::from_secs(120), true));
+    }
+
+    #[test]
+    fn only_finished_sessions_expire() {
+        let mut model = Model::new();
+        for (id, state) in [("s1", "esperando"), ("s2", "rodando"), ("s3", "terminou")] {
+            model.apply(StreamEvent::Session(session(
+                id,
+                id,
+                state,
+                "2026-11-29T12:00:00.000Z",
+            )));
+        }
+        let mut asking = session("s4", "ask", "rodando", "2026-11-29T12:00:00.000Z");
+        asking.pending = vec![pending("r1", false)];
+        model.apply(StreamEvent::Session(asking));
+
+        let t0 = Instant::now();
+        model.advance(t0, true);
+        model.advance(t0 + Duration::from_secs(600), true);
+        let view = model.view(at("2026-11-29T12:10:00.000Z"));
+        let names: Vec<&str> = view.sessions.iter().map(|s| s.name.as_str()).collect();
+        assert!(names.contains(&"s1"), "waiting stays: {names:?}");
+        assert!(names.contains(&"s2"), "running stays: {names:?}");
+        assert!(names.contains(&"ask"), "a pending request stays: {names:?}");
+        assert!(
+            !names.contains(&"s3"),
+            "only the finished one expires: {names:?}"
+        );
     }
 
     #[test]
