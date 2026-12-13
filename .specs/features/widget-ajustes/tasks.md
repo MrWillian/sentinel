@@ -269,7 +269,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 **Done when**:
 
 - [ ] Walk: um evento novo não muda o tamanho; recolher e expandir volta ao tamanho escolhido
-- [ ] Gate build passa
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build

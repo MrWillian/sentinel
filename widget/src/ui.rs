@@ -1,7 +1,7 @@
 //! GTK window (WID-42 to WID-47, WID-49). Tests of the list stay in `model`.
 
 use crate::{
-    api, env,
+    api, env, geometry,
     log::Log,
     model, persist, sse, view,
     x11::{self, PinAction, X11},
@@ -47,6 +47,14 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     let collapsed = Rc::new(Cell::new(placement.collapsed));
     let pinned = Rc::new(Cell::new(placement.pinned));
     let refresh = Rc::new(Cell::new(false));
+    // The expanded size the owner chose, kept as it was last seen so a redraw
+    // does not resize the window under his hands (AJU-06, AJU-07).
+    let expanded_size = Rc::new(Cell::new(geometry::clamp_size(
+        persist::load_size(&paths),
+        workarea_for((placement.x, placement.y)),
+    )));
+    // The mode the window was last resized for; `None` before the first paint.
+    let last_mode = Rc::new(Cell::new(None::<bool>));
     libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::Default);
     let css = gtk4::CssProvider::new();
     css.load_from_data(include_str!("style.css"));
@@ -75,11 +83,19 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     let window = libadwaita::ApplicationWindow::builder()
         .application(app)
         .decorated(false)
-        .default_width(340)
-        .default_height(if placement.collapsed { 64 } else { 620 })
+        .default_width(if placement.collapsed {
+            157
+        } else {
+            expanded_size.get().width
+        })
+        .default_height(if placement.collapsed {
+            34
+        } else {
+            expanded_size.get().height
+        })
         .title("Sentinel")
         .build();
-    window.set_resizable(false);
+    window.set_resizable(geometry::resizable(placement.pinned, placement.collapsed));
     view::apply_window_icon(&window);
     env::log_renderer_on_map(&window, renderer);
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -103,6 +119,8 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let replies_tx = replies_tx.clone();
         let x11 = Rc::clone(&x11);
         let log = log.clone();
+        let expanded_size = Rc::clone(&expanded_size);
+        let last_mode = Rc::clone(&last_mode);
         Rc::new(move || {
             // The `Ref` from `borrow` lasts the whole statement. Drop it before
             // `paint`, which borrows the model again to mark requests seen.
@@ -123,6 +141,8 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 &replies_tx,
                 &x11,
                 &log,
+                &expanded_size,
+                &last_mode,
             );
         })
     };
@@ -425,6 +445,60 @@ fn advance_expiry(
     *slot.borrow_mut() = Some(source);
 }
 
+/// The work area of the monitor holding `origin`, in logical pixels, from the
+/// X11 display (AJU-07 AC 11). Falls back to the primary monitor, and to the
+/// initial size when even that is missing (only before the display is up).
+fn workarea_for(origin: (i32, i32)) -> geometry::Rect {
+    use gdk4_x11::X11Monitor;
+    let fallback = geometry::Rect {
+        x: 0,
+        y: 0,
+        width: geometry::INITIAL.width,
+        height: geometry::INITIAL.height,
+    };
+    let Some(display) = gtk4::gdk::Display::default() else {
+        return fallback;
+    };
+
+    let workarea = |monitor: &gtk4::gdk::Monitor| {
+        let rect = monitor
+            .downcast_ref::<X11Monitor>()
+            .map(X11Monitor::workarea)
+            .unwrap_or_else(|| monitor.geometry());
+        geometry::Rect {
+            x: rect.x(),
+            y: rect.y(),
+            width: rect.width(),
+            height: rect.height(),
+        }
+    };
+
+    let gdk_monitors: Vec<gtk4::gdk::Monitor> = display
+        .monitors()
+        .into_iter()
+        .flatten()
+        .filter_map(|object| object.downcast::<gtk4::gdk::Monitor>().ok())
+        .collect();
+    let monitors: Vec<geometry::Monitor> = gdk_monitors
+        .iter()
+        .map(|monitor| geometry::Monitor {
+            workarea: workarea(monitor),
+            scale: f64::from(monitor.scale_factor()),
+        })
+        .collect();
+
+    // The X11 primary monitor is what GDK reports when no monitor holds the
+    // point; without it, the first monitor listed.
+    let primary = display
+        .downcast_ref::<gdk4_x11::X11Display>()
+        .map(gdk4_x11::X11Display::primary_monitor)
+        .and_then(|monitor| monitor.downcast::<gtk4::gdk::Monitor>().ok())
+        .or_else(|| gdk_monitors.first().cloned())
+        .map(|monitor| workarea(&monitor))
+        .unwrap_or(fallback);
+    geometry::pick_workarea(origin, &monitors, primary)
+}
+
 /// Returns true when the view should be drawn again immediately.
 fn act(
     paths: &Paths,
@@ -476,8 +550,13 @@ fn paint(
     replies: &mpsc::Sender<(String, api::Outcome)>,
     x11: &Rc<X11>,
     log: &Log,
+    expanded_size: &Rc<Cell<geometry::Size>>,
+    last_mode: &Rc<Cell<Option<bool>>>,
 ) {
     let collapsed = collapsed_flag.get();
+    // Only a change of mode resizes the window: doing it on every redraw undid
+    // the size the owner chose (AJU-06, T11).
+    let mode_changed = last_mode.replace(Some(collapsed)) != Some(collapsed);
     while let Some(child) = body.first_child() {
         body.remove(&child);
     }
@@ -509,10 +588,21 @@ fn paint(
         let (_, natural_width, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
         let (_, natural_height, _, _) = pill.measure(gtk4::Orientation::Vertical, -1);
         let width = natural_width.clamp(1, view::PILL_MAX_WIDTH);
-        resize(window, width, natural_height.max(1));
+        // The pill sizes itself from its own text, so this one keeps resizing
+        // whenever the counts change (AD-036); only the expanded size is the
+        // owner's and must survive a redraw.
+        window.set_size_request(-1, -1);
+        resize(window, width, natural_height.max(1), false);
         return;
     }
-    resize(window, 340, 620);
+    // Expanded, the content may not be squeezed below the minimum that keeps
+    // the card buttons whole; collapsed, the pill sets its own size (AJU-10).
+    window.set_size_request(geometry::MIN.width, geometry::MIN.height);
+    if mode_changed {
+        let size = expanded_size.get();
+        let resizable = geometry::resizable(pinned_flag.get(), collapsed);
+        resize(window, size.width, size.height, resizable);
+    }
     let selected = model.borrow().selected_id();
     let scroll = gtk4::ScrolledWindow::builder()
         .child(&view::build(view_model, &handlers, selected.as_deref()))
@@ -731,17 +821,19 @@ fn x11_xid(window: &libadwaita::ApplicationWindow) -> Option<u32> {
 /// kept drawing at the previous allocation and the compositor showed that
 /// larger buffer inside the new window as vertical stripes.
 ///
-/// `resizable` is toggled around the resize because it pins the WM's min and
+/// `resizable` is switched on around the resize because it pins the WM's min and
 /// max size: leaving it off while the new size is negotiated would clamp the
-/// window to the previous one. It is restored one main-loop turn later, after
-/// GTK has applied and drawn the new allocation.
-fn resize(window: &libadwaita::ApplicationWindow, width: i32, height: i32) {
+/// window to the previous one. It is then restored to `resizable_after`, which
+/// is the value the pin and the mode call for (AJU-06 AC 3) — never blindly to
+/// `false`, which used to lock the window even with the pin off. One main-loop
+/// turn later, so GTK has applied and drawn the new allocation.
+fn resize(window: &libadwaita::ApplicationWindow, width: i32, height: i32, resizable_after: bool) {
     window.set_resizable(true);
     window.set_default_size(width, height);
     window.queue_resize();
     let window = window.clone();
     gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
-        window.set_resizable(false);
+        window.set_resizable(resizable_after);
     });
 }
 
