@@ -44,7 +44,9 @@ mod imp {
 
     impl WidgetImpl for TailText {
         fn request_mode(&self) -> gtk4::SizeRequestMode {
-            // The height depends on the width: two lines here may be one there.
+            // Two lines whatever the width (AD-045), so the height no longer
+            // varies with it and `ConstantSize` would say the same. It stays
+            // `HeightForWidth` because `design.md` names that mode.
             gtk4::SizeRequestMode::HeightForWidth
         }
 

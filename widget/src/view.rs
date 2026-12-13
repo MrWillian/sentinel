@@ -300,8 +300,8 @@ fn session_card(
     name.set_hexpand(true);
     name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     text.append(&name);
-    // The excerpt takes up to two lines on the card width (AJU-02); with no
-    // output the state line shows instead, as before.
+    // The excerpt always takes two lines on the card width (AD-045); with no
+    // output at all the state line shows instead, as before.
     match &session.excerpt {
         Some(excerpt) => text.append(&crate::tail_text::TailText::new(
             excerpt,
