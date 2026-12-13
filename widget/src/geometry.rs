@@ -92,6 +92,35 @@ pub fn resizable(pinned: bool, collapsed: bool) -> bool {
     !pinned && !collapsed
 }
 
+/// The margin, in logical pixels, that belongs to the resize gesture rather
+/// than to whatever is under it. The content keeps this much clear on all four
+/// sides (see `style.css`), so no button sits inside it (C36).
+pub const EDGE: f64 = 8.0;
+
+/// The edge or corner a press at `(x, y)` grabs, or `None` when it starts
+/// inside the content and belongs to a widget there.
+///
+/// The corners win over the edges: a press in the bottom-right 8 px square
+/// resizes both axes, which is what the pointer expects.
+pub fn edge_at(width: f64, height: f64, x: f64, y: f64) -> Option<gtk4::gdk::SurfaceEdge> {
+    use gtk4::gdk::SurfaceEdge;
+    let left = x < EDGE;
+    let right = x > width - EDGE;
+    let top = y < EDGE;
+    let bottom = y > height - EDGE;
+    match (left, right, top, bottom) {
+        (true, _, true, _) => Some(SurfaceEdge::NorthWest),
+        (_, true, true, _) => Some(SurfaceEdge::NorthEast),
+        (true, _, _, true) => Some(SurfaceEdge::SouthWest),
+        (_, true, _, true) => Some(SurfaceEdge::SouthEast),
+        (true, _, _, _) => Some(SurfaceEdge::West),
+        (_, true, _, _) => Some(SurfaceEdge::East),
+        (_, _, true, _) => Some(SurfaceEdge::North),
+        (_, _, _, true) => Some(SurfaceEdge::South),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,5 +287,24 @@ mod tests {
         assert!(!resizable(true, false), "pinned locks the size");
         assert!(!resizable(false, true), "the pill sizes itself (AD-036)");
         assert!(!resizable(true, true));
+    }
+
+    #[test]
+    fn the_edges_and_corners_are_the_outer_margin() {
+        use gtk4::gdk::SurfaceEdge;
+        let (w, h) = (400.0, 600.0);
+        // Inside the content: no resize, the widget under the pointer keeps it.
+        assert_eq!(edge_at(w, h, 200.0, 300.0), None);
+        assert_eq!(edge_at(w, h, 20.0, 20.0), None);
+        // Just outside it, the four edges.
+        assert_eq!(edge_at(w, h, 3.0, 300.0), Some(SurfaceEdge::West));
+        assert_eq!(edge_at(w, h, 397.0, 300.0), Some(SurfaceEdge::East));
+        assert_eq!(edge_at(w, h, 200.0, 3.0), Some(SurfaceEdge::North));
+        assert_eq!(edge_at(w, h, 200.0, 597.0), Some(SurfaceEdge::South));
+        // The corners win over the edges.
+        assert_eq!(edge_at(w, h, 3.0, 3.0), Some(SurfaceEdge::NorthWest));
+        assert_eq!(edge_at(w, h, 397.0, 3.0), Some(SurfaceEdge::NorthEast));
+        assert_eq!(edge_at(w, h, 3.0, 597.0), Some(SurfaceEdge::SouthWest));
+        assert_eq!(edge_at(w, h, 397.0, 597.0), Some(SurfaceEdge::SouthEast));
     }
 }

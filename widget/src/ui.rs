@@ -185,6 +185,47 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     }
     window.add_controller(keys);
 
+    // Resizing from the edges (AJU-06). The window is undecorated, so there is
+    // no system border to grab: a press that starts in the 8 px margin around
+    // the content asks the compositor to begin an interactive resize, and the
+    // gesture only claims that press, so no button loses its click (C36).
+    // With the pin on, or collapsed, `resizable` is false and the gesture does
+    // nothing, which is what AJU-06 AC 2 and 3 ask for.
+    {
+        let window_for_gesture = window.clone();
+        let pinned = Rc::clone(&pinned);
+        let collapsed = Rc::clone(&collapsed);
+        let gesture = gtk4::GestureClick::new();
+        gesture.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        gesture.connect_pressed(move |gesture, _, x, y| {
+            if !geometry::resizable(pinned.get(), collapsed.get()) {
+                return;
+            }
+            let (w, h) = (
+                f64::from(window_for_gesture.width()),
+                f64::from(window_for_gesture.height()),
+            );
+            let Some(edge) = geometry::edge_at(w, h, x, y) else {
+                return;
+            };
+            let time = gesture
+                .current_event()
+                .map(|event| event.time())
+                .unwrap_or_default();
+            let button = gesture.current_button() as i32;
+            let device = gesture.current_event().and_then(|event| event.device());
+            if let Some(toplevel) = window_for_gesture
+                .surface()
+                .and_then(|surface| surface.downcast::<gtk4::gdk::Toplevel>().ok())
+            {
+                toplevel.begin_resize(edge, device.as_ref(), button, x, y, time);
+                // The press belongs to the resize, not to a button under it.
+                gesture.set_state(gtk4::EventSequenceState::Claimed);
+            }
+        });
+        window.add_controller(gesture);
+    }
+
     // Set once the window manager has taken the window over: from then on the
     // pin is honoured and the saved position can stick.
     let managed = Rc::new(Cell::new(false));
@@ -686,6 +727,9 @@ fn handlers_for(
                 let next = !pinned_flag.get();
                 pinned_flag.set(next);
                 save_placement(&x11, &window, &paths, &origin, collapsed_flag.get(), next);
+                // The pin locks and frees the size with the position, right
+                // away and without changing the current size (AJU-06 AC 3).
+                window.set_resizable(geometry::resizable(next, collapsed_flag.get()));
                 // The property watch re-states the pin if the window manager
                 // rewrites the state after the click focuses the window, so a
                 // single request here is enough (AD-037).
