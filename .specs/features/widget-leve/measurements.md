@@ -316,3 +316,27 @@ Pedido do Tech Lead antes de qualquer mudança de código. Duas corridas de 2 h 
 - Ressalvas da comparação: a meta é medida no desktop, com até 3 sessões; aqui são 4 sessões, em contêiner, e um texto muito mais variado que o real (com texto repetido, na rodada 1, o platô foi de ~15 MB).
 
 Por isso o LEVE-12 não fecha por esta rodada, e o AD-032 não foi mudado: a decisão é do Tech Lead. Nada foi corrigido no widget.
+
+## LEVE-12 fechado: noite de uso real (2026-12-12)
+
+Decisão do Tech Lead (2026-12-13), registrada no AD-032. Widget instalado, PID 6111, aberto em 12/12 às 12:08; leitura com `smaps-groups.py` a cada 30 min. CSV em `dev/perf/leve12/uso-real-smaps-groups.csv` (os caminhos do diretório pessoal foram trocados por `~`).
+
+| Leitura | Anonymous | Swap | Rss | Sessões |
+| --- | --- | --- | --- | --- |
+| 16:46 | 14924 KiB | 1496 KiB | 45876 KiB | 5 |
+| 17:16 | 14924 KiB | 1496 KiB | 45876 KiB | 5 |
+| 19:01 | 14940 KiB | 1496 KiB | 45792 KiB | 4 |
+| 19:31 | 14940 KiB | 1496 KiB | 45792 KiB | 5 |
+| 20:01 | 14940 KiB | 1496 KiB | 45792 KiB | 2 |
+| 20:31 | 14940 KiB | 1496 KiB | 45792 KiB | 0 |
+
+- **Inclinação: +0,00 MB/h** (Anonymous + Swap de 16420 para 16436 KiB). Dentro da meta: Anonymous ≤ 25 MB e Rss ≤ 80 MB.
+- Ressalvas: só 6 leituras em 3h45 (16:46 a 20:31), com lacuna de 17:16 a 19:01 porque a coleta caiu; o PC parou depois das 20:55; uso leve (39 eventos no log do daemon entre 16:46 e 20:55). Entre 16:46 e 18:43 o mesmo PC rodava as corridas de contêiner da rodada 3.
+
+### Regras daqui em diante
+
+- **Meta de uso real:** Anonymous ≤ 25 MB e Rss ≤ 80 MB.
+- **Contêiner sintético** (teste de regressão, não meta de uso): com texto variado, platô com inclinação abaixo de 0,2 MB/h na última hora e Anonymous ≤ 40 MB.
+- **Reabrir o LEVE-12** se o uso real passar de 25 MB.
+
+Como as corridas já feitas ficam contra o critério do contêiner: a (A) da rodada 3 (eventos 5x) tem Anonymous de ~37 MB, dentro dos 40 MB, mas +0,21 MB/h na última hora, um fio acima de 0,2 (um degrau aos ~80 min; 0,00 nos últimos 30 min). A (B) passa (~26 MB, +0,01 MB/h). Na velocidade normal (rodada 2) a memória ainda subia a +4,16 MB/h em 2 h, então o teste precisa da carga acelerada (`--round 6 --speed 5`) ou de mais tempo.
