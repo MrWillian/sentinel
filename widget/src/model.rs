@@ -502,8 +502,12 @@ pub struct SessionView {
     pub elapsed: String,
     pub snippet: Option<String>,
     pub requests: Vec<RequestView>,
-    /// `<Estado> · <tempo>`, or `"<snippet>"` on waiting and finished sessions.
+    /// `<Estado> · <tempo>`, shown when the session has no excerpt to read.
     pub subtitle: String,
+    /// The session output to show in up to two lines (AJU-02), unquoted and
+    /// plain. `None` when there is nothing to read, so the card shows
+    /// [`Self::subtitle`] instead.
+    pub excerpt: Option<String>,
     pub actions: Vec<ActionButton>,
     pub(crate) running: bool,
     pub(crate) rank: u8,
@@ -595,6 +599,7 @@ impl Model {
             elapsed,
             snippet: session.snippet.clone(),
             subtitle,
+            excerpt: excerpt(state, &session.snippet),
             requests,
             actions: session_actions(state),
             running: state == "rodando",
@@ -697,6 +702,22 @@ fn subtitle(state: &str, label: &str, elapsed: &str, snippet: &Option<String>) -
     format!("{label} · {elapsed}")
 }
 
+/// The output a waiting or finished card shows on up to two lines (AJU-02).
+///
+/// Plain text, without the surrounding quotes the single-line subtitle used:
+/// the card draws it in its own widget, and the quotes would eat width that the
+/// owner needs for the answer. `None` when there is nothing to read, so the
+/// card falls back to `<Estado> · <tempo>`.
+fn excerpt(state: &str, snippet: &Option<String>) -> Option<String> {
+    if !matches!(state, "esperando" | "terminou") {
+        return None;
+    }
+    snippet
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+        .map(str::to_string)
+}
+
 fn session_actions(state: &str) -> Vec<ActionButton> {
     let open = ActionButton {
         label: SHORT_OPEN,
@@ -788,6 +809,45 @@ mod tests {
             can_always,
             created_at: "2026-11-29T12:00:00.000Z".into(),
         }
+    }
+
+    #[test]
+    fn excerpt_follows_the_snippet_and_the_state() {
+        let mut model = Model::new();
+        let mut done = session("s1", "alpha", "terminou", "2026-11-29T12:00:00.000Z");
+        done.snippet = Some("Atualizei o guia de instalação.".into());
+        model.apply(StreamEvent::Session(done));
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        assert_eq!(
+            view.sessions[0].excerpt.as_deref(),
+            Some("Atualizei o guia de instalação."),
+            "the excerpt is the plain output, without the card's quotes"
+        );
+
+        // No output: the card shows the state line instead.
+        let mut silent = session("s2", "beta", "terminou", "2026-11-29T12:00:00.000Z");
+        silent.snippet = Some(String::new());
+        model.apply(StreamEvent::Session(silent));
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        let beta = view.sessions.iter().find(|s| s.name == "beta").unwrap();
+        assert_eq!(beta.excerpt, None, "nothing to read");
+        assert_eq!(
+            beta.subtitle, "Terminou · agora",
+            "the state line takes over"
+        );
+
+        // Waiting shows its excerpt too; a running session has none.
+        let mut waiting = session("s3", "gama", "esperando", "2026-11-29T12:00:00.000Z");
+        waiting.snippet = Some("precisa de você".into());
+        model.apply(StreamEvent::Session(waiting));
+        let mut running = session("s4", "delta", "rodando", "2026-11-29T12:00:00.000Z");
+        running.snippet = Some("trabalhando".into());
+        model.apply(StreamEvent::Session(running));
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        let gama = view.sessions.iter().find(|s| s.name == "gama").unwrap();
+        let delta = view.sessions.iter().find(|s| s.name == "delta").unwrap();
+        assert_eq!(gama.excerpt.as_deref(), Some("precisa de você"));
+        assert_eq!(delta.excerpt, None, "running keeps the plain state line");
     }
 
     #[test]

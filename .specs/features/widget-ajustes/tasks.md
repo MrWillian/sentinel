@@ -116,9 +116,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Cartão como em `.specs/features/widget-ajustes/captures/cartao-botoes-embaixo.png`, sem `×` em `Esperando você`
-- [ ] `Rodando` e `Pede permissão` sem mudança
-- [ ] Gate build passa
+- [x] Cartão como em `.specs/features/widget-ajustes/captures/cartao-botoes-embaixo.png`, sem `×` em `Esperando você` (conferido na captura da T4)
+- [x] `Rodando` e `Pede permissão` sem mudança
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
