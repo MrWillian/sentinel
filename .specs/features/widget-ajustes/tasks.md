@@ -79,8 +79,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Testes: cabe inteiro; corta em começo de palavra; 200 caracteres sem espaço corta por caractere; acentos e emoji não quebram o UTF-8
-- [ ] Gate quick passa
+- [x] Testes: cabe inteiro; corta em começo de palavra; 200 caracteres sem espaço corta por caractere; acentos e emoji não quebram o UTF-8
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
