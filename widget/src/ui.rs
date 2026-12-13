@@ -55,6 +55,10 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     )));
     // The mode the window was last resized for; `None` before the first paint.
     let last_mode = Rc::new(Cell::new(None::<bool>));
+    // The pending size save: a change starts a 500 ms wait, and the last change
+    // before it fires wins (AJU-07 AC 8). Kept as one slot so there is never
+    // more than one save waiting.
+    let size_pending: Rc<RefCell<Option<gtk4::glib::SourceId>>> = Rc::new(RefCell::new(None));
     libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::Default);
     let css = gtk4::CssProvider::new();
     css.load_from_data(include_str!("style.css"));
@@ -104,6 +108,79 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // whole width, which swallowed clicks meant for the header buttons. The
     // header itself provides a handle for the empty gap between its widgets.
     window.set_content(Some(&body));
+
+    // Dragging an edge changes the size; write it once the drag stops, and
+    // never while collapsed, where the size belongs to the pill (AJU-07 AC 13).
+    for watch in 0..2 {
+        let window_for_watch = window.clone();
+        let paths = paths.clone();
+        let collapsed_now = Rc::clone(&collapsed);
+        let pinned_now = Rc::clone(&pinned);
+        let origin_now = Rc::clone(&origin);
+        let x11_now = Rc::clone(&x11);
+        let expanded_size_for_watch = Rc::clone(&expanded_size);
+        let size_pending_for_watch = Rc::clone(&size_pending);
+        let store = move || {
+            if collapsed_now.get() {
+                return;
+            }
+            let size = geometry::Size {
+                width: window_for_watch.width(),
+                height: window_for_watch.height(),
+            };
+            if size.width <= 0 || size.height <= 0 {
+                return;
+            }
+            // The window the owner drags is the chosen size from now on, so a
+            // later expand returns to it (AJU-07 AC 7).
+            expanded_size_for_watch.set(size);
+            if let Some(source) = size_pending_for_watch.borrow_mut().take() {
+                source.remove();
+            }
+            let window = window_for_watch.clone();
+            let paths = paths.clone();
+            let origin = Rc::clone(&origin_now);
+            let x11 = Rc::clone(&x11_now);
+            let pinned = Rc::clone(&pinned_now);
+            let still_expanded = Rc::clone(&collapsed_now);
+            let slot = Rc::clone(&size_pending_for_watch);
+            let source =
+                gtk4::glib::timeout_add_local_once(Duration::from_millis(500), move || {
+                    slot.borrow_mut().take();
+                    // Collapsed in the meantime: the size now belongs to the
+                    // pill and must not become the saved one (AJU-07 AC 13).
+                    if still_expanded.get() {
+                        return;
+                    }
+                    // Dragging the left or top edge moves the window too, so
+                    // the position goes with the size (design.md).
+                    let (x, y) = current_origin(&x11, &window).unwrap_or(origin.get());
+                    origin.set((x, y));
+                    let _ = persist::save(
+                        &paths,
+                        &persist::Placement {
+                            x,
+                            y,
+                            collapsed: false,
+                            pinned: pinned.get(),
+                        },
+                    );
+                    let size = geometry::Size {
+                        width: window.width(),
+                        height: window.height(),
+                    };
+                    if let Err(err) = persist::save_size(&paths, &size) {
+                        eprintln!("widget: could not save the size: {err}");
+                    }
+                });
+            *size_pending_for_watch.borrow_mut() = Some(source);
+        };
+        if watch == 0 {
+            window.connect_default_width_notify(move |_| store());
+        } else {
+            window.connect_default_height_notify(move |_| store());
+        }
+    }
 
     let redraw = {
         let model = Rc::clone(&model);
