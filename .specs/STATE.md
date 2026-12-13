@@ -192,7 +192,7 @@
 - **Trade-off**: 30 px a mais na tela.
 - **Scope**: widget-interface — Substitui os ~310 px de WID-42.
 - **Date**: 2026-12-02
-- **Status**: active (AD-024)
+- **Status**: superseded by AD-042
 
 ### AD-025
 - **Decision**: `sentinel-widget --capture <estado> <arquivo.png>` renderiza a janela com dados fixos num PNG em escala 2, sem daemon, para comparar com o mockup.
@@ -310,6 +310,46 @@
 - **Scope**: widget-interface — UIW-14; estende AD-021 e AD-029.
 - **Date**: 2026-12-11
 - **Status**: active (AD-037); aprovada pelo Tech Lead em 2026-12-11
+
+### AD-040
+- **Decision**: O cartão de sessão segue o mockup dos botões embaixo, mas `Esperando você` continua sem `×`, e cores e fonte seguem o tema do sistema.
+- **Reason**: Pergunta do Dev III (2026-12-13), decidida pelo dono e passada pelo PM: "O mockup desenha o × também no cartão de Esperando você ... Recomendo continuar sem. Junto: as cores e a fonte do mockup não entram" — resposta: "\"Esperando você\" continua sem × ; cores e fonte seguem o tema do sistema".
+- **Trade-off**: O cartão do produto difere do mockup nesses dois pontos.
+- **Scope**: widget-ajustes — AJU-01; mantém AD-019.
+- **Date**: 2026-12-13
+- **Status**: active (AD-040)
+
+### AD-041
+- **Decision**: O cartão mostra o final da saída da sessão em até 2 linhas, com `…` no começo. O corte e os escapes do daemon não mudam.
+- **Reason**: Pergunta do Dev III (2026-12-13), decidida pelo dono e passada pelo PM: "Qual pedaço da saída aparece nas 2 linhas?" — resposta: "As 2 linhas mostram o final da resposta, com … no começo".
+- **Trade-off**: O começo do trecho fica oculto. Difere do "cortada com …" no fim que o PRD sugeria.
+- **Scope**: widget-ajustes — AJU-02.
+- **Date**: 2026-12-13
+- **Status**: active (AD-041)
+
+### AD-042
+- **Decision**: Com o Pin desligado a janela é redimensionável. 340 × 620 é o tamanho inicial e o mínimo é 340 × 360. O tamanho é salvo no `widget.json` (`width`, `height`). A entrega depende de um teste técnico de redimensionamento.
+- **Reason**: PRD Ajustes de uso do widget (AJU-06, AJU-07), aprovado pelo dono. Pergunta do Dev III (2026-12-13), decidida pelo dono e passada pelo PM: "Tamanho mínimo da janela" — resposta: "340 de largura por 360 de altura".
+- **Trade-off**: Dois campos a mais no `widget.json`; a largura não encolhe abaixo de 340 px.
+- **Scope**: widget-ajustes — AJU-06, AJU-07, AJU-10; substitui AD-024 e amplia os campos de AD-016.
+- **Date**: 2026-12-13
+- **Status**: active (AD-042)
+
+### AD-043
+- **Decision**: A expiração de `Terminou` (2 minutos com o widget expandido) fica só no widget e só em memória. O daemon, o `sentinel status` e a notificação não mudam. Reaberto o widget, a sessão terminada volta por mais 2 minutos.
+- **Reason**: Design delegado pelo PRD: só o widget sabe se está recolhido (AJU-04). Pergunta do Dev III (2026-12-13), decidida pelo dono e passada pelo PM: reabertura — resposta: "A sessão terminada pode voltar por mais 2 minutos ao reabrir; nada de sessões em disco".
+- **Trade-off**: `sentinel status` continua listando sessões que o widget já tirou.
+- **Scope**: widget-ajustes — AJU-03 a AJU-05.
+- **Date**: 2026-12-13
+- **Status**: active (AD-043)
+
+### AD-044
+- **Decision**: A meta de memória de AD-032 (25 MB própria, 80 MB residente) vale no tamanho inicial 340 × 620. O teste de redimensionamento mede a janela maximizada e mostra o número antes de seguir.
+- **Reason**: Pergunta do Dev III (2026-12-13), decidida pelo dono e passada pelo PM: "A meta de memória ... vale só no tamanho inicial?" — resposta: "vale só no tamanho inicial; o teste de redimensionamento mede maximizado e mostra o número antes de seguir".
+- **Trade-off**: Sem teto para janelas grandes.
+- **Scope**: widget-ajustes — AJU-09; refina AD-032.
+- **Date**: 2026-12-13
+- **Status**: active (AD-044)
 
 ## Handoff
 
