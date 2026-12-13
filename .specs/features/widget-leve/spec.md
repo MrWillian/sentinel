@@ -183,13 +183,13 @@ O spike `widget-performance` mostrou que o código do Sentinel custa pouco (o re
 | LEVE-07 | P1: Voltar ao normal | Fase 3 | Implemented |
 | LEVE-08 | P1: Renderer no log | Fase 1 | Implemented |
 | LEVE-09 | P1: Renderer no log | Fase 1 | Implemented |
-| LEVE-10 | P1: Meta, soak e CPU | - | Pending |
-| LEVE-11 | P1: Meta, soak e CPU | - | Pending |
+| LEVE-10 | P1: Meta, soak e CPU | Fase 2 | Implemented |
+| LEVE-11 | P1: Meta, soak e CPU | Fase 2 | Implemented |
 | LEVE-12 | P1: Meta, soak e CPU | - | Closed (Tech Lead, 2026-12-13; AD-032) |
-| LEVE-13 | P1: Meta, soak e CPU | - | Pending |
-| LEVE-14 | P1: Meta, soak e CPU | - | Pending |
-| LEVE-15 | P1: Meta, soak e CPU | Fase 3 | Implemented |
-| LEVE-16 | P1: Segurança do clique | - | Pending |
+| LEVE-13 | P1: Meta, soak e CPU | Fase 2 | Implemented |
+| LEVE-14 | P1: Meta, soak e CPU | Fase 2 | Implemented |
+| LEVE-15 | P1: Meta, soak e CPU | Fase 3 | Pending (falta a confirmação do dono) |
+| LEVE-16 | P1: Segurança do clique | Fase 2 | Implemented |
 | LEVE-17 | P1: Segurança do clique | - | Pending |
 | LEVE-18 | P2: Capturas e docs | - | Pending |
 | LEVE-19 | P2: Capturas e docs | Fase 3 | Implemented |

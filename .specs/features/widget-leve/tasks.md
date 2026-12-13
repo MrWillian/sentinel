@@ -253,7 +253,7 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [x] AD com a decisão do dono sobre a meta e AD da chave/log (AD-032, atualização de 2026-12-13, e AD-038)
+- [ ] AD com a decisão do dono sobre a meta e AD da chave/log (feitas a AD-038 e a atualização de 2026-12-13 da AD-032, decidida pelo Tech Lead; falta a confirmação do dono sobre manter a meta depois do soak)
 - [x] Gate check passes: build
 
 **Tests**: none
