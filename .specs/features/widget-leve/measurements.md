@@ -333,10 +333,14 @@ Decisão do Tech Lead (2026-12-13), registrada no AD-032. Widget instalado, PID 
 - **Inclinação: +0,00 MB/h** (Anonymous + Swap de 16420 para 16436 KiB). Dentro da meta: Anonymous ≤ 25 MB e Rss ≤ 80 MB.
 - Ressalvas: só 6 leituras em 3h45 (16:46 a 20:31), com lacuna de 17:16 a 19:01 porque a coleta caiu; o PC parou depois das 20:55; uso leve (39 eventos no log do daemon entre 16:46 e 20:55). Entre 16:46 e 18:43 o mesmo PC rodava as corridas de contêiner da rodada 3.
 
+### O que o fechamento não mostra
+
+O LEVE-12 foi aberto por um crescimento de ~1,4 a 1,9 MB/h sem platô no uso real (PID 6371, 10 a 11/12). A noite nova, com 39 eventos, mostra que o widget quase parado não cresce; não mostra que o crescimento sob uso sumiu. Fechar é aceitar esse risco, coberto pela regra de reabertura.
+
 ### Regras daqui em diante
 
 - **Meta de uso real:** Anonymous ≤ 25 MB e Rss ≤ 80 MB.
 - **Contêiner sintético** (teste de regressão, não meta de uso): com texto variado, platô com inclinação abaixo de 0,2 MB/h na última hora e Anonymous ≤ 40 MB.
-- **Reabrir o LEVE-12** se o uso real passar de 25 MB.
+- **Reabrir o LEVE-12** se o uso real passar de 25 MB em Anonymous + Swap (a soma é leitura proposta no review do PR 46, porque a Anonymous sozinha cai quando há swap; o Tech Lead confirma ao revisar).
 
 Como as corridas já feitas ficam contra o critério do contêiner: a (A) da rodada 3 (eventos 5x) tem Anonymous de ~37 MB, dentro dos 40 MB, mas +0,21 MB/h na última hora, um fio acima de 0,2 (um degrau aos ~80 min; 0,00 nos últimos 30 min). A (B) passa (~26 MB, +0,01 MB/h). Na velocidade normal (rodada 2) a memória ainda subia a +4,16 MB/h em 2 h, então o teste precisa da carga acelerada (`--round 6 --speed 5`) ou de mais tempo.
