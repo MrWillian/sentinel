@@ -328,10 +328,10 @@
 - **Status**: active (AD-041)
 
 ### AD-042
-- **Decision**: Com o Pin desligado a janela é redimensionável. 340 × 620 é o tamanho inicial e o mínimo é 340 × 360. O tamanho é salvo no `widget.json` (`width`, `height`). A entrega depende de um teste técnico de redimensionamento.
+- **Decision**: Com o Pin desligado a janela é redimensionável. 340 × 620 é o tamanho inicial e o mínimo é 340 × 360. O tamanho é salvo num arquivo próprio, `widget-size.json` (`width`, `height`); o `widget.json` não muda. A entrega depende de um teste técnico de redimensionamento.
 - **Reason**: PRD Ajustes de uso do widget (AJU-06, AJU-07), aprovado pelo dono. Pergunta do Dev III (2026-12-13), decidida pelo dono e passada pelo PM: "Tamanho mínimo da janela" — resposta: "340 de largura por 360 de altura".
-- **Trade-off**: Dois campos a mais no `widget.json`; a largura não encolhe abaixo de 340 px.
-- **Scope**: widget-ajustes — AJU-06, AJU-07, AJU-10; substitui AD-024 e amplia os campos de AD-016.
+- **Trade-off**: Um arquivo a mais no diretório de estado; a largura não encolhe abaixo de 340 px. O arquivo separado existe porque o `widget.json` usa `deny_unknown_fields`: campos novos nele fariam um widget 0.1.1, num downgrade, perder posição, modo e Pin (revisão do Tech Lead, 2026-12-13).
+- **Scope**: widget-ajustes — AJU-06, AJU-07, AJU-10; substitui AD-024; AD-016 continua valendo para o `widget.json`.
 - **Date**: 2026-12-13
 - **Status**: active (AD-042)
 

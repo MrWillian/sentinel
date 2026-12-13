@@ -82,6 +82,7 @@ No uso diário o cartão de sessão mostra cerca de três palavras da saída, a 
 7. WHEN o stream reconecta e manda a mesma sessão com o mesmo `state_since` THEN o widget SHALL manter a contagem acumulada (AJU-03).
 8. The widget SHALL manter na lista, sem prazo, as sessões em `Esperando você`, `Pede permissão` e `Rodando` (AJU-05).
 9. The widget SHALL expirar sem mandar nada ao daemon: `sentinel status` e a notificação de status continuam como hoje (AJU-03).
+10. The widget SHALL contar os 120 segundos com relógio monotônico (`CLOCK_MONOTONIC`), de modo que o tempo com o PC suspenso não conte (AJU-04).
 
 **Independent Test**: Com o widget expandido, encerrar um turno: a sessão some em 2 minutos. Repetir recolhido por 3 minutos: a pílula ainda conta `1 terminou`; expandir e ela some 2 minutos depois.
 
@@ -96,7 +97,7 @@ No uso diário o cartão de sessão mostra cerca de três palavras da saída, a 
 **Acceptance Criteria**:
 
 1. WHILE o Pin está desligado e o widget está expandido, WHEN o usuário arrasta uma borda ou um canto THEN a janela SHALL acompanhar o ponteiro em largura, altura ou nas duas (AJU-06).
-2. WHILE o Pin está ligado o widget SHALL manter tamanho e posição ao arrastar qualquer borda, canto ou o cabeçalho (AJU-06).
+2. WHILE o Pin está ligado o widget SHALL manter tamanho e posição ao arrastar qualquer borda, canto ou o cabeçalho do widget, e publicar tamanho mínimo igual ao máximo, de modo que o redimensionamento do gerenciador de janelas (Alt+F8 no GNOME) não mude o tamanho (AJU-06).
 3. WHEN o usuário liga ou desliga o Pin THEN o widget SHALL travar ou liberar o redimensionamento na hora, sem mudar o tamanho atual (AJU-06).
 4. WHEN não há tamanho salvo THEN o widget SHALL abrir com 340 × 620 px (AJU-06).
 5. IF o usuário arrasta abaixo de 340 px de largura ou de 360 px de altura THEN a janela SHALL parar nesse mínimo (AJU-10).
@@ -104,9 +105,11 @@ No uso diário o cartão de sessão mostra cerca de três palavras da saída, a 
 7. WHEN o usuário expande o widget depois de recolher THEN a janela SHALL voltar ao tamanho escolhido (AJU-07).
 8. WHEN o tamanho para de mudar THEN o widget SHALL gravar largura e altura no `widget.json` em até 1 segundo (AJU-07).
 9. WHEN o widget é reaberto THEN a janela SHALL abrir com o tamanho salvo (AJU-07).
-10. IF o `widget.json` não tem largura e altura THEN o widget SHALL usar 340 × 620 px e manter `x`, `y`, `collapsed` e `pinned` (AJU-07).
-11. IF o tamanho salvo é menor que o mínimo ou maior que a área útil do monitor THEN o widget SHALL limitá-lo a esses valores (AJU-07).
-12. The widget SHALL manter no modo leve, no tamanho 340 × 620 px e com até 3 sessões, memória anônima de até 25 MB e RSS de até 80 MB (AJU-09).
+10. IF o tamanho salvo não existe ou não pode ser lido THEN o widget SHALL usar 340 × 620 px e manter `x`, `y`, `collapsed` e `pinned` (AJU-07).
+11. IF o tamanho salvo é menor que o mínimo ou maior que a área útil THEN o widget SHALL limitá-lo a esses valores, usando a área útil do monitor que contém o ponto `(x, y)` salvo ou, se nenhum contém, a do monitor primário (AJU-07).
+12. The widget SHALL manter no modo leve, no tamanho 340 × 620 px e com até 3 sessões, memória anônima de até 25 MB e RSS de até 80 MB, medidas com saídas reais de várias linhas (AJU-09).
+13. WHILE o widget está recolhido o widget SHALL não gravar largura e altura; o tamanho salvo é sempre o da janela expandida (AJU-07).
+14. IF um widget de versão anterior lê os arquivos gravados por esta versão THEN ele SHALL manter `x`, `y`, `collapsed` e `pinned` (AJU-07).
 
 **Independent Test**: Desligar o Pin, arrastar o canto até cerca de 500 × 800, fechar e reabrir: a janela volta com o mesmo tamanho. Ligar o Pin: as bordas não respondem.
 
