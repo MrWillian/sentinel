@@ -156,7 +156,7 @@ for ((n = 1; n <= runs; n++)); do
   fi
   # Mapped window size, as X reports it (device pixels): the render surfaces scale with it.
   read -r _ sz < <(perf_find_window "$pid" || echo "- n/d")
-  if [ "$sessions" -gt 0 ]; then
+  if [ "$sessions" -gt 0 ] || [ "$finished" -gt 0 ]; then
     read -r held pending < <(count_sessions "$work/sb$n" "$port")
     HELD+=("$held sessões, $pending pedido(s) pendente(s)")
   fi
@@ -177,7 +177,10 @@ echo
 echo "Monitores (escala por monitor; a janela abre em 0,0): $monitors"
 echo
 [ ${#extra_env[@]} -gt 0 ] && { echo "Variáveis de ambiente extras: ${extra_env[*]}"; echo; }
-[ "$sessions" -gt 0 ] && { echo "Sessões no daemon do sandbox na hora da leitura: $(printf '%s\n' "${HELD[@]}" | sort -u | paste -sd';')"; echo; }
+if [ "$sessions" -gt 0 ] || [ "$finished" -gt 0 ]; then
+  echo "Sessões no daemon do sandbox na hora da leitura: $(printf '%s\n' "${HELD[@]}" | sort -u | paste -sd';')"
+  echo
+fi
 echo "$runs execução(ões); valores em KiB: mediana (mín–máx)."
 echo
 echo "| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |"
