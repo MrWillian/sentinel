@@ -342,8 +342,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] O texto descreve o comportamento entregue, com os valores (2 minutos, 340 × 360, `widget-size.json`)
-- [ ] Gate build passa
+- [x] O texto descreve o comportamento entregue, com os valores (2 minutos, 340 × 360, `widget-size.json`)
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build

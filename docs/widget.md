@@ -14,6 +14,8 @@ A janela expandida tem 340×620 px. Recolhida, a janela tem a altura e a largura
 
 Os grupos saem nesta ordem, e um grupo vazio não aparece: Pede permissão, Esperando você, Rodando, Terminou. O nome longo da sessão e o subtítulo cabem numa linha e terminam em `…`. O corpo do pedido sai inteiro no bloco mono, uma linha do corpo por linha do bloco, com a ferramenta em destaque e `⚠ fora do sandbox` na cor de aviso. Uma linha que não cabe quebra, não some atrás de reticências (AD-020).
 
+O cartão de `Esperando você` e de `Terminou` mostra o `×` no canto superior direito, ao lado do nome, e o `Abrir` numa linha própria embaixo, na largura do cartão. `Esperando você` continua sem `×` (AD-040 mantém a AD-019). A saída aparece em **duas linhas sempre**, mesmo quando o texto caberia em uma (AD-045), para que um cartão curto não fique mais baixo que os vizinhos; quando não cabe, mostra o final, com `…` no começo (AD-041). As aspas ficam por fora do corte e contam na largura, então nunca empurram o texto além do cartão. Sem saída, o cartão mostra `<Estado> · <tempo>` em uma linha. A saída é texto puro, com os escapes que o daemon entrega, sem interpretar marcação (AJU-08). `Rodando` e `Pede permissão` não ganham `Abrir` nem `×`, e os botões do pedido ficam onde estão.
+
 A pílula conta `1 pendente` ou `N pendentes`, `N rodando`, `N esperando` e `N terminou`, só as partes diferentes de zero, na ordem da lista; só `pendente` flexiona, os outros são nomes de estado. Pendente pinta o tom de aviso, rodando sem pendente o de sucesso, só esperando o de destaque, e só terminou o neutro. `Nenhuma sessão` só quando não há sessão visível. Quando o texto completo não cabe em 340 px, a pílula tira partes inteiras, primeiro `terminou` e depois `rodando`, e põe o texto completo no tooltip; `pendente` e `esperando` nunca saem, e o `…` só aparece se esses dois sozinhos ainda não couberem (AD-036). O clique na pílula expande.
 
 O alfinete faz duas coisas: trava a posição da janela e a mantém por cima das outras. Travada, a região arrastável do cabeçalho e a pílula recolhida não têm `GtkWindowHandle`, então o mouse não move a janela; o resto do cabeçalho continua igual (foco, botões). Ligado, o ícone usa a cor de destaque e a janela ganha `_NET_WM_STATE_ABOVE`; desligado, o ícone volta ao normal, a janela volta a arrastar e o estado é removido. O tooltip é `Fixar: trava a posição e mantém no topo`. O valor gravado em `widget.json` e o `xprop -id <xid> _NET_WM_STATE` têm de concordar sempre: todo caminho que manda o estado (map, foco, `is-active` e o clique) parte do mesmo `pinned` vivo, e manda o modo REMOVE quando ele está desligado. Sem valor gravado, começa ligado (AD-021). A trava de posição é a AD-029, que estende a AD-021; como o alfinete começa ligado, numa instalação nova a janela começa travada. O `×` à direita da seta, com tooltip e nome acessível `Fechar o widget`, grava posição, `collapsed` e `pinned` e encerra o processo do widget; o daemon continua rodando (AD-030). Ele não é o `×` do card de sessão, que só dispensa aquela sessão (`Dispensar`). O ponto é azul com o daemon conectado e cinza com `Daemon parado` quando o stream cai (AD-022).
@@ -78,6 +80,20 @@ O widget só manda `approve`, `deny` ou `always` no clique ou na tecla. Não apr
 Um `409` mostra `Já resolvido` por 2 segundos, sem botões, e Enter e Esc não agem nesse pedido. Depois a linha sai.
 
 `Daemon parado` aparece quando a porta não é nossa, o token falta ou é recusado (`401`), ou o stream cai. A nova tentativa é em 2 segundos. 45 segundos sem dado e sem `: ping` também contam como queda.
+
+## Expiração de sessões terminadas
+
+Uma sessão em `Terminou` sai da lista depois de **120 segundos com o widget expandido** (AD-043). Só o widget conta, e só em memória: nada é enviado ao daemon, e `sentinel status` continua listando a sessão. Recolher pausa a contagem; expandir continua de onde parou. Um `state_since` novo zera a contagem, e a reconexão do stream com o mesmo `state_since` a mantém. `Esperando você`, `Pede permissão` e `Rodando` nunca expiram. O relógio é monotônico, então o tempo com o PC suspenso não conta. A sessão expirada sai também do selo do cabeçalho e da pílula; quando a última expira, a lista mostra `Nenhuma sessão ativa`.
+
+Existe no máximo um timeout, armado para o prazo mais próximo e desarmado enquanto o widget está recolhido, de modo que um widget recolhido e ocioso não acorda por causa disto.
+
+## Redimensionar a janela
+
+Com o alfinete **desligado** e o widget expandido, arrastar uma borda ou um canto redimensiona a janela; a área do gesto são os 8 px de margem em volta do conteúdo, e um clique que começa nela pertence ao redimensionamento, não a um botão (AJU-06). Com o alfinete **ligado** a janela não redimensiona por borda, canto, cabeçalho nem Alt+F8: o widget publica tamanho mínimo igual ao máximo, o que trava o gerenciador de janelas (AD-029).
+
+O mínimo é **340 × 360 px**, que mantém `Aprovar`, `Negar`, `Sempre`, `Abrir` e `×` sem corte (AD-042). Sem tamanho salvo a janela abre em 340 × 620; um tamanho fora dos limites é cortado pela área útil do monitor do ponto salvo, ou do primário se nenhum monitor o contém. Recolhida, a janela volta a ter o tamanho da pílula, e expandir retorna ao tamanho escolhido.
+
+O tamanho escolhido é gravado até 1 segundo depois da última mudança, num arquivo próprio, e não no `widget.json` (AD-042). Recolhido ele não é gravado, porque aí o tamanho é o da pílula. Se o widget fecha ou recolhe antes de a gravação acontecer, o valor pendente é escrito na hora.
 
 ## Teclado
 
@@ -149,6 +165,7 @@ O `sentinel` de release não liga `libgtk-4` nem `libadwaita`. O `sentinel-widge
 | `~/.config/autostart/sentinel-widget.desktop` | Abre o widget no login |
 | `~/.local/state/sentinel/events.jsonl` | Log do daemon, inclusive `source` e `latency_ms` |
 | `~/.local/state/sentinel/widget.json` | `x`, `y`, `collapsed` e `pinned` |
+| `~/.local/state/sentinel/widget-size.json` | `width` e `height` da janela expandida; arquivo próprio para o `widget.json` continuar legível por versões anteriores (AD-042) |
 | `~/.local/state/sentinel/widget.log` | Falhas do X11 e cada pedido de `_NET_WM_STATE_ABOVE`; rotaciona em 256 KiB para `widget.log.1` (AD-037) |
 | `$XDG_DATA_HOME/icons/hicolor/scalable/apps/sentinel.svg` | Ícone do app, nome `sentinel` no `.desktop` |
 | `$XDG_DATA_HOME/icons/hicolor/128x128/apps/sentinel.png` | O mesmo ícone em 128 px |
