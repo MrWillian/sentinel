@@ -263,6 +263,11 @@
 - **Scope**: widget-performance (T12) e a próxima spec de correção.
 - **Date**: 2026-12-06
 - **Status**: active (AD-032); decisão do dono, passada pelo Tech Lead em 2026-12-06
+- **Atualização (2026-12-13, Tech Lead): LEVE-12 fechado**
+  - **Meta de uso real mantida**: Anonymous ≤ 25 MB e Rss ≤ 80 MB (deixa de ser provisória quanto ao LEVE-12).
+  - **Noite de uso real** (widget instalado, PID 6111, aberto em 12/12 às 12:08): Anonymous de 14924 para 14940 KiB, swap de 1496 KiB constante, Rss de 45876 para 45792 KiB, +0,00 MB/h. Ressalvas: só 6 leituras entre 16:46 e 20:31 (3h45), com lacuna de 17:16 a 19:01 porque a coleta caiu; o PC parou depois das 20:55; uso leve (39 eventos no log do daemon entre 16:46 e 20:55). Números em `measurements.md` (`widget-leve`).
+  - **Critério do contêiner sintético** (teste de regressão, não meta de uso): com texto variado, platô com inclinação abaixo de 0,2 MB/h na última hora de uma corrida de 3 h e Anonymous ≤ 40 MB, as duas medidas em Anonymous + Swap (MB = 1024 KiB). Carga de referência (a corrida (A) da rodada 3, por 3 h): `PERF_IMAGE=noble-ht dev/perf/container.sh --growth <widget> --mode real --text varied --round 6 --speed 5 --notifier --pause-every 2400 --pause-secs 240 --smaps --minutes 180 --interval 5`. Linha de base (13/12, v0.1.1): +0,04 MB/h na última hora, fim em 38416 KiB (37,5 MB), pico de 38852 KiB (37,9 MB). Com 9 MB em swap nessa corrida, a Anonymous sozinha marca +0,28 MB/h na última hora (pico de 31,8 MB); ver `measurements.md` (`widget-leve`).
+  - **Reabertura**: o LEVE-12 reabre se o uso real passar de 25 MB em Anonymous + Swap (confirmado pelo Tech Lead em 13/12; só a Anonymous cai quando há swap).
 
 ### AD-033
 - **Decision**: O repositório `MrWillian/sentinel` vai ficar público e o código é licenciado sob Apache-2.0 (`LICENSE`, `license` nos dois `Cargo.toml`, uma linha no README), sem cabeçalho de licença em cada arquivo. O instalador baixa o release anonimamente. Tornar o repositório público é ação do dono.
