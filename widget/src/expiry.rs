@@ -60,9 +60,7 @@ impl Expiry {
             .into_iter()
             .filter(|key| self.elapsed(key, now) >= LIFETIME)
             .collect();
-        let newly = now_expired
-            .iter()
-            .any(|key| !self.reported.contains(key));
+        let newly = now_expired.iter().any(|key| !self.reported.contains(key));
         self.reported = now_expired;
         newly
     }
@@ -140,7 +138,10 @@ mod tests {
         // Three minutes collapsed: nothing is counted.
         expiry.advance(t0 + Duration::from_secs(30), false, &live);
         assert!(!expiry.advance(t0 + Duration::from_secs(180), false, &live));
-        assert!(!expiry.is_expired("s1", "12:00"), "collapsed does not count");
+        assert!(
+            !expiry.is_expired("s1", "12:00"),
+            "collapsed does not count"
+        );
         assert_eq!(expiry.next_deadline(t0 + Duration::from_secs(180)), None);
     }
 
@@ -220,7 +221,10 @@ mod tests {
             "both start together"
         );
         expiry.advance(t0 + Duration::from_secs(100), true, &live);
-        assert_eq!(expiry.next_deadline(t0 + Duration::from_secs(100)), Some(Duration::from_secs(20)));
+        assert_eq!(
+            expiry.next_deadline(t0 + Duration::from_secs(100)),
+            Some(Duration::from_secs(20))
+        );
         expiry.advance(t0 + Duration::from_secs(101), false, &live);
         assert_eq!(expiry.next_deadline(t0 + Duration::from_secs(101)), None);
     }

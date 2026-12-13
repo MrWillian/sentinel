@@ -15,7 +15,7 @@ use sentinel::portcheck;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 pub fn run(renderer: WidgetRenderer) {
     let app = libadwaita::Application::builder()
@@ -297,6 +297,17 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         }
     });
 
+    // The one expiry timeout (AJU-03, AJU-04): armed for the nearest deadline,
+    // re-armed after every advance, and cleared while collapsed.
+    let expiry_timeout: Rc<RefCell<Option<gtk4::glib::SourceId>>> = Rc::new(RefCell::new(None));
+    let redraw_dyn: Rc<dyn Fn()> = Rc::clone(&redraw) as Rc<dyn Fn()>;
+    advance_expiry(
+        Rc::clone(&model),
+        !collapsed.get(),
+        Rc::clone(&redraw_dyn),
+        Rc::clone(&expiry_timeout),
+    );
+
     let (tx, rx) = mpsc::channel();
     let _connection = sse::connect(paths.clone(), cfg.clone(), tx, |port| {
         portcheck::check(port).unwrap_or(sentinel::portcheck::Ownership::Absent)
@@ -312,6 +323,9 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let connection = Rc::clone(&connection);
         let refresh = Rc::clone(&refresh);
         let replies_rx = Rc::clone(&replies_rx);
+        let collapsed = Rc::clone(&collapsed);
+        let redraw_dyn = Rc::clone(&redraw_dyn);
+        let expiry_timeout = Rc::clone(&expiry_timeout);
         move || {
             let _keep = &connection;
             let mut changed = refresh.replace(false);
@@ -344,6 +358,16 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                     }
                 }
             }
+            if changed {
+                // A stream event may have finished a session, so the count is
+                // closed and the next deadline armed before the paint.
+                advance_expiry(
+                    Rc::clone(&model),
+                    !collapsed.get(),
+                    Rc::clone(&redraw_dyn),
+                    Rc::clone(&expiry_timeout),
+                );
+            }
             if changed || down.get() != was_down {
                 redraw();
             }
@@ -359,6 +383,44 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     });
 
     window.present();
+}
+
+/// Closes the expanded stretch and arms the single expiry timeout for the
+/// nearest deadline (AJU-03, AJU-04). Collapsed, no timeout is armed at all,
+/// so an idle collapsed widget never wakes for this.
+///
+/// Called after each stream event, when the mode changes, and by the timeout
+/// itself. Only a session that just crossed the 2 minutes asks for a redraw.
+fn advance_expiry(
+    model: Rc<RefCell<Model>>,
+    expanded: bool,
+    redraw: Rc<dyn Fn()>,
+    slot: Rc<RefCell<Option<gtk4::glib::SourceId>>>,
+) {
+    let now = Instant::now();
+    let expired = model.borrow_mut().advance(now, expanded);
+    if expired {
+        redraw();
+    }
+    // Only the newly expired session shows up in the log; the timeout is
+    // re-armed below from the deadline the model now reports.
+    if let Some(source) = slot.borrow_mut().take() {
+        source.remove();
+    }
+    let Some(deadline) = model.borrow().next_deadline(now) else {
+        return;
+    };
+    let next_model = Rc::clone(&model);
+    let next_redraw = Rc::clone(&redraw);
+    let next_slot = Rc::clone(&slot);
+    let source =
+        gtk4::glib::timeout_add_local_once(deadline.max(Duration::from_millis(1)), move || {
+            // Cleared before the re-arm, so the call below does not try to
+            // remove the source it is running in.
+            next_slot.borrow_mut().take();
+            advance_expiry(next_model, expanded, next_redraw, next_slot);
+        });
+    *slot.borrow_mut() = Some(source);
 }
 
 /// Returns true when the view should be drawn again immediately.
@@ -552,7 +614,11 @@ fn handlers_for(
             let paths = paths.clone();
             let refresh = Rc::clone(refresh);
             let x11 = Rc::clone(x11);
+            let model = Rc::clone(model);
             move || {
+                // Close the expanded stretch before the mode flips, so the time
+                // up to this click is counted and nothing after it is (AJU-04).
+                model.borrow_mut().advance(Instant::now(), false);
                 collapsed_flag.set(true);
                 save_placement(&x11, &window, &paths, &origin, true, pinned_flag.get());
                 refresh.set(true);
