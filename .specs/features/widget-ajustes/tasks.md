@@ -135,9 +135,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] `sentinel-widget --capture cartao <png>` grava a imagem em `.specs/features/widget-ajustes/captures/cartao-botoes-embaixo.running.png`
-- [ ] Teste existente de fixtures continua passando
-- [ ] Gate build passa
+- [x] `sentinel-widget --capture cartao <png>` grava a imagem em `.specs/features/widget-ajustes/captures/cartao-botoes-embaixo.running.png`
+- [x] Teste existente de fixtures continua passando
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build

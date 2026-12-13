@@ -103,7 +103,65 @@ pub fn fixture(name: &str) -> Option<Fixture> {
             },
             canvas: PILL_CANVAS,
         }),
+        "cartao" => Some(Fixture::Window {
+            model: card_fixture(),
+            theme: Theme::Dark,
+            logical: EXPANDED,
+            canvas: EXPANDED_CANVAS,
+            pill: false,
+        }),
         _ => None,
+    }
+}
+
+/// The session card as the proposal draws it (AJU-01): `×` beside the name,
+/// `Abrir` on its own line below, the output over two lines. Texts are the
+/// mockup's own.
+fn card_fixture() -> ViewModel {
+    let waiting = card_session(
+        "infra",
+        "Esperando você · 2 min",
+        "Uso Postgres ou SQLite para o cache?",
+        Tone::Accent,
+        vec![open_button()],
+    );
+    let finished = card_session(
+        "docs-site",
+        "Terminou · agora",
+        "Atualizei o guia de instalação e revisei os links quebrados.",
+        Tone::Success,
+        vec![open_button(), dismiss_button()],
+    );
+    ViewModel {
+        header: header("2 sessões"),
+        groups: vec![
+            GroupView {
+                title: "ESPERANDO VOCÊ",
+                tone: Tone::Accent,
+                sessions: vec![waiting.clone()],
+            },
+            GroupView {
+                title: "TERMINOU",
+                tone: Tone::Success,
+                sessions: vec![finished.clone()],
+            },
+        ],
+        sessions: vec![waiting, finished],
+        empty: None,
+        pill: pending_parts(),
+    }
+}
+
+fn card_session(
+    name: &str,
+    subtitle: &str,
+    excerpt: &str,
+    tone: Tone,
+    actions: Vec<ActionButton>,
+) -> SessionView {
+    SessionView {
+        excerpt: Some(excerpt.to_string()),
+        ..session(name, subtitle, tone, Vec::new(), actions)
     }
 }
 
@@ -466,6 +524,7 @@ fn session(
         snippet: None,
         requests,
         subtitle: subtitle.to_string(),
+        excerpt: None,
         actions,
         running: tone == Tone::Success,
         rank: 0,
@@ -554,6 +613,10 @@ mod tests {
                 out.push_str(&session.name);
                 out.push(' ');
                 out.push_str(&session.subtitle);
+                if let Some(excerpt) = &session.excerpt {
+                    out.push(' ');
+                    out.push_str(excerpt);
+                }
                 for action in &session.actions {
                     out.push(' ');
                     out.push_str(action.label);
@@ -628,6 +691,47 @@ mod tests {
         ] {
             assert!(dark_text.contains(needle), "{needle} em {dark_text}");
         }
+
+        let card = fixture("cartao").expect("cartao");
+        let Fixture::Window {
+            model,
+            theme,
+            canvas,
+            pill,
+            ..
+        } = card
+        else {
+            panic!("cartao é uma janela");
+        };
+        assert!(!pill);
+        assert_eq!(theme, Theme::Dark);
+        assert_eq!(canvas, EXPANDED_CANVAS);
+        let card_text = texts(&model);
+        for needle in [
+            "infra",
+            "docs-site",
+            "Uso Postgres ou SQLite para o cache?",
+            "Atualizei o guia de instalação e revisei os links quebrados.",
+            "ESPERANDO VOCÊ",
+            "TERMINOU",
+            "Abrir",
+        ] {
+            assert!(card_text.contains(needle), "{needle} em {card_text}");
+        }
+        // The waiting card has no `×`, and only the finished one does (AD-040).
+        let waiting = &model.groups[0].sessions[0];
+        let finished = &model.groups[1].sessions[0];
+        assert!(
+            !waiting
+                .actions
+                .iter()
+                .any(|a| a.action == ButtonAction::Dismiss),
+            "Esperando você continua sem ×"
+        );
+        assert!(finished
+            .actions
+            .iter()
+            .any(|a| a.action == ButtonAction::Dismiss));
 
         let pending = fixture("recolhido-pendente").expect("pendente");
         let Fixture::Window {
