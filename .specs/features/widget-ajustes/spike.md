@@ -124,5 +124,19 @@ estoura a meta; no modo leve, não.
 - `set_resizable` e o Pin: aprovados, com a ressalva de a hint levar algumas centenas de ms.
 - `notify::default-width/height`: serve, com cuidado no primeiro disparo.
 - Memória maximizada no modo leve: dentro da meta.
-- **Arraste pela borda: indefinido**, por limitação da entrada sintética. Precisa do mouse do
-  dono antes de a fase 4 seguir.
+- **Arraste pela borda: aprovado pelo dono.** Ele testou em 2026-12-13 13:39 e redimensionou
+  **as duas** janelas do protótipo, a com decoração e a sem. Então `decorated(false)` não
+  impede o `begin_resize`, e a fase 4 segue como está no `design.md`.
+- O arraste que a entrada sintética não iniciava era limitação do teste automatizado, como
+  suspeitado. Nada no produto depende disso.
+
+### Resposta do dono (2026-12-13, 13:39)
+
+> As duas funcionaram, consigo redimensionar. Só não consigo movê-las arrastando o mouse, não
+> sei se era a intenção. Mas sim, consigo redimensionar as spikes de teste
+
+Não mover arrastando era esperado: o protótipo não tem `GtkWindowHandle`, que é o que o widget
+real usa para arrastar o cabeçalho e a pílula (`view::drag_area` em `widget/src/view.rs`,
+`model::draggable`). O protótipo media só o redimensionamento.
+
+**Com isso a T8 está fechada e a fase 4 liberada.**
