@@ -315,6 +315,24 @@
 - **Scope**: widget-interface — UIW-14; estende AD-021 e AD-029.
 - **Date**: 2026-12-11
 - **Status**: active (AD-037); aprovada pelo Tech Lead em 2026-12-11
+- **Nota (2026-12-13, Tech Lead)**: o autostart **não** abre o widget com o stderr em `/dev/null`, ao contrário do que o item "Log" diz. No GNOME ele chega ao journal do usuário (`journalctl --user -g sentinel-widget`). Quem usa `/dev/null` é o widget aberto pelo `sentinel install`. O `widget.log` continua sendo o destino das falhas; nenhum código mudou.
+
+### AD-038
+- **Decision**: O widget lê a chave `widget_renderer` do `~/.config/sentinel/config.json`, com os valores `leve` (padrão) e `padrao`, e escreve no stderr, uma vez, quando a janela é mapeada, `sentinel-widget: renderer=<tipo do renderer do GTK> modo=<leve|padrao>`, com ` aviso=renderer-ignorado` no fim quando o modo é `leve` e o renderer não é `GskCairoRenderer`.
+- **Reason**: AD-032 pede a versão leve como padrão "com opção para voltar ao modo normal". A linha do log mostra um GTK que ignore as variáveis antes de isso aparecer só no consumo de memória (Tech Lead, revisão da spec `widget-leve`).
+- **A chave**: arquivo ausente, JSON inválido, tipo errado ou outro valor dão `leve`. A chave é lida à parte do `Config` do daemon e não muda as chaves dele. `SENTINEL_WIDGET_RENDERER` (`leve` ou `padrao`) vence a chave e existe para teste; um `GSK_RENDERER` diferente de `cairo` vence os dois e dá `padrao`, porque desligar o GL desfaria a escolha do usuário.
+- **Trade-off**: A chave só vale na próxima abertura do widget. A linha vai só para o stderr: no autostart do GNOME ela chega ao journal do usuário (`journalctl --user -g sentinel-widget`), em outros desktops o destino pode ser outro, e o widget aberto pelo install usa `/dev/null`.
+- **Scope**: widget-leve — LEVE-01, 06 a 09, 22 e 23; `src/config.rs` (`WidgetRenderer`) e `widget/src/env.rs`. A meta de memória é a da AD-032.
+- **Date**: 2026-12-13
+- **Status**: active (AD-038)
+
+### AD-039
+- **Decision**: O dono mantém a meta de memória do widget leve depois do soak: **25 MB de Anonymous (mais swap) e 80 MB de Rss**, no uso real.
+- **Reason**: Dono (2026-12-13), em resposta à proposta do LEVE-15, passada pelo coordenador.
+- **Trade-off**: A meta vale para o uso real; o texto sintético muito variado, em contêiner, fica acima dela.
+- **Scope**: widget-leve — LEVE-15. Confirma a meta da AD-032 e diz que os 25 MB contam a Anonymous mais o swap.
+- **Date**: 2026-12-13
+- **Status**: active (AD-039); decisão do dono
 
 ## Handoff
 

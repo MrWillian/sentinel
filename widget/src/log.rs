@@ -1,6 +1,7 @@
-//! The widget's log file (AD-037). The autostart starts the widget with stdio on
-//! `/dev/null`, so anything written to stderr is lost: the failures that matter
-//! go to `~/.local/state/sentinel/widget.log`, which the owner can read.
+//! The widget's log file (AD-037). Where stderr goes depends on who started the
+//! widget: `sentinel install` opens it on `/dev/null`, and the autostart sends it
+//! wherever the desktop does (the user journal on GNOME). The failures that matter
+//! go to `~/.local/state/sentinel/widget.log`, which the owner can always read.
 
 use sentinel::config::Paths;
 use std::fs;
