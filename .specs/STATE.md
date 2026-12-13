@@ -316,6 +316,15 @@
 - **Date**: 2026-12-11
 - **Status**: active (AD-037); aprovada pelo Tech Lead em 2026-12-11
 
+### AD-038
+- **Decision**: O widget lê a chave `widget_renderer` do `~/.config/sentinel/config.json`, com os valores `leve` (padrão) e `padrao`, e escreve no stderr, uma vez, quando a janela é mapeada, `sentinel-widget: renderer=<tipo do renderer do GTK> modo=<leve|padrao>`, com ` aviso=renderer-ignorado` no fim quando o modo é `leve` e o renderer não é `GskCairoRenderer`.
+- **Reason**: AD-032 pede a versão leve como padrão "com opção para voltar ao modo normal". A linha do log mostra um GTK que ignore as variáveis antes de isso aparecer só no consumo de memória (Tech Lead, revisão da spec `widget-leve`).
+- **A chave**: arquivo ausente, JSON inválido, tipo errado ou outro valor dão `leve`. A chave é lida à parte do `Config` do daemon e não muda as chaves dele. `SENTINEL_WIDGET_RENDERER` (`leve` ou `padrao`) vence a chave e existe para teste; um `GSK_RENDERER` diferente de `cairo` vence os dois e dá `padrao`, porque desligar o GL desfaria a escolha do usuário.
+- **Trade-off**: A chave só vale na próxima abertura do widget. A linha vai só para o stderr, que o autostart e o install abrem em `/dev/null`: para lê-la, o widget é aberto por um terminal.
+- **Scope**: widget-leve — LEVE-01, 06 a 09, 22 e 23; `src/config.rs` (`WidgetRenderer`) e `widget/src/env.rs`. A meta de memória é a da AD-032.
+- **Date**: 2026-12-13
+- **Status**: active (AD-038)
+
 ## Handoff
 
 - **Feature**: instalador-binario (`.specs/features/instalador-binario/`)

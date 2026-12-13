@@ -253,8 +253,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] AD com a decisão do dono sobre a meta e AD da chave/log
-- [ ] Gate check passes: build
+- [x] AD com a decisão do dono sobre a meta e AD da chave/log (AD-032, atualização de 2026-12-13, e AD-038)
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build
@@ -273,8 +273,8 @@ T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Seção do modo leve com o exemplo do `config.json`
-- [ ] Gate check passes: build
+- [x] Seção do modo leve com o exemplo do `config.json`
+- [x] Gate check passes: build
 
 **Tests**: none
 **Gate**: build

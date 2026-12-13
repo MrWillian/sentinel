@@ -145,7 +145,7 @@ O `sentinel` de release não liga `libgtk-4` nem `libadwaita`. O `sentinel-widge
 | Caminho | Conteúdo |
 | --- | --- |
 | `~/.config/sentinel/token` | Bearer, já usado pelo hook |
-| `~/.config/sentinel/config.json` | Opcional: `port` (7777), `timeout_secs` (120), `session_ttl_mins` (60) |
+| `~/.config/sentinel/config.json` | Opcional: `port` (7777), `timeout_secs` (120), `session_ttl_mins` (60), `widget_renderer` (`leve`; veja [Performance](#performance)) |
 | `~/.config/autostart/sentinel-widget.desktop` | Abre o widget no login |
 | `~/.local/state/sentinel/events.jsonl` | Log do daemon, inclusive `source` e `latency_ms` |
 | `~/.local/state/sentinel/widget.json` | `x`, `y`, `collapsed` e `pinned` |
@@ -186,22 +186,35 @@ Medido de 5 a 6 de dezembro de 2026 no widget de release (`28077a3`), num deskto
 
 **Causa.** O peso está no caminho GL (o GL que o GDK abre, a Mesa e o driver), não no código do Sentinel, que acrescenta cerca de 4,6 MB ao app mínimo. `strip` e LTO não mudam a Anonymous. Em 2 h de soak com o renderer padrão a memória ficou estável (+3,3%), em dois degraus e sem crescimento contínuo.
 
-**Versão leve (decidida como padrão, ainda não implementada no widget).** É o renderer cairo com o GL do GDK desligado. No GTK 4.14 dá para usar hoje, à mão:
+**Modo leve (padrão).** O widget desenha com o renderer cairo e com o GL do GDK desligado (AD-032). Ele mesmo define isso antes de iniciar o GTK: `GSK_RENDERER=cairo`, mais `GDK_DEBUG=gl-disable` até o GTK 4.15 ou `GDK_DISABLE=gl` no 4.16 ou mais novo (esse último caminho não foi medido). Itens que você já tenha em `GDK_DEBUG` ou `GDK_DISABLE` são mantidos.
 
-```sh
-GSK_RENDERER=cairo GDK_DEBUG=gl-disable sentinel-widget
+**Voltar ao modo normal.** Em `~/.config/sentinel/config.json`:
+
+```json
+{
+  "widget_renderer": "padrao"
+}
 ```
 
-No GTK 4.16 ou mais novo o equivalente documentado é `GDK_DISABLE=gl`, que não foi medido. `GDK_DEBUG` é variável de depuração, sem garantia entre versões. A versão leve não passou por soak nem teve a CPU medida. O plano é o widget definir essas variáveis antes de iniciar o GTK, com uma opção para voltar ao renderer padrão.
+Os valores são `leve` (padrão) e `padrao`; arquivo ausente, JSON inválido ou outro valor dão `leve`. A chave convive com `port`, `timeout_secs` e `session_ttl_mins` no mesmo objeto. Vale na próxima abertura do widget: feche-o pelo `×` e abra de novo. Um `GSK_RENDERER` diferente de `cairo` no ambiente também deixa o widget no modo normal. A variável `SENTINEL_WIDGET_RENDERER=leve|padrao` passa por cima da chave e existe só para teste.
 
-**Meta (AD-032, provisória).** Para a versão leve, que passa a ser o padrão do widget numa spec de correção, com opção para voltar ao modo normal: Anonymous ≤ 25 MB e Rss ≤ 80 MB, medidas com `dev/perf/` no desktop, ociosa ou com até 3 sessões. Será revista depois do soak de 2 h da versão leve, que é critério de entrega da correção. Substitui a meta anterior de 80 MB de Rss.
+**Linha do renderer no log.** Quando a janela aparece, o widget escreve uma linha no stderr:
+
+```
+sentinel-widget: renderer=GskCairoRenderer modo=leve
+```
+
+`renderer=` é o que o GTK escolheu e `modo=` é o que o widget aplicou (`leve` ou `padrao`). Se o modo é `leve` e o renderer não é o cairo, a linha termina com ` aviso=renderer-ignorado`: o GTK ignorou as variáveis e o consumo de memória é o do modo normal. O widget aberto pelo autostart ou pelo install tem o stderr em `/dev/null`; para ver a linha, feche o widget e rode `sentinel-widget` num terminal (com um widget já aberto, a segunda execução só o traz para a frente e não escreve nada).
+
+**Meta (AD-032).** Anonymous ≤ 25 MB e Rss ≤ 80 MB no uso real. Numa noite de uso leve no desktop (12 de dezembro de 2026), o widget instalado ficou em 14,6 MB de Anonymous e 44,8 MB de Rss, sem crescer. A memória cresce com a variedade do texto desenhado (cache de glifos): com texto sintético muito variado, em contêiner, chegou a cerca de 37 MB de Anonymous. O critério desse teste sintético e a regra para reabrir o assunto estão na AD-032, em `.specs/STATE.md`; os números, em `.specs/features/widget-leve/measurements.md`.
 
 **Como medir.** Os scripts ficam em `dev/perf/` e usam só binários de release (`dev/cargo build --release`; o app mínimo é `dev/cargo build --release -p sentinel-widget --example minimal`).
 
 ```sh
 # memória ociosa, 5 execuções (abre uma janela de verdade no $DISPLAY)
 dev/perf/measure.sh target/release/sentinel-widget --runs 5
-dev/perf/measure.sh target/release/sentinel-widget --renderer cairo --env GDK_DEBUG=gl-disable
+# o mesmo no modo normal, para comparar
+dev/perf/measure.sh target/release/sentinel-widget --env SENTINEL_WIDGET_RENDERER=padrao
 # o mesmo num contêiner sem GPU, 2 CPUs e 4 GB
 dev/perf/container.sh target/release/sentinel-widget
 # soak de 2 h, com daemon e sessões falsas em diretórios temporários; nunca aprova pedidos
