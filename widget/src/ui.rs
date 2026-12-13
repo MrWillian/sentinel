@@ -892,6 +892,16 @@ fn resize(window: &libadwaita::ApplicationWindow, width: i32, height: i32, resiz
     let window = window.clone();
     gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
         window.set_resizable(resizable_after);
+        // While unlocked, anything can widen the window: the manager, or a
+        // resize from an earlier paint landing late. Once it is locked again
+        // (min == max), put the requested size back if it drifted, or the pill
+        // keeps a window wider than its content and a click on the empty part
+        // does nothing (the gesture sits on the pill). Only when it will be
+        // locked: with the pin off and expanded the owner may size it himself.
+        if !resizable_after && window.default_size() != (width, height) {
+            window.set_default_size(width, height);
+            window.queue_resize();
+        }
     });
 }
 
