@@ -637,12 +637,15 @@ fn paint(
         let width = natural_width.clamp(1, view::PILL_MAX_WIDTH);
         let height = natural_height.max(1);
         window.set_size_request(-1, -1);
-        // Only when the pill's own size changes (AD-036: it follows the text).
-        // Resizing on every paint made `resize` unlock the window for 50 ms each
-        // turn, and the window manager could widen it in that gap; the pill then
-        // stayed wider than its content, and a click on the empty part did
-        // nothing because the gesture sits on the pill, not on the window.
-        if last_pill.replace(Some((width, height))) != Some((width, height)) {
+        // The pill's own size, when it changes (AD-036: it follows the text),
+        // and always when the mode flipped: coming back from expanded there is
+        // no previous pill size to compare, and without this the first collapse
+        // after an expand kept the expanded size. Resizing on every paint made
+        // `resize` unlock the window for 50 ms each turn, and the window manager
+        // could widen it in that gap; a click on the empty part then did nothing
+        // because the gesture sits on the pill, not on the window.
+        let previous_pill = last_pill.replace(Some((width, height)));
+        if geometry::needs_resize(mode_changed, previous_pill, (width, height)) {
             resize(window, width, height, false);
         }
         return;
