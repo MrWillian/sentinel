@@ -154,8 +154,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Testes com `Instant` injetado: expira aos 120 s, pausa recolhido, continua ao expandir, zera com `state_since` novo, mantém no mesmo `state_since`, `next_deadline` é o menor prazo e `None` recolhido
-- [ ] Gate quick passa
+- [x] Testes com `Instant` injetado: expira aos 120 s, pausa recolhido, continua ao expandir, zera com `state_since` novo, mantém no mesmo `state_since`, `next_deadline` é o menor prazo e `None` recolhido
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
