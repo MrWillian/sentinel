@@ -172,8 +172,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Testes: fora da lista, do cabeçalho e da pílula; `Nenhuma sessão ativa`; `Esperando você`, `Pede permissão` e `Rodando` nunca expiram
-- [ ] Gate quick passa
+- [x] Testes: fora da lista, do cabeçalho e da pílula; `Nenhuma sessão ativa`; `Esperando você`, `Pede permissão` e `Rodando` nunca expiram
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
