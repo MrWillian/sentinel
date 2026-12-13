@@ -300,27 +300,56 @@ fn session_card(
     name.set_hexpand(true);
     name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     text.append(&name);
-    let subtitle = gtk4::Label::new(Some(&session.subtitle));
-    subtitle.add_css_class(if tone == Tone::Warning {
-        "warning"
-    } else {
-        "dim-label"
-    });
-    subtitle.set_halign(gtk4::Align::Start);
-    subtitle.set_hexpand(true);
-    subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    text.append(&subtitle);
+    // The excerpt takes up to two lines on the card width (AJU-02); with no
+    // output the state line shows instead, as before.
+    match &session.excerpt {
+        Some(excerpt) => text.append(&crate::tail_text::TailText::new(
+            excerpt,
+            if tone == Tone::Warning {
+                "warning"
+            } else {
+                "dim-label"
+            },
+        )),
+        None => {
+            let subtitle = gtk4::Label::new(Some(&session.subtitle));
+            subtitle.add_css_class(if tone == Tone::Warning {
+                "warning"
+            } else {
+                "dim-label"
+            });
+            subtitle.set_halign(gtk4::Align::Start);
+            subtitle.set_hexpand(true);
+            subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            subtitle.set_single_line_mode(true);
+            text.append(&subtitle);
+        }
+    }
     row.append(&text);
 
+    // The actions split by place: `×` sits in the top-right corner beside the
+    // name, flat and aligned to the top so it reads as a corner control and not
+    // as a block the height of the text; `Abrir` gets a row of its own below
+    // (AD-040 keeps `×` off the waiting card, and the model decides that).
+    let mut below: Vec<&model::ActionButton> = Vec::new();
     for action in &session.actions {
-        let button = action_button(action);
-        let session_id = session.id.clone();
-        let action = action.clone();
-        let on_session = Rc::clone(&handlers.session);
-        button.connect_clicked(move |_| on_session(&session_id, &action));
-        row.append(&button);
+        if action.action == model::ButtonAction::Dismiss {
+            let button = card_action_button(session, action, handlers);
+            button.add_css_class("flat");
+            button.set_valign(gtk4::Align::Start);
+            row.append(&button);
+        } else {
+            below.push(action);
+        }
     }
     card.append(&row);
+
+    for action in below {
+        let button = card_action_button(session, action, handlers);
+        button.set_hexpand(true);
+        button.set_halign(gtk4::Align::Fill);
+        card.append(&button);
+    }
 
     for request in &session.requests {
         card.append(&request_card(request, handlers, selected));
@@ -511,6 +540,21 @@ fn action_button(action: &ActionButton) -> gtk4::Button {
         }
         ButtonStyle::Plain => {}
     }
+    button
+}
+
+/// An action button wired to the session it belongs to, so a click on `Abrir`
+/// or `×` reaches the same handler the card always used.
+fn card_action_button(
+    session: &model::SessionView,
+    action: &model::ActionButton,
+    handlers: &Handlers,
+) -> gtk4::Button {
+    let button = action_button(action);
+    let session_id = session.id.clone();
+    let action = action.clone();
+    let on_session = Rc::clone(&handlers.session);
+    button.connect_clicked(move |_| on_session(&session_id, &action));
     button
 }
 
