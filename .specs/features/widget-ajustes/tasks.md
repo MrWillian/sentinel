@@ -10,7 +10,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 **Design**: `.specs/features/widget-ajustes/design.md`
 **Status**: Draft (design aprovado pelo Tech Lead, 2026-12-13)
-**Approved**:
+**Approved**: 2026-12-13 - user: "Aprovo, pode implementar"
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
 

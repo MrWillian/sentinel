@@ -1,5 +1,7 @@
 # Ajustes de uso do widget Specification
 
+**Approved**: 2026-12-13 - user: "Aprovo, pode implementar"
+
 ## Problem Statement
 
 No uso diário o cartão de sessão mostra cerca de três palavras da saída, a lista acumula sessões terminadas e a janela tem tamanho fixo. Esta feature põe `Abrir` embaixo e dá 2 linhas à saída, tira sozinha as sessões em `Terminou` e deixa o usuário redimensionar a janela. Nada muda no fluxo de aprovação.
