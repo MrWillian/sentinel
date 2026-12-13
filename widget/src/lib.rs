@@ -8,6 +8,7 @@ pub mod model;
 pub mod persist;
 pub mod sse;
 pub mod tail;
+pub mod tail_text;
 pub mod ui;
 pub mod view;
 pub mod x11;

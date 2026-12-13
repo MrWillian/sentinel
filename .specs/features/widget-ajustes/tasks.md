@@ -97,9 +97,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Altura de 1 ou 2 linhas conforme a largura; largura mínima 0
-- [ ] Texto puro (`set_text`), nome acessível com o texto inteiro
-- [ ] Gate build passa
+- [x] Altura de 1 ou 2 linhas conforme a largura; largura mínima 0
+- [x] Texto puro (`set_text`), nome acessível com o texto inteiro
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
