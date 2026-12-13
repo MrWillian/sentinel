@@ -250,8 +250,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Testes: ida e volta; ausente, corrompido e valores extremos viram `None`; `widget.json` segue só com `x`, `y`, `collapsed`, `pinned` e não muda ao gravar o tamanho
-- [ ] Gate quick passa
+- [x] Testes: ida e volta; ausente, corrompido e valores extremos viram `None`; `widget.json` segue só com `x`, `y`, `collapsed`, `pinned` e não muda ao gravar o tamanho
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
