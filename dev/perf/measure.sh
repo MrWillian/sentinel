@@ -6,6 +6,7 @@
 #
 # usage: dev/perf/measure.sh <binary> [--runs 5] [--renderer <name>] [--label <x>] [--settle 30]
 #                            [--size WxH] [--env VAR=VAL]... [--sessions 3 [--sentinel <bin>]]
+#                            [--finished 3 [--sentinel <bin>]]
 # --sessions N starts a daemon on the temporary XDG dirs of each run and, once the window is up
 # (a request nobody can show is released at once), opens N fake sessions (permission request,
 # waiting, running, in turn); the table records how many
@@ -91,8 +92,8 @@ open_sessions() {
 open_finished() {
   local sb=$1 i msg id
   shift
-  # Several paragraphs, so the card draws two full lines and the excerpt is cut
-  # in the middle of it (AJU-02), not a one-line snippet.
+  # Long enough for the card to fill both of its reserved lines and cut the
+  # excerpt in the middle of it (AJU-02), not a one-line snippet.
   msg="Revisei os tres modulos e ajustei o que estava divergente. O cache agora respeita o TTL configurado, e o teste de integracao cobre o caso de falha do banco. O guia de instalacao foi atualizado com os comandos novos, e os links quebrados foram corrigidos. Falta apenas validar o comportamento em producao depois do deploy."
   for ((i = 1; i <= finished; i++)); do
     id="fim-$i"

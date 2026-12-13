@@ -36,8 +36,9 @@ Valores em KiB, mediana de 3 execuções; os intervalos são mínimo–máximo.
 ### O que esta medição não cobre
 
 - É a janela no tamanho inicial, 340 × 620, como o AD-044 manda. A janela
-  maximizada foi medida na T8 (12,1 MB anônima, 51,3 MB RSS no modo leve) e
-  também fica dentro da meta.
+  maximizada foi medida na T8, mas **num protótipo de uma janela com um rótulo**:
+  12,1 MB anônima e 51,3 MB RSS no modo leve (`spike.md`). É um piso, não a
+  medição do widget com três sessões; o widget maximizado não foi medido.
 - Não é uma corrida de horas: o LEVE-12 já cobre o crescimento em uso real, e
-  aqui o que se mede é o custo de desenhar dois trechos de duas linhas.
+  aqui o que se mede é o custo de desenhar três trechos de duas linhas.
 - Uma máquina, uma sessão de desktop, sem compositor no display de teste.
