@@ -268,7 +268,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Walk: um evento novo não muda o tamanho; recolher e expandir volta ao tamanho escolhido
+- [x] Walk: um evento novo não muda o tamanho; recolher e expandir volta ao tamanho escolhido (rodado em 2026-12-13 num Xephyr privado `:36` com um WM mínimo que respeita `WM_NORMAL_HINTS`: com `widget-size.json` = 520×760 o widget abriu em 520×760; 12 s de eventos do daemon falso sem clique mantiveram 520×760; o chevron recolheu para a pílula de 153×45 e o arquivo continuou 520×760; clicar na pílula voltou a 520×760)
 - [x] Gate build passa
 
 **Tests**: none
