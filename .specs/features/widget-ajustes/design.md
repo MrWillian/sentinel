@@ -62,7 +62,7 @@ As regras que mudam o que o usuário vê (corte do texto, expiração, limite de
 
 - **Purpose**: desenhar a saída em até 2 linhas na largura que receber.
 - **Location**: `widget/src/tail_text.rs`
-- **Interfaces**: widget GTK `HeightForWidth`; `measure` devolve a altura de 1 ou 2 linhas; largura mínima 0 (nunca alarga a janela); `snapshot` desenha o `PangoLayout` em texto puro (`set_text`, nunca markup), com a cor do estilo (`dim-label` / `warning`).
+- **Interfaces**: widget GTK `HeightForWidth`; `measure` devolve **sempre** a altura de 2 linhas, para o cartão não mudar de altura com um texto curto (AD-045); largura mínima 0 (nunca alarga a janela); `snapshot` desenha o `PangoLayout` em texto puro (`set_text`, nunca markup), com a cor do estilo (`dim-label` / `warning`).
 - O nome acessível do widget é o texto inteiro, não o cortado.
 
 ### Cartão
