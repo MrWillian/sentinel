@@ -306,7 +306,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [x] Walk: fechar e reabrir volta o tamanho; recolher, fechar e reabrir não grava o tamanho da pílula (rodado pelo Dev III no head `19528a7`, num Xvfb com openbox: 520x760 grava e reabre igual, dois ciclos de recolher/expandir mantêm, e 600x800 e 620x820 sobrevivem a fechar e recolher 150 ms depois)
+- [x] Walk: fechar e reabrir volta o tamanho; recolher, fechar e reabrir não grava o tamanho da pílula (rodado pelo Dev III no head `19528a7`, num Xvfb com openbox: 520x760 grava e reabre igual, dois ciclos de recolher/expandir mantêm, e 600x800 e 620x820 sobrevivem a fechar e recolher 150 ms depois; repetido em 2026-12-13 com o build de `release` do worktree, num Xephyr `:36` com o WM mínimo da T12: arrastar até 505 de altura gravou `{"width":340,"height":505}`, recolher deixou o 505 gravado, expandir voltou a 340×505, fechar e reabrir também, e recolher antes de fechar gravou só `collapsed: true` sem trocar o tamanho)
 - [x] Gate build passa
 
 **Tests**: none
