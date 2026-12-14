@@ -44,7 +44,9 @@ mod imp {
 
     impl WidgetImpl for TailText {
         fn request_mode(&self) -> gtk4::SizeRequestMode {
-            // The height depends on the width: two lines here may be one there.
+            // Two lines whatever the width (AD-045), so the height no longer
+            // varies with it and `ConstantSize` would say the same. It stays
+            // `HeightForWidth` because `design.md` names that mode.
             gtk4::SizeRequestMode::HeightForWidth
         }
 
@@ -58,11 +60,12 @@ mod imp {
             let layout = widget.create_pango_layout(None);
             prepare(&layout, &quoted(&text), for_size);
             let line = line_height(&layout);
-            let lines = layout.line_count().clamp(1, MAX_LINES);
-            let needed = line * lines;
-            // The minimum is the space actually drawn. A viewport allocates its
-            // child by the minimum, so saying "one line" here made the snapshot
-            // paint a second line over whatever came next.
+            // Always two lines, even for a short text (AD-045): a card with one
+            // line of output came out 19 px shorter than its neighbours, which
+            // left the list ragged. The viewport allocates its child by the
+            // minimum, so this is also what keeps a second line from painting
+            // over the next widget.
+            let needed = line * MAX_LINES;
             (needed, needed, -1, -1)
         }
 
@@ -173,6 +176,42 @@ mod tests {
                 min,
                 line * 2,
                 "at 200 px this text needs two lines, and both are allocated"
+            );
+        });
+    }
+
+    /// Host test: a short text still reserves the two lines, so a card with one
+    /// line of output is the same height as its neighbours (AD-045). Before
+    /// this, the card came out 19 px shorter, which left the list ragged.
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn a_short_text_still_reserves_two_lines() {
+        crate::gtk_test::with_gtk(move || {
+            let text = "NO_REPLY";
+            let widget = TailText::new(text, "dim-label");
+            let (min, natural, _, _) = widget.measure(gtk4::Orientation::Vertical, 200);
+            assert!(min > 0, "the minimum is a real height: {min}");
+            assert_eq!(min, natural, "the minimum is what it allocates");
+
+            let layout = widget.create_pango_layout(None);
+            prepare(&layout, &quoted(text), 200);
+            let line = line_height(&layout);
+            assert_eq!(
+                layout.line_count(),
+                1,
+                "the text itself fits one line: {text}"
+            );
+            assert_eq!(
+                min,
+                line * 2,
+                "and the card still reserves two, so the height does not change"
+            );
+
+            // The same text at a wide width does not grow either.
+            let (wide_min, _, _, _) = widget.measure(gtk4::Orientation::Vertical, 600);
+            assert_eq!(
+                wide_min, min,
+                "the reserved height does not depend on width"
             );
         });
     }
