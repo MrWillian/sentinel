@@ -382,6 +382,14 @@
 - **Date**: 2026-12-13
 - **Status**: active (AD-045)
 
+### AD-046
+- **Decision**: Enquanto o projeto estiver em pré-1.0, um comportamento novo visível ao dono sobe o **minor** (`0.x.0`) e só uma correção sobe o **patch** (`0.x.y`). A versão vive nos dois `Cargo.toml` (`sentinel` e `sentinel-widget`) e no `Cargo.lock`; a tag `vX.Y.Z` precisa ser igual a ela, como a AD-035 já exige.
+- **Reason**: Decisão do dono em 2026-12-13, passada pelo Tech Lead: a entrega dos ajustes de uso do widget (expiração de `Terminou`, janela redimensionável com tamanho gravado, cartão com `Abrir` embaixo e saída em duas linhas) mudou o que o dono vê, e a `main` estava publicada como `0.1.1`. A regra evita decidir o número caso a caso.
+- **Trade-off**: Entre a `v0.1.1` e a `v0.2.0` vão 72 commits, então uma versão pré-1.0 pode acumular bastante mudança. Também não há `1.0.0` previsto: enquanto a regra valer, o major fica parado em 0.
+- **Scope**: projeto inteiro; refina a AD-035 (que trata do empacotamento e da tag) e define como escolher o número.
+- **Date**: 2026-12-13
+- **Status**: active (AD-046)
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)
