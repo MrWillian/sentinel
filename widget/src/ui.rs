@@ -58,6 +58,10 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // The pill size the window was last sized for, so a redraw that does not
     // change the pill does not touch the window either.
     let last_pill = Rc::new(Cell::new(None::<(i32, i32)>));
+    // The pending size save: a change starts a 500 ms wait, and the last change
+    // before it fires wins (AJU-07 AC 8). Kept as one slot so there is never
+    // more than one save waiting.
+    let size_pending: Rc<RefCell<Option<gtk4::glib::SourceId>>> = Rc::new(RefCell::new(None));
     libadwaita::StyleManager::default().set_color_scheme(libadwaita::ColorScheme::Default);
     let css = gtk4::CssProvider::new();
     css.load_from_data(include_str!("style.css"));
@@ -108,6 +112,123 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // header itself provides a handle for the empty gap between its widgets.
     window.set_content(Some(&body));
 
+    // Dragging an edge changes the size; write it once the drag stops, and
+    // never while collapsed, where the size belongs to the pill (AJU-07 AC 13).
+    for watch in 0..2 {
+        let window_for_watch = window.clone();
+        let paths = paths.clone();
+        let collapsed_now = Rc::clone(&collapsed);
+        let pinned_now = Rc::clone(&pinned);
+        let origin_now = Rc::clone(&origin);
+        let x11_now = Rc::clone(&x11);
+        let expanded_size_for_watch = Rc::clone(&expanded_size);
+        let size_pending_for_watch = Rc::clone(&size_pending);
+        let log_for_watch = log.clone();
+        let store = move || {
+            if collapsed_now.get() {
+                return;
+            }
+            // `width()`/`height()` are the content size, without the window's
+            // own CSS inset; `set_default_size`, which restores the size, counts
+            // that inset. Saving the content size made the window shrink by
+            // 10 px per cycle (5 px a side).
+            let (width, height) = window_for_watch.default_size();
+            let size = geometry::Size { width, height };
+            if size.width <= 0 || size.height <= 0 {
+                return;
+            }
+            // The window the owner drags is the chosen size from now on, so a
+            // later expand returns to it (AJU-07 AC 7).
+            expanded_size_for_watch.set(size);
+            if let Some(source) = size_pending_for_watch.borrow_mut().take() {
+                source.remove();
+            }
+            let window = window_for_watch.clone();
+            let paths = paths.clone();
+            let origin = Rc::clone(&origin_now);
+            let x11 = Rc::clone(&x11_now);
+            let pinned = Rc::clone(&pinned_now);
+            let still_expanded = Rc::clone(&collapsed_now);
+            let log = log_for_watch.clone();
+            let slot = Rc::clone(&size_pending_for_watch);
+            let source =
+                gtk4::glib::timeout_add_local_once(Duration::from_millis(500), move || {
+                    slot.borrow_mut().take();
+                    // Collapsed in the meantime: the size now belongs to the
+                    // pill and must not become the saved one (AJU-07 AC 13).
+                    if still_expanded.get() {
+                        return;
+                    }
+                    // Dragging the left or top edge moves the window too, so
+                    // the position goes with the size (design.md).
+                    let (x, y) = current_origin(&x11, &window).unwrap_or(origin.get());
+                    origin.set((x, y));
+                    let _ = persist::save(
+                        &paths,
+                        &persist::Placement {
+                            x,
+                            y,
+                            collapsed: false,
+                            pinned: pinned.get(),
+                        },
+                    );
+                    let (width, height) = window.default_size();
+                    let size = geometry::Size { width, height };
+                    if let Err(err) = persist::save_size(&paths, &size) {
+                        // stderr is /dev/null when the autostart opens the
+                        // widget, so the log file is where this must go.
+                        log.write(&format!("widget: could not save the size: {err}"));
+                    }
+                });
+            *size_pending_for_watch.borrow_mut() = Some(source);
+        };
+        if watch == 0 {
+            window.connect_default_width_notify(move |_| store());
+        } else {
+            window.connect_default_height_notify(move |_| store());
+        }
+    }
+
+    // Writes a size that is still waiting for its 500 ms, used when the widget
+    // collapses or closes before the timer fires (T13, design.md). The timer is
+    // cancelled: the value it would write is the one being written now.
+    let flush_size: Rc<dyn Fn()> = Rc::new({
+        let window = window.clone();
+        let paths = paths.clone();
+        let origin = Rc::clone(&origin);
+        let x11 = Rc::clone(&x11);
+        let pinned = Rc::clone(&pinned);
+        let slot = Rc::clone(&size_pending);
+        let log = log.clone();
+        move || {
+            // Nothing pending means no resize is waiting to be saved.
+            let Some(source) = slot.borrow_mut().take() else {
+                return;
+            };
+            // The pending timer goes: this write replaces it.
+            source.remove();
+            let (width, height) = window.default_size();
+            if width <= 0 || height <= 0 {
+                return;
+            }
+            let (x, y) = current_origin(&x11, &window).unwrap_or(origin.get());
+            origin.set((x, y));
+            let _ = persist::save(
+                &paths,
+                &persist::Placement {
+                    x,
+                    y,
+                    collapsed: false,
+                    pinned: pinned.get(),
+                },
+            );
+            let size = geometry::Size { width, height };
+            if let Err(err) = persist::save_size(&paths, &size) {
+                log.write(&format!("widget: could not save the size: {err}"));
+            }
+        }
+    });
+
     let redraw = {
         let model = Rc::clone(&model);
         let down = Rc::clone(&down);
@@ -125,6 +246,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let expanded_size = Rc::clone(&expanded_size);
         let last_mode = Rc::clone(&last_mode);
         let last_pill = Rc::clone(&last_pill);
+        let flush_size = Rc::clone(&flush_size);
         Rc::new(move || {
             // The `Ref` from `borrow` lasts the whole statement. Drop it before
             // `paint`, which borrows the model again to mark requests seen.
@@ -148,6 +270,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 &expanded_size,
                 &last_mode,
                 &last_pill,
+                &flush_size,
             );
         })
     };
@@ -346,7 +469,10 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let pinned = Rc::clone(&pinned);
         let origin = Rc::clone(&origin);
         let x11 = Rc::clone(&x11);
+        let flush_size = Rc::clone(&flush_size);
         move |_| {
+            // A resize from the last 500 ms would be lost otherwise (T13).
+            flush_size();
             let (x, y) = current_origin(&x11, &window).unwrap_or(origin.get());
             // One path for both the header's `×` and any other close: save x/y,
             // `collapsed` and `pinned`, then let the default handler destroy the
@@ -599,6 +725,7 @@ fn paint(
     expanded_size: &Rc<Cell<geometry::Size>>,
     last_mode: &Rc<Cell<Option<bool>>>,
     last_pill: &Rc<Cell<Option<(i32, i32)>>>,
+    flush_size: &Rc<dyn Fn()>,
 ) {
     let collapsed = collapsed_flag.get();
     // Only a change of mode resizes the window: doing it on every redraw undid
@@ -619,6 +746,7 @@ fn paint(
         replies,
         x11,
         log,
+        flush_size,
     );
     if collapsed {
         let pill = view::build_pill(view_model, &handlers);
@@ -682,6 +810,7 @@ fn handlers_for(
     replies: &mpsc::Sender<(String, api::Outcome)>,
     x11: &Rc<X11>,
     log: &Log,
+    flush_size: &Rc<dyn Fn()>,
 ) -> view::Handlers {
     let request_paths = paths.clone();
     let request_cfg = cfg.clone();
@@ -765,10 +894,14 @@ fn handlers_for(
             let refresh = Rc::clone(refresh);
             let x11 = Rc::clone(x11);
             let model = Rc::clone(model);
+            let flush_size = Rc::clone(flush_size);
             move || {
                 // Close the expanded stretch before the mode flips, so the time
                 // up to this click is counted and nothing after it is (AJU-04).
                 model.borrow_mut().advance(Instant::now(), false);
+                // A size from the last 500 ms is written now, while the window
+                // still has the expanded size (T13).
+                flush_size();
                 collapsed_flag.set(true);
                 save_placement(&x11, &window, &paths, &origin, true, pinned_flag.get());
                 refresh.set(true);
