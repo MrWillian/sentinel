@@ -306,8 +306,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Walk: fechar e reabrir volta o tamanho; recolher, fechar e reabrir não grava o tamanho da pílula
-- [ ] Gate build passa
+- [x] Walk: fechar e reabrir volta o tamanho; recolher, fechar e reabrir não grava o tamanho da pílula (rodado pelo Dev III no head `19528a7`, num Xvfb com openbox: 520x760 grava e reabre igual, dois ciclos de recolher/expandir mantêm, e 600x800 e 620x820 sobrevivem a fechar e recolher 150 ms depois)
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
