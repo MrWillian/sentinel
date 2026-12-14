@@ -55,6 +55,9 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     )));
     // The mode the window was last resized for; `None` before the first paint.
     let last_mode = Rc::new(Cell::new(None::<bool>));
+    // The pill size the window was last sized for, so a redraw that does not
+    // change the pill does not touch the window either.
+    let last_pill = Rc::new(Cell::new(None::<(i32, i32)>));
     // The pending size save: a change starts a 500 ms wait, and the last change
     // before it fires wins (AJU-07 AC 8). Kept as one slot so there is never
     // more than one save waiting.
@@ -242,6 +245,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let log = log.clone();
         let expanded_size = Rc::clone(&expanded_size);
         let last_mode = Rc::clone(&last_mode);
+        let last_pill = Rc::clone(&last_pill);
         let flush_size = Rc::clone(&flush_size);
         Rc::new(move || {
             // The `Ref` from `borrow` lasts the whole statement. Drop it before
@@ -265,6 +269,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 &log,
                 &expanded_size,
                 &last_mode,
+                &last_pill,
                 &flush_size,
             );
         })
@@ -719,6 +724,7 @@ fn paint(
     log: &Log,
     expanded_size: &Rc<Cell<geometry::Size>>,
     last_mode: &Rc<Cell<Option<bool>>>,
+    last_pill: &Rc<Cell<Option<(i32, i32)>>>,
     flush_size: &Rc<dyn Fn()>,
 ) {
     let collapsed = collapsed_flag.get();
@@ -757,11 +763,19 @@ fn paint(
         let (_, natural_width, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
         let (_, natural_height, _, _) = pill.measure(gtk4::Orientation::Vertical, -1);
         let width = natural_width.clamp(1, view::PILL_MAX_WIDTH);
-        // The pill sizes itself from its own text, so this one keeps resizing
-        // whenever the counts change (AD-036); only the expanded size is the
-        // owner's and must survive a redraw.
+        let height = natural_height.max(1);
         window.set_size_request(-1, -1);
-        resize(window, width, natural_height.max(1), false);
+        // The pill's own size, when it changes (AD-036: it follows the text),
+        // and always when the mode flipped: coming back from expanded there is
+        // no previous pill size to compare, and without this the first collapse
+        // after an expand kept the expanded size. Resizing on every paint made
+        // `resize` unlock the window for 50 ms each turn, and the window manager
+        // could widen it in that gap; a click on the empty part then did nothing
+        // because the gesture sits on the pill, not on the window.
+        let previous_pill = last_pill.replace(Some((width, height)));
+        if geometry::needs_resize(mode_changed, previous_pill, (width, height)) {
+            resize(window, width, height, false);
+        }
         return;
     }
     // Expanded, the content may not be squeezed below the minimum that keeps
@@ -1011,6 +1025,16 @@ fn resize(window: &libadwaita::ApplicationWindow, width: i32, height: i32, resiz
     let window = window.clone();
     gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
         window.set_resizable(resizable_after);
+        // While unlocked, anything can widen the window: the manager, or a
+        // resize from an earlier paint landing late. Once it is locked again
+        // (min == max), put the requested size back if it drifted, or the pill
+        // keeps a window wider than its content and a click on the empty part
+        // does nothing (the gesture sits on the pill). Only when it will be
+        // locked: with the pin off and expanded the owner may size it himself.
+        if !resizable_after && window.default_size() != (width, height) {
+            window.set_default_size(width, height);
+            window.queue_resize();
+        }
     });
 }
 

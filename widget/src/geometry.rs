@@ -92,6 +92,21 @@ pub fn resizable(pinned: bool, collapsed: bool) -> bool {
     !pinned && !collapsed
 }
 
+/// Whether the window has to be resized for this paint.
+///
+/// The window is resized when the mode flips (recolhido ↔ expandido), and when
+/// the pill's own size changes (AD-036: the pill follows its text). A redraw
+/// that changes neither must not touch the window: `resize` unlocks it for
+/// 50 ms each time, and the window manager can widen it in that gap.
+///
+/// `last_pill` is what the window was last sized for, and it is only
+/// meaningful while collapsed: coming back from the expanded mode there is no
+/// pill size to compare with, and the window has to be sized again even when
+/// the pill text is the same as last time.
+pub fn needs_resize(mode_changed: bool, last_pill: Option<(i32, i32)>, pill: (i32, i32)) -> bool {
+    mode_changed || last_pill != Some(pill)
+}
+
 /// The margin, in logical pixels, that belongs to the resize gesture rather
 /// than to whatever is under it. The content keeps this much clear on all four
 /// sides (see `style.css`), so no button sits inside it (C36).
@@ -278,6 +293,21 @@ mod tests {
             scale: 1.0,
         };
         assert_eq!(pick_workarea((3000, 800), &[plain], primary), primary);
+    }
+
+    #[test]
+    fn the_window_is_resized_on_a_mode_change_or_a_pill_change() {
+        let pill = (150, 40);
+        // Collapse -> expand -> collapse with the same pill: the mode changed,
+        // so the window must be sized back to the pill. This is the case that
+        // broke: `last_pill` still held the same size and nothing resized.
+        assert!(needs_resize(true, Some(pill), pill));
+        // A redraw with neither change leaves the window alone.
+        assert!(!needs_resize(false, Some(pill), pill));
+        // The pill text changed while collapsed: resize.
+        assert!(needs_resize(false, Some(pill), (200, 40)));
+        // First collapse, nothing sized for a pill yet: resize.
+        assert!(needs_resize(false, None, pill));
     }
 
     #[test]
