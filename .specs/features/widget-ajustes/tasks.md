@@ -268,7 +268,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Walk: um evento novo não muda o tamanho; recolher e expandir volta ao tamanho escolhido
+- [x] Walk: um evento novo não muda o tamanho; recolher e expandir volta ao tamanho escolhido (rodado em 2026-12-13 num Xephyr privado `:36` com um WM mínimo que respeita `WM_NORMAL_HINTS`: com `widget-size.json` = 520×760 o widget abriu em 520×760; 12 s de eventos do daemon falso sem clique mantiveram 520×760; o chevron recolheu para a pílula de 153×45 e o arquivo continuou 520×760; clicar na pílula voltou a 520×760)
 - [x] Gate build passa
 
 **Tests**: none
@@ -286,10 +286,10 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Walk: Pin desligado redimensiona nos dois eixos; Pin ligado não muda por borda, canto, cabeçalho nem Alt+F8, e segue no topo
-- [ ] Margem de 8 px nos quatro lados; o gesto só reclama cliques que começam nela
-- [ ] Walk: com o `Abrir` do último cartão encostado na borda de baixo, o clique abre a sessão
-- [ ] Gate build passa
+- [x] Walk: Pin desligado redimensiona nos dois eixos; Pin ligado não muda por borda, canto, cabeçalho nem Alt+F8, e segue no topo (rodado em 2026-12-13 num Xephyr privado `:36` com um WM mínimo que respeita `WM_NORMAL_HINTS` e escreve `WM_STATE`/`_NET_WM_STATE`. Pin desligado: arrastes que começam a 3 px de cada borda mudam largura e altura (340×360 → 405×360 na direita, → 343 na esquerda, → 425 de altura embaixo, → 363 em cima) e o canto inferior direito muda os dois eixos; a mesma matriz com Pin ligado não muda nada (415×435 nos dez gestos), e os hint viram min = max = 415×435. Alt+F8 foi simulado com `_NET_MOVERESIZE_WINDOW` pedindo 700×900: o WM limitou ao hint e a janela ficou 415×435. O Pin escreve `_NET_WM_STATE_ABOVE` ao ligar e tira ao desligar, sem tocar no tamanho)
+- [x] Margem de 8 px nos quatro lados; o gesto só reclama cliques que começam nela (mesma sessão: 3 px dentro da margem redimensiona nos quatro lados e no canto; 20 px dentro não redimensiona em nenhum deles, e o meio da janela também não. Com a lista rolada até o fim, um clique a 4 px do rodapé entrou no gesto (340×360 → 340×365 no arraste) e não virou `POST /open`, então o botão embaixo não perde o clique)
+- [x] Walk: com o `Abrir` do último cartão encostado na borda de baixo, o clique abre a sessão (daemon falso em `127.0.0.1:7791` com 6 sessões em `Terminou`, janela em 340×360 e rolada até o fim: o clique na última linha do `Abrir` do `projeto-5` fez `POST /v1/sessions/s5/open`)
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -306,7 +306,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [x] Walk: fechar e reabrir volta o tamanho; recolher, fechar e reabrir não grava o tamanho da pílula (rodado pelo Dev III no head `19528a7`, num Xvfb com openbox: 520x760 grava e reabre igual, dois ciclos de recolher/expandir mantêm, e 600x800 e 620x820 sobrevivem a fechar e recolher 150 ms depois)
+- [x] Walk: fechar e reabrir volta o tamanho; recolher, fechar e reabrir não grava o tamanho da pílula (rodado pelo Dev III no head `19528a7`, num Xvfb com openbox: 520x760 grava e reabre igual, dois ciclos de recolher/expandir mantêm, e 600x800 e 620x820 sobrevivem a fechar e recolher 150 ms depois; repetido em 2026-12-13 com o build de `release` do worktree, num Xephyr `:36` com o WM mínimo da T12: arrastar até 505 de altura gravou `{"width":340,"height":505}`, recolher deixou o 505 gravado, expandir voltou a 340×505, fechar e reabrir também, e recolher antes de fechar gravou só `collapsed: true` sem trocar o tamanho)
 - [x] Gate build passa
 
 **Tests**: none
@@ -324,8 +324,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Anônima ≤ 25 MB e RSS ≤ 80 MB com até 3 sessões, ou o número acima levado ao dono
-- [ ] Gate build passa
+- [x] Anônima ≤ 25 MB e RSS ≤ 80 MB com até 3 sessões, ou o número acima levado ao dono (medido: 11,9 MB anônima e 57,3 MB RSS com 3 sessões em `Terminou` e saída longa; em `measurements.md`)
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -342,8 +342,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] O texto descreve o comportamento entregue, com os valores (2 minutos, 340 × 360, `widget-size.json`)
-- [ ] Gate build passa
+- [x] O texto descreve o comportamento entregue, com os valores (2 minutos, 340 × 360, `widget-size.json`)
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build

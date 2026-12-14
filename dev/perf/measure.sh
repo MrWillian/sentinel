@@ -6,10 +6,14 @@
 #
 # usage: dev/perf/measure.sh <binary> [--runs 5] [--renderer <name>] [--label <x>] [--settle 30]
 #                            [--size WxH] [--env VAR=VAL]... [--sessions 3 [--sentinel <bin>]]
+#                            [--finished 3 [--sentinel <bin>]]
 # --sessions N starts a daemon on the temporary XDG dirs of each run and, once the window is up
 # (a request nobody can show is released at once), opens N fake sessions (permission request,
 # waiting, running, in turn); the table records how many
 # the daemon held. Nothing is ever approved: the requests die with the daemon.
+# --finished N adds N sessions in `Terminou` whose last message is several paragraphs long, so the
+# card draws its two-line excerpt (AJU-02, AJU-09). It starts the daemon too, so it needs
+# --sentinel like --sessions.
 # --renderer sets GSK_RENDERER (cairo; gl on GTK < 4.14, ngl on GTK >= 4.14); the table records
 # it as forçado beside the renderer the run reports or the mapped libraries imply.
 # --env VAR=VAL (repeatable) adds an environment variable to the measured binary and the table
@@ -23,7 +27,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-bin="" runs=5 renderer="" label="" settle=30 size="" extra_env=() sessions=0 sentinel=""
+bin="" runs=5 renderer="" label="" settle=30 size="" extra_env=() sessions=0 finished=0 sentinel=""
 while [ $# -gt 0 ]; do
   case $1 in
     --runs) runs=$2; shift 2 ;;
@@ -33,6 +37,7 @@ while [ $# -gt 0 ]; do
     --size) size=$2; shift 2 ;;
     --env) extra_env+=("$2"); shift 2 ;;
     --sessions) sessions=$2; shift 2 ;;
+    --finished) finished=$2; shift 2 ;;
     --sentinel) sentinel=$2; shift 2 ;;
     -h | --help) sed -n 2,/^set/p "$0" | sed '$d'; exit 0 ;;
     -*) echo "opção desconhecida: $1" >&2; exit 2 ;;
@@ -44,7 +49,7 @@ done
 label=${label:-$(basename "$bin")}
 exe=$(basename "$bin")
 sentinel=${sentinel:-$(dirname "$bin")/sentinel}
-[ "$sessions" -eq 0 ] || [ -x "$sentinel" ] || { echo "binário sentinel não achado em $sentinel (--sentinel)" >&2; exit 2; }
+[ "$sessions" -eq 0 ] && [ "$finished" -eq 0 ] || [ -x "$sentinel" ] || { echo "binário sentinel não achado em $sentinel (--sentinel)" >&2; exit 2; }
 fixtures=$HERE/../../tests/fixtures
 
 work=$(mktemp -d)
@@ -83,6 +88,22 @@ open_sessions() {
     sleep 0.5
   done
 }
+# open_finished <sandbox> <env...>: $finished sessions in Terminou, each with a long last message.
+open_finished() {
+  local sb=$1 i msg id
+  shift
+  # Long enough for the card to fill both of its reserved lines and cut the
+  # excerpt in the middle of it (AJU-02), not a one-line snippet.
+  msg="Revisei os tres modulos e ajustei o que estava divergente. O cache agora respeita o TTL configurado, e o teste de integracao cobre o caso de falha do banco. O guia de instalacao foi atualizado com os comandos novos, e os links quebrados foram corrigidos. Falta apenas validar o comportamento em producao depois do deploy."
+  for ((i = 1; i <= finished; i++)); do
+    id="fim-$i"
+    printf '{"session_id": "%s", "transcript_path": "/home/user/.claude/projects/%s/t.jsonl", "cwd": "/home/user/%s", "permission_mode": "default", "hook_event_name": "Stop", "stop_hook_active": true, "last_assistant_message": "%s", "background_tasks": [], "session_crons": []}\n' \
+      "$id" "$id" "$id" "$msg" >"$sb/stop-$i.json"
+    env "$@" "$sentinel" hook <"$sb/stop-$i.json" >/dev/null 2>&1 || true
+    sleep 0.4
+  done
+}
+
 count_sessions() { # sandbox port
   curl -fs -H "Authorization: Bearer $(cat "$1/config/sentinel/token")" "http://127.0.0.1:$2/v1/sessions" |
     python3 -c 'import json,sys; s=json.load(sys.stdin)["sessions"]; print(len(s), sum(len(x["pending"]) for x in s))'
@@ -105,13 +126,14 @@ for ((n = 1; n <= runs; n++)); do
   [ -n "$renderer" ] && env_args+=(GSK_RENDERER="$renderer")
   [ -n "$size" ] && env_args+=(SENTINEL_MINIMAL_SIZE="$size")
   [ ${#extra_env[@]} -gt 0 ] && env_args+=("${extra_env[@]}")
-  [ "$sessions" -eq 0 ] || start_daemon "$work/sb$n" "$port" "${env_args[@]}"
+  [ "$sessions" -eq 0 ] && [ "$finished" -eq 0 ] || start_daemon "$work/sb$n" "$port" "${env_args[@]}"
   env "${env_args[@]}" "$bin" >"$work/out$n" 2>"$work/err$n" &
   pid=$!
   perf_wait_mapped "$pid" 30 || { echo "run $n: a janela não mapeou em 30 s" >&2; cat "$work/err$n" >&2; exit 1; }
-  if [ "$sessions" -gt 0 ]; then
+  if [ "$sessions" -gt 0 ] || [ "$finished" -gt 0 ]; then
     sleep 3 # the widget connects to the daemon
-    open_sessions "$work/sb$n" "${env_args[@]}"
+    [ "$sessions" -eq 0 ] || open_sessions "$work/sb$n" "${env_args[@]}"
+    [ "$finished" -eq 0 ] || open_finished "$work/sb$n" "${env_args[@]}"
   fi
   sleep "$settle"
   kill -0 "$pid" 2>/dev/null || { echo "run $n: o processo morreu" >&2; cat "$work/err$n" >&2; exit 1; }
@@ -135,7 +157,7 @@ for ((n = 1; n <= runs; n++)); do
   fi
   # Mapped window size, as X reports it (device pixels): the render surfaces scale with it.
   read -r _ sz < <(perf_find_window "$pid" || echo "- n/d")
-  if [ "$sessions" -gt 0 ]; then
+  if [ "$sessions" -gt 0 ] || [ "$finished" -gt 0 ]; then
     read -r held pending < <(count_sessions "$work/sb$n" "$port")
     HELD+=("$held sessões, $pending pedido(s) pendente(s)")
   fi
@@ -156,7 +178,10 @@ echo
 echo "Monitores (escala por monitor; a janela abre em 0,0): $monitors"
 echo
 [ ${#extra_env[@]} -gt 0 ] && { echo "Variáveis de ambiente extras: ${extra_env[*]}"; echo; }
-[ "$sessions" -gt 0 ] && { echo "Sessões no daemon do sandbox na hora da leitura: $(printf '%s\n' "${HELD[@]}" | sort -u | paste -sd';')"; echo; }
+if [ "$sessions" -gt 0 ] || [ "$finished" -gt 0 ]; then
+  echo "Sessões no daemon do sandbox na hora da leitura: $(printf '%s\n' "${HELD[@]}" | sort -u | paste -sd';')"
+  echo
+fi
 echo "$runs execução(ões); valores em KiB: mediana (mín–máx)."
 echo
 echo "| Rss | Pss | Private | Shared | Anonymous | renderer | escala | janela |"
