@@ -324,8 +324,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Anônima ≤ 25 MB e RSS ≤ 80 MB com até 3 sessões, ou o número acima levado ao dono
-- [ ] Gate build passa
+- [x] Anônima ≤ 25 MB e RSS ≤ 80 MB com até 3 sessões, ou o número acima levado ao dono (medido: 11,9 MB anônima e 57,3 MB RSS com 3 sessões em `Terminou` e saída longa; em `measurements.md`)
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
