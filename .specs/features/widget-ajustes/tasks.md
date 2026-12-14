@@ -289,7 +289,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 - [x] Walk: Pin desligado redimensiona nos dois eixos; Pin ligado não muda por borda, canto, cabeçalho nem Alt+F8, e segue no topo (rodado em 2026-12-13 num Xephyr privado `:36` com um WM mínimo que respeita `WM_NORMAL_HINTS` e escreve `WM_STATE`/`_NET_WM_STATE`. Pin desligado: arrastes que começam a 3 px de cada borda mudam largura e altura (340×360 → 405×360 na direita, → 343 na esquerda, → 425 de altura embaixo, → 363 em cima) e o canto inferior direito muda os dois eixos; a mesma matriz com Pin ligado não muda nada (415×435 nos dez gestos), e os hint viram min = max = 415×435. Alt+F8 foi simulado com `_NET_MOVERESIZE_WINDOW` pedindo 700×900: o WM limitou ao hint e a janela ficou 415×435. O Pin escreve `_NET_WM_STATE_ABOVE` ao ligar e tira ao desligar, sem tocar no tamanho)
 - [x] Margem de 8 px nos quatro lados; o gesto só reclama cliques que começam nela (mesma sessão: 3 px dentro da margem redimensiona nos quatro lados e no canto; 20 px dentro não redimensiona em nenhum deles, e o meio da janela também não. Com a lista rolada até o fim, um clique a 4 px do rodapé entrou no gesto (340×360 → 340×365 no arraste) e não virou `POST /open`, então o botão embaixo não perde o clique)
 - [x] Walk: com o `Abrir` do último cartão encostado na borda de baixo, o clique abre a sessão (daemon falso em `127.0.0.1:7791` com 6 sessões em `Terminou`, janela em 340×360 e rolada até o fim: o clique na última linha do `Abrir` do `projeto-5` fez `POST /v1/sessions/s5/open`)
-- [ ] Gate build passa
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
