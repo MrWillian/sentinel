@@ -36,7 +36,7 @@ Os botões de `Pede permissão` já ficam embaixo e não mudam.
 |----|-----------|------------|
 | AJU-NF-01 | As regras de exibição e limpeza da saída (escapes, cortes) continuam as mesmas. | P0 |
 | AJU-NF-02 | O consumo de memória do modo leve não regride. | P1 |
-| AJU-NF-03 | Tamanho mínimo da janela: 340 × 360 px. No mínimo, os botões de decisão ficam sem corte horizontal, alcançável por rolagem. | P1 |
+| AJU-NF-03 | Tamanho mínimo da janela: 340 × 360 px. No mínimo, os botões de decisão ficam sem corte horizontal, alcançáveis por rolagem. | P1 |
 
 ## Riscos e questões em aberto
 
