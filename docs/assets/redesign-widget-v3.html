@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Sentinel v3</title>
+<style>
+body{margin:0;font-family:var(--font-sans,system-ui,sans-serif);color:var(--foreground,#171717)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.bar button{border:1px solid var(--border,#ddd);background:var(--card,#fff);color:var(--card-foreground,#171717);border-radius:8px;padding:5px 12px;cursor:pointer;font-size:12px}
+.stage{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start;--bg:linear-gradient(160deg,#1b1035,#241653 55%,#2e0f3f);--solid:#1b1035;--fg:#f1efff;--dim:#b7b0dc;--card:#ffffff12;--line:#9fb3ff33;--cy:#5ad1ff;--teal:#2fd7c4;--amb:#ffb648;--ambfg:#1b1035;--bad:#ff9db0;--code:#0f0822}
+.stage.light{--bg:linear-gradient(160deg,#f6f4ff,#ebe7ff);--solid:#f6f4ff;--fg:#1b1035;--dim:#554c80;--card:#fff;--line:#2416532b;--cy:#0b6690;--teal:#0c6f63;--bad:#a3123a;--code:#efecff}
+.cap{font-size:12px;color:var(--muted-foreground,#666);margin:0 0 8px}
+.w{width:340px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:22px;padding-bottom:12px}
+.hd{display:flex;align-items:center;gap:10px;padding:14px}
+.ico{display:block;width:34px;height:34px}.ico svg{width:100%;height:100%}
+.hd b{font-size:17px;letter-spacing:.2px}.sp{flex:1}.ic{color:var(--dim);padding:0 3px}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 10px}
+.sum div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:7px 10px;font-size:11.5px;color:var(--dim)}
+.sum b{display:block;font-size:22px;color:var(--fg)}
+.sum .a{background:var(--amb);border-color:var(--amb);color:var(--ambfg)}.sum .a b{color:var(--ambfg)}
+h4{margin:14px 14px 6px;font-size:12.5px;color:var(--dim)}
+.need{margin:12px 10px 0;border-radius:16px;border:2px solid var(--amb);box-shadow:0 0 22px #ffb64870;overflow:hidden;background:var(--solid);animation:arrive .8s ease-out 3}
+.loop .need,.loop .pill.hot{animation-iteration-count:infinite}
+@keyframes arrive{0%{box-shadow:0 0 0 0 var(--amb)}100%{box-shadow:0 0 0 12px transparent}}
+.band{display:flex;gap:8px;background:var(--amb);color:var(--ambfg);padding:9px 12px;font-weight:800;font-size:14px}
+.band span{margin-left:auto;font-weight:600;font-size:12px}
+.in{padding:10px 12px 12px}.in>b{font-size:16px}
+.code{margin:8px 0 10px;background:var(--code);border-radius:10px;padding:11px;font:12.5px var(--font-mono,monospace);overflow-wrap:anywhere}
+.code i{font-style:normal;font-weight:700;color:var(--cy)}
+.btns{display:flex;gap:6px}
+button.b{flex:1;border:1px solid var(--line);border-radius:11px;padding:10px 4px;font-weight:800;font-size:13px;background:var(--card);color:var(--fg);cursor:pointer}
+button.b.ok{flex:1.5;border:0;background:linear-gradient(135deg,#2fd7c4,#5ad1ff);color:#10142e}button.b.no{color:var(--bad)}
+.s{margin:0 10px 6px;padding:10px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+.s.wait{border-color:var(--cy);box-shadow:inset 4px 0 0 var(--cy)}
+.t{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:700}
+.t .r{margin-left:auto;font-weight:400;font-size:12px;color:var(--dim)}
+.out{margin-top:4px;font-size:12.5px;line-height:17px;height:34px;overflow:hidden;color:var(--dim)}
+.open{display:block;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:6px;font-weight:700;background:transparent;color:var(--cy)}
+.k{color:var(--teal)}.c{color:var(--cy)}
+.compact .done{padding:7px 12px}.compact .done .out,.compact .done .open{display:none}
+.compact .done .r::before{content:"Abrir  ";color:var(--cy);font-weight:700}
+.pill{display:inline-flex;gap:10px;align-items:center;border-radius:99px;padding:6px 18px 6px 6px;font-size:13px;font-weight:800;background:var(--solid);color:var(--fg);border:2px solid var(--line)}
+.pill .ico{width:30px;height:30px}
+.pill.hot{background:var(--amb);border-color:var(--amb);color:var(--ambfg);animation:arrive .8s ease-out 3}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<div class="bar">
+<button onclick="tg('light')">Claro / escuro</button>
+<button onclick="tg('compact')">Prontas: compactas / 2 linhas</button>
+<button onclick="tg('loop')">Pulso: 3 vezes / contínuo</button>
+<button onclick="replay()">Simular chegada de pedido</button>
+</div>
+<div class="stage compact" id="st">
+<div><div class="cap">Expandido</div><div class="w">
+<div class="hd"><span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg0" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b1035"/>
+      <stop offset="55%" stop-color="#241653"/>
+      <stop offset="100%" stop-color="#2e0f3f"/>
+    </linearGradient>
+    <linearGradient id="shield0" x1="128" y1="40" x2="128" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e9e6ff"/>
+      <stop offset="100%" stop-color="#9fb3ff"/>
+    </linearGradient>
+    <radialGradient id="glow0" cx="128" cy="118" r="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5ad1ff" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#5ad1ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pupil0" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2fd7c4"/>
+      <stop offset="100%" stop-color="#1f8fe0"/>
+    </linearGradient>
+    <clipPath id="roundedSquare0">
+      <rect x="0" y="0" width="256" height="256" rx="58" ry="58"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#roundedSquare0)">
+    <rect x="0" y="0" width="256" height="256" fill="url(#bg0)"/>
+    <circle cx="128" cy="112" r="118" fill="url(#glow0)"/>
+
+    <!-- faint radar/scan rings behind the shield, reinforcing "watching" -->
+    <circle cx="128" cy="124" r="92" fill="none" stroke="#6ad8ff" stroke-opacity="0.18" stroke-width="2"/>
+    <circle cx="128" cy="124" r="70" fill="none" stroke="#6ad8ff" stroke-opacity="0.14" stroke-width="2"/>
+
+    <!-- shield -->
+    <path d="M128 40
+             L190 62
+             C190 118 182 168 128 200
+             C74 168 66 118 66 62
+             Z"
+          fill="url(#shield0)" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2"/>
+
+    <!-- inner bevel line -->
+    <path d="M128 52
+             L178 70
+             C178 118 171 160 128 186
+             C85 160 78 118 78 70
+             Z"
+          fill="none" stroke="#2e1653" stroke-opacity="0.12" stroke-width="2"/>
+
+    <!-- eye: watches the sessions for you -->
+    <path d="M86 122 C100 100 156 100 170 122 C156 144 100 144 86 122 Z"
+          fill="#1b1035"/>
+    <circle cx="128" cy="122" r="19" fill="url(#pupil0)"/>
+    <circle cx="121" cy="115" r="5.5" fill="#eafcff" fill-opacity="0.9"/>
+
+    <!-- small status node, bottom right of the shield: an approval/alert dot -->
+    <circle cx="173" cy="176" r="14" fill="#ffb648" stroke="#1b1035" stroke-width="4"/>
+    <path d="M167 176 l4 4 9 -9" fill="none" stroke="#1b1035" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
+</span><b>Sentinel</b><span class="sp"></span><span class="ic">📌</span><span class="ic">⌄</span><span class="ic">✕</span></div>
+<div class="sum"><div class="a"><b>1</b>pede permissão</div><div><b>1</b>rodando</div><div><b>3</b>prontas</div></div>
+<div class="need"><div class="band">⚠ Pede permissão<span>40 s</span></div><div class="in"><b>dev-mobile</b>
+<div class="code"><i>Bash</i> · git push origin feat/onboarding</div>
+<div class="btns"><button class="b ok">Aprovar ⏎</button><button class="b no">Negar Esc</button><button class="b">Sempre</button></div></div></div>
+<h4>Rodando</h4>
+<div class="s"><div class="t"><span class="c">◌</span>danio<span class="r">5 min</span></div></div>
+<h4>Terminou</h4>
+<div class="s done"><div class="t"><span class="k">✓</span>tech-lead-mobile<span class="r">×</span></div><div class="out">… revisão concluída, sem pendências no PR.</div><button class="open">Abrir</button></div>
+<div class="s done"><div class="t"><span class="k">✓</span>tech-lead<span class="r">×</span></div><div class="out">… decisão registrada no documento de arquitetura.</div><button class="open">Abrir</button></div>
+<div class="s done"><div class="t"><span class="k">✓</span>english-teacher<span class="r">×</span></div><div class="out">… lição de hoje enviada.</div><button class="open">Abrir</button></div>
+</div></div>
+<div><div class="cap">Pílula com pedido pendente</div><div class="pill hot"><span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b1035"/>
+      <stop offset="55%" stop-color="#241653"/>
+      <stop offset="100%" stop-color="#2e0f3f"/>
+    </linearGradient>
+    <linearGradient id="shield1" x1="128" y1="40" x2="128" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e9e6ff"/>
+      <stop offset="100%" stop-color="#9fb3ff"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="128" cy="118" r="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5ad1ff" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#5ad1ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pupil1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2fd7c4"/>
+      <stop offset="100%" stop-color="#1f8fe0"/>
+    </linearGradient>
+    <clipPath id="roundedSquare1">
+      <rect x="0" y="0" width="256" height="256" rx="58" ry="58"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#roundedSquare1)">
+    <rect x="0" y="0" width="256" height="256" fill="url(#bg1)"/>
+    <circle cx="128" cy="112" r="118" fill="url(#glow1)"/>
+
+    <!-- faint radar/scan rings behind the shield, reinforcing "watching" -->
+    <circle cx="128" cy="124" r="92" fill="none" stroke="#6ad8ff" stroke-opacity="0.18" stroke-width="2"/>
+    <circle cx="128" cy="124" r="70" fill="none" stroke="#6ad8ff" stroke-opacity="0.14" stroke-width="2"/>
+
+    <!-- shield -->
+    <path d="M128 40
+             L190 62
+             C190 118 182 168 128 200
+             C74 168 66 118 66 62
+             Z"
+          fill="url(#shield1)" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2"/>
+
+    <!-- inner bevel line -->
+    <path d="M128 52
+             L178 70
+             C178 118 171 160 128 186
+             C85 160 78 118 78 70
+             Z"
+          fill="none" stroke="#2e1653" stroke-opacity="0.12" stroke-width="2"/>
+
+    <!-- eye: watches the sessions for you -->
+    <path d="M86 122 C100 100 156 100 170 122 C156 144 100 144 86 122 Z"
+          fill="#1b1035"/>
+    <circle cx="128" cy="122" r="19" fill="url(#pupil1)"/>
+    <circle cx="121" cy="115" r="5.5" fill="#eafcff" fill-opacity="0.9"/>
+
+    <!-- small status node, bottom right of the shield: an approval/alert dot -->
+    <circle cx="173" cy="176" r="14" fill="#ffb648" stroke="#1b1035" stroke-width="4"/>
+    <path d="M167 176 l4 4 9 -9" fill="none" stroke="#1b1035" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
+</span>1 pendente · 1 rodando</div>
+<div class="cap" style="margin-top:20px">Pílula tranquila</div><div class="pill"><span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b1035"/>
+      <stop offset="55%" stop-color="#241653"/>
+      <stop offset="100%" stop-color="#2e0f3f"/>
+    </linearGradient>
+    <linearGradient id="shield2" x1="128" y1="40" x2="128" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e9e6ff"/>
+      <stop offset="100%" stop-color="#9fb3ff"/>
+    </linearGradient>
+    <radialGradient id="glow2" cx="128" cy="118" r="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5ad1ff" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#5ad1ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pupil2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2fd7c4"/>
+      <stop offset="100%" stop-color="#1f8fe0"/>
+    </linearGradient>
+    <clipPath id="roundedSquare2">
+      <rect x="0" y="0" width="256" height="256" rx="58" ry="58"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#roundedSquare2)">
+    <rect x="0" y="0" width="256" height="256" fill="url(#bg2)"/>
+    <circle cx="128" cy="112" r="118" fill="url(#glow2)"/>
+
+    <!-- faint radar/scan rings behind the shield, reinforcing "watching" -->
+    <circle cx="128" cy="124" r="92" fill="none" stroke="#6ad8ff" stroke-opacity="0.18" stroke-width="2"/>
+    <circle cx="128" cy="124" r="70" fill="none" stroke="#6ad8ff" stroke-opacity="0.14" stroke-width="2"/>
+
+    <!-- shield -->
+    <path d="M128 40
+             L190 62
+             C190 118 182 168 128 200
+             C74 168 66 118 66 62
+             Z"
+          fill="url(#shield2)" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2"/>
+
+    <!-- inner bevel line -->
+    <path d="M128 52
+             L178 70
+             C178 118 171 160 128 186
+             C85 160 78 118 78 70
+             Z"
+          fill="none" stroke="#2e1653" stroke-opacity="0.12" stroke-width="2"/>
+
+    <!-- eye: watches the sessions for you -->
+    <path d="M86 122 C100 100 156 100 170 122 C156 144 100 144 86 122 Z"
+          fill="#1b1035"/>
+    <circle cx="128" cy="122" r="19" fill="url(#pupil2)"/>
+    <circle cx="121" cy="115" r="5.5" fill="#eafcff" fill-opacity="0.9"/>
+
+    <!-- small status node, bottom right of the shield: an approval/alert dot -->
+    <circle cx="173" cy="176" r="14" fill="#ffb648" stroke="#1b1035" stroke-width="4"/>
+    <path d="M167 176 l4 4 9 -9" fill="none" stroke="#1b1035" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
+</span>1 rodando</div></div>
+</div>
+<script>
+var st=document.getElementById('st');
+function tg(c){st.classList.toggle(c)}
+function replay(){document.querySelectorAll('.need,.pill.hot').forEach(function(e){e.style.animation='none';void e.offsetWidth;e.style.animation=''})}
+</script>
+</body></html>

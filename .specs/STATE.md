@@ -301,7 +301,7 @@
 - **Trade-off**: A pílula fica mais larga do que a versão de duas contagens, e com as quatro partes em números de um dígito (`1 pendente · 2 rodando · 1 esperando · 3 terminou`, 49 caracteres) a de terminadas já sai da pílula e fica só no tooltip. Uma sessão com pedido pendente conta como pendente e não como esperando, porque o modelo já a move para `pede_permissao`.
 - **Scope**: widget-interface — UIW-14, UIW-15; substitui o texto da AD-023.
 - **Date**: 2026-12-09
-- **Status**: active (AD-036)
+- **Status**: active (AD-036); a parte `terminou` (contagem, escada de corte e tom) substituída pela AD-051
 
 ### AD-037
 - **Decision**: O widget usa **uma conexão X11 só**, aberta na primeira necessidade e guardada no processo (`widget/src/x11.rs`), no lugar de abrir e fechar uma a cada `set_above`, `place` e `current_origin`. Essa mesma conexão serve para enviar (`place`, `set_above`) e para observar `PropertyNotify` de `_NET_WM_STATE` na própria janela, por um `unix_fd_add_local` do glib. **Os timers foram removidos**: o pedido ao pin sai quando o pin muda, no map, no foco e no `is-active`, e é reenviado só quando a propriedade chega sem o `ABOVE` que o pin pede. A decisão reenviar-ou-não é a função pura `x11::pin_action(has_above, pinned)`.
@@ -340,7 +340,7 @@
 - **Trade-off**: O cartão do produto difere do mockup nesses dois pontos.
 - **Scope**: widget-ajustes — AJU-01; mantém AD-019.
 - **Date**: 2026-12-13
-- **Status**: active (AD-040)
+- **Status**: active (AD-040); a parte de cores do tema substituída pela AD-049; o `×` de Esperando você e a fonte continuam; os botões embaixo não valem para `Terminou` (AD-050)
 
 ### AD-041
 - **Decision**: O cartão mostra o final da saída da sessão em até 2 linhas, com `…` no começo. O corte e os escapes do daemon não mudam.
@@ -348,7 +348,7 @@
 - **Trade-off**: O começo do trecho fica oculto. Difere do "cortada com …" no fim que o PRD sugeria.
 - **Scope**: widget-ajustes — AJU-02.
 - **Date**: 2026-12-13
-- **Status**: active (AD-041)
+- **Status**: active (AD-041); não vale para `Terminou` (AD-050)
 
 ### AD-042
 - **Decision**: Com o Pin desligado a janela é redimensionável. 340 × 620 é o tamanho inicial e o mínimo é 340 × 360. O tamanho é salvo num arquivo próprio, `widget-size.json` (`width`, `height`); o `widget.json` não muda. A entrega depende de um teste técnico de redimensionamento.
@@ -380,7 +380,7 @@
 - **Trade-off**: Um cartão com saída de uma linha mostra espaço vazio na segunda. O cartão fica mais alto do que precisaria nesse caso. A memória com saídas longas foi medida na T14 (11,9 MB anônima, 57,3 MB RSS, dentro da meta de AD-032); a memória com saída curta não foi medida.
 - **Scope**: widget-ajustes — AJU-02; substitui o AC 8 da P1 (o texto passa a exigir duas linhas sempre) e refina o "1 ou 2 linhas" do `design.md`.
 - **Date**: 2026-12-13
-- **Status**: active (AD-045)
+- **Status**: active (AD-045); não vale para `Terminou` (AD-050)
 
 ### AD-046
 - **Decision**: Enquanto o projeto estiver em pré-1.0, um comportamento novo visível ao dono sobe o **minor** (`0.x.0`) e só uma correção sobe o **patch** (`0.x.y`). A versão vive nos dois `Cargo.toml` (`sentinel` e `sentinel-widget`) e no `Cargo.lock`; a tag `vX.Y.Z` precisa ser igual a ela, como a AD-035 já exige.
@@ -397,6 +397,54 @@
 - **Scope**: resumo da sessão — substitui a AD-015 só para o `snippet` (quebra de linha e tab); o nome da sessão segue a AD-015.
 - **Date**: 2026-12-17
 - **Status**: active (AD-047)
+
+### AD-049
+- **Decision**: O widget usa uma paleta própria, derivada do ícone (violeta escuro, ciano e âmbar), em tema claro e escuro, escolhidos pelo tema do sistema. Os valores são os do mockup `docs/assets/redesign-widget-v3.html`: fundo escuro `#1b1035` → `#241653` → `#2e0f3f`, fundo claro `#f6f4ff` → `#ebe7ff`, âmbar `#ffb648`, ciano `#5ad1ff` (escuro) e `#0b6690` (claro), verde-água `#2fd7c4` (escuro) e `#0c6f63` (claro). A fonte continua a do sistema e o ícone do app não muda (AD-026).
+- **Reason**: PRD "Redesign do widget (v3)", V3-01, aprovado pelo dono em 2026-12-17 e repassado pelo PD. O PRD diz que vale sobre o UI-05 do PRD Interface do widget ("segue o tema do sistema, sem cores fixas") e sobre a parte de cores da AD-040 ("cores e fonte seguem o tema do sistema"), que o PRD v3 troca por paleta própria.
+- **Trade-off**: As cores deixam de vir do tema Adwaita, então o contraste AA passa a ser responsabilidade do widget e é conferido no spike (V3NF-02). Um tema do sistema com acento diferente não muda mais as cores do widget.
+- **Scope**: widget-redesign-v3 — V3-01; substitui UI-05 (UIW-17 de widget-interface) e a parte de cores da AD-040.
+- **Date**: 2026-12-18
+- **Status**: active (AD-049); do PRD aprovado pelo dono em 2026-12-17; spec aprovada em 2026-12-18
+
+### AD-050
+- **Decision**: O cartão de uma sessão em `Terminou` ocupa uma linha só: estado, nome, `Abrir` e `×`, sem o trecho da saída. `Esperando você` não muda: `Abrir` embaixo, sem `×`, com a saída em duas linhas.
+- **Reason**: PRD "Redesign do widget (v3)", V3-02, aprovado pelo dono em 2026-12-17. O PRD diz que o `Abrir` na linha do nome em `Terminou` substitui a AJU-01 (`Abrir` em linha própria) e que `Terminou` sem saída substitui a AJU-02 e a AD-045 (saída sempre em 2 linhas), que continuam nos demais cartões.
+- **Trade-off**: O dono deixa de ler o final da resposta no cartão de `Terminou`; para lê-la, abre a sessão. A AD-041 e a AD-045 deixam de valer só para `Terminou`.
+- **Scope**: widget-redesign-v3 — V3-02; substitui a AJU-01 e a AJU-02 (widget-ajustes) para `Terminou`, e refina as AD-040, AD-041 e AD-045; a AD-019 e a AD-043 continuam.
+- **Date**: 2026-12-18
+- **Status**: active (AD-050); do PRD aprovado pelo dono em 2026-12-17; spec aprovada em 2026-12-18
+
+### AD-051
+- **Decision**: A pílula recolhida não conta as sessões em `Terminou`. O texto leva `pendente`, `rodando` e `esperando`, só as partes diferentes de zero, na ordem da AD-036; a escada de corte para 340 px tira só `rodando` e nunca `pendente` nem `esperando`. A pílula mostra o ícone do app e fica âmbar com pedido pendente; sem pedido pendente fica neutra. Com só terminadas visíveis a pílula mostra só o ícone, sem texto.
+- **Reason**: PRD "Redesign do widget (v3)", V3-05, aprovado pelo dono em 2026-12-17: "AD-036: a pílula conta `N terminou` → a pílula não conta as terminadas". A AD-036 foi decisão do dono em 2026-12-09 ("Contar esperando e terminou").
+- **Trade-off**: Uma pílula só com terminadas não tem texto: o dono decidiu em 2026-12-18 que ela mostra só o ícone. As terminadas continuam no contador `terminaram` da janela expandida.
+- **Scope**: widget-redesign-v3 — V3-05; substitui a AD-036 na parte `terminou` (contagem, escada de corte e tom neutro de "só terminou"); o resto da AD-036 continua.
+- **Date**: 2026-12-18
+- **Status**: active (AD-051); do PRD aprovado pelo dono em 2026-12-17; pílula só com o ícone decidida pelo dono em 2026-12-18; spec aprovada em 2026-12-18
+
+### AD-052
+- **Decision**: O topo da janela expandida tem três contadores no lugar do selo `N sessões` do cabeçalho: o âmbar, que soma as sessões em `Pede permissão` e em `Esperando você`; `rodando`; e `terminaram` (`terminou` com 1), as sessões em `Terminou` que ainda estão na lista. O âmbar tem o rótulo `precisam de você` (`precisa de você` com 1). O contador e o grupo usam o mesmo nome, `Terminou`, escrito como os outros contadores e a pílula. Cada sessão conta uma vez.
+- **Reason**: Decisão do dono, repassada pelo PM no PRD "Redesign do widget (v3)" (V3-03, 2026-12-17): o contador âmbar soma as duas. O selo `N sessões` (UIW-19) não aparece no mockup aprovado, então os contadores o substituem.
+- **Trade-off**: O mockup diz `pede permissão` e o contador soma também `Esperando você`; o rótulo `precisam de você` foi decidido pelo dono em 2026-12-18. O número total de sessões deixa de aparecer.
+- **Scope**: widget-redesign-v3 — V3-03; substitui o selo `N sessões` de UIW-19 (widget-interface).
+- **Date**: 2026-12-18
+- **Status**: active (AD-052); decisão do dono (contador âmbar, rótulo e nome `Terminou`, 2026-12-18); spec aprovada em 2026-12-18
+
+### AD-053
+- **Decision**: O pedido de permissão pulsa o brilho 3 vezes, de 0,8 s cada, ao chegar, e depois fica parado; o mesmo vale para a pílula âmbar quando o pedido chega com o widget recolhido. O widget não tem animação contínua, e com `gtk-enable-animations` falso o pedido aparece sem pulso. A meta de memória da AD-032 continua: Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB, no modo leve (`GSK_RENDERER=cairo`), no tamanho inicial (AD-044). A feature só segue depois do spike (tarefa T1) decidir `seguir`.
+- **Reason**: Decisões do dono, repassadas pelo PM (2026-12-17 e 2026-12-18): "o pulso acontece só 3 vezes, sem animação contínua, e não acontece quando o sistema está com animações desligadas"; "a meta de memória da AD-032 continua"; o spike vem primeiro. O PRD V3-NF-01 manda voltar ao dono se a medição estourar a meta.
+- **Trade-off**: Quem tem as animações desligadas no sistema não recebe o destaque do pulso, só o brilho parado. O spike pode mostrar que o brilho ou o pulso não cabem na meta; aí a feature volta ao dono com as opções.
+- **Scope**: widget-redesign-v3 — V3-04, V3NF-01, V3NF-03; refina a AD-032 e a AD-044.
+- **Date**: 2026-12-18
+- **Status**: active (AD-053); decisão do dono; spec aprovada em 2026-12-18
+
+### AD-054
+- **Decision**: Os botões do pedido de permissão mostram as dicas de tecla do mockup: `Aprovar ⏎` e `Negar Esc`. O nome acessível e o tooltip continuam os completos da AD-019 (`Aprovar`, `Negar`, `Sempre permitir: <regra>`), sem o glifo da tecla.
+- **Reason**: Decisão do dono em 2026-12-18 (passada pelo PM), ao aprovar a spec do redesign v3: valem a captura aprovada e a recomendação da spec. A AD-019 fixava o rótulo curto sem dizer das dicas.
+- **Trade-off**: O botão fica mais largo que o rótulo curto da AD-019, e o glifo da tecla aparece só na tela, não no nome acessível.
+- **Scope**: widget-redesign-v3 — V3-04; refina a AD-019 (rótulos de `Aprovar` e `Negar`); `Sempre`, `Abrir` e `×` não mudam.
+- **Date**: 2026-12-18
+- **Status**: active (AD-054)
 
 ## Handoff
 
