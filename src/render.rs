@@ -287,7 +287,8 @@ pub const WAITING_TYPES: [&str; 4] = [
 /// The final reply an Orca session sends to stay silent (AD-047).
 const NO_REPLY: &str = "NO_REPLY";
 
-/// Each run of spaces, line breaks and tabs becomes one space.
+/// Each run of spaces, line breaks and tabs becomes one space; none at the ends.
+/// Other whitespace stays, to be escaped by [`visible`].
 fn one_line(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -297,7 +298,7 @@ fn one_line(s: &str) -> String {
             out.push(' ');
         }
     }
-    out
+    out.trim_matches(' ').to_string()
 }
 
 /// Text of a `Stop` or waiting `Notification`, passed through `prepare`, before
@@ -1276,7 +1277,12 @@ mod tests {
     #[test]
     fn snippet_collapses_runs_of_spaces_breaks_and_tabs() {
         let stop = event("Stop", None, None, Some("\ta  b \r\n\t c\rd\n"));
-        assert_eq!(snippet(&stop, None).as_deref(), Some(" a b c d "));
+        assert_eq!(snippet(&stop, None).as_deref(), Some("a b c d"));
+        let hidden = event("Stop", None, None, Some("\n\u{2028}fim\u{00a0}\n"));
+        assert_eq!(
+            snippet(&hidden, None).as_deref(),
+            Some(r"\u{2028}fim\u{00a0}")
+        );
         let jsonl = snippet(&event("Stop", None, None, None), Some("a\n\nb"));
         assert_eq!(jsonl.as_deref(), Some("a b"));
     }

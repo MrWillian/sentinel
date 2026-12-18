@@ -293,19 +293,28 @@ async fn no_reply_stop_clears_the_snippet_and_does_not_notify() {
         d.call("POST", "/v1/event", Some(&idle_event_json(session, "/p/x")))
             .await;
         d.wait_shown(shown + 1, Duration::from_secs(2)).await;
-        assert_eq!(snippet_of(&d, session).await, json!(WAITING));
+        assert_eq!(field_of(&d, session, "snippet").await, json!(WAITING));
 
         d.call("POST", "/v1/event", Some(&silent)).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
-        assert_eq!(snippet_of(&d, session).await, Value::Null, "{session}");
+        assert_eq!(
+            field_of(&d, session, "snippet").await,
+            Value::Null,
+            "{session}"
+        );
+        assert_eq!(
+            field_of(&d, session, "state").await,
+            "terminou",
+            "{session}"
+        );
         assert_eq!(d.fake.shown().len(), shown + 1, "{session}");
     }
 }
 
-async fn snippet_of(d: &Daemon, session_id: &str) -> Value {
+async fn field_of(d: &Daemon, session_id: &str, field: &str) -> Value {
     let (_, body) = d.call("GET", "/v1/sessions", None).await;
     let body: Value = serde_json::from_str(&body).unwrap();
     let sessions = body["sessions"].as_array().unwrap();
     let session = sessions.iter().find(|s| s["id"] == session_id).unwrap();
-    session["snippet"].clone()
+    session[field].clone()
 }
