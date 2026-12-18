@@ -265,3 +265,47 @@ async fn delayed_status_does_not_replace_after_owner_change() {
         "stale replaces_id must not overwrite the post-restart status notification"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_reply_stop_clears_the_snippet_and_does_not_notify() {
+    let d = Daemon::start("noreply", config(30)).await;
+    std::fs::create_dir_all(&d.paths.home).unwrap();
+    let path = d.paths.home.join("session.jsonl");
+    let line = json!({
+        "type": "assistant",
+        "message": { "role": "assistant", "content": [{ "type": "text", "text": "\nNO_REPLY\n" }] }
+    });
+    std::fs::write(&path, format!("{line}\n")).unwrap();
+    let from_transcript = json!({
+        "session_id": "s2",
+        "cwd": "/p/beta",
+        "hook_event": "Stop",
+        "transcript_path": path,
+    })
+    .to_string();
+
+    for (session, silent) in [
+        ("s1", stop_event_json("s1", "/p/alpha", " NO_REPLY\n")),
+        ("s2", from_transcript),
+    ] {
+        // A waiting message leaves a snippet the silent reply must clear.
+        let shown = d.fake.shown().len();
+        d.call("POST", "/v1/event", Some(&idle_event_json(session, "/p/x")))
+            .await;
+        d.wait_shown(shown + 1, Duration::from_secs(2)).await;
+        assert_eq!(snippet_of(&d, session).await, json!(WAITING));
+
+        d.call("POST", "/v1/event", Some(&silent)).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(snippet_of(&d, session).await, Value::Null, "{session}");
+        assert_eq!(d.fake.shown().len(), shown + 1, "{session}");
+    }
+}
+
+async fn snippet_of(d: &Daemon, session_id: &str) -> Value {
+    let (_, body) = d.call("GET", "/v1/sessions", None).await;
+    let body: Value = serde_json::from_str(&body).unwrap();
+    let sessions = body["sessions"].as_array().unwrap();
+    let session = sessions.iter().find(|s| s["id"] == session_id).unwrap();
+    session["snippet"].clone()
+}

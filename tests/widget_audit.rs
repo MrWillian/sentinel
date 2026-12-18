@@ -421,7 +421,7 @@ async fn waiting_notification_stores_each_message() {
 async fn stored_snippet_uses_visible_escapes() {
     let d = Daemon::start("snippet-visible", config(30)).await;
     let raw = "x\n\u{0007}\u{2028}\u{2029}\u{061c}\u{00a0}\u{034f}y";
-    let escaped = "x\\n\\u{07}\\u{2028}\\u{2029}\\u{061c}\\u{00a0}\\u{034f}y";
+    let escaped = "x \\u{07}\\u{2028}\\u{2029}\\u{061c}\\u{00a0}\\u{034f}y";
     let (status, _) = d
         .call(
             "POST",

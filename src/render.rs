@@ -284,38 +284,61 @@ pub const WAITING_TYPES: [&str; 4] = [
     "agent_needs_input",
 ];
 
-/// Text of a `Stop` or waiting `Notification`, before any escape.
-/// `Stop` keeps the last [`LIMIT`] characters. `None` for every other event.
-fn excerpt(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String> {
+/// The final reply an Orca session sends to stay silent (AD-047).
+const NO_REPLY: &str = "NO_REPLY";
+
+/// Each run of spaces, line breaks and tabs becomes one space.
+fn one_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if !matches!(c, ' ' | '\n' | '\r' | '\t') {
+            out.push(c);
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    out
+}
+
+/// Text of a `Stop` or waiting `Notification`, passed through `prepare`, before
+/// any escape. `Stop` then keeps the last [`LIMIT`] characters. `None` for every
+/// other event and for a `Stop` whose reply is [`NO_REPLY`].
+fn excerpt(
+    event: &EventBody,
+    transcript_fallback: Option<&str>,
+    prepare: fn(&str) -> String,
+) -> Option<String> {
     let non_blank = |s: &&str| !s.trim().is_empty();
     match event.hook_event.as_str() {
-        "Stop" => Some(
-            event
-                .last_assistant_message
-                .as_deref()
-                .filter(non_blank)
-                .or(transcript_fallback.filter(non_blank))
-                .map(|text| tail(text, LIMIT))
-                .unwrap_or_else(|| "Turno encerrado.".to_string()),
-        ),
+        "Stop" => match event
+            .last_assistant_message
+            .as_deref()
+            .filter(non_blank)
+            .or(transcript_fallback.filter(non_blank))
+        {
+            Some(text) if text.trim() == NO_REPLY => None,
+            Some(text) => Some(tail(&prepare(text), LIMIT)),
+            None => Some("Turno encerrado.".to_string()),
+        },
         "Notification"
             if WAITING_TYPES.contains(&event.notification_type.as_deref().unwrap_or("")) =>
         {
-            Some(event.message.clone().unwrap_or_default())
+            Some(prepare(event.message.as_deref().unwrap_or_default()))
         }
         _ => None,
     }
 }
 
 /// Session snippet for `Stop` and the waiting `Notification` types.
-/// `None` for every other event. AD-006 escapes only. Markup escape stays on
-/// the status notification body.
+/// `None` for every other event and for a `NO_REPLY` reply. Spaces, line breaks
+/// and tabs collapse before the cut (AD-047); the other AD-006 escapes apply.
+/// Markup escape stays on the status notification body.
 pub fn snippet(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String> {
-    excerpt(event, transcript_fallback).map(|text| visible(&text).concat())
+    excerpt(event, transcript_fallback, one_line).map(|text| visible(&text).concat())
 }
 
 /// Status notification for `Stop` and the waiting `Notification` types; `None`
-/// for every other event. `transcript_fallback` is the last assistant text from
+/// for every other event and for a `NO_REPLY` reply. `transcript_fallback` is the last assistant text from
 /// the session JSONL, used when the event has no `last_assistant_message`.
 /// The body is markup-escaped only, so a newline stays a newline.
 pub fn status(
@@ -323,7 +346,7 @@ pub fn status(
     display_name: &str,
     transcript_fallback: Option<&str>,
 ) -> Option<NotificationSpec> {
-    let body = escape(&excerpt(event, transcript_fallback)?);
+    let body = escape(&excerpt(event, transcript_fallback, str::to_string)?);
     Some(NotificationSpec {
         title: display_name.to_string(),
         body,
@@ -1232,14 +1255,12 @@ mod tests {
     }
 
     #[test]
-    fn status_keeps_line_breaks_the_snippet_escapes() {
-        let stop = event("Stop", None, None, Some("linha 1\nlinha 2\tend"));
+    fn status_keeps_line_breaks_the_snippet_collapses() {
+        let text = "linha 1\n\nlinha 2\tend";
+        let stop = event("Stop", None, None, Some(text));
         let n = status(&stop, "demo", None).unwrap();
-        assert_eq!(n.body, "linha 1\nlinha 2\tend");
-        assert_eq!(
-            snippet(&stop, None).as_deref(),
-            Some("linha 1\\nlinha 2\\tend")
-        );
+        assert_eq!(n.body, text);
+        assert_eq!(snippet(&stop, None).as_deref(), Some("linha 1 linha 2 end"));
 
         let waiting = event(
             "Notification",
@@ -1249,7 +1270,63 @@ mod tests {
         );
         let n = status(&waiting, "demo", None).unwrap();
         assert_eq!(n.body, "uma\nlinha");
-        assert_eq!(snippet(&waiting, None).as_deref(), Some("uma\\nlinha"));
+        assert_eq!(snippet(&waiting, None).as_deref(), Some("uma linha"));
+    }
+
+    #[test]
+    fn snippet_collapses_runs_of_spaces_breaks_and_tabs() {
+        let stop = event("Stop", None, None, Some("\ta  b \r\n\t c\rd\n"));
+        assert_eq!(snippet(&stop, None).as_deref(), Some(" a b c d "));
+        let jsonl = snippet(&event("Stop", None, None, None), Some("a\n\nb"));
+        assert_eq!(jsonl.as_deref(), Some("a b"));
+    }
+
+    #[test]
+    fn snippet_cuts_after_collapsing() {
+        let text = format!("{}{}{}", "a".repeat(100), "\n".repeat(150), "b".repeat(100));
+        let got = snippet(&event("Stop", None, None, Some(&text)), None).unwrap();
+        assert_eq!(got, format!("{} {}", "a".repeat(99), "b".repeat(100)));
+    }
+
+    #[test]
+    fn snippet_keeps_escapes_of_hidden_characters() {
+        let text = "a\u{0007}\u{000b}\u{202e}\u{200b}\u{00a0}\u{2028}\nb";
+        let got = snippet(&event("Stop", None, None, Some(text)), None).unwrap();
+        assert_eq!(got, r"a\u{07}\u{0b}\u{202e}\u{200b}\u{00a0}\u{2028} b");
+    }
+
+    #[test]
+    fn no_reply_stop_has_no_snippet_and_no_notification() {
+        for text in ["NO_REPLY", "  NO_REPLY \n\t"] {
+            for (last, fallback) in [
+                (Some(text), None),
+                (None, Some(text)),
+                (Some(" "), Some(text)),
+            ] {
+                let stop = event("Stop", None, None, last);
+                assert_eq!(snippet(&stop, fallback), None, "{last:?} {fallback:?}");
+                assert!(status(&stop, "demo", fallback).is_none(), "{last:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn text_that_only_contains_no_reply_is_kept() {
+        for text in [
+            "Respondi NO_REPLY ao bot",
+            "NO_REPLY.",
+            "no_reply",
+            "NO_REPLY NO_REPLY",
+        ] {
+            let stop = event("Stop", None, None, Some(text));
+            assert_eq!(snippet(&stop, None).as_deref(), Some(text));
+            assert_eq!(status(&stop, "demo", None).unwrap().body, text);
+        }
+        // The check reads the whole reply, not the part the cut keeps.
+        let long = format!("{}\nNO_REPLY", "x".repeat(300));
+        let stop = event("Stop", None, None, Some(&long));
+        assert!(snippet(&stop, None).unwrap().ends_with(" NO_REPLY"));
+        assert!(status(&stop, "demo", None).is_some());
     }
 
     #[test]
