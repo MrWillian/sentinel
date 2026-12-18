@@ -120,7 +120,7 @@
 - **Trade-off**: `sentinel status` passa a mostrar o nome escapado; nomes só com ASCII ficam iguais.
 - **Scope**: endurecimento-widget — WSEC-11 a WSEC-16; refina WID-01 e WID-39.
 - **Date**: 2026-11-29
-- **Status**: active
+- **Status**: active; a parte do `snippet` sobre quebra de linha e tab foi substituída pela AD-047
 
 ### AD-016
 - **Decision**: `widget.json` não muda: só `{x, y, collapsed}`, lido com tipos fixos (inválido → padrão), gravado com a umask do usuário. Um teste garante que arquivo corrompido ou com valores extremos não trava o widget.
@@ -389,6 +389,14 @@
 - **Scope**: projeto inteiro; refina a AD-035 (que trata do empacotamento e da tag) e define como escolher o número.
 - **Date**: 2026-12-13
 - **Status**: active (AD-046)
+
+### AD-047
+- **Decision**: No resumo da sessão (`snippet`), cada sequência de espaços, quebras de linha e tabs vira um espaço, sem espaço sobrando nas pontas, antes do corte de 200 caracteres; os demais escapes de AD-006 continuam. Um `Stop` cuja resposta final, sem os espaços das pontas, é exatamente `NO_REPLY` (também quando vem do transcript) deixa a sessão sem `snippet`, não gera notificação de status e fecha a notificação de status anterior da sessão, se ainda estiver na tela. Nome, comandos, pedidos de permissão e o corpo das outras notificações não mudam.
+- **Reason**: Decisões do dono em 2026-12-17, registradas no PRD "Resumo da sessão limpo" (RES-01 a RES-03): o resumo mostrava `\n` literal e respostas que eram só `NO_REPLY`.
+- **Trade-off**: Os parágrafos se perdem no resumo, e o Sentinel passa a conhecer uma convenção do Orca. Fechar a notificação anterior (decisão do dono em 2026-12-18) tira da tela um aviso que o dono ainda não leu, por exemplo um aviso de espera.
+- **Scope**: resumo da sessão — substitui a AD-015 só para o `snippet` (quebra de linha e tab); o nome da sessão segue a AD-015.
+- **Date**: 2026-12-17
+- **Status**: active (AD-047)
 
 ## Handoff
 

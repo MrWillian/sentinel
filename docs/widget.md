@@ -51,7 +51,7 @@ O daemon guarda a fase. O widget deriva o que mostra.
 
 Se a sessão tem um pedido `pending`, a linha mostra `Pede permissão`. Os outros rótulos são `Esperando você`, `Rodando` e `Terminou`. `dispensada` some da lista. A ordem é pedido pendente, esperando, rodando, terminou, e dentro de cada grupo a mais antiga primeiro. O tempo é `agora`, `N min`, `H h` ou `H h M min`.
 
-O trecho da sessão é o `snippet` que o daemon já manda (o texto do `Stop` ou da `Notification`).
+O trecho da sessão é o `snippet` que o daemon já manda (o texto do `Stop` ou da `Notification`). Quando a resposta final do `Stop`, sem os espaços das pontas, é exatamente `NO_REPLY` (também se vier do transcript), a sessão fica sem `snippet`, não há notificação de status nova e a anterior da sessão, se ainda estiver na tela, é fechada (AD-047).
 
 ```mermaid
 flowchart LR
@@ -148,7 +148,7 @@ O token fica em `~/.config/sentinel/token`, modo `0600`. Antes de cada chamada q
 
 A thread da UI manda `POST /v1/requests/{id}/seen` depois de desenhar o pedido. `seen` não resolve o pedido. Com um cliente no stream, 3 segundos sem `seen` fazem o daemon mostrar a notificação mesmo assim, no prazo de chegada. Sem cliente, a notificação sai na hora (AD-014).
 
-O `name` da sessão e o `snippet` saem com os escapes de AD-006: controle, quebra de linha e invisível viram texto visível, e um nome só com ASCII fica igual. O escape de markup (`&`, `<`, `>`) fica no corpo da notificação de status, não no `snippet` (AD-015).
+O `name` da sessão e o `snippet` saem com os escapes de AD-006: controle e invisível viram texto visível, e um nome só com ASCII fica igual. No `name`, quebra de linha e tab também viram texto visível. No `snippet`, cada sequência de espaços, quebras de linha e tabs vira um espaço, e nenhum sobra nas pontas, antes do corte de 200 caracteres (AD-047). O escape de markup (`&`, `<`, `>`) fica no corpo da notificação de status, não no `snippet` (AD-015).
 
 `widget.json` guarda `x`, `y`, `collapsed` e `pinned`. Sem `pinned` no arquivo, o alfinete começa ligado e a janela começa travada (AD-021, AD-029). JSON inválido, tipo errado, chave a mais ou número fora de `i32` abre o widget na posição padrão, sem pânico (AD-016).
 

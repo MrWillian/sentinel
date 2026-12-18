@@ -29,7 +29,11 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
         );
         match body.hook_event.as_str() {
             "UserPromptSubmit" => st.set_snippet(&body.session_id, None),
-            "Stop" | "Notification" if !deferred => {
+            // `None` clears it: a `NO_REPLY` reply leaves no snippet (AD-047).
+            "Stop" if !deferred => {
+                st.set_snippet(&body.session_id, render::snippet(&body, None));
+            }
+            "Notification" => {
                 if let Some(text) = render::snippet(&body, None) {
                     st.set_snippet(&body.session_id, Some(text));
                 }
@@ -71,6 +75,19 @@ async fn notify(app: App, body: EventBody, fallback: Option<String>, store_snipp
             .lock()
             .await
             .set_snippet(&body.session_id, text);
+    }
+    if render::is_no_reply(&body, fallback.as_deref()) {
+        // A silent reply leaves no status notification: close the previous one.
+        let previous = app
+            .ctx
+            .state
+            .lock()
+            .await
+            .take_status_notif(&body.session_id);
+        if let Some(id) = previous {
+            app.ctx.notifier.close(id).await;
+        }
+        return;
     }
     let (name, replaces, gen) = {
         let st = app.ctx.state.lock().await;
