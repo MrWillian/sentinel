@@ -391,9 +391,9 @@
 - **Status**: active (AD-046)
 
 ### AD-047
-- **Decision**: No resumo da sessão (`snippet`), cada sequência de espaços, quebras de linha e tabs vira um espaço, sem espaço sobrando nas pontas, antes do corte de 200 caracteres; os demais escapes de AD-006 continuam. Um `Stop` cuja resposta final, sem os espaços das pontas, é exatamente `NO_REPLY` (também quando vem do transcript) deixa a sessão sem `snippet` e não gera notificação de status. Nome, comandos, pedidos de permissão e o corpo das outras notificações não mudam.
+- **Decision**: No resumo da sessão (`snippet`), cada sequência de espaços, quebras de linha e tabs vira um espaço, sem espaço sobrando nas pontas, antes do corte de 200 caracteres; os demais escapes de AD-006 continuam. Um `Stop` cuja resposta final, sem os espaços das pontas, é exatamente `NO_REPLY` (também quando vem do transcript) deixa a sessão sem `snippet`, não gera notificação de status e fecha a notificação de status anterior da sessão, se ainda estiver na tela. Nome, comandos, pedidos de permissão e o corpo das outras notificações não mudam.
 - **Reason**: Decisões do dono em 2026-12-17, registradas no PRD "Resumo da sessão limpo" (RES-01 a RES-03): o resumo mostrava `\n` literal e respostas que eram só `NO_REPLY`.
-- **Trade-off**: Os parágrafos se perdem no resumo, e o Sentinel passa a conhecer uma convenção do Orca.
+- **Trade-off**: Os parágrafos se perdem no resumo, e o Sentinel passa a conhecer uma convenção do Orca. Fechar a notificação anterior (decisão do dono em 2026-12-18) tira da tela um aviso que o dono ainda não leu, por exemplo um aviso de espera.
 - **Scope**: resumo da sessão — substitui a AD-015 só para o `snippet` (quebra de linha e tab); o nome da sessão segue a AD-015.
 - **Date**: 2026-12-17
 - **Status**: active (AD-047)

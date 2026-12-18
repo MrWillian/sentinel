@@ -51,7 +51,7 @@ O daemon guarda a fase. O widget deriva o que mostra.
 
 Se a sessão tem um pedido `pending`, a linha mostra `Pede permissão`. Os outros rótulos são `Esperando você`, `Rodando` e `Terminou`. `dispensada` some da lista. A ordem é pedido pendente, esperando, rodando, terminou, e dentro de cada grupo a mais antiga primeiro. O tempo é `agora`, `N min`, `H h` ou `H h M min`.
 
-O trecho da sessão é o `snippet` que o daemon já manda (o texto do `Stop` ou da `Notification`). Quando a resposta final do `Stop`, sem os espaços das pontas, é exatamente `NO_REPLY` (também se vier do transcript), a sessão fica sem `snippet` e não há notificação de status (AD-047).
+O trecho da sessão é o `snippet` que o daemon já manda (o texto do `Stop` ou da `Notification`). Quando a resposta final do `Stop`, sem os espaços das pontas, é exatamente `NO_REPLY` (também se vier do transcript), a sessão fica sem `snippet`, não há notificação de status nova e a anterior da sessão, se ainda estiver na tela, é fechada (AD-047).
 
 ```mermaid
 flowchart LR

@@ -301,6 +301,22 @@ fn one_line(s: &str) -> String {
     out.trim_matches(' ').to_string()
 }
 
+/// The final reply of a `Stop`: its own message, else the transcript text.
+fn stop_text<'a>(event: &'a EventBody, transcript_fallback: Option<&'a str>) -> Option<&'a str> {
+    let non_blank = |s: &&str| !s.trim().is_empty();
+    event
+        .last_assistant_message
+        .as_deref()
+        .filter(non_blank)
+        .or(transcript_fallback.filter(non_blank))
+}
+
+/// `true` for a `Stop` whose final reply is exactly [`NO_REPLY`] (AD-047).
+pub fn is_no_reply(event: &EventBody, transcript_fallback: Option<&str>) -> bool {
+    event.hook_event == "Stop"
+        && stop_text(event, transcript_fallback).is_some_and(|text| text.trim() == NO_REPLY)
+}
+
 /// Text of a `Stop` or waiting `Notification`, passed through `prepare`, before
 /// any escape. `Stop` then keeps the last [`LIMIT`] characters. `None` for every
 /// other event and for a `Stop` whose reply is [`NO_REPLY`].
@@ -309,14 +325,8 @@ fn excerpt(
     transcript_fallback: Option<&str>,
     prepare: fn(&str) -> String,
 ) -> Option<String> {
-    let non_blank = |s: &&str| !s.trim().is_empty();
     match event.hook_event.as_str() {
-        "Stop" => match event
-            .last_assistant_message
-            .as_deref()
-            .filter(non_blank)
-            .or(transcript_fallback.filter(non_blank))
-        {
+        "Stop" => match stop_text(event, transcript_fallback) {
             Some(text) if text.trim() == NO_REPLY => None,
             Some(text) => Some(tail(&prepare(text), LIMIT)),
             None => Some("Turno encerrado.".to_string()),
@@ -1314,6 +1324,19 @@ mod tests {
                 assert!(status(&stop, "demo", fallback).is_none(), "{last:?}");
             }
         }
+    }
+
+    #[test]
+    fn is_no_reply_only_for_a_silent_stop() {
+        let stop = |last| event("Stop", None, None, last);
+        assert!(is_no_reply(&stop(Some(" NO_REPLY\n")), None));
+        assert!(is_no_reply(&stop(None), Some("NO_REPLY")));
+        assert!(is_no_reply(&stop(Some(" ")), Some("NO_REPLY")));
+        assert!(!is_no_reply(&stop(Some("ok")), Some("NO_REPLY")));
+        assert!(!is_no_reply(&stop(Some("NO_REPLY.")), None));
+        assert!(!is_no_reply(&stop(None), None));
+        let waiting = event("Notification", Some("idle_prompt"), Some("NO_REPLY"), None);
+        assert!(!is_no_reply(&waiting, None));
     }
 
     #[test]

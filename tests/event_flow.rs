@@ -311,6 +311,104 @@ async fn no_reply_stop_clears_the_snippet_and_does_not_notify() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn silent_stop_closes_the_previous_status_notification() {
+    let d = Daemon::start("noreply-close", config(30)).await;
+    // Previous Stop on screen: the silent reply closes it and shows nothing.
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s1", "/p/alpha", "Terminei.")),
+    )
+    .await;
+    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s1", "/p/alpha", " NO_REPLY ")),
+    )
+    .await;
+    wait_closed(&d, id).await;
+    assert!(d.fake.open().is_empty());
+    assert_eq!(d.fake.shown().len(), 1);
+
+    // The next normal reply is a new notification, not a replacement.
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s1", "/p/alpha", "Voltei.")),
+    )
+    .await;
+    let again = d.wait_shown(2, Duration::from_secs(2)).await[1].clone();
+    assert_eq!(again.1.replaces_id, None);
+    assert_eq!(again.1.body, "Voltei.");
+
+    // A waiting notification is closed too.
+    d.call("POST", "/v1/event", Some(&idle_event_json("s2", "/p/beta")))
+        .await;
+    let waiting = d.wait_shown(3, Duration::from_secs(2)).await[2].0;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s2", "/p/beta", "NO_REPLY")),
+    )
+    .await;
+    wait_closed(&d, waiting).await;
+    // Other sessions keep theirs.
+    assert_eq!(d.fake.open(), vec![again.0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn silent_stop_without_previous_notification_closes_nothing() {
+    let d = Daemon::start("noreply-none", config(30)).await;
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&stop_event_json("s1", "/p/alpha", "NO_REPLY")),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(d.fake.shown().is_empty());
+    assert!(d.fake.closed().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn silent_stop_from_the_transcript_closes_the_previous_notification() {
+    let d = Daemon::start("noreply-transcript", config(30)).await;
+    std::fs::create_dir_all(&d.paths.home).unwrap();
+    let path = d.paths.home.join("session.jsonl");
+    let line = json!({
+        "type": "assistant",
+        "message": { "role": "assistant", "content": [{ "type": "text", "text": "NO_REPLY" }] }
+    });
+    std::fs::write(&path, format!("{line}\n")).unwrap();
+    d.call(
+        "POST",
+        "/v1/event",
+        Some(&idle_event_json("s1", "/p/alpha")),
+    )
+    .await;
+    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let body = json!({
+        "session_id": "s1",
+        "cwd": "/p/alpha",
+        "hook_event": "Stop",
+        "transcript_path": path,
+    })
+    .to_string();
+    d.call("POST", "/v1/event", Some(&body)).await;
+    wait_closed(&d, id).await;
+    assert_eq!(d.fake.shown().len(), 1);
+}
+
+async fn wait_closed(d: &Daemon, id: u32) {
+    let t = Instant::now();
+    while !d.fake.closed().contains(&id) {
+        assert!(t.elapsed() < Duration::from_secs(2), "{id} not closed");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 async fn field_of(d: &Daemon, session_id: &str, field: &str) -> Value {
     let (_, body) = d.call("GET", "/v1/sessions", None).await;
     let body: Value = serde_json::from_str(&body).unwrap();

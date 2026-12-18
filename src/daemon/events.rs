@@ -76,6 +76,19 @@ async fn notify(app: App, body: EventBody, fallback: Option<String>, store_snipp
             .await
             .set_snippet(&body.session_id, text);
     }
+    if render::is_no_reply(&body, fallback.as_deref()) {
+        // A silent reply leaves no status notification: close the previous one.
+        let previous = app
+            .ctx
+            .state
+            .lock()
+            .await
+            .take_status_notif(&body.session_id);
+        if let Some(id) = previous {
+            app.ctx.notifier.close(id).await;
+        }
+        return;
+    }
     let (name, replaces, gen) = {
         let st = app.ctx.state.lock().await;
         (

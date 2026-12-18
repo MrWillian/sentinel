@@ -509,6 +509,11 @@ impl State {
         self.sessions.get(session_id)?.status_notif
     }
 
+    /// Forgets the session's status notification and returns its id, if any.
+    pub fn take_status_notif(&mut self, session_id: &str) -> Option<u32> {
+        self.sessions.get_mut(session_id)?.status_notif.take()
+    }
+
     pub fn set_status_notif(&mut self, session_id: &str, notif: Option<u32>) {
         if let Some(s) = self.sessions.get_mut(session_id) {
             s.status_notif = notif;
