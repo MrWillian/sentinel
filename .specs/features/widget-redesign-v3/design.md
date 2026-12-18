@@ -59,7 +59,7 @@ Todas entregam o mesmo: 3 pulsos de 0,8 s ao chegar, depois parado; sem pulso co
 | System | Integration Method |
 | ------ | ------------------ |
 | `GET /v1/stream`, `POST open/dismiss/decision` | Nenhuma mudança: o cartão novo chama as mesmas rotas |
-| Feature abrir-origem (AD-048) | Sem conflito de código: ela mexe em `src/hook`, `src/daemon`, `src/focus` e no `docs/widget.md`, e o `Abrir` do cartão v3 continua chamando `POST /v1/sessions/{id}/open`. O cartão compacto só tem `Abrir` e `×`, e a spec dela já deixa o `claude --resume` sem botão. Os avisos do `Abrir` (ABR-44, ABR-45) saem pela notificação do daemon, não pelo cartão. Os dois mexem em `docs/widget.md` e em `.specs/STATE.md` (a AD-048 fica no fim de `## Decisions`, as AD-049 a AD-053 vêm depois dela): conflito textual possível, resolvido na hora de juntar |
+| Feature abrir-origem (AD-048) | Sem conflito de código: ela mexe em `src/hook`, `src/daemon`, `src/focus` e no `docs/widget.md`, e o `Abrir` do cartão v3 continua chamando `POST /v1/sessions/{id}/open`. O cartão compacto só tem `Abrir` e `×`, e a spec dela já deixa o `claude --resume` sem botão. Os avisos do `Abrir` (ABR-44, ABR-45) saem pela notificação do daemon, não pelo cartão. Os dois mexem em `docs/widget.md` e em `.specs/STATE.md` (a AD-048 fica no fim de `## Decisions`, as AD-049 a AD-054 vêm depois dela): conflito textual possível, resolvido na hora de juntar |
 | GTK `Settings` | Lê `gtk-enable-animations` e reage a `notify::gtk-enable-animations` |
 | `libadwaita::StyleManager` | `connect_dark_notify` já redesenha (`ui.rs:283`); passa também a trocar o provider da paleta |
 
@@ -110,7 +110,7 @@ Todas entregam o mesmo: 3 pulsos de 0,8 s ao chegar, depois parado; sem pulso co
 - **Purpose**: os três contadores, o cartão compacto de `Terminou` e o texto da pílula.
 - **Location**: `widget/src/model.rs`
 - **Interfaces**:
-  - `SummaryView { attention: usize, running: usize, ready: usize, attention_label: &'static str }`. `attention` = linhas com `rank` de `pede_permissao` ou `esperando`, uma por sessão. `ready` = linhas de `terminou`. O selo `count_text` do `HeaderView` sai.
+  - `SummaryView { attention: usize, running: usize, ready: usize, attention_label: &'static str, ready_label: &'static str }`. `attention` = linhas com `rank` de `pede_permissao` ou `esperando`, uma por sessão. `ready` = linhas de `terminou`. `attention_label` é `precisam de você` (`precisa de você` com 1) e `ready_label` é `terminaram` (`terminou` com 1); `rodando` não varia. O selo `count_text` do `HeaderView` sai.
   - `SessionView.layout: CardLayout::{Compact, Output}`: `Compact` para `terminou`; nele `excerpt` e `subtitle` ficam vazios.
   - `pill_view(pending, running, waiting, has_finished: bool) -> PillView`: o texto sem `terminou`; `icon_only` verdadeiro quando só há terminadas; `tone` âmbar com `pending > 0` e neutro nos demais casos; a escada tira só `rodando`.
 - **Reuses**: `state_rank`, `group_views`, `pill_text`.
@@ -121,7 +121,7 @@ Todas entregam o mesmo: 3 pulsos de 0,8 s ao chegar, depois parado; sem pulso co
 - **Location**: `widget/src/view.rs`
 - **Interfaces**: `summary_row(&SummaryView)`, `request_card` com a faixa (rótulo e tempo) e `.arriving` conforme `pulse_ms`, `done_card` numa linha (estado, nome, `Abrir`, `×`), `build_pill` com o ícone e o texto.
 - Com `pulse_ms = Some(ms)` o cartão recebe `.arriving` e, na abordagem A, um estilo próprio com `animation-delay: -<ms>ms` por `CssProvider` do widget; na B, `.glow-on` ou `.glow-off`.
-- O cabeçalho mostra o ícone de 34 px, o título, o ponto de conexão (default da pergunta 4) e os botões de sempre.
+- O cabeçalho mostra o ícone de 34 px, o título, o ponto de conexão (decisão do dono, 2026-12-18) e os botões de sempre.
 
 ### Pulso e animações (ui)
 
@@ -143,13 +143,13 @@ Nenhum arquivo novo. Em memória:
 ```rust
 struct Model { /* ... */ arrivals: HashMap<String, SystemTime> } // pedidos que chegaram por evento
 
-struct SummaryView { attention: usize, running: usize, ready: usize, attention_label: &'static str }
+struct SummaryView { attention: usize, running: usize, ready: usize, attention_label: &'static str, ready_label: &'static str }
 enum CardLayout { Compact, Output }
 struct PulseView { pulse_ms: Option<u32> } // em RequestView e PillView
 struct PillView { /* ... */ icon_only: bool }
 ```
 
-**Relationships**: `attention + running + ready` = linhas visíveis, mais a sessão em `Rodando` com pedido, que já conta como `Pede permissão`. `PillView.pending` continua contando como a AD-036 (default da spec).
+**Relationships**: `attention + running + ready` = linhas visíveis, mais a sessão em `Rodando` com pedido, que já conta como `Pede permissão`. `PillView.pending` continua contando como a AD-036 (decisão do dono, 2026-12-18).
 
 ---
 

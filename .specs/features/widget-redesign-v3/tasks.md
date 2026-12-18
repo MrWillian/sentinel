@@ -10,7 +10,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 **Design**: `.specs/features/widget-redesign-v3/design.md`
 **Status**: Draft - aguarda a aprovação da spec e das tarefas
-**Approved**: pendente - o dono aprova as tarefas depois de responder as perguntas da spec
+**Approved**: 2026-12-18 - user: "aprovou a spec e as tasks do redesign v3" (passado pelo PM)
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
 
@@ -180,7 +180,7 @@ T13 → T14 → T15 → T16 → T17
 **Done when**:
 
 - [ ] Cartão como em `.specs/features/widget-redesign-v3/captures/expandido-escuro.png` e `expandido-claro.png` (conferido na captura da T15)
-- [ ] Botões `Aprovar ⏎`, `Negar Esc` e `Sempre` com o tooltip e o nome acessível da AD-019 (pergunta 6)
+- [ ] Botões `Aprovar ⏎`, `Negar Esc` e `Sempre` com o tooltip e o nome acessível da AD-019 e da AD-054
 - [ ] Gate build passa
 
 **Tests**: none
@@ -210,14 +210,14 @@ T13 → T14 → T15 → T16 → T17
 
 ### T8: Contadores no Model
 
-**What**: `SummaryView` com `attention`, `running` e `ready`, o rótulo no singular e no plural, e a saída do selo `count_text`.
+**What**: `SummaryView` com `attention`, `running` e `ready`, os rótulos `precisam de você`/`precisa de você` e `terminaram`/`terminou`, e a saída do selo `count_text`.
 **Where**: `widget/src/model.rs`
 **Depends on**: T7
 **Requirement**: V3-03
 
 **Done when**:
 
-- [ ] Testes `model::tests::summary_adds_pending_and_waiting_once_per_session`, `model::tests::summary_counts_running_and_ready`, `model::tests::summary_updates_on_state_change_expiry_dismiss_and_gone`, `model::tests::attention_label_is_singular_for_one`, `model::tests::zero_attention_is_not_highlighted` e `model::tests::summary_replaces_the_session_count_badge`
+- [ ] Testes `model::tests::summary_adds_pending_and_waiting_once_per_session`, `model::tests::summary_counts_running_and_ready`, `model::tests::summary_updates_on_state_change_expiry_dismiss_and_gone`, `model::tests::attention_label_is_singular_for_one`, `model::tests::ready_label_is_terminaram_and_singular_terminou`, `model::tests::zero_attention_is_not_highlighted` e `model::tests::summary_replaces_the_session_count_badge`
 - [ ] Gate quick passa
 
 **Tests**: unit
@@ -379,7 +379,7 @@ T13 → T14 → T15 → T16 → T17
 
 ### T17: Documentação do widget
 
-**What**: Atualizar `docs/widget.md`: paleta, contadores, cartão de `Terminou`, pílula, pulso e as AD-049 a AD-053.
+**What**: Atualizar `docs/widget.md`: paleta, contadores, cartão de `Terminou`, pílula, pulso e as AD-049 a AD-054.
 **Where**: `docs/widget.md`
 **Depends on**: T16
 **Requirement**: V3-01, V3-02, V3-03, V3-04, V3-05
@@ -490,13 +490,13 @@ Proof: run unit | test expiry::tests::a_finished_session_expires_after_120_secon
 **C30** - A sessão em `Rodando` é a linha `danio` das capturas (V3-01, AC 9 de Terminou)
 Proof: browser captures/expandido-escuro.running.png
 
-**C31** - Três contadores abaixo do cabeçalho, o âmbar, `rodando` e `prontas`, como nas capturas (V3-03, AC 1 dos Contadores)
+**C31** - Três contadores abaixo do cabeçalho, o âmbar, `rodando` e `terminaram`, como nas capturas (V3-03, AC 1 dos Contadores)
 Proof: browser captures/expandido-escuro.running.png
 
 **C32** - O contador âmbar soma `Pede permissão` e `Esperando você`, uma vez por sessão (V3-03, AC 2 dos Contadores, AD-052)
 Proof: run unit | test model::tests::summary_adds_pending_and_waiting_once_per_session ... ok
 
-**C33** - `rodando` e `prontas` contam `Rodando` e `Terminou` na lista (V3-03, AC 3 dos Contadores)
+**C33** - `rodando` e `terminaram` contam `Rodando` e `Terminou` na lista (V3-03, AC 3 dos Contadores)
 Proof: run unit | test model::tests::summary_counts_running_and_ready ... ok
 
 **C34** - Os contadores se atualizam com mudança de estado, expiração, dispensa e saída (V3-03, AC 4 dos Contadores)
@@ -547,8 +547,11 @@ Proof: walk - `measurements.md` traz o CPU ocioso do release e o da `main`
 **C49** - `--capture` grava cada estado `v3-*` no tamanho da captura (AD-025, AC 1 da Documentação)
 Proof: run unit | test capture::tests::v3_fixtures_exist_with_the_capture_sizes ... ok
 
-**C50** - `docs/widget.md` descreve a paleta, os contadores, o cartão, a pílula, o pulso e as AD-049 a AD-053 (AC 2 da Documentação)
-Proof: `grep -q 'AD-053' docs/widget.md && grep -q 'precisam de você' docs/widget.md`
+**C50** - `docs/widget.md` descreve a paleta, os contadores, o cartão, a pílula, o pulso e as AD-049 a AD-054 (AC 2 da Documentação)
+Proof: `grep -q 'AD-054' docs/widget.md && grep -q 'precisam de você' docs/widget.md`
+
+**C51** - O rótulo das terminadas é `terminaram`, e `terminou` com 1 (V3-03, AC 5 dos Contadores, AD-052)
+Proof: run unit | test model::tests::ready_label_is_terminaram_and_singular_terminou ... ok
 
 ---
 

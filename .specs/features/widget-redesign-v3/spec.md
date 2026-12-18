@@ -1,6 +1,6 @@
 # Redesign do widget (v3) Specification
 
-**Approved**: pendente - o dono aprova a spec respondendo a lista de perguntas abaixo (`## Assumptions & Open Questions`).
+**Approved**: 2026-12-18 - user: "aprovou a spec e as tasks do redesign v3" (passado pelo PM)
 
 ## Problem Statement
 
@@ -10,7 +10,7 @@ O widget funciona, mas não tem identidade própria e o pedido de permissão nã
 
 - [ ] O spike mede memória e CPU do brilho, dos gradientes e do pulso no modo leve e o contraste WCAG AA nos dois temas, e termina em `seguir` ou `voltar ao dono`.
 - [ ] O pedido pendente se destaca: faixa âmbar, brilho e 3 pulsos, sem piorar o tempo mediano de decisão (≤ 8 s, `events.jsonl`).
-- [ ] O dono vê em três contadores quantas sessões pedem ação, rodam ou estão prontas, e limpa `Terminou` numa linha por sessão.
+- [ ] O dono vê em três contadores quantas sessões pedem ação, rodam ou terminaram, e limpa `Terminou` numa linha por sessão.
 - [ ] A memória fica dentro da AD-032 no tamanho inicial: Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB, no modo leve.
 - [ ] O dono fica sem reserva ao visual depois de 1 semana de uso.
 
@@ -32,7 +32,7 @@ O widget funciona, mas não tem identidade própria e o pedido de permissão nã
 
 ## Assumptions & Open Questions
 
-Linhas com `Confirmed? y` são decisão do dono. Linhas com `n` são defaults que o dono corrige ao aprovar; as seis primeiras com `n` estão na lista de perguntas abaixo da tabela.
+Todas as linhas são `Confirmed? y`: o dono aprovou a spec em 2026-12-18 (passado pelo PM), decidiu as perguntas 1 a 3 e aceitou as recomendações das perguntas 4 a 6 e dos defaults.
 
 | Assumption / decision | Chosen default | Rationale | Confirmed? |
 | --------------------- | -------------- | --------- | ---------- |
@@ -42,30 +42,20 @@ Linhas com `Confirmed? y` são decisão do dono. Linhas com `n` são defaults qu
 | Pulso | 3 vezes ao chegar, depois parado; nenhuma animação contínua; sem pulso com `gtk-enable-animations` falso | Decisão do dono (PRD V3-04, V3NF-03; AD-053) | y |
 | Meta de memória | Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB, no modo leve (`GSK_RENDERER=cairo`), em 340 × 620 | AD-032; AD-044 (a meta vale no tamanho inicial) | y |
 | T1 é o spike e as demais tarefas dependem dele | Termina em `Decisão: seguir` ou `Decisão: voltar ao dono`; se o spike precisar da tela do dono, para e pede o OK | Pedido do dono, 18/12 | y |
-| Rótulo do contador âmbar | `precisam de você`, no singular `precisa de você` | O mockup diz `pede permissão`, mas o contador agora soma quem espera você. Proposta do PM, sem decisão do dono (PRD, Riscos) | n - pergunta 1 |
-| Pílula só com terminadas | Só o ícone, sem texto | Sem a contagem não sobra texto. Proposta do PM, sem decisão do dono (PRD, Riscos) | n - pergunta 2 |
-| Nome do contador e do grupo | Contador `prontas` (`pronta` com 1), grupo `Terminou`, como no mockup | O PRD aponta a divergência e não decide | n - pergunta 3 |
-| Ponto de conexão do cabeçalho (AD-022) | O ponto continua, entre o ícone e o nome: ciano conectado, cinza com `Daemon parado` | O mockup desenha o ícone de 34 px e não desenha o ponto; o PRD diz que `Daemon parado` não muda | n - pergunta 4 |
-| Contadores sem sessão naquele grupo, e pílula âmbar | O contador âmbar com 0 fica neutro como os outros e os três mostram `0`; a pílula só fica âmbar com **pedido** pendente, não com `Esperando você` | PRD V3-05: "âmbar quando há pedido pendente"; o mockup só mostra números maiores que zero | n - pergunta 5 |
-| Dicas `⏎` e `Esc` nos botões | O mockup desenha `Aprovar ⏎` e `Negar Esc`; o produto copia o desenho, e o nome acessível e o tooltip seguem a AD-019 | A captura é binding, e a AD-019 só fixa o rótulo curto sem dizer das dicas. Se o dono confirmar, vira AD ao aprovar | n - pergunta 6 |
-| Fonte | A do sistema | A AD-040 manda a fonte do tema; o mockup usa `var(--font-sans)` | n - default |
-| Tempo no cabeçalho do pedido | O formato de hoje (`agora`, `N min`, `H h`); o `40 s` do mockup é dado de exemplo | Segundos exigiriam um relógio a cada segundo, contra V3NF-03 | n - default |
-| Quando o pedido pulsa | Só o pedido que chega com o widget rodando; os pedidos do `snapshot` inicial e da reconexão não pulsam | "Pulsa 3 vezes ao chegar" | n - default |
-| Glifos do mockup (`📌`, `⌄`, `✕`, `⚠`, `◌`, `✓`) | O produto mantém os ícones simbólicos de hoje nos mesmos lugares; o glifo é desenho de exemplo | Emoji muda de tamanho e cor com a fonte do sistema | n - default |
-| Cartão de `Esperando você` | Mantém o desenho da AJU-01 com a paleta nova e a borda ciano com barra de 4 px à esquerda que o CSS do mockup define (`.s.wait`) | O mockup não desenha esse cartão; o CSS dele o define | n - default |
-| Contagem de pedidos e de sessões | Os contadores contam sessões; a pílula segue a AD-036 (`pendente` conta como hoje) | A AD-036 não muda nesse ponto | n - default |
+| Rótulo do contador âmbar | `precisam de você`, no singular `precisa de você` | O mockup diz `pede permissão`, mas o contador agora soma quem espera você. Decisão do dono, 2026-12-18 | y - dono, 2026-12-18 |
+| Pílula só com terminadas | Só o ícone, sem texto | Sem a contagem não sobra texto. Decisão do dono, 2026-12-18 | y - dono, 2026-12-18 |
+| Nome do contador e do grupo | Nome unificado `Terminou`: o grupo é `Terminou` e o contador usa o mesmo nome, escrito como os outros contadores e a pílula, `terminaram` (`terminou` com 1) | O PRD aponta a divergência; o dono decidiu em 2026-12-18 e o contador deixa de ser `prontas` | y - dono, 2026-12-18 |
+| Ponto de conexão do cabeçalho (AD-022) | O ponto continua, entre o ícone e o nome: ciano conectado, cinza com `Daemon parado` | O mockup desenha o ícone de 34 px e não desenha o ponto; o PRD diz que `Daemon parado` não muda | y - dono, 2026-12-18 |
+| Contadores sem sessão naquele grupo, e pílula âmbar | O contador âmbar com 0 fica neutro como os outros e os três mostram `0`; a pílula só fica âmbar com **pedido** pendente, não com `Esperando você` | PRD V3-05: "âmbar quando há pedido pendente"; o mockup só mostra números maiores que zero | y - dono, 2026-12-18 |
+| Dicas `⏎` e `Esc` nos botões | O mockup desenha `Aprovar ⏎` e `Negar Esc`; o produto copia o desenho, e o nome acessível e o tooltip seguem a AD-019 | A captura é binding, e a AD-019 só fixa o rótulo curto sem dizer das dicas. O dono confirmou em 2026-12-18; vira a AD-054, que refina a AD-019 | y - dono, 2026-12-18 |
+| Fonte | A do sistema | A AD-040 manda a fonte do tema; o mockup usa `var(--font-sans)` | y - dono, 2026-12-18 |
+| Tempo no cabeçalho do pedido | O formato de hoje (`agora`, `N min`, `H h`); o `40 s` do mockup é dado de exemplo | Segundos exigiriam um relógio a cada segundo, contra V3NF-03 | y - dono, 2026-12-18 |
+| Quando o pedido pulsa | Só o pedido que chega com o widget rodando; os pedidos do `snapshot` inicial e da reconexão não pulsam | "Pulsa 3 vezes ao chegar" | y - dono, 2026-12-18 |
+| Glifos do mockup (`📌`, `⌄`, `✕`, `⚠`, `◌`, `✓`) | O produto mantém os ícones simbólicos de hoje nos mesmos lugares; o glifo é desenho de exemplo | Emoji muda de tamanho e cor com a fonte do sistema | y - dono, 2026-12-18 |
+| Cartão de `Esperando você` | Mantém o desenho da AJU-01 com a paleta nova e a borda ciano com barra de 4 px à esquerda que o CSS do mockup define (`.s.wait`) | O mockup não desenha esse cartão; o CSS dele o define | y - dono, 2026-12-18 |
+| Contagem de pedidos e de sessões | Os contadores contam sessões; a pílula segue a AD-036 (`pendente` conta como hoje) | A AD-036 não muda nesse ponto | y - dono, 2026-12-18 |
 
-**Open questions** (uma lista só, para o dono responder de uma vez ao aprovar a spec):
-
-1. **Rótulo do contador âmbar.** `precisam de você` (recomendado, no singular `precisa de você`), ou manter `pede permissão` do mockup, que deixa de descrever o que o número soma.
-2. **Pílula só com terminadas.** Só o ícone (recomendado), ou o ícone com `Nenhuma sessão ativa`, ou a pílula some.
-3. **`prontas` ou `Terminou`.** Manter os dois nomes como no mockup (recomendado), ou chamar os dois de `Terminou`/`terminaram`.
-4. **Ponto de conexão.** Manter o ponto ao lado do nome (recomendado), ou mostrar `Daemon parado` só como texto, sem ponto.
-5. **Zero e pílula âmbar.** Contador âmbar neutro quando for 0 e os três contadores sempre visíveis (recomendado); pílula âmbar só com pedido pendente (recomendado), ou também com `Esperando você`, que o contador âmbar já soma.
-6. **Dicas nos botões.** Mostrar `Aprovar ⏎` e `Negar Esc` como o mockup (recomendado, é a captura aprovada), ou manter `Aprovar` e `Negar` da AD-019.
-
-Os defaults marcados `n - default` valem se o dono não disser o contrário.
-
+**Open questions**: none - all resolved.
 ---
 
 ## User Stories
@@ -141,18 +131,18 @@ Os defaults marcados `n - default` valem se o dono não disser o contrário.
 
 ### P1: Contadores no topo ⭐ MVP
 
-**User Story**: Como dev, quero ver no topo quantas sessões pedem ação, rodam e estão prontas, para saber o estado de tudo sem ler a lista.
+**User Story**: Como dev, quero ver no topo quantas sessões pedem ação, rodam e terminaram, para saber o estado de tudo sem ler a lista.
 
 **Why P1**: É o cenário 2 do PRD.
 
 **Acceptance Criteria**:
 
-1. WHEN o widget está expandido THEN o widget SHALL mostrar abaixo do cabeçalho três contadores, o âmbar, `rodando` e `prontas`, como em `.specs/features/widget-redesign-v3/captures/expandido-escuro.png` e `.specs/features/widget-redesign-v3/captures/expandido-claro.png` (V3-03).
+1. WHEN o widget está expandido THEN o widget SHALL mostrar abaixo do cabeçalho três contadores, o âmbar, `rodando` e `terminaram`, como em `.specs/features/widget-redesign-v3/captures/expandido-escuro.png` e `.specs/features/widget-redesign-v3/captures/expandido-claro.png` (V3-03).
 2. The contador âmbar SHALL somar as sessões em `Pede permissão` e em `Esperando você`, contando cada sessão uma vez (V3-03, AD-052).
-3. The contador `rodando` SHALL contar as sessões em `Rodando` e o contador `prontas` as sessões em `Terminou` que ainda estão na lista (V3-03).
+3. The contador `rodando` SHALL contar as sessões em `Rodando` e o contador `terminaram` as sessões em `Terminou` que ainda estão na lista (V3-03).
 4. WHEN uma sessão muda de estado, expira, é dispensada ou sai do stream THEN o widget SHALL atualizar os três contadores no mesmo redesenho (V3-03).
-5. The contador âmbar SHALL ter o rótulo `precisam de você`, e `precisa de você` quando o número é 1 (V3-03; pergunta 1).
-6. WHILE o contador âmbar é 0 o widget SHALL desenhá-lo no estilo neutro dos outros dois e mostrar `0` (V3-03; pergunta 5).
+5. The contador âmbar SHALL ter o rótulo `precisam de você`, e `precisa de você` quando o número é 1; o contador das terminadas SHALL ter o rótulo `terminaram`, e `terminou` quando o número é 1 (V3-03, AD-052).
+6. WHILE o contador âmbar é 0 o widget SHALL desenhá-lo no estilo neutro dos outros dois e mostrar `0` (V3-03; decisão do dono).
 7. The três contadores SHALL substituir o selo `N sessões` do cabeçalho (V3-03, AD-052).
 
 **Independent Test**: Com um pedido pendente, uma sessão esperando, uma rodando e três terminadas: `2`, `1` e `3`.
@@ -171,11 +161,11 @@ Os defaults marcados `n - default` valem se o dono não disser o contrário.
 2. WHEN o widget está recolhido sem pedido pendente e com sessões rodando THEN o widget SHALL mostrar a pílula neutra com o ícone e o texto, como em `.specs/features/widget-redesign-v3/captures/pilula-tranquila-escuro.png` no tema escuro e em `.specs/features/widget-redesign-v3/captures/pilula-tranquila-claro.png` no claro (V3-05).
 3. The pílula SHALL NOT contar as sessões em `Terminou`: o texto leva `pendente`, `rodando` e `esperando`, só as partes diferentes de zero, na ordem da lista, com as regras de flexão e de `Nenhuma sessão` da AD-036 (V3-05, AD-051).
 4. WHEN o texto completo não cabe em 340 px THEN a pílula SHALL tirar a parte `rodando` inteira e pôr o texto completo no tooltip; `pendente` e `esperando` nunca saem (V3-05, AD-036).
-5. WHEN o widget está recolhido e as únicas sessões visíveis estão em `Terminou` THEN a pílula SHALL mostrar só o ícone, sem texto (V3-05; pergunta 2).
+5. WHEN o widget está recolhido e as únicas sessões visíveis estão em `Terminou` THEN a pílula SHALL mostrar só o ícone, sem texto (V3-05, AD-051).
 6. WHEN o widget está recolhido e não há sessão visível THEN a pílula SHALL mostrar `Nenhuma sessão` (AD-036).
 7. WHEN um pedido chega com o widget recolhido THEN a pílula SHALL pulsar 3 vezes, de 0,8 s cada, e depois ficar parada, e SHALL ficar parada se `gtk-enable-animations` está falso (V3-04, V3NF-03).
 8. WHEN o usuário clica na pílula THEN o widget SHALL expandir, e o alfinete e o arraste SHALL continuar como hoje (V3-05).
-9. WHILE só há `Esperando você`, `Rodando` ou `Terminou` o widget SHALL desenhar a pílula neutra; só um pedido pendente a pinta de âmbar (V3-05; pergunta 5).
+9. WHILE só há `Esperando você`, `Rodando` ou `Terminou` o widget SHALL desenhar a pílula neutra; só um pedido pendente a pinta de âmbar (V3-05; decisão do dono).
 
 **Independent Test**: Recolher com um pedido pendente: pílula âmbar com `1 pendente · 1 rodando`. Resolver o pedido: pílula neutra com `1 rodando`.
 
@@ -205,7 +195,7 @@ Os defaults marcados `n - default` valem se o dono não disser o contrário.
 **Acceptance Criteria**:
 
 1. WHEN `sentinel-widget --capture <estado> <arquivo.png>` roda com um dos estados `v3-expandido-claro`, `v3-expandido-escuro`, `v3-pilula-pendente-claro`, `v3-pilula-pendente-escuro`, `v3-pilula-tranquila-claro` ou `v3-pilula-tranquila-escuro` THEN o widget SHALL gravar um PNG com os dados fixos do mockup e o tamanho da captura de mesmo nome (AD-025).
-2. The `docs/widget.md` SHALL descrever a paleta, os contadores, o cartão compacto de `Terminou`, a pílula, o pulso e o que as AD-049 a AD-053 substituem.
+2. The `docs/widget.md` SHALL descrever a paleta, os contadores, o cartão compacto de `Terminou`, a pílula, o pulso e o que as AD-049 a AD-054 substituem.
 
 **Independent Test**: Rodar `--capture` para cada estado e abrir os PNG ao lado das capturas.
 
@@ -244,7 +234,7 @@ IDs `V3-01` a `V3-05` são os do PRD. `V3NF-01` a `V3NF-03` são `V3-NF-01` a `V
 
 ## Differences from the source
 
-O produto segue o mockup. As substituições de regras anteriores (UI-05, AJU-01 e AJU-02 para `Terminou`, AD-036) estão nas AD-049 a AD-051; as perguntas abertas estão em `## Assumptions & Open Questions`.
+O produto segue o mockup. As substituições de regras anteriores (UI-05, AJU-01 e AJU-02 para `Terminou`, AD-036) estão nas AD-049 a AD-051; as dicas `⏎` e `Esc` dos botões, na AD-054; as decisões do dono estão em `## Assumptions & Open Questions`.
 
 | Source shows | Product shows | Confirmed |
 | ------------ | ------------- | --------- |
@@ -254,7 +244,7 @@ O produto segue o mockup. As substituições de regras anteriores (UI-05, AJU-01
 
 ## Sources
 
-- `docs/PRD Redesign do widget (v3).md` - requisitos V3-01 a V3-05, V3-NF-01 a V3-NF-03, o que substitui e as perguntas abertas do PM.
+- `docs/PRD Redesign do widget (v3).md` - requisitos V3-01 a V3-05, V3-NF-01 a V3-NF-03, o que substitui e as perguntas do PM, já decididas.
 - `docs/assets/redesign-widget-v3.html` - mockup aprovado pelo dono em 17/12; origem das capturas e das cores.
 - ![expandido-escuro](captures/expandido-escuro.png) - binding - janela expandida no tema escuro: cabeçalho com ícone, três contadores, pedido com faixa âmbar e brilho, `Rodando` e três `Terminou` compactos.
 - ![expandido-claro](captures/expandido-claro.png) - binding - o mesmo no tema claro.
@@ -262,7 +252,7 @@ O produto segue o mockup. As substituições de regras anteriores (UI-05, AJU-01
 - ![pilula-pendente-claro](captures/pilula-pendente-claro.png) - binding - pílula âmbar com pedido pendente, tema claro.
 - ![pilula-tranquila-escuro](captures/pilula-tranquila-escuro.png) - binding - pílula neutra com sessão rodando, tema escuro.
 - ![pilula-tranquila-claro](captures/pilula-tranquila-claro.png) - binding - pílula neutra com sessão rodando, tema claro.
-- `.specs/STATE.md` - AD-019, AD-020, AD-022, AD-026, AD-032, AD-036, AD-040 a AD-045 e as novas AD-049 a AD-053 (a AD-048 é da feature abrir-origem).
+- `.specs/STATE.md` - AD-019, AD-020, AD-022, AD-026, AD-032, AD-036, AD-040 a AD-045 e as novas AD-049 a AD-054 (a AD-048 é da feature abrir-origem).
 - `docs/widget.md`, `.specs/features/widget-interface/` e `.specs/features/widget-ajustes/` - o que muda e o formato.
 
 As capturas foram geradas do mockup com o Chrome sem cabeça em escala 2, com as animações paradas no estado de repouso (o brilho parado, sem o pulso em andamento), e o fundo branco em volta.

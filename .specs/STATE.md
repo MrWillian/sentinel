@@ -404,7 +404,7 @@
 - **Trade-off**: As cores deixam de vir do tema Adwaita, então o contraste AA passa a ser responsabilidade do widget e é conferido no spike (V3NF-02). Um tema do sistema com acento diferente não muda mais as cores do widget.
 - **Scope**: widget-redesign-v3 — V3-01; substitui UI-05 (UIW-17 de widget-interface) e a parte de cores da AD-040.
 - **Date**: 2026-12-18
-- **Status**: active (AD-049); do PRD aprovado pelo dono em 2026-12-17; a spec aguarda a aprovação do dono
+- **Status**: active (AD-049); do PRD aprovado pelo dono em 2026-12-17; spec aprovada em 2026-12-18
 
 ### AD-050
 - **Decision**: O cartão de uma sessão em `Terminou` ocupa uma linha só: estado, nome, `Abrir` e `×`, sem o trecho da saída. `Esperando você` não muda: `Abrir` embaixo, sem `×`, com a saída em duas linhas.
@@ -412,23 +412,23 @@
 - **Trade-off**: O dono deixa de ler o final da resposta no cartão de `Terminou`; para lê-la, abre a sessão. A AD-041 e a AD-045 deixam de valer só para `Terminou`.
 - **Scope**: widget-redesign-v3 — V3-02; substitui a AJU-01 e a AJU-02 (widget-ajustes) para `Terminou`, e refina as AD-040, AD-041 e AD-045; a AD-019 e a AD-043 continuam.
 - **Date**: 2026-12-18
-- **Status**: active (AD-050); do PRD aprovado pelo dono em 2026-12-17; a spec aguarda a aprovação do dono
+- **Status**: active (AD-050); do PRD aprovado pelo dono em 2026-12-17; spec aprovada em 2026-12-18
 
 ### AD-051
-- **Decision**: A pílula recolhida não conta as sessões em `Terminou`. O texto leva `pendente`, `rodando` e `esperando`, só as partes diferentes de zero, na ordem da AD-036; a escada de corte para 340 px tira só `rodando` e nunca `pendente` nem `esperando`. A pílula mostra o ícone do app e fica âmbar com pedido pendente; sem pedido pendente fica neutra.
+- **Decision**: A pílula recolhida não conta as sessões em `Terminou`. O texto leva `pendente`, `rodando` e `esperando`, só as partes diferentes de zero, na ordem da AD-036; a escada de corte para 340 px tira só `rodando` e nunca `pendente` nem `esperando`. A pílula mostra o ícone do app e fica âmbar com pedido pendente; sem pedido pendente fica neutra. Com só terminadas visíveis a pílula mostra só o ícone, sem texto.
 - **Reason**: PRD "Redesign do widget (v3)", V3-05, aprovado pelo dono em 2026-12-17: "AD-036: a pílula conta `N terminou` → a pílula não conta as terminadas". A AD-036 foi decisão do dono em 2026-12-09 ("Contar esperando e terminou").
-- **Trade-off**: Uma pílula só com terminadas não tem texto; a proposta do PM é mostrar só o ícone e aguarda a decisão do dono (spec, pergunta 2). As terminadas continuam no contador `prontas` da janela expandida.
+- **Trade-off**: Uma pílula só com terminadas não tem texto: o dono decidiu em 2026-12-18 que ela mostra só o ícone. As terminadas continuam no contador `terminaram` da janela expandida.
 - **Scope**: widget-redesign-v3 — V3-05; substitui a AD-036 na parte `terminou` (contagem, escada de corte e tom neutro de "só terminou"); o resto da AD-036 continua.
 - **Date**: 2026-12-18
-- **Status**: active (AD-051); do PRD aprovado pelo dono em 2026-12-17; a spec aguarda a aprovação do dono
+- **Status**: active (AD-051); do PRD aprovado pelo dono em 2026-12-17; pílula só com o ícone decidida pelo dono em 2026-12-18; spec aprovada em 2026-12-18
 
 ### AD-052
-- **Decision**: O topo da janela expandida tem três contadores no lugar do selo `N sessões` do cabeçalho: o âmbar, que soma as sessões em `Pede permissão` e em `Esperando você`; `rodando`; e `prontas`, as sessões em `Terminou` que ainda estão na lista. Cada sessão conta uma vez.
+- **Decision**: O topo da janela expandida tem três contadores no lugar do selo `N sessões` do cabeçalho: o âmbar, que soma as sessões em `Pede permissão` e em `Esperando você`; `rodando`; e `terminaram` (`terminou` com 1), as sessões em `Terminou` que ainda estão na lista. O âmbar tem o rótulo `precisam de você` (`precisa de você` com 1). O contador e o grupo usam o mesmo nome, `Terminou`, escrito como os outros contadores e a pílula. Cada sessão conta uma vez.
 - **Reason**: Decisão do dono, repassada pelo PM no PRD "Redesign do widget (v3)" (V3-03, 2026-12-17): o contador âmbar soma as duas. O selo `N sessões` (UIW-19) não aparece no mockup aprovado, então os contadores o substituem.
-- **Trade-off**: O mockup diz `pede permissão` e o contador soma também `Esperando você`; o rótulo é proposta do PM (`precisam de você`) e aguarda o dono (spec, pergunta 1). O número total de sessões deixa de aparecer.
+- **Trade-off**: O mockup diz `pede permissão` e o contador soma também `Esperando você`; o rótulo `precisam de você` foi decidido pelo dono em 2026-12-18. O número total de sessões deixa de aparecer.
 - **Scope**: widget-redesign-v3 — V3-03; substitui o selo `N sessões` de UIW-19 (widget-interface).
 - **Date**: 2026-12-18
-- **Status**: active (AD-052); decisão do dono (contador âmbar); a spec aguarda a aprovação do dono
+- **Status**: active (AD-052); decisão do dono (contador âmbar, rótulo e nome `Terminou`, 2026-12-18); spec aprovada em 2026-12-18
 
 ### AD-053
 - **Decision**: O pedido de permissão pulsa o brilho 3 vezes, de 0,8 s cada, ao chegar, e depois fica parado; o mesmo vale para a pílula âmbar quando o pedido chega com o widget recolhido. O widget não tem animação contínua, e com `gtk-enable-animations` falso o pedido aparece sem pulso. A meta de memória da AD-032 continua: Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB, no modo leve (`GSK_RENDERER=cairo`), no tamanho inicial (AD-044). A feature só segue depois do spike (tarefa T1) decidir `seguir`.
@@ -436,7 +436,15 @@
 - **Trade-off**: Quem tem as animações desligadas no sistema não recebe o destaque do pulso, só o brilho parado. O spike pode mostrar que o brilho ou o pulso não cabem na meta; aí a feature volta ao dono com as opções.
 - **Scope**: widget-redesign-v3 — V3-04, V3NF-01, V3NF-03; refina a AD-032 e a AD-044.
 - **Date**: 2026-12-18
-- **Status**: active (AD-053); decisão do dono; a spec aguarda a aprovação do dono
+- **Status**: active (AD-053); decisão do dono; spec aprovada em 2026-12-18
+
+### AD-054
+- **Decision**: Os botões do pedido de permissão mostram as dicas de tecla do mockup: `Aprovar ⏎` e `Negar Esc`. O nome acessível e o tooltip continuam os completos da AD-019 (`Aprovar`, `Negar`, `Sempre permitir: <regra>`), sem o glifo da tecla.
+- **Reason**: Decisão do dono em 2026-12-18 (passada pelo PM), ao aprovar a spec do redesign v3: valem a captura aprovada e a recomendação da spec. A AD-019 fixava o rótulo curto sem dizer das dicas.
+- **Trade-off**: O botão fica mais largo que o rótulo curto da AD-019, e o glifo da tecla aparece só na tela, não no nome acessível.
+- **Scope**: widget-redesign-v3 — V3-04; refina a AD-019 (rótulos de `Aprovar` e `Negar`); `Sempre`, `Abrir` e `×` não mudam.
+- **Date**: 2026-12-18
+- **Status**: active (AD-054)
 
 ## Handoff
 
