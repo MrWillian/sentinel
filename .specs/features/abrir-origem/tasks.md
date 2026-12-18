@@ -9,8 +9,8 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `.specs/features/abrir-origem/design.md`
-**Status**: Draft
-**Approved**: (aguardando a aprovação do dono)
+**Status**: Approved
+**Approved**: 2026-12-18 - user: "Spec Aprovada"
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
 

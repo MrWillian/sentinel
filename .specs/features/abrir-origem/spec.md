@@ -1,6 +1,6 @@
 # Abrir pela origem da sessão Specification
 
-**Approved**: (aguardando a aprovação do dono)
+**Approved**: 2026-12-18 - user: "Spec Aprovada"
 
 ## Problem Statement
 

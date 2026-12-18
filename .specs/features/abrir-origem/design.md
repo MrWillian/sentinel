@@ -1,7 +1,7 @@
 # Abrir pela origem da sessão Design
 
 **Spec**: `.specs/features/abrir-origem/spec.md`
-**Status**: Draft
+**Status**: Approved
 
 ---
 
