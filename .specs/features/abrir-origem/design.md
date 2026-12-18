@@ -93,8 +93,8 @@ flowchart TD
 ### Origem guardada na sessão
 
 - **Purpose**: guardar a última origem recebida de cada sessão, só na memória.
-- **Location**: `src/daemon/state.rs` (campo e `set_origin`/`origin`), `src/daemon/events.rs` e `src/daemon/permission.rs` (chamam `set_origin(session, body.origin.validated())` logo depois de `touch_session`).
-- **Interfaces**: `State::set_origin(&mut self, session_id: &str, origin: Option<SessionOrigin>)`; `Session.origin: Option<SessionOrigin>`; fora do `SessionInfo`, do stream e do `LogEntry`.
+- **Location**: `src/daemon/state.rs` (campo e `set_origin`/`origin`), `src/daemon/events.rs` e `src/daemon/permission.rs` (chamam `set_origin(session, body.origin.validated(), body.claude_pid.is_some())` logo depois de `touch_session`).
+- **Interfaces**: `State::set_origin(&mut self, session_id: &str, origin: Option<SessionOrigin>, claude_found: bool)` (origem presente troca; ausente com `claude_found` apaga; ausente sem `claude_found` mantém); `Session.origin: Option<SessionOrigin>`; fora do `SessionInfo`, do stream e do `LogEntry`.
 - **Reuses**: o modelo de `set_snippet`.
 
 ### Abrir sessão do Orca

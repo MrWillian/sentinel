@@ -135,7 +135,7 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `set_origin_replaces_the_stored_origin` (troca e apaga); `set_origin_drops_an_invalid_origin`; `origin_never_reaches_the_snapshot`
+- [ ] Testes: `set_origin_replaces_the_stored_origin` (troca; apaga com `claude_pid` e sem origem; mantém sem os dois); `set_origin_drops_an_invalid_origin`; `origin_never_reaches_the_snapshot`
 - [ ] Gate quick passa
 
 **Tests**: unit
@@ -313,7 +313,7 @@ T14
 
 ### T14: Documentar
 
-**What**: A seção `Abrir sessão e Dispensar` de `docs/widget.md` descreve a regra nova, os motivos do aviso e as variáveis do Orca lidas (e que não são um contrato do Orca).
+**What**: A seção `Abrir sessão e Dispensar` de `docs/widget.md` descreve a regra nova, os motivos do aviso e as variáveis do Orca lidas (e que não são um contrato do Orca; registra a versão do Orca em que foram lidas, 1.4.311, e que, se o Orca as mudar, a sessão cai sozinha na AD-028).
 **Where**: `docs/widget.md`
 **Depends on**: None
 **Requirement**: ABR-10, ABR-40
@@ -347,7 +347,7 @@ Proof: run unit | test hook::tests::a_chain_without_orca_markers_sends_no_origin
 **C5** - Um `environ` ilegível é pulado e o evento segue como hoje (ABR-03, AC 3)
 Proof: run unit | test hook::tests::an_unreadable_environment_is_skipped ... ok
 
-**C6** - A origem recebida troca a guardada, e um evento sem origem apaga a anterior (ABR-04, AC 4)
+**C6** - A origem recebida troca a guardada, e um evento com `claude_pid` e sem origem apaga a anterior, e um evento sem os dois a mantém (ABR-04, AC 4)
 Proof: run unit | test daemon::state::tests::set_origin_replaces_the_stored_origin ... ok
 
 **C7** - Um evento de `/v1/event` troca a origem da sessão (ABR-04, AC 4)

@@ -34,10 +34,10 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 | Sessão antiga, aberta antes desta versão, que ainda não mandou outro evento | Segue a regra de hoje (AD-028) até o próximo evento do hook; depois ganha a origem | O hook só grava a origem quando roda; não há como saber antes | n |
 | Sessão de fora do Orca: o passo "casar o diretório com um worktree do Orca" da AD-028 | Continua valendo, como hoje | "Mantém a regra de hoje" lida literalmente; tirar o passo muda comportamento que ninguém pediu | n |
 | Sessão do Orca sem `ORCA_WORKTREE_ID` no ambiente (chats de bots, workers: só têm `ORCA_AGENT_SESSION_ID` ou `ORCA_TERMINAL_HANDLE`) | A origem vem com o tipo `orca` e sem `id`; o daemon acha o worktree pelo diretório no clique (o mais profundo que contém o diretório) | O ambiente dessas sessões não traz o worktree, e o CLI do Orca é lento demais para rodar no hook | n |
-| Terminal exato (ABR-20 a ABR-22) | Só entra se a T7 provar, no desktop do dono e com o OK dele, que `terminal switch` mostra o terminal certo com dois agentes no mesmo worktree; se não provar, a história cai e fica só o worktree | O CLI lista terminais com `tabId` e `leafId` iguais ao `ORCA_PANE_KEY`, mas ninguém trocou de aba para conferir o efeito; trocar a tela do dono exige o OK dele | n |
+| Terminal exato (ABR-20 a ABR-22) | Só entra se a T12 provar, no desktop do dono e com o OK dele, que `terminal switch` mostra o terminal certo com dois agentes no mesmo worktree; se não provar, a história cai e fica só o worktree | O CLI lista terminais com `tabId` e `leafId` iguais ao `ORCA_PANE_KEY`, mas ninguém trocou de aba para conferir o efeito; trocar a tela do dono exige o OK dele | n |
 | Terminal da origem que não existe mais (aba fechada) | O worktree abre e nada mais acontece, sem aviso | O pedido do dono (abrir o Orca) foi atendido; só o refinamento falhou | n |
 | Worktree arquivado no Orca | Conta como "não existe mais" | Arquivado sai da lista do Orca | n |
-| Origem gravada | O último evento manda: um evento sem marcas do Orca apaga a origem anterior | Uma sessão retomada fora do Orca deixa de ser do Orca | n |
+| Origem gravada | O último evento manda: um evento em que o hook achou o claude e nenhuma marca do Orca existe apaga a origem anterior; um evento em que o claude não foi achado a mantém | Uma sessão retomada fora do Orca deixa de ser do Orca | n |
 | Onde a origem fica | Só na memória do daemon; fora de `GET /v1/sessions`, de `events.jsonl` e de `sentinel status` | O identificador do worktree inclui o caminho do dono | n |
 | Textos dos motivos | Os da lista em ABR-40 a ABR-45, em português, sem jargão | Precisam ser aprovados pelo dono ao ler | n |
 
@@ -56,9 +56,9 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 **Acceptance Criteria**:
 
 1. WHEN the hook forwards an event and the `claude` process or one of its up to 16 ancestors has `ORCA_WORKTREE_ID`, `ORCA_PANE_KEY`, `ORCA_TERMINAL_HANDLE` or `ORCA_AGENT_SESSION_ID` in its environment THEN the hook SHALL send `origin` with `kind` `orca`, `id` equal to `ORCA_WORKTREE_ID` (absent when it is not set) and `target` equal to `ORCA_PANE_KEY` (absent when it is not set). <!-- ABR-01 -->
-2. WHEN the hook forwards an event and none of those four variables is set in the chain, or no `claude` process is found THEN the hook SHALL send no `origin`. <!-- ABR-02 -->
+2. WHEN the hook forwards an event and none of those four variables is set in the chain, or no `claude` process is found THEN the hook SHALL send no `origin`; WHEN the `claude` process is found, THEN the event body SHALL carry `claude_pid`, and that is how the daemon tells "claude found with no Orca markers" from "claude not found". <!-- ABR-02 -->
 3. IF the hook cannot read the environment of a process in the chain THEN the hook SHALL skip that process, deliver the event as today and exit with the same code as today. <!-- ABR-03 -->
-4. WHEN the daemon receives an event or a permission request THEN the daemon SHALL replace the session's stored origin with the one received, or with none when the body has none. <!-- ABR-04 -->
+4. WHEN the daemon receives an event or a permission request THEN the daemon SHALL replace the session's stored origin with the one received; WHEN the body has no `origin` but has `claude_pid` (claude found, no Orca marker in the chain) THEN the daemon SHALL clear the stored origin; WHEN the body has neither (the hook did not find claude) THEN the daemon SHALL keep the stored origin. <!-- ABR-04 -->
 5. IF the origin received has an unknown `kind`, an `id` longer than 512 bytes or with a control character, or a `target` that is longer than 128 bytes or has a character outside `0-9`, `a-f`, `-` and `:` THEN the daemon SHALL store no origin for that event and answer the event as it would without one. <!-- ABR-05 -->
 6. The daemon SHALL NOT include the origin in `GET /v1/sessions`, in the stream, in `events.jsonl` or in `sentinel status`. <!-- ABR-06 -->
 
@@ -120,7 +120,7 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 
 ---
 
-### P2: O terminal exato da sessão (depende da T7)
+### P2: O terminal exato da sessão (depende da T12)
 
 **User Story**: Como dono, com dois agentes no mesmo worktree, quero ver o terminal da sessão em que cliquei.
 
