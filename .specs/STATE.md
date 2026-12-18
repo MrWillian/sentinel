@@ -230,7 +230,7 @@
 - **Trade-off**: Uma sessão viva fora do Orca não abre por clique; ela cai no aviso. O caminho do terminal precisa do `gnome-terminal`.
 - **Scope**: widget-interface — UIW-42; estende AD-003 (RF-17).
 - **Date**: 2026-12-06
-- **Status**: active (AD-028); aprovada pelo Tech Lead em 2026-12-06
+- **Status**: active (AD-028); aprovada pelo Tech Lead em 2026-12-06; refinada pela AD-048 para sessões do Orca
 
 ### AD-029
 - **Decision**: Com o alfinete ligado, o widget também trava a posição da janela: a região arrastável do cabeçalho e a pílula recolhida não têm `GtkWindowHandle` e não respondem ao arraste. O sempre no topo de AD-021 continua.
@@ -397,6 +397,14 @@
 - **Scope**: resumo da sessão — substitui a AD-015 só para o `snippet` (quebra de linha e tab); o nome da sessão segue a AD-015.
 - **Date**: 2026-12-17
 - **Status**: active (AD-047)
+
+### AD-048
+- **Decision**: O hook grava a origem da sessão a cada evento e o daemon a guarda na sessão como `{kind, id, target}`; só `kind = "orca"` existe hoje, com `id` igual a `ORCA_WORKTREE_ID` e `target` igual a `ORCA_PANE_KEY`. Sessão com origem Orca abre sempre no Orca: sem foco de janela X11, sem `gnome-terminal` e sem `claude --resume`, com o processo do Claude vivo ou morto. O daemon confere que o worktree existe (`worktree show`), ativa-o (`worktree activate`) e, com o Claude vivo e o `target` conhecido, mostra o terminal exato (`terminal switch`, só se a T7 de `abrir-origem` provar que funciona). Com o Claude morto abre só o worktree. Worktree que não existe mais ou arquivado: aviso com o motivo, sem terminal. Sessão sem origem (de fora do Orca, ou aberta antes desta versão e que ainda não mandou outro evento) segue a AD-028. O aviso só com o caminho é o último recurso e sempre diz o motivo. O id do worktree vai ao CLI do Orca só como argumento depois de `id:`, nunca dentro de script.
+- **Reason**: Decisão do dono em 2026-12-18, pedida pelo PM. A AD-028 lia `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` no clique; com o Claude morto a leitura falha e o `Abrir` caía num terminal avulso com `claude --resume`, que o dono não quer para sessão do Orca.
+- **Trade-off**: A origem só existe depois do primeiro evento do hook depois da atualização; até lá a sessão segue a AD-028. Chats de bots do Orca não trazem `ORCA_WORKTREE_ID`, então o worktree sai do diretório no clique (o mais profundo que o contém). Retomar com `claude --resume` deixa de existir para sessão do Orca e fica como ação separada, sem botão agora. O terminal exato só entra se o CLI do Orca fizer o que a documentação diz.
+- **Scope**: abrir-origem (`.specs/features/abrir-origem/`) — refina a AD-028 (passos 1 a 3 não valem para sessão do Orca); estende AD-003 (RF-17).
+- **Date**: 2026-12-18
+- **Status**: active (AD-048); aguardando a aprovação do dono e do Tech Lead
 
 ## Handoff
 
