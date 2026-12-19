@@ -54,7 +54,7 @@ Com 3 sessões, 3 rodadas, em % de um núcleo:
 | pulso B | 2,6 / 2,6 / 2,6 % (8 ticks) | 0,07 / 0,03 / 0,13 % |
 
 - Durante o pulso, o A custa cerca de 8,6 % de um núcleo por 2,4 s (o Cairo redesenha o `box-shadow` borrado a cada quadro) e o B cerca de 2,6 %. É um custo único por pedido que chega; nenhum dos dois deixa timer ou animação depois do terceiro pulso.
-- O ocioso do protótipo fica na ordem de 0,03 a 0,13 %, a mesma da `main` (0,07 a 0,10 %). Em dois pontos ele sai da faixa mín–máx da `main` por 1 a 2 ticks (10 a 20 ms de CPU em 30 a 60 s): o 0,10 % do protótipo no `cpu.sh` contra o máximo de 0,08 % da `main`, e o 0,13 % do B depois dos pulsos. Com a resolução de 10 ms e 3 rodadas, leio isso como ruído, mas o critério do AC 3 ao pé da letra não fecha nesses dois pontos; o A fica dentro nas medições com sessões.
+- O ocioso do protótipo fica na ordem de 0,03 a 0,13 %, a mesma da `main` (0,07 a 0,10 %). Em dois pontos ele sai da faixa mín–máx da `main` por 1 a 2 ticks (10 a 20 ms de CPU em 30 a 60 s): o 0,10 % do protótipo no `cpu.sh` contra o máximo de 0,08 % da `main`, e o 0,13 % do B depois dos pulsos. Com a resolução de 10 ms e só 3 rodadas da `main`, a diferença é de ruído, mas o AC 3 exige estar dentro da faixa e nesses dois pontos o protótipo ficou fora dela; o A, nas medições com sessões, ficou dentro. Para fechar o AC 3 sem dúvida, a T-final repete a medição com mais rodadas.
 
 ## 3. Contraste (AC 4, 5)
 
@@ -171,6 +171,7 @@ Notas sobre a medição:
 - O único par de âmbar que importa de verdade no v3 é a borda do pedido, o contador âmbar quando é maior que zero e a pílula pendente fora da janela. O texto sobre âmbar usa `#1b1035` e passa; o que reprova é o âmbar como cor de **primeiro plano** (o título do grupo e o subtítulo do cartão antigo, que o v3 pode trocar por outra cor) e como **borda e preenchimento** contra o fundo claro.
 - A borda do contador neutro é decorativa se o texto do contador já o identifica (WCAG 1.4.11 só pede contraste do que é preciso para perceber o componente); a spec, porém, pede 3:1 em todo elemento gráfico, então a linha fica listada.
 - A pílula recolhida flutua sobre o desktop do dono; o fundo dela não é mensurável aqui, então só o par texto/pílula entrou.
+- O `Aprovar` dá a mesma razão nos dois temas porque o botão não muda com o tema: no mockup ele é o gradiente `#2fd7c4` → `#5ad1ff` com texto fixo `#10142e` (10,02:1 sobre `#2fd7c4` e 10,33:1 sobre `#5ad1ff`; a tabela mostra o pixel do gradiente sob o texto, igual nas duas capturas).
 - Os pontos de amostra são regiões fixas das capturas (o primeiro plano é o pixel mais distante do fundo na região, que aproxima a cor cheia do glifo); o contraste de texto antialiasado pode ficar um pouco abaixo do nominal.
 
 ## 4. Pulso: o que o GTK faz (AC 6)
@@ -198,7 +199,7 @@ Sonda: um pixel ao lado da borda do cartão amostrado a cada 40 ms (`XGetImage` 
 | --- | --- |
 | Memória, Anonymous + Swap ≤ 25 MB | passa (15,1 MiB, pico de 14,9 MB durante o pulso) |
 | Memória, RSS ≤ 80 MB | passa (64,6 MiB, pico de 65,0 MB durante o pulso) |
-| CPU ocioso dentro da faixa mín–máx da `main` | no limite: dentro com o A em sessões; fora por 1 a 2 ticks em dois pontos (ruído, ver seção 2) |
+| CPU ocioso dentro da faixa mín–máx da `main` | fora da faixa em dois pontos por 1 a 2 ticks (10 a 20 ms de CPU), provavelmente ruído; dentro com o A em sessões (seção 2) |
 | Contraste AA nos dois temas | **reprova**: 5 pares no claro (todos o âmbar sobre claro) e 2 bordas neutras |
 
 O AC 5 manda voltar ao dono quando algum par fica abaixo do limite. As cores do tema escuro estão todas dentro; o problema é o âmbar `#ffb648` no tema claro, e as bordas translúcidas `--line`.
@@ -211,6 +212,10 @@ O AC 5 manda voltar ao dono quando algum par fica abaixo do limite. As cores do 
    - `#8f5200`: 5,72:1 / 5,16:1 / 6,22:1; mais marrom, com folga.
 2. **Preenchimento âmbar com contorno escuro no tema claro**: manter `#ffb648` como fundo da faixa, do contador e da pílula, e dar ao cartão do pedido e ao contador um contorno de `#1b1035` (17,9:1) ou do âmbar escurecido de 2 px. O preenchimento deixa de ser o único sinal que separa do fundo (a regra 1.4.11 aceita que o contorno carregue os 3:1).
 3. **Linhas neutras (`--line`)**: no escuro, `#7b75b5` sobre `#1e123f` dá 4,16:1 (ou `#6f69a8`, 3,51:1); no claro, `#7b75a8` dá 3,90:1 sobre `#f6f4ff` e 3,52:1 sobre `#ebe7ff` (ou `#857fb0`, 3,41:1 / 3,08:1). Ou o dono aceita as bordas dos contadores neutros como decorativas (o número e o rótulo já os identificam) e a spec troca "todo elemento gráfico" por "todo elemento gráfico que carrega informação".
+### Recomendação
+
+Âmbar `#ffb648` fica como preenchimento (faixa, contador, pílula) nos dois temas. No tema claro, usar `#9a5700` onde o âmbar é cor de texto ou de borda: 5,16:1 sobre `#f6f4ff`, 4,66:1 sobre `#ebe7ff` e 5,62:1 sobre branco, acima de 4,5:1 e de 3:1 em todos os fundos claros. Juntar a opção 3: `--line` em `#7b75b5` no escuro (4,16:1) e `#7b75a8` no claro (3,90:1 e 3,52:1). Com as duas, todos os pares medidos passam nos dois temas, sem mudar o tema escuro nem o preenchimento do mockup.
+
 A feature para aqui: nenhuma tarefa depois da T1 começa antes da resposta do dono (AC 2 e 5).
 
 Decisão: voltar ao dono
