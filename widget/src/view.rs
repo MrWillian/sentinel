@@ -74,6 +74,8 @@ pub const PILL_MAX_WIDTH: i32 = 340;
 /// 36 → 340 or less. Without the stylesheet the same pill under-reports by
 /// ~26 px, which is why the host test loads `style.css`.
 const PILL_MAX_CHARS: i32 = model::PILL_BUDGET_CHARS as i32;
+/// Width cap for the name on the one-line finished card.
+const DONE_NAME_MAX_CHARS: i32 = 24;
 
 pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -324,6 +326,12 @@ fn session_card(
     handlers: &Handlers,
     selected: Option<&str>,
 ) -> gtk4::Box {
+    if session.layout == model::CardLayout::Compact {
+        // A finished session never holds a pending request (the model puts it
+        // in the amber group), so the early return drops no request card.
+        debug_assert!(session.requests.is_empty());
+        return done_card(session, tone, handlers);
+    }
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     card.add_css_class("card");
     card.add_css_class("session");
@@ -393,6 +401,44 @@ fn session_card(
 
     for request in &session.requests {
         card.append(&request_card(request, &session.name, handlers, selected));
+    }
+    card
+}
+
+/// The finished card on one line (V3-02): the state icon, the name cut with `…`,
+/// then `Abrir` and `×`, which go through the same handler as before.
+fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> gtk4::Box {
+    let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    card.add_css_class("card");
+    card.add_css_class("session");
+    card.add_css_class("done");
+
+    let state = gtk4::Image::builder()
+        .icon_name(model::icon_name(tone))
+        .pixel_size(16)
+        .build();
+    state.add_css_class(tone_class(tone));
+    state.set_valign(gtk4::Align::Center);
+    state.set_tooltip_text(Some(&session.label));
+    state.update_property(&[Property::Label(&session.label)]);
+    card.append(&state);
+
+    let name = gtk4::Label::new(Some(&session.name));
+    name.add_css_class("heading");
+    name.set_halign(gtk4::Align::Start);
+    name.set_hexpand(true);
+    name.set_xalign(0.0);
+    name.set_single_line_mode(true);
+    name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    // Cap the natural width so a long name cannot widen the window.
+    name.set_max_width_chars(DONE_NAME_MAX_CHARS);
+    card.append(&name);
+
+    for action in &session.actions {
+        let button = card_action_button(session, action, handlers);
+        button.add_css_class("flat");
+        button.set_valign(gtk4::Align::Center);
+        card.append(&button);
     }
     card
 }
