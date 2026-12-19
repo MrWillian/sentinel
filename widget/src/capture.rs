@@ -480,8 +480,9 @@ fn running_pill() -> ViewModel {
         pill: PillView {
             text_parts: vec![("2 rodando".to_string(), false)],
             tooltip: None,
-            tone: Tone::Success,
+            tone: Tone::Neutral,
             pulse_ms: None,
+            icon_only: false,
         },
     }
 }
@@ -495,6 +496,7 @@ fn pending_parts() -> PillView {
         tooltip: None,
         tone: Tone::Warning,
         pulse_ms: None,
+        icon_only: false,
     }
 }
 
@@ -765,7 +767,7 @@ mod tests {
         assert!(pill);
         assert_eq!(theme, Theme::Dark);
         assert_eq!(canvas, PILL_CANVAS);
-        assert_eq!(model.pill.tone, Tone::Success);
+        assert_eq!(model.pill.tone, Tone::Neutral);
         assert!(texts(&model).contains("2 rodando"));
 
         let both = fixture("recolhido-pilula").expect("pilula");

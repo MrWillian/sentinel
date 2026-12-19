@@ -111,7 +111,10 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     label.set_max_width_chars(PILL_MAX_CHARS);
     label.set_single_line_mode(true);
-    pill.append(&label);
+    // Only finished sessions: the icon alone, without text (AD-051).
+    if !vm.pill.icon_only {
+        pill.append(&label);
+    }
     // When the ladder dropped a part, the tooltip carries the full text, so the
     // hidden count is still reachable (AD-036).
     if let Some(full) = &vm.pill.tooltip {
@@ -713,7 +716,7 @@ mod tests {
                 groups: Vec::new(),
                 sessions: Vec::new(),
                 empty: None,
-                pill: model::pill_view(12, 10, 11, 13),
+                pill: model::pill_view(12, 10, 11, true),
             };
             let pill = build_pill(&vm, &handlers);
             let (_, natural, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
@@ -735,7 +738,7 @@ mod tests {
             // as the pill's tooltip, so the hidden count is still reachable.
             assert_eq!(
                 pill.tooltip_text().as_deref(),
-                Some("12 pendentes · 10 rodando · 11 esperando · 13 terminou"),
+                Some("12 pendentes · 10 rodando · 11 esperando"),
                 "the dropped parts must survive in the tooltip"
             );
         });
