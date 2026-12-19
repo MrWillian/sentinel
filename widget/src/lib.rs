@@ -11,6 +11,7 @@ pub mod log;
 pub mod model;
 pub mod palette;
 pub mod persist;
+pub mod pulse;
 pub mod sse;
 pub mod tail;
 pub mod tail_text;
