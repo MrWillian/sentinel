@@ -133,7 +133,7 @@ Todas entregam o mesmo: 3 pulsos de 0,8 s ao chegar, depois parado; sem pulso co
 ### Capturas
 
 - **Location**: `widget/src/capture.rs`
-- **Interfaces**: fixtures `v3-expandido-{claro,escuro}`, `v3-pilula-pendente-{claro,escuro}`, `v3-pilula-tranquila-{claro,escuro}` com os dados do mockup. Canvas igual ao PNG de `captures/` (776 × 1230 no expandido, 477 × 131 e 308 × 134 nas pílulas), com margem branca de 20 px em volta, em escala 2. Pulso sempre parado (`pulse_ms = None`): a captura é o estado de repouso.
+- **Interfaces**: fixtures `v3-expandido-{claro,escuro}`, `v3-pilula-pendente-{claro,escuro}`, `v3-pilula-tranquila-{claro,escuro}` com os dados do mockup. Canvas igual ao PNG de `captures/` (776 × 1230 no expandido, 477 × 132 e 308 × 132 nas pílulas), com margem branca de 20 px em volta, em escala 2. Pulso sempre parado (`pulse_ms = None`): a captura é o estado de repouso.
 
 ---
 
