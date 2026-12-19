@@ -1995,6 +1995,14 @@ mod tests {
             ]
         );
         assert_eq!(requests[1].buttons[2].tooltip, "Sempre permitir: npm test");
+        // AD-054: the label carries the key hint, the tooltip (and the accessible
+        // name taken from it) keeps the full AD-019 text without the glyph.
+        assert_eq!(requests[1].buttons[0].tooltip, APPROVE);
+        assert_eq!(requests[1].buttons[1].tooltip, DENY);
+        assert!(requests[1]
+            .buttons
+            .iter()
+            .all(|button| !button.tooltip.contains('\u{23ce}') && !button.tooltip.contains("Esc")));
         model.mark_resolved("three", now);
         let during = model.view(now);
         let resolved = during.sessions[0]
