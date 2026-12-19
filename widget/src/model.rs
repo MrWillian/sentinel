@@ -1257,6 +1257,40 @@ mod tests {
     }
 
     #[test]
+    fn silent_done_card_is_compact_without_text() {
+        for snippet in [None, Some(String::new()), Some("   ".to_string())] {
+            let mut model = Model::new();
+            let mut done = session("d", "done", "terminou", "2026-11-29T12:00:00.000Z");
+            done.snippet = snippet;
+            model.apply(StreamEvent::Session(done));
+            let view = model.view(at("2026-11-29T12:00:30.000Z"));
+            let done = &view.sessions[0];
+            assert_eq!(done.layout, CardLayout::Compact);
+            assert_eq!(done.excerpt, None);
+            assert_eq!(done.subtitle, "");
+            assert_eq!(done.actions.len(), 2);
+        }
+    }
+
+    #[test]
+    fn done_card_keeps_label_and_elapsed_and_never_pulses() {
+        let mut model = Model::new();
+        let mut done = session("d", "done", "terminou", "2026-11-29T12:00:00.000Z");
+        done.snippet = Some("pronto".into());
+        model.apply(StreamEvent::Session(done.clone()));
+        let first = model.view(at("2026-11-29T12:00:30.000Z"));
+        assert_eq!(first.sessions[0].label, "Terminou");
+        assert_eq!(first.sessions[0].elapsed, "agora");
+        // The same state arriving again must not restart the clock.
+        model.apply(StreamEvent::Session(done));
+        let later = model.view(at("2026-11-29T12:01:30.000Z"));
+        assert_eq!(later.sessions[0].label, "Terminou");
+        assert_eq!(later.sessions[0].elapsed, "1 min");
+        assert_eq!(later.sessions[0].layout, CardLayout::Compact);
+        assert!(later.sessions[0].requests.is_empty(), "no pulse to restart");
+    }
+
+    #[test]
     fn done_card_has_no_excerpt() {
         let view = card_views("2026-11-29T12:00:30.000Z");
         let done = view.sessions.iter().find(|s| s.name == "done").unwrap();
