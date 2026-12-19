@@ -99,3 +99,70 @@ fn stylesheet_uses_only_theme_colors() {
     assert!(!colors_ok("color: rgba(1, 2, 3, 0.5);"));
     assert!(colors_ok("color: @accent_color;"));
 }
+
+fn sentinel_names(css: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut rest = css;
+    while let Some(at) = rest.find("@sentinel_") {
+        let tail = &rest[at + 1..];
+        let len = tail
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .count();
+        names.push(tail[..len].to_string());
+        rest = &tail[len..];
+    }
+    names
+}
+
+#[test]
+fn style_css_has_no_hex_colors() {
+    let css = include_str!("style.css");
+    assert!(colors_ok(css), "{css}");
+}
+
+#[test]
+fn every_sentinel_color_in_style_css_is_defined_by_the_palette() {
+    use crate::palette::{Theme, define_colors};
+    let css = include_str!("style.css");
+    let names = sentinel_names(css);
+    assert!(!names.is_empty());
+    for theme in [Theme::Light, Theme::Dark] {
+        let defined = define_colors(theme);
+        for name in &names {
+            assert!(
+                defined.contains(&format!("@define-color {name} ")),
+                "{name} is not defined for {theme:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn style_css_sets_no_font_family() {
+    let css = include_str!("style.css");
+    let code: String = declarations(css)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(!code.contains("font-family"));
+    assert!(!code.contains("font:"));
+}
+
+#[test]
+fn style_css_has_the_v3_classes_and_request_glow() {
+    let css = include_str!("style.css");
+    for class in [
+        ".summary-chip.attention",
+        ".request-band",
+        ".request-card.arriving",
+        ".session.done",
+        ".pill.hot",
+        ".pill-icon",
+    ] {
+        assert!(css.contains(class), "{class}");
+    }
+    assert!(css.contains("border: 2px solid @sentinel_amber;"));
+    assert!(css.contains("box-shadow: 0 0 22px"));
+}

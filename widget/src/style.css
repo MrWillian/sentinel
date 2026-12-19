@@ -1,41 +1,19 @@
+/* v3 stylesheet. Colors come only from the named palette colors that
+   palette.rs defines per theme; no literal color values here. Spacing is a
+   multiple of 4 px. The system font stays. */
+
 .sentinel {
   padding: 8px 12px;
 }
 
 .sentinel-header,
 .group,
-.request-card,
 .pill {
   padding: 8px 12px;
 }
 
-.group,
-.request-card {
-  margin-top: 4px;
-}
-
-.group,
-.request-card {
-  padding-left: 8px;
-  padding-right: 8px;
-}
-
-.code-block {
-  margin-top: 8px;
-  padding: 8px;
-  border-radius: 8px;
-  background-color: alpha(@card_fg_color, 0.06);
-}
-
-.request-card {
-  border-radius: 12px;
-  border: 1px solid @warning_color;
-  background-color: @card_bg_color;
-}
-
-.request-card button {
-  min-width: 0;
-  padding: 4px 8px;
+.sentinel-header {
+  color: @sentinel_fg;
 }
 
 /* The header packs a pin, a collapse arrow and a close `×`; keep each tight so
@@ -43,6 +21,148 @@
 .sentinel-header button {
   min-width: 0;
   padding: 4px;
+  color: @sentinel_dim;
+}
+
+.group {
+  margin-top: 4px;
+  padding-left: 8px;
+  padding-right: 8px;
+  color: @sentinel_dim;
+}
+
+/* Summary: three counters under the header. */
+.summary {
+  padding: 0 8px;
+}
+
+.summary-chip {
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid @sentinel_line;
+  background-color: @sentinel_card;
+  color: @sentinel_dim;
+}
+
+.summary-chip .count {
+  font-size: 22px;
+  font-weight: 700;
+  color: @sentinel_fg;
+}
+
+.summary-chip.attention {
+  border-color: @sentinel_amber;
+  background-color: @sentinel_amber;
+  color: @sentinel_amber_fg;
+}
+
+.summary-chip.attention .count {
+  color: @sentinel_amber_fg;
+}
+
+/* The request that needs the owner: amber frame and glow (AD-049). */
+.request-card {
+  margin: 12px 8px 0 8px;
+  padding: 0;
+  border-radius: 16px;
+  border: 2px solid @sentinel_amber;
+  box-shadow: 0 0 22px alpha(@sentinel_amber, 0.44);
+  background-color: @sentinel_solid;
+  color: @sentinel_fg;
+}
+
+.request-band {
+  padding: 8px 12px;
+  background-color: @sentinel_amber;
+  color: @sentinel_amber_fg;
+  font-weight: 800;
+}
+
+.request-body {
+  padding: 8px 12px 12px 12px;
+}
+
+.request-card button {
+  min-width: 0;
+  padding: 8px 4px;
+  border-radius: 12px;
+  border: 1px solid @sentinel_line;
+  background-color: @sentinel_card;
+  color: @sentinel_fg;
+  font-weight: 800;
+}
+
+.request-card button.suggested-action {
+  border: 0;
+  background-image: linear-gradient(135deg, @sentinel_ok_from, @sentinel_ok_to);
+  color: @sentinel_ok_fg;
+}
+
+.request-card button.destructive-action {
+  color: @sentinel_bad;
+}
+
+/* The pulse that plays when a request arrives; the widget sets the delay. */
+@keyframes arrive {
+  from {
+    box-shadow: 0 0 0 0 @sentinel_amber;
+  }
+  to {
+    box-shadow: 0 0 0 12px alpha(@sentinel_amber, 0);
+  }
+}
+
+.request-card.arriving,
+.pill.hot.arriving {
+  animation-name: arrive;
+  animation-duration: 800ms;
+  animation-timing-function: ease-out;
+  animation-iteration-count: 3;
+}
+
+.code-block {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background-color: @sentinel_code;
+}
+
+.code-line.warning {
+  color: @sentinel_amber_text;
+}
+
+.code-line.tool {
+  color: @sentinel_cyan;
+}
+
+/* Session cards. */
+.session {
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid @sentinel_line;
+  background-color: @sentinel_card;
+  color: @sentinel_fg;
+}
+
+.session.done {
+  padding: 8px 12px;
+}
+
+.session .dim,
+.session .dim-label {
+  color: @sentinel_dim;
+}
+
+.session button {
+  min-width: 0;
+  padding: 4px 8px;
+  color: @sentinel_cyan;
+}
+
+.tone-icon {
+  border-radius: 8px;
+  background-color: @sentinel_card;
 }
 
 .dot {
@@ -50,75 +170,68 @@
   min-height: 8px;
   margin: 4px;
   border-radius: 8px;
-  background-color: @accent_color;
+  background-color: @sentinel_cyan;
 }
 
 .dot.accent {
-  background-color: @accent_color;
-}
-
-.tone-icon {
-  border-radius: 8px;
-  background-color: alpha(@card_fg_color, 0.08);
-}
-
-.tone-icon.warning {
-  background-color: alpha(@warning_color, 0.15);
-}
-
-.tone-icon.accent {
-  background-color: alpha(@accent_color, 0.15);
-}
-
-.tone-icon.success {
-  background-color: alpha(@success_color, 0.15);
-}
-
-.session {
-  padding: 8px 4px;
+  background-color: @sentinel_cyan;
 }
 
 .dot.warning {
-  background-color: @warning_color;
+  background-color: @sentinel_amber;
 }
 
 .dot.success {
-  background-color: @success_color;
+  background-color: @sentinel_teal;
 }
 
 .dot.dim {
-  background-color: alpha(@card_fg_color, 0.4);
-}
-
-.pill.warning {
-  border: 1px solid @warning_color;
+  background-color: @sentinel_dim;
 }
 
 /* A pinned pin keeps the accent colour, so the toggle is visible at a glance. */
 .flat.accent image {
-  color: @accent_color;
+  color: @sentinel_cyan;
+}
+
+/* Collapsed pill. */
+.pill {
+  padding: 4px 16px 4px 4px;
+  border-radius: 999px;
+  border: 2px solid @sentinel_line;
+  background-color: @sentinel_solid;
+  color: @sentinel_fg;
+  font-weight: 800;
+}
+
+.pill.hot,
+.pill.warning {
+  border-color: @sentinel_amber;
+  background-color: @sentinel_amber;
+  color: @sentinel_amber_fg;
+}
+
+.pill-icon {
+  min-width: 32px;
+  min-height: 32px;
+  margin: 0 8px 0 0;
 }
 
 .capture-stage {
-  background-color: alpha(@window_bg_color, 0);
+  background-color: transparent;
 }
 
 .capture-stage .pill {
-  background-color: @window_bg_color;
-  border-radius: 999px;
+  background-color: @sentinel_solid;
 }
 
 /* The collapsed live window resizes in the same turn as the pill is drawn; this
    opaque pill surface guarantees no earlier content shows through. */
 .pill-surface .pill {
-  background-color: @window_bg_color;
-  border-radius: 999px;
+  background-color: @sentinel_solid;
 }
 
-.code-line.warning {
-  color: @warning_color;
-}
-
-.code-line.tool {
-  color: @accent_color;
+.capture-stage .pill.hot,
+.pill-surface .pill.hot {
+  background-color: @sentinel_amber;
 }
