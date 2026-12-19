@@ -48,6 +48,7 @@ pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk
     root.add_css_class("sentinel");
     root.set_hexpand(true);
     root.append(&header(&vm.header, handlers));
+    root.append(&summary_row(&vm.header.summary));
     if let Some(title) = vm.empty {
         root.append(&empty_page(title));
     } else {
@@ -192,11 +193,12 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     // this is a plain box instead, which keeps the window where it is.
     let drag = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     drag.set_hexpand(true);
-    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    dot.add_css_class("dot");
-    dot.add_css_class(if header.connected { "accent" } else { "dim" });
-    dot.set_valign(gtk4::Align::Center);
-    drag.append(&dot);
+    // Same texture as the window icon and the empty page (AD-026), at 34 px.
+    let icon = gtk4::Image::from_paintable(Some(&app_icon()));
+    icon.set_pixel_size(34);
+    icon.set_valign(gtk4::Align::Center);
+    icon.set_accessible_role(gtk4::AccessibleRole::Presentation);
+    drag.append(&icon);
 
     let title = gtk4::Label::new(Some("Sentinel"));
     title.add_css_class("heading");
@@ -204,6 +206,12 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     // The row is as tall as the buttons; centring the text keeps it on their line.
     title.set_valign(gtk4::Align::Center);
     drag.append(&title);
+
+    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    dot.add_css_class("dot");
+    dot.add_css_class(if header.connected { "accent" } else { "dim" });
+    dot.set_valign(gtk4::Align::Center);
+    drag.append(&dot);
 
     row.append(&drag_area(drag.upcast_ref(), header.draggable));
 
@@ -253,6 +261,40 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
         block.append(&label);
     }
     block
+}
+
+/// The three counters under the header (V3-03). Amber only while someone waits.
+fn summary_row(summary: &model::SummaryView) -> gtk4::Box {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    row.add_css_class("summary");
+    row.set_homogeneous(true);
+    let chips = [
+        (
+            summary.attention,
+            summary.attention_label(),
+            summary.attention_highlighted(),
+        ),
+        (summary.running, summary.running_label(), false),
+        (summary.ready, summary.ready_label(), false),
+    ];
+    for (count, label, attention) in chips {
+        let chip = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        chip.add_css_class("summary-chip");
+        if attention {
+            chip.add_css_class("attention");
+        }
+        let number = gtk4::Label::new(Some(&count.to_string()));
+        number.add_css_class("count");
+        number.set_halign(gtk4::Align::Start);
+        let text = gtk4::Label::new(Some(label));
+        text.set_halign(gtk4::Align::Start);
+        text.set_wrap(true);
+        text.set_xalign(0.0);
+        chip.append(&number);
+        chip.append(&text);
+        row.append(&chip);
+    }
+    row
 }
 
 fn empty_page(title: &str) -> libadwaita::StatusPage {
