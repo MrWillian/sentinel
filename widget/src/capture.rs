@@ -4,7 +4,7 @@ use crate::env;
 use crate::model::{
     ActionButton, ButtonAction, ButtonStyle, CardLayout, CodeLine, GroupView, HeaderView, PillView,
     RequestView, SessionView, Tone, ViewModel, APPROVE, DENY, DISMISS, DISMISS_ICON, OPEN_SESSION,
-    SHORT_ALWAYS, SHORT_OPEN,
+    SHORT_ALWAYS, SHORT_APPROVE, SHORT_DENY, SHORT_OPEN,
 };
 use crate::view::{self, Handlers};
 use gtk4::prelude::*;
@@ -735,12 +735,17 @@ fn request_card() -> RequestView {
         request_time: "40 s".to_string(),
         buttons: vec![
             button(
-                APPROVE,
+                SHORT_APPROVE,
                 APPROVE,
                 ButtonStyle::Suggested,
                 ButtonAction::Approve,
             ),
-            button(DENY, DENY, ButtonStyle::Destructive, ButtonAction::Deny),
+            button(
+                SHORT_DENY,
+                DENY,
+                ButtonStyle::Destructive,
+                ButtonAction::Deny,
+            ),
             button(
                 SHORT_ALWAYS,
                 "Sempre permitir: npm run test -- --coverage",
@@ -1022,7 +1027,7 @@ mod tests {
             let want_logical = match (pill_kind(name), want_canvas) {
                 (false, _) => Size {
                     width: 340,
-                    height: 610,
+                    height: 760,
                 },
                 (true, c) if c == V3_PENDING_CANVAS => Size {
                     width: 238,

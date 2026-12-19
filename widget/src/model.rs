@@ -12,6 +12,8 @@ pub const DENY: &str = "Negar";
 pub const ALWAYS: &str = "Sempre permitir";
 pub const OPEN_SESSION: &str = "Abrir sessão";
 pub const DISMISS: &str = "Dispensar";
+pub const SHORT_APPROVE: &str = "Aprovar ⏎";
+pub const SHORT_DENY: &str = "Negar Esc";
 pub const SHORT_OPEN: &str = "Abrir";
 pub const SHORT_ALWAYS: &str = "Sempre";
 pub const DISMISS_ICON: &str = "×";
@@ -800,13 +802,13 @@ fn request_buttons(pending: &PendingInfo, notice: Option<&'static str>) -> Vec<A
     }
     let mut buttons = vec![
         ActionButton {
-            label: APPROVE,
+            label: SHORT_APPROVE,
             tooltip: APPROVE.to_string(),
             style: ButtonStyle::Suggested,
             action: ButtonAction::Approve,
         },
         ActionButton {
-            label: DENY,
+            label: SHORT_DENY,
             tooltip: DENY.to_string(),
             style: ButtonStyle::Destructive,
             action: ButtonAction::Deny,
@@ -1397,11 +1399,11 @@ mod tests {
         };
         assert_eq!(
             labels(&view.sessions[0].requests[0].buttons),
-            vec![APPROVE, DENY, SHORT_ALWAYS]
+            vec![SHORT_APPROVE, SHORT_DENY, SHORT_ALWAYS]
         );
         assert_eq!(
             labels(&view.sessions[1].requests[0].buttons),
-            vec![APPROVE, DENY]
+            vec![SHORT_APPROVE, SHORT_DENY]
         );
     }
 
@@ -1445,7 +1447,7 @@ mod tests {
                 .iter()
                 .map(|button| button.label)
                 .collect::<Vec<_>>(),
-            vec![APPROVE, DENY, SHORT_ALWAYS]
+            vec![SHORT_APPROVE, SHORT_DENY, SHORT_ALWAYS]
         );
         let tooltips: Vec<&str> = view.sessions[1]
             .actions
@@ -1987,8 +1989,8 @@ mod tests {
                 .map(|button| (button.label, button.style, button.action))
                 .collect::<Vec<_>>(),
             vec![
-                (APPROVE, ButtonStyle::Suggested, ButtonAction::Approve),
-                (DENY, ButtonStyle::Destructive, ButtonAction::Deny),
+                (SHORT_APPROVE, ButtonStyle::Suggested, ButtonAction::Approve),
+                (SHORT_DENY, ButtonStyle::Destructive, ButtonAction::Deny),
                 (SHORT_ALWAYS, ButtonStyle::Plain, ButtonAction::Always),
             ]
         );
