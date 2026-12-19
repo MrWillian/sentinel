@@ -78,20 +78,30 @@ const PILL_MAX_CHARS: i32 = model::PILL_BUDGET_CHARS as i32;
 const DONE_NAME_MAX_CHARS: i32 = 24;
 
 pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
-    let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    // A click expands the widget, so assistive tech sees a button.
+    let pill = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(8)
+        .accessible_role(gtk4::AccessibleRole::Button)
+        .build();
     pill.add_css_class("pill");
     // The pill keeps the width of its own content, but never past the expanded
     // window: the window shrinks to it, so this is what keeps it under 340.
     pill.set_halign(gtk4::Align::Start);
     pill.set_hexpand(false);
+    // Amber only with a pending request (AD-051): `.hot` paints it.
     if vm.pill.tone == Tone::Warning {
-        pill.add_css_class("warning");
+        pill.add_css_class("hot");
     }
-    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    dot.add_css_class("dot");
-    dot.add_css_class(pill_dot(vm.pill.tone));
-    dot.set_valign(gtk4::Align::Center);
-    pill.append(&dot);
+    // The pulse resumes where it was when the pill is rebuilt (V3-04).
+    if let Some(ms) = vm.pill.pulse_ms {
+        arriving(&pill, ms);
+    }
+    let icon = gtk4::Image::from_paintable(Some(&app_icon()));
+    icon.set_pixel_size(32);
+    icon.add_css_class("pill-icon");
+    icon.set_valign(gtk4::Align::Center);
+    pill.append(&icon);
 
     // One label for the whole text, so the ellipsis can land anywhere in it,
     // and the pending part stays bold through markup.
@@ -115,8 +125,13 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     label.set_max_width_chars(PILL_MAX_CHARS);
     label.set_single_line_mode(true);
     // Only finished sessions: the icon alone, without text (AD-051).
-    if !vm.pill.icon_only {
+    if vm.pill.icon_only {
+        // No text to name it, so the pill is named for the screen reader.
+        pill.update_property(&[Property::Label("Sentinel")]);
+    } else {
         pill.append(&label);
+        let plain: Vec<&str> = vm.pill.text_parts.iter().map(|(t, _)| t.as_str()).collect();
+        pill.update_property(&[Property::Label(&plain.join(", "))]);
     }
     // When the ladder dropped a part, the tooltip carries the full text, so the
     // hidden count is still reachable (AD-036).
@@ -129,15 +144,6 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     click.connect_released(move |_, _, _, _| on_expand());
     pill.add_controller(click);
     pill.upcast()
-}
-
-fn pill_dot(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Warning => "warning",
-        Tone::Success => "success",
-        Tone::Neutral => "dim",
-        Tone::Accent => "accent",
-    }
 }
 
 fn escape_markup(text: &str) -> String {
@@ -558,7 +564,7 @@ fn request_card(
 /// the pulse where it was when the card is rebuilt. After the third pulse GTK
 /// stops by itself; the model returns `None` by then and the class is not set.
 #[allow(deprecated)]
-fn arriving(card: &gtk4::Box, elapsed_ms: u32) {
+fn arriving(card: &impl IsA<gtk4::Widget>, elapsed_ms: u32) {
     card.add_css_class("arriving");
     let provider = gtk4::CssProvider::new();
     provider.load_from_data(&format!(
