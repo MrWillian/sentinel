@@ -606,6 +606,15 @@ fn tone_of(state: &str) -> Tone {
     }
 }
 
+/// How much a session card shows (V3-02, AD-050).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardLayout {
+    /// One line: state, name and the actions. No excerpt, no subtitle.
+    Compact,
+    /// The name and up to two lines of output, or the state line.
+    Output,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionView {
     pub id: String,
@@ -620,6 +629,7 @@ pub struct SessionView {
     /// plain. `None` when there is nothing to read, so the card shows
     /// [`Self::subtitle`] instead.
     pub excerpt: Option<String>,
+    pub layout: CardLayout,
     pub actions: Vec<ActionButton>,
     pub(crate) running: bool,
     pub(crate) rank: u8,
@@ -700,7 +710,17 @@ impl Model {
         let since = parse_time(&session.state_since).unwrap_or(now);
         let label = state_label(state);
         let elapsed = format_elapsed(since, now);
-        let subtitle = subtitle(state, &label, &elapsed, &session.snippet);
+        let layout = if state == "terminou" {
+            CardLayout::Compact
+        } else {
+            CardLayout::Output
+        };
+        let compact = layout == CardLayout::Compact;
+        let subtitle = if compact {
+            String::new()
+        } else {
+            subtitle(state, &label, &elapsed, &session.snippet)
+        };
         let mut requests: Vec<RequestView> = session
             .pending
             .iter()
@@ -734,7 +754,12 @@ impl Model {
             elapsed,
             snippet: session.snippet.clone(),
             subtitle,
-            excerpt: excerpt(state, &session.snippet),
+            excerpt: if compact {
+                None
+            } else {
+                excerpt(state, &session.snippet)
+            },
+            layout,
             requests,
             actions: session_actions(state),
             running: state == "rodando",
@@ -1194,23 +1219,14 @@ mod tests {
         done.snippet = Some("Atualizei o guia de instalação.".into());
         model.apply(StreamEvent::Session(done));
         let view = model.view(at("2026-11-29T12:00:30.000Z"));
-        assert_eq!(
-            view.sessions[0].excerpt.as_deref(),
-            Some("Atualizei o guia de instalação."),
-            "the model holds the plain output; the card's TailText adds the quotes and cuts inside them (design.md:59)"
-        );
+        assert_eq!(view.sessions[0].excerpt, None, "finished cards are compact");
 
-        // No output: the card shows the state line instead.
         let mut silent = session("s2", "beta", "terminou", "2026-11-29T12:00:00.000Z");
         silent.snippet = Some(String::new());
         model.apply(StreamEvent::Session(silent));
         let view = model.view(at("2026-11-29T12:00:30.000Z"));
         let beta = view.sessions.iter().find(|s| s.name == "beta").unwrap();
-        assert_eq!(beta.excerpt, None, "nothing to read");
-        assert_eq!(
-            beta.subtitle, "Terminou · agora",
-            "the state line takes over"
-        );
+        assert_eq!(beta.subtitle, "", "a finished card has no state line");
 
         // Waiting shows its excerpt too; a running session has none.
         let mut waiting = session("s3", "gama", "esperando", "2026-11-29T12:00:00.000Z");
@@ -1224,6 +1240,56 @@ mod tests {
         let delta = view.sessions.iter().find(|s| s.name == "delta").unwrap();
         assert_eq!(gama.excerpt.as_deref(), Some("precisa de você"));
         assert_eq!(delta.excerpt, None, "running keeps the plain state line");
+    }
+
+    fn card_views(now: &str) -> ViewModel {
+        let mut model = Model::new();
+        let mut done = session("d", "done", "terminou", "2026-11-29T12:00:00.000Z");
+        done.snippet = Some("Atualizei o guia.".into());
+        let mut waiting = session("w", "wait", "esperando", "2026-11-29T12:00:00.000Z");
+        waiting.snippet = Some("precisa de você".into());
+        let mut running = session("r", "run", "rodando", "2026-11-29T12:00:00.000Z");
+        running.snippet = Some("trabalhando".into());
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![done, waiting, running],
+        }));
+        model.view(at(now))
+    }
+
+    #[test]
+    fn done_card_has_no_excerpt() {
+        let view = card_views("2026-11-29T12:00:30.000Z");
+        let done = view.sessions.iter().find(|s| s.name == "done").unwrap();
+        assert_eq!(done.layout, CardLayout::Compact);
+        assert_eq!(done.excerpt, None);
+        assert_eq!(done.subtitle, "");
+    }
+
+    #[test]
+    fn done_card_actions_are_open_and_dismiss() {
+        let view = card_views("2026-11-29T12:00:30.000Z");
+        let done = view.sessions.iter().find(|s| s.name == "done").unwrap();
+        let actions: Vec<_> = done.actions.iter().map(|a| a.action).collect();
+        assert_eq!(actions, vec![ButtonAction::Open, ButtonAction::Dismiss]);
+    }
+
+    #[test]
+    fn waiting_card_keeps_the_output_layout() {
+        let view = card_views("2026-11-29T12:00:30.000Z");
+        let wait = view.sessions.iter().find(|s| s.name == "wait").unwrap();
+        assert_eq!(wait.layout, CardLayout::Output);
+        assert_eq!(wait.excerpt.as_deref(), Some("precisa de você"));
+        assert_eq!(wait.subtitle, "\"precisa de você\"");
+    }
+
+    #[test]
+    fn running_card_is_unchanged() {
+        let view = card_views("2026-11-29T12:00:30.000Z");
+        let run = view.sessions.iter().find(|s| s.name == "run").unwrap();
+        assert_eq!(run.layout, CardLayout::Output);
+        assert_eq!(run.excerpt, None);
+        assert_eq!(run.subtitle, "Rodando · agora");
+        assert!(run.actions.is_empty());
     }
 
     #[test]
@@ -1850,7 +1916,7 @@ mod tests {
             .actions
             .iter()
             .all(|action| action.label != DISMISS_ICON));
-        assert_eq!(row("done").subtitle, "\"pronto\"");
+        assert_eq!(row("done").subtitle, "");
         assert_eq!(
             row("done").actions,
             vec![
@@ -1882,7 +1948,7 @@ mod tests {
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
         let row = |name: &str| view.sessions.iter().find(|row| row.name == name).unwrap();
         assert_eq!(row("wait").subtitle, "Esperando você · agora");
-        assert_eq!(row("done").subtitle, "Terminou · agora");
+        assert_eq!(row("done").subtitle, "");
     }
 
     #[test]
