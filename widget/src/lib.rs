@@ -9,6 +9,7 @@ pub mod geometry;
 mod gtk_test;
 pub mod log;
 pub mod model;
+pub mod palette;
 pub mod persist;
 pub mod sse;
 pub mod tail;

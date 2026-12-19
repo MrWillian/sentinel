@@ -218,6 +218,6 @@ O AC 5 manda voltar ao dono quando algum par fica abaixo do limite. As cores do 
 
 A feature para aqui: nenhuma tarefa depois da T1 começa antes da resposta do dono (AC 2 e 5).
 
-Decisão: voltar ao dono
+Decisão: seguir
 
 Dono, 2026-12-19: cores aprovadas; seguir.
