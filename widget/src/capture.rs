@@ -57,7 +57,187 @@ const PILL_CANVAS: Size = Size {
     height: 280,
 };
 
+/// The v3 captures: the PNG of `captures/` with the same name, in device
+/// pixels at scale 2, so the canvas is the PNG size (AD-025).
+const V3_EXPANDED_CANVAS: Size = Size {
+    width: 776,
+    height: 1230,
+};
+const V3_EXPANDED: Size = Size {
+    width: 340,
+    height: 610,
+};
+const V3_PENDING_CANVAS: Size = Size {
+    width: 477,
+    height: 132,
+};
+const V3_CALM_CANVAS: Size = Size {
+    width: 308,
+    height: 132,
+};
+
+fn v3_fixture(name: &str) -> Option<Fixture> {
+    let (kind, theme) = match name {
+        "v3-expandido-claro" => ("expandido", Theme::Light),
+        "v3-expandido-escuro" => ("expandido", Theme::Dark),
+        "v3-pilula-pendente-claro" => ("pendente", Theme::Light),
+        "v3-pilula-pendente-escuro" => ("pendente", Theme::Dark),
+        "v3-pilula-tranquila-claro" => ("tranquila", Theme::Light),
+        "v3-pilula-tranquila-escuro" => ("tranquila", Theme::Dark),
+        _ => return None,
+    };
+    let (model, logical, canvas, pill) = match kind {
+        "expandido" => (v3_expanded(), V3_EXPANDED, V3_EXPANDED_CANVAS, false),
+        "pendente" => (
+            v3_pill(pending_pill_parts()),
+            half(V3_PENDING_CANVAS),
+            V3_PENDING_CANVAS,
+            true,
+        ),
+        _ => (
+            v3_pill(calm_pill_parts()),
+            half(V3_CALM_CANVAS),
+            V3_CALM_CANVAS,
+            true,
+        ),
+    };
+    Some(Fixture::Window {
+        model,
+        theme,
+        logical,
+        canvas,
+        pill,
+    })
+}
+
+fn half(canvas: Size) -> Size {
+    Size {
+        width: canvas.width / 2,
+        height: canvas.height / 2,
+    }
+}
+
+fn pending_pill_parts() -> PillView {
+    PillView {
+        text_parts: vec![
+            ("1 pendente".to_string(), true),
+            ("1 rodando".to_string(), false),
+        ],
+        tooltip: None,
+        tone: Tone::Warning,
+        pulse_ms: None,
+        icon_only: false,
+    }
+}
+
+fn calm_pill_parts() -> PillView {
+    PillView {
+        text_parts: vec![("1 rodando".to_string(), false)],
+        tooltip: None,
+        tone: Tone::Neutral,
+        pulse_ms: None,
+        icon_only: false,
+    }
+}
+
+fn v3_pill(pill: PillView) -> ViewModel {
+    ViewModel {
+        header: v3_header(1, 1, 3),
+        groups: Vec::new(),
+        sessions: Vec::new(),
+        empty: None,
+        pill,
+    }
+}
+
+fn v3_header(attention: u32, running: u32, ready: u32) -> HeaderView {
+    HeaderView {
+        summary: crate::model::SummaryView {
+            attention,
+            running,
+            ready,
+        },
+        ..header()
+    }
+}
+
+/// The mockup's list: one request, one running session, three finished.
+fn v3_expanded() -> ViewModel {
+    let mut asking = session(
+        "dev-mobile",
+        "Pede permissão · 40 s",
+        Tone::Warning,
+        vec![v3_request()],
+        Vec::new(),
+    );
+    asking.layout = CardLayout::Output;
+    let running = session(
+        "danio",
+        "Rodando · 5 min",
+        Tone::Neutral,
+        Vec::new(),
+        Vec::new(),
+    );
+    let finished: Vec<SessionView> = ["tech-lead-mobile", "tech-lead", "english-teacher"]
+        .into_iter()
+        .map(|name| {
+            let mut done = session(
+                name,
+                "Terminou · agora",
+                Tone::Success,
+                Vec::new(),
+                vec![open_button(), dismiss_button()],
+            );
+            done.layout = CardLayout::Compact;
+            done.subtitle.clear();
+            done
+        })
+        .collect();
+    let mut sessions = vec![asking.clone(), running.clone()];
+    sessions.extend(finished.iter().cloned());
+    ViewModel {
+        header: v3_header(1, 1, 3),
+        groups: vec![
+            GroupView {
+                title: "PEDE PERMISSÃO",
+                tone: Tone::Warning,
+                sessions: vec![asking],
+            },
+            GroupView {
+                title: "RODANDO",
+                tone: Tone::Neutral,
+                sessions: vec![running],
+            },
+            GroupView {
+                title: "TERMINOU",
+                tone: Tone::Success,
+                sessions: finished,
+            },
+        ],
+        sessions,
+        empty: None,
+        pill: pending_pill_parts(),
+    }
+}
+
+fn v3_request() -> RequestView {
+    let mut request = request_card();
+    request.id = "dev-mobile-bash".to_string();
+    request.body = "Bash: git push origin feat/onboarding".to_string();
+    request.lines = vec![CodeLine {
+        tool: Some("Bash".to_string()),
+        text: "git push origin feat/onboarding".to_string(),
+        warning: false,
+    }];
+    request.request_time = "40 s".to_string();
+    request.buttons[2].tooltip = "Sempre permitir: git push origin feat/onboarding".to_string();
+    request
+}
+
 pub fn fixture(name: &str) -> Option<Fixture> {
+    if let Some(v3) = v3_fixture(name) {
+        return Some(v3);
+    }
     match name {
         "expandido-claro" => Some(Fixture::Window {
             model: expanded(false),
@@ -787,5 +967,104 @@ mod tests {
         assert!(texts(&bottom).contains("2 rodando"));
 
         assert!(fixture("desconhecida").is_none());
+    }
+
+    #[test]
+    fn v3_fixtures_exist_with_the_capture_sizes() {
+        let cases = [
+            (
+                "v3-expandido-escuro",
+                Theme::Dark,
+                V3_EXPANDED_CANVAS,
+                false,
+            ),
+            (
+                "v3-expandido-claro",
+                Theme::Light,
+                V3_EXPANDED_CANVAS,
+                false,
+            ),
+            (
+                "v3-pilula-pendente-escuro",
+                Theme::Dark,
+                V3_PENDING_CANVAS,
+                true,
+            ),
+            (
+                "v3-pilula-pendente-claro",
+                Theme::Light,
+                V3_PENDING_CANVAS,
+                true,
+            ),
+            (
+                "v3-pilula-tranquila-escuro",
+                Theme::Dark,
+                V3_CALM_CANVAS,
+                true,
+            ),
+            (
+                "v3-pilula-tranquila-claro",
+                Theme::Light,
+                V3_CALM_CANVAS,
+                true,
+            ),
+        ];
+        for (name, want_theme, want_canvas, want_pill) in cases {
+            let Some(Fixture::Window {
+                model,
+                theme,
+                canvas,
+                pill,
+                ..
+            }) = fixture(name)
+            else {
+                panic!("{name} é uma janela");
+            };
+            assert_eq!(theme, want_theme, "{name}");
+            assert_eq!(canvas, want_canvas, "{name}");
+            assert_eq!(pill, want_pill, "{name}");
+            assert_eq!(model.pill.pulse_ms, None, "{name}: pulso parado");
+        }
+        assert_eq!(
+            V3_EXPANDED_CANVAS,
+            Size {
+                width: 776,
+                height: 1230
+            }
+        );
+        assert_eq!(
+            V3_PENDING_CANVAS,
+            Size {
+                width: 477,
+                height: 132
+            }
+        );
+        assert_eq!(
+            V3_CALM_CANVAS,
+            Size {
+                width: 308,
+                height: 132
+            }
+        );
+
+        let Some(Fixture::Window { model, .. }) = fixture("v3-expandido-escuro") else {
+            panic!("expandido");
+        };
+        let text = texts(&model);
+        for needle in [
+            "dev-mobile",
+            "git push origin feat/onboarding",
+            "danio",
+            "english-teacher",
+        ] {
+            assert!(text.contains(needle), "{needle} em {text}");
+        }
+        assert_eq!(model.header.summary.attention, 1);
+        assert_eq!(model.header.summary.ready, 3);
+        let Some(Fixture::Window { model, .. }) = fixture("v3-pilula-tranquila-claro") else {
+            panic!("tranquila");
+        };
+        assert_eq!(model.pill.tone, Tone::Neutral);
+        assert!(texts(&model).contains("1 rodando"));
     }
 }
