@@ -82,7 +82,6 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
         );
     }
-    apply_theme(&theme_css, libadwaita::StyleManager::default().is_dark());
     // `gtk-enable-animations` decides whether a new request pulses (V3NF-03).
     // Technique A needs no timer of ours: GTK runs the three keyframe cycles and
     // stops by itself, so nothing is left scheduled after the third pulse.
@@ -100,6 +99,18 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         placement.pinned,
         placement.collapsed
     ));
+    // A palette that does not parse leaves the system theme in place; the log
+    // is where that shows (design.md, Error Handling).
+    {
+        let log = log.clone();
+        theme_css.connect_parsing_error(move |_, section, error| {
+            log.write(&format!(
+                "widget: palette css error at line {}: {error}",
+                section.start_location().lines() + 1
+            ));
+        });
+    }
+    apply_theme(&theme_css, libadwaita::StyleManager::default().is_dark());
     let x11 = Rc::new(X11::new(log.clone()));
 
     let window = libadwaita::ApplicationWindow::builder()
