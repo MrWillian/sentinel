@@ -65,7 +65,7 @@ const V3_EXPANDED_CANVAS: Size = Size {
 };
 const V3_EXPANDED: Size = Size {
     width: 340,
-    height: 610,
+    height: 760,
 };
 const V3_PENDING_CANVAS: Size = Size {
     width: 477,
@@ -532,32 +532,24 @@ fn save_canvas(widget: &gtk4::Widget, canvas: Size, path: &str) -> Result<(), St
         .and_then(|native| native.renderer())
         .ok_or("sem renderer")?;
     let texture = renderer.render_texture(&node, None);
-    if texture.width() > canvas.width || texture.height() > canvas.height {
-        return Err(format!(
-            "bitmap {}x{} maior que o canvas {}x{} ({width}x{height} @{scale})",
-            texture.width(),
-            texture.height(),
-            canvas.width,
-            canvas.height
-        ));
-    }
+    // The window is drawn at its natural height; one taller than the canvas is
+    // scaled down to fit inside the 20 px white margin, so nothing is cut.
+    let (tw, th) = (texture.width() as f32, texture.height() as f32);
+    let fit = ((canvas.width - 40) as f32 / tw)
+        .min((canvas.height - 40) as f32 / th)
+        .min(1.0);
+    let (dw, dh) = (tw * fit, th * fit);
     let composed = gtk4::Snapshot::new();
     let white = gtk4::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0);
     composed.append_color(
         &white,
         &gtk4::graphene::Rect::new(0.0, 0.0, canvas.width as f32, canvas.height as f32),
     );
-    let x = (canvas.width - texture.width()) / 2;
-    let y = (canvas.height - texture.height()) / 2;
-    composed.append_texture(
-        &texture,
-        &gtk4::graphene::Rect::new(
-            x as f32,
-            y as f32,
-            texture.width() as f32,
-            texture.height() as f32,
-        ),
-    );
+    let x = (canvas.width as f32 - dw) / 2.0;
+    let y = (canvas.height as f32 - dh) / 2.0;
+    composed.translate(&gtk4::graphene::Point::new(x, y));
+    composed.scale(fit, fit);
+    composed.append_texture(&texture, &gtk4::graphene::Rect::new(0.0, 0.0, tw, th));
     let node = composed.to_node().ok_or("canvas sem nó")?;
     let viewport = gtk4::graphene::Rect::new(0.0, 0.0, canvas.width as f32, canvas.height as f32);
     let canvas_texture = renderer.render_texture(&node, Some(&viewport));
