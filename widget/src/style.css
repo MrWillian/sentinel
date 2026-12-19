@@ -145,8 +145,9 @@
   color: @sentinel_fg;
 }
 
+/* The compact one-line "Terminou" card: tighter than a running session. */
 .session.done {
-  padding: 8px 12px;
+  padding: 4px 12px;
 }
 
 .session .dim,
