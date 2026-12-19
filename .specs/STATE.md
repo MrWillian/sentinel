@@ -454,6 +454,14 @@
 - **Date**: 2026-12-19
 - **Status**: active (AD-055)
 
+### AD-056
+- **Decision**: O Sentinel tem o comando `sentinel update` (`--version vX.Y.Z` para uma versão específica, inclusive mais antiga; `--check` só informa). Só roda quando o usuário o digita: **não há atualização automática, nem checagem de versão em segundo plano, nem aviso periódico**; o único código do Sentinel que fala com a rede é `sentinel version` e `sentinel update` (estende PROD-34). O comando baixa em Rust (`SHA256SUMS`, pacote, SHA-256 conferido antes de gravar qualquer coisa), extrai só `sentinel` e `sentinel-widget` e roda o `sentinel install` do pacote, que troca os binários por `rename`; depois reinicia o daemon e o widget só se estavam rodando. Não baixa nem executa o `install-release.sh`.
+- **Reason**: Decisão do Tech Lead em 2026-12-19: privacidade e rede ficam sob controle do dono. Rust em vez do script porque o script não separa falta de rede de versão inexistente, religa tudo no `install`, e executaria código que o `SHA256SUMS` não cobre (design.md de `sentinel-update`).
+- **Trade-off**: Dois leitores do `SHA256SUMS` (o script e o Rust) para manter alinhados, e três dependências novas (`sha2`, `flate2`, `tar`). O daemon parado pode subir por um instante durante a atualização antes de ser parado de novo, porque o `install` das tags antigas liga sempre. Quem tem uma versão sem `update` continua usando o `wget` uma vez.
+- **Scope**: sentinel-update (UPD-01 a UPD-35); complementa a AD-035 (formato da release) e a AD-046 (a entrega sobe o minor, `0.4.0`).
+- **Date**: 2026-12-19
+- **Status**: active (AD-056)
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)
