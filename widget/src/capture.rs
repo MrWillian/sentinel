@@ -1042,7 +1042,7 @@ mod tests {
             assert_eq!(canvas, want_canvas, "{name}");
             assert_eq!(pill, want_pill, "{name}");
             assert_eq!(logical, want_logical, "{name}: tamanho lógico");
-            let want_tone = if name.contains("pendente") {
+            let want_tone = if !name.contains("tranquila") {
                 Tone::Warning
             } else {
                 Tone::Neutral
