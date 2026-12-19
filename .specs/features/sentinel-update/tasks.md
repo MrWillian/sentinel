@@ -63,7 +63,7 @@ T4 → T5 → T6 → T7
 ### Phase 3: Superfície, aceitação e versão
 
 ```
-T7 → T8 → T9 → T10
+T7 → T8 → T9 → T10 → T11
 ```
 
 ---
@@ -93,7 +93,7 @@ T7 → T8 → T9 → T10
 
 ### T2: GET https com erro classificado
 
-**What**: `fetch::get` com prazos (10 s conectar, 30 s sem dados), sem redirecionamento automático, até 5 saltos conferidos, erro tipado.
+**What**: `fetch::get` com `Timeouts` por parâmetro (padrão 10 s conectar, 30 s sem dados), a flag `interrupted` lida a cada bloco, sem redirecionamento automático, até 5 saltos conferidos, erro tipado.
 **Where**: `src/update/fetch.rs`
 **Depends on**: T1
 **Reuses**: `ureq::AgentBuilder` de `src/version.rs`; servidor TCP de `tests/version_cli.rs`
@@ -103,6 +103,7 @@ T7 → T8 → T9 → T10
 
 - [ ] 200, 404, 403/429/503, conexão recusada e servidor mudo viram `Ok`, `NotFound`, `Status`, `Network`, `Network`
 - [ ] Redirecionamento de https para http é recusado (teste com servidor local que responde 302 `Location: http://...`)
+- [ ] `Timeouts` reduzidos (`read` de 300 ms) fazem o servidor mudo falhar em menos de 2 s; a flag levantada no meio do corpo dá `Interrupted`
 - [ ] Testes `fetch_refuses_redirect_to_http`, `update_stalled_server_times_out_as_sem_rede`, `update_other_http_status_is_reported` (a parte de `fetch`)
 - [ ] Gate quick passa; sem dependências novas nesta task
 
@@ -136,7 +137,7 @@ T7 → T8 → T9 → T10
 
 ### T4: `System::daemon_active`
 
-**What**: Novo método do trait; `RealSystem` roda `systemctl --user is-active sentinel.service`; os fakes dos testes ganham o campo.
+**What**: Dois métodos novos do trait, `daemon_active` e `daemon_enabled`; `RealSystem` roda `systemctl --user is-active` e `is-enabled sentinel.service`; os fakes dos testes ganham os campos.
 **Where**: `src/installer/mod.rs` (modify); `tests/install.rs` (o `FakeSystem` ganha `daemon_active`)
 **Depends on**: T3
 **Reuses**: `RealSystem::systemctl`
@@ -144,7 +145,7 @@ T7 → T8 → T9 → T10
 
 **Done when**:
 
-- [ ] `daemon_active` é `true` só quando o `systemctl` sai com 0
+- [ ] `daemon_active` e `daemon_enabled` são `true` só quando o `systemctl` sai com 0
 - [ ] Todos os testes de `tests/install.rs` e `src/installer` seguem verdes, nenhum removido
 - [ ] Gate full passa
 
@@ -156,7 +157,7 @@ T7 → T8 → T9 → T10
 
 ### T5: Resolução e comparação (`--check` e "já está")
 
-**What**: `update::run` até a decisão: valida `--version`, plataforma e base, pede o `SHA256SUMS`, compara e imprime `Já está`, `nada a fazer`, `Há versão nova` ou os erros de rede, 404 e status; ainda não baixa o pacote.
+**What**: `update::run` (com `Env.timeouts` e `interrupted`) até a decisão: valida `--version`, plataforma e base, pede o `SHA256SUMS`, compara e imprime `Já está`, `nada a fazer`, `Há versão nova` ou os erros de rede, 404 e status; ainda não baixa o pacote.
 **Where**: `src/update/mod.rs`
 **Depends on**: T4
 **Reuses**: `release`, `fetch`, `Paths`
@@ -164,7 +165,7 @@ T7 → T8 → T9 → T10
 
 **Done when**:
 
-- [ ] Testes de `tests/update_cli.rs` com servidor local: `update_latest_equal_says_ja_esta_and_downloads_no_tarball`, `update_installed_newer_than_latest_does_nothing`, `update_version_equal_says_ja_esta`, `update_invalid_version_exits_1_without_connecting`, `update_missing_version_404_says_does_not_exist`, `check_newer_prints_ha_versao_nova`, `check_equal_prints_mais_recente`, `check_installed_newer_prints_note`, `check_downloads_only_sha256sums_and_writes_nothing`, `check_without_network_exits_1`, `update_no_connection_says_sem_rede`, `update_other_http_status_is_reported`, `update_sums_without_the_package_line_is_an_error`, `update_refuses_http_without_insecure_flag`, `update_unsupported_platform_exits_1_without_connecting`
+- [ ] Testes de `tests/update_cli.rs` com servidor local: `update_latest_equal_says_ja_esta_and_downloads_no_tarball`, `update_installed_newer_than_latest_does_nothing`, `update_version_equal_says_ja_esta`, `update_invalid_version_exits_1_without_connecting`, `update_missing_version_404_says_does_not_exist`, `check_newer_prints_ha_versao_nova`, `check_equal_prints_mais_recente`, `check_installed_newer_prints_note`, `check_downloads_only_sha256sums_and_writes_nothing` (compara a árvore de `$HOME` e a pasta de estado, sem `update.lock`), `check_leaves_home_tree_identical`, `check_without_network_exits_1`, `update_no_connection_says_sem_rede`, `update_other_http_status_is_reported`, `update_sums_without_the_package_line_is_an_error`, `update_refuses_http_without_insecure_flag`, `update_unsupported_platform_exits_1_without_connecting`
 - [ ] O servidor de teste conta os pedidos, para provar "zero conexões" e "sem pedido do tarball"
 - [ ] Gate full passa; contagem de testes só sobe
 
@@ -176,7 +177,7 @@ T7 → T8 → T9 → T10
 
 ### T6: Baixar, conferir, instalar e reconciliar
 
-**What**: O resto do fluxo: trava `update.lock`, pasta temporária `0700`, download, SHA-256, extração, `--version` do pacote, foto do daemon e do widget, `install` do pacote, reconciliação (`stop` do daemon e fechar o widget que não rodavam), mensagem `Atualizado`/`Revertido`, limpeza.
+**What**: O resto do fluxo: trava `update.lock` (só depois de decidido instalar), pasta temporária `0700`, download, SHA-256, extração, `--version` do pacote, foto do daemon (ativo e habilitado) e do widget, `install` do pacote, reconciliação (`stop` e `disable` do daemon e fechar o widget que não estavam), saída 130 com a flag levantada, mensagem `Atualizado`/`Revertido`, limpeza.
 **Where**: `src/update/mod.rs` (modify)
 **Depends on**: T5
 **Reuses**: `installer::{System, widget, systemd}`, `package`
@@ -185,7 +186,7 @@ T7 → T8 → T9 → T10
 **Done when**:
 
 - [ ] Pacote de teste gerado em `tests/update_cli.rs` com um `sentinel` em `sh` que imprime `sentinel X.Y.Z` em `--version` e registra os argumentos e o ambiente ao rodar `install`
-- [ ] Testes: `update_latest_newer_installs_and_prints_atualizado`, `update_writes_nothing_before_sha_verified`, `update_installs_by_running_the_package_install`, `update_failed_package_install_reports_and_exits_1`, `update_unwritable_bin_dir_names_the_path`, `update_version_older_prints_revertido`, `update_version_newer_prints_atualizado`, `update_restarts_active_daemon`, `update_stops_daemon_that_was_inactive`, `update_replaces_and_reopens_running_widget`, `update_closes_widget_the_installer_opened_when_none_ran`, `update_sha_mismatch_refuses_and_never_runs_the_package`, `update_package_version_mismatch_refuses`, `update_concurrent_run_is_refused`, `update_removes_its_temp_dir_on_success_and_on_error`
+- [ ] Testes: `update_latest_newer_installs_and_prints_atualizado`, `update_writes_nothing_before_sha_verified`, `update_installs_by_running_the_package_install`, `update_failed_package_install_reports_and_exits_1`, `update_unwritable_bin_dir_names_the_path`, `update_version_older_prints_revertido`, `update_version_newer_prints_atualizado`, `update_restarts_active_daemon`, `update_stops_daemon_that_was_inactive`, `update_replaces_and_reopens_running_widget`, `update_closes_widget_the_installer_opened_when_none_ran`, `update_keeps_disabled_daemon_disabled`, `update_interrupt_removes_temp_dir_and_reconciles` (o `install` de mentira cria um marcador e dorme; uma thread do teste levanta a flag ao ver o marcador; esperado: o `install` termina, a reconciliação roda, a pasta some, saída 130), `update_sha_mismatch_refuses_and_never_runs_the_package`, `update_package_version_mismatch_refuses`, `update_concurrent_run_is_refused`, `update_removes_its_temp_dir_on_success_and_on_error`
 - [ ] `update_writes_nothing_before_sha_verified` compara a árvore de `$HOME` (nomes, tamanhos e conteúdo) antes e depois de um SHA errado
 - [ ] Gate full passa; contagem de testes só sobe
 
@@ -197,8 +198,8 @@ T7 → T8 → T9 → T10
 
 ### T7: Subcomando `update` no `main`
 
-**What**: `Command::Update { check, version }` com `conflicts_with`, `Env::from_process` e a saída de `update::run`.
-**Where**: `src/main.rs` (modify)
+**What**: `Command::Update { check, version }` com `conflicts_with`, `Env::from_process`, o handler de SIGINT/SIGTERM/SIGHUP (`signals::install`, `libc::sigaction`) e a saída de `update::run`.
+**Where**: `src/main.rs` (modify); `src/update/signals.rs` (novo)
 **Depends on**: T6
 **Reuses**: `Command::Version` como molde
 **Requirement**: UPD-22, UPD-23, UPD-27
@@ -207,6 +208,7 @@ T7 → T8 → T9 → T10
 
 - [ ] Processo real: `sentinel update --check --version v0.3.0` sai com 2 e o clap explica (teste `check_with_version_is_usage_error_exit_2`)
 - [ ] `sentinel --help` lista `update`
+- [ ] Teste de processo `update_sigint_during_download_removes_temp_and_exits_130`: servidor local lento, `SIGINT` ao processo (`SENTINEL_RELEASE_BASE` + `SENTINEL_INSECURE_TEST=1`), saída 130 e nenhuma pasta `update-*` sobra; nenhuma chamada ao `systemctl` real, porque o sinal chega antes da foto do daemon
 - [ ] Gate full passa
 
 **Tests**: integration
@@ -255,22 +257,40 @@ T7 → T8 → T9 → T10
 
 ---
 
-### T10: Auditoria de rede e versão 0.4.0
+### T10: Auditoria de rede
 
-**What**: Teste que garante que só `version.rs` e `src/update/` usam `ureq`; sobe o minor (AD-046) nos dois `Cargo.toml` e no `Cargo.lock`.
-**Where**: `tests/update_cli.rs` (modify), `Cargo.toml`, `widget/Cargo.toml`, `Cargo.lock`
+**What**: Teste que garante que só `version.rs` e `src/update/` usam `ureq`.
+**Where**: `tests/update_cli.rs` (modify)
 **Depends on**: T9
-**Reuses**: `dev/check-version.sh`
+**Reuses**: varredura de arquivos como a de `tests/widget_audit.rs`
 **Requirement**: UPD-35
 
 **Done when**:
 
 - [ ] `only_version_and_update_touch_the_network` varre `src/` e `widget/src/` e falha se outro arquivo importa `ureq` ou fala https
+- [ ] Gate full passa
+
+**Tests**: integration
+**Gate**: full
+**Commit**: `test(update): only version and update touch the network`
+
+---
+
+### T11: Versão 0.4.0
+
+**What**: Sobe o minor (AD-046) nos dois `Cargo.toml` e no `Cargo.lock`; último commit da entrega.
+**Where**: `Cargo.toml`, `widget/Cargo.toml` e `Cargo.lock`
+**Depends on**: T10
+**Reuses**: `dev/check-version.sh`
+**Requirement**: UPD-35
+
+**Done when**:
+
 - [ ] `0.4.0` nos dois manifestos e no lock; `dev/check-version.sh v0.4.0` sai 0
 - [ ] Gate build passa
 - [ ] A tag e o release são do dono (AD-035); a task não publica
 
-**Tests**: integration
+**Tests**: none
 **Gate**: build
 **Commit**: `chore: bump the version to 0.4.0`
 
@@ -344,7 +364,7 @@ Proof: run unit | test check_equal_prints_mais_recente ... ok
 **C22** - `--check` com instalada mais nova: `A versão instalada (vA) é mais nova que a última publicada (vB).`, saída 0 (UPD-20, --check AC 3)
 Proof: run unit | test check_installed_newer_prints_note ... ok
 
-**C23** - `--check` pede só o `SHA256SUMS` e não escreve no disco (UPD-21, --check AC 4)
+**C23** - `--check` pede só o `SHA256SUMS` e não escreve no disco (nem a trava) (UPD-21, --check AC 4)
 Proof: run unit | test check_downloads_only_sha256sums_and_writes_nothing ... ok
 
 **C24** - `--check --version v0.3.0`: erro de uso do clap, saída 2 (UPD-22, --check AC 5)
@@ -356,7 +376,7 @@ Proof: run unit | test check_without_network_exits_1 ... ok
 **C26** - porta fechada: `sem rede: não foi possível baixar <url>`, saída 1, nada alterado (UPD-23, Falhas AC 1)
 Proof: run unit | test update_no_connection_says_sem_rede ... ok
 
-**C27** - servidor que não responde passa do prazo e vira `sem rede` (prazo reduzido no teste) (UPD-23, Falhas AC 1)
+**C27** - servidor que não responde passa do prazo e vira `sem rede` (`Env.timeouts.read` de 300 ms no teste, que termina em menos de 2 s) (UPD-23, Falhas AC 1)
 Proof: run unit | test update_stalled_server_times_out_as_sem_rede ... ok
 
 **C28** - 403, 429 e 503: `o servidor respondeu <status> para <url>`, saída 1 (UPD-24, Falhas AC 2)
@@ -389,7 +409,7 @@ Proof: run unit | test update_unsupported_platform_exits_1_without_connecting ..
 **C37** - com `update.lock` travada por outro processo: `já há outra atualização em andamento`, saída 1 (UPD-31, Falhas AC 9)
 Proof: run unit | test update_concurrent_run_is_refused ... ok
 
-**C38** - pasta temporária `0700` removida nos dois casos (UPD-32, Falhas AC 10)
+**C38** - pasta temporária `0700` removida no sucesso e no erro (UPD-32, Falhas AC 10)
 Proof: run unit | test update_removes_its_temp_dir_on_success_and_on_error ... ok
 
 **C39** - `sentinel version` com release mais nova imprime `Para atualizar: sentinel update` (UPD-33, version AC 1)
@@ -400,6 +420,18 @@ Proof: run unit | test readme_documents_update ... ok
 
 **C41** - só `src/version.rs` e `src/update/` usam `ureq`; nenhuma outra fonte do crate ou do widget o importa (UPD-35, invariante)
 Proof: run unit | test only_version_and_update_touch_the_network ... ok
+
+**C42** - `--check` e "Já está na versão" deixam `$HOME` e a pasta de estado idênticos, sem `update.lock` (UPD-21, UPD-31)
+Proof: run unit | test check_leaves_home_tree_identical ... ok
+
+**C43** - com a flag de interrupção levantada durante o `install` do pacote, o `update` espera o `install`, reconcilia, remove a pasta temporária e sai com 130 (UPD-32, Falhas AC 10)
+Proof: run unit | test update_interrupt_removes_temp_dir_and_reconciles ... ok
+
+**C44** - SIGINT ao processo durante o download: saída 130 e nenhuma pasta `update-*` sobra (UPD-32, Falhas AC 10)
+Proof: run unit | test update_sigint_during_download_removes_temp_and_exits_130 ... ok
+
+**C45** - unit existente e desabilitada: ao fim continua desabilitada, com `disable` sem `--now` (UPD-36, Reinício AC 6)
+Proof: run unit | test update_keeps_disabled_daemon_disabled ... ok
 
 ---
 
@@ -420,7 +452,7 @@ Phase 1 → Phase 2 → Phase 3
 
 Phase 1:  T1 → T2 → T3 → T4
 Phase 2:  T4 → T5 → T6 → T7
-Phase 3:  T7 → T8 → T9 → T10
+Phase 3:  T7 → T8 → T9 → T10 → T11
 ```
 
-Execução sequencial, uma task por vez, um commit por task. Dez tasks: o Execute oferece sub-agentes em lotes de ~7 tasks (fases inteiras) antes de começar.
+Execução sequencial, uma task por vez, um commit por task. Onze tasks: o Execute oferece sub-agentes em lotes de ~7 tasks (fases inteiras) antes de começar.

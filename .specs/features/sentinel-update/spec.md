@@ -48,7 +48,9 @@ Confirmado no código em 2026-12-19:
 | O que é "instalada" | A versão do binário que roda o comando (`CARGO_PKG_VERSION`), como em `sentinel version` | Rodado como `~/.local/bin/sentinel`, é a instalada; Pergunta 2 | n |
 | Reinício | Daemon "rodando" = `systemctl --user is-active sentinel.service` ativo; widget "rodando" = processo `sentinel-widget` do usuário | Mesmos critérios que o instalador usa (`widget::any_running`) | n |
 | Como o reinício condicional é obtido | O `sentinel install` do pacote roda inteiro (hooks, unit, atalho do versão pedida) e depois o `update` desfaz o que não estava rodando (para o daemon, fecha o widget aberto pelo instalador) | Funciona para qualquer tag, inclusive as antigas que não conhecem flag nenhuma | n |
-| Tempo de espera | 10 s para conectar e 30 s sem receber dados, por pedido | O pacote tem ~15 MB; um prazo total fixo falharia em rede lenta | n |
+| Sinais | O `update` instala um handler de SIGINT, SIGTERM e SIGHUP com `libc::sigaction` (já dependência) que só marca uma flag; o fluxo a lê entre os blocos e entre as etapas | Sem handler o processo morre sem `Drop` (a pasta sobra e a reconciliação não roda); `libc` evita dependência nova | n |
+| Reinício e `enable` | Reconciliação só quando a unit já existia: foto de `is-active` e `is-enabled`; parada se não ativa, `disable` (sem `--now`) se não habilitada. Sem unit anterior é instalação nova e o instalador decide | O `install` do pacote sempre faz `enable`; sem isso o daemon parado de propósito subiria no próximo login | n |
+| Tempo de espera | 10 s para conectar e 30 s sem receber dados, por pedido; os dois valores são campos de `Env` (`Timeouts`), reduzidos nos testes | O pacote tem ~15 MB; um prazo total fixo falharia em rede lenta | n |
 | Sem confirmação interativa | `update` não pergunta nada, nem no rollback | Igual ao script; roda em terminal sem tty | n |
 | Código de saída | `0` quando respondeu (inclusive "já está"), `1` em erro, `2` em uso errado (clap) | Convenção do `main.rs` (`finish`) | n |
 | Idioma das mensagens | Português, no formato `sentinel update: <erro>` em stderr | Convenção de `main.rs` | y |
@@ -110,6 +112,7 @@ Confirmado no código em 2026-12-19:
 3. WHILE há um `sentinel-widget` do usuário rodando WHEN o `update` termina THEN o widget antigo SHALL estar encerrado e o novo aberto (UPD-15).
 4. WHILE nenhum widget roda WHEN o `update` termina THEN o `update` SHALL não deixar nenhum widget aberto (UPD-16).
 5. The `sentinel update` SHALL atualizar a unit, o atalho de autostart e os hooks da versão instalada (o que `sentinel install` faz), com ou sem processo rodando (UPD-17).
+6. WHILE a unit existia e estava desabilitada (`systemctl --user is-enabled sentinel.service` diferente de `enabled`) WHEN o `update` termina THEN a unit SHALL continuar desabilitada, para o daemon não subir no próximo login (UPD-36).
 
 **Independent Test**: Com um `systemctl` de mentira que registra as chamadas e `is-active` respondendo `active`, o log tem `restart sentinel.service`; respondendo `inactive`, o log termina com `stop sentinel.service`.
 
@@ -150,8 +153,8 @@ Confirmado no código em 2026-12-19:
 6. IF o pacote tem algo além dos arquivos regulares `sentinel` e `sentinel-widget` na raiz (outro nome, pasta, link, caminho com `..` ou absoluto) THEN o comando SHALL recusar `sentinel update: o pacote tem conteúdo inesperado: <entrada>` e sair com 1 sem instalar (UPD-28).
 7. IF `sentinel --version` do pacote extraído não imprime `sentinel X.Y.Z` da versão pedida THEN o comando SHALL recusar `sentinel update: o pacote não é da versão vX.Y.Z` e sair com 1 sem instalar (UPD-29).
 8. IF o sistema não é Linux x86_64 THEN o comando SHALL imprimir `sentinel update: sistema não suportado: <sistema> <arquitetura>. Há pacote só para Linux x86_64.` e sair com 1 sem abrir conexão (UPD-30).
-9. IF outro `sentinel update` está rodando (trava `update.lock` na pasta de estado) THEN o comando SHALL imprimir `sentinel update: já há outra atualização em andamento` e sair com 1 (UPD-31).
-10. The `sentinel update` SHALL remover a pasta temporária ao terminar, com sucesso ou erro, e ela SHALL ter modo `0700` (UPD-32).
+9. IF outro `sentinel update` que vai instalar está rodando (trava `update.lock` na pasta de estado) THEN o comando SHALL imprimir `sentinel update: já há outra atualização em andamento` e sair com 1; a trava só é tomada quando o comando decidiu instalar, nunca por `--check` nem por "Já está na versão" (UPD-31).
+10. The `sentinel update` SHALL criar a pasta temporária com modo `0700` e removê-la ao terminar, com sucesso, erro ou SIGINT, SIGTERM e SIGHUP; nesses sinais SHALL antes terminar a reconciliação do reinício e sair com 130 (UPD-32).
 
 **Independent Test**: Servidor local que serve um pacote com um byte trocado: sai com 1, o log do `sentinel` falso do pacote não existe (nunca foi executado) e `~/.local/bin` não mudou.
 
@@ -178,7 +181,7 @@ Confirmado no código em 2026-12-19:
 - WHEN o `SHA256SUMS` traz várias linhas `sentinel-v*` THEN o comando SHALL usar a da versão pedida; na "última" usa a primeira linha válida (mesma regra do script).
 - WHEN o `update` roda de um binário que não é `~/.local/bin/sentinel` (um build em `target/`) THEN o comando SHALL comparar com a versão desse binário e atualizar `~/.local/bin` (Pergunta 2).
 - WHEN a rede cai no meio do download do pacote THEN o comando SHALL tratar como UPD-23 e deixar a pasta temporária removida.
-- WHEN o usuário aperta Ctrl+C durante o download THEN a pasta temporária SHALL ser removida e nada em `~/.local/bin` muda; durante a instalação do pacote o sinal vai também ao `sentinel install`, que restaura os binários (como hoje).
+- WHEN o usuário aperta Ctrl+C (SIGINT) ou o processo recebe SIGTERM ou SIGHUP THEN o comando SHALL parar o download no próximo bloco lido, esperar o `sentinel install` do pacote se ele já roda (o sinal do terminal vai também a ele, que restaura os binários como hoje), terminar a reconciliação do reinício, remover a pasta temporária e sair com 130. SIGKILL e queda de energia não passam por esse caminho: a pasta temporária pode sobrar em `/tmp` e a reconciliação pode ficar sem rodar.
 - WHEN `~/.claude/settings.json` é inválido THEN o `sentinel install` do pacote recusa antes de tocar nos binários e o `update` repassa o erro como UPD-06.
 
 ## Requirement Traceability
@@ -220,8 +223,9 @@ Confirmado no código em 2026-12-19:
 | UPD-33 | P3: version e README | Tasks | Pending |
 | UPD-34 | P3: version e README | Tasks | Pending |
 | UPD-35 | Invariante: privacidade | Tasks | Pending |
+| UPD-36 | P1: Reinício | Tasks | Pending |
 
-**Coverage:** 35 total, 35 mapped to tasks, 0 unmapped
+**Coverage:** 36 total, 36 mapped to tasks, 0 unmapped
 
 UPD-35 (invariante de privacidade): The Sentinel SHALL falar com a rede só quando o usuário roda `sentinel version` ou `sentinel update`; nenhum processo do Sentinel (daemon, hook, widget) consulta releases nem agenda consulta (AD-056, PROD-34). Verificada por T6 (busca no código, ver Checks).
 
