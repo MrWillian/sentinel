@@ -969,6 +969,10 @@ mod tests {
         assert!(fixture("desconhecida").is_none());
     }
 
+    fn pill_kind(name: &str) -> bool {
+        name.contains("pilula")
+    }
+
     #[test]
     fn v3_fixtures_exist_with_the_capture_sizes() {
         let cases = [
@@ -1010,12 +1014,26 @@ mod tests {
             ),
         ];
         for (name, want_theme, want_canvas, want_pill) in cases {
+            let want_logical = match (pill_kind(name), want_canvas) {
+                (false, _) => Size {
+                    width: 340,
+                    height: 610,
+                },
+                (true, c) if c == V3_PENDING_CANVAS => Size {
+                    width: 238,
+                    height: 66,
+                },
+                _ => Size {
+                    width: 154,
+                    height: 66,
+                },
+            };
             let Some(Fixture::Window {
                 model,
                 theme,
                 canvas,
                 pill,
-                ..
+                logical,
             }) = fixture(name)
             else {
                 panic!("{name} é uma janela");
@@ -1023,6 +1041,13 @@ mod tests {
             assert_eq!(theme, want_theme, "{name}");
             assert_eq!(canvas, want_canvas, "{name}");
             assert_eq!(pill, want_pill, "{name}");
+            assert_eq!(logical, want_logical, "{name}: tamanho lógico");
+            let want_tone = if name.contains("pendente") {
+                Tone::Warning
+            } else {
+                Tone::Neutral
+            };
+            assert_eq!(model.pill.tone, want_tone, "{name}: tom da pílula");
             assert_eq!(model.pill.pulse_ms, None, "{name}: pulso parado");
         }
         assert_eq!(
