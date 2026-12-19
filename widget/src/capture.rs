@@ -1027,7 +1027,7 @@ mod tests {
             let want_logical = match (pill_kind(name), want_canvas) {
                 (false, _) => Size {
                     width: 340,
-                    height: 610,
+                    height: 760,
                 },
                 (true, c) if c == V3_PENDING_CANVAS => Size {
                     width: 238,
