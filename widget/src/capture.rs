@@ -392,6 +392,19 @@ fn present(
     let theme = match scene {
         Fixture::Window { theme, .. } | Fixture::Pills { theme, .. } => *theme,
     };
+    // The palette goes in a second provider above the stylesheet, as in `ui::run`.
+    let palette_css = gtk4::CssProvider::new();
+    palette_css.load_from_data(&crate::palette::define_colors(match theme {
+        Theme::Light => crate::palette::Theme::Light,
+        Theme::Dark => crate::palette::Theme::Dark,
+    }));
+    if let Some(display) = gtk4::gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            &palette_css,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+        );
+    }
     libadwaita::StyleManager::default().set_color_scheme(match theme {
         Theme::Light => libadwaita::ColorScheme::ForceLight,
         Theme::Dark => libadwaita::ColorScheme::ForceDark,
