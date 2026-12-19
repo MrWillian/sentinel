@@ -205,8 +205,7 @@
   font-weight: 800;
 }
 
-.pill.hot,
-.pill.warning {
+.pill.hot {
   border-color: @sentinel_amber;
   background-color: @sentinel_amber;
   color: @sentinel_amber_fg;
@@ -215,7 +214,6 @@
 .pill-icon {
   min-width: 32px;
   min-height: 32px;
-  margin: 0 8px 0 0;
 }
 
 .capture-stage {

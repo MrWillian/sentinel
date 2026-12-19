@@ -75,7 +75,12 @@ pub const PILL_MAX_WIDTH: i32 = 340;
 const PILL_MAX_CHARS: i32 = model::PILL_BUDGET_CHARS as i32;
 
 pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
-    let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    // A click expands the widget, so assistive tech sees a button.
+    let pill = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(8)
+        .accessible_role(gtk4::AccessibleRole::Button)
+        .build();
     pill.add_css_class("pill");
     // The pill keeps the width of its own content, but never past the expanded
     // window: the window shrinks to it, so this is what keeps it under 340.
@@ -122,8 +127,8 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
         pill.update_property(&[Property::Label("Sentinel")]);
     } else {
         pill.append(&label);
-        // The icon is decoration when the text says what the pill is.
-        icon.set_accessible_role(gtk4::AccessibleRole::Presentation);
+        let plain: Vec<&str> = vm.pill.text_parts.iter().map(|(t, _)| t.as_str()).collect();
+        pill.update_property(&[Property::Label(&plain.join(", "))]);
     }
     // When the ladder dropped a part, the tooltip carries the full text, so the
     // hidden count is still reachable (AD-036).
