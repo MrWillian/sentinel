@@ -261,6 +261,8 @@ mod tests {
     }
 
     /// Concrete colors a slot can take (several for gradients and translucency).
+    /// Contrast is measured only at the gradient stops (the window stops and the
+    /// approve button ends), not along the continuous gradients between them.
     fn samples(p: &Palette, slot: Slot) -> Vec<Rgb> {
         match slot {
             Window => p.bg_stops.to_vec(),
@@ -328,6 +330,9 @@ mod tests {
         assert_eq!(dark.amber_fg.to_hex(), "#1b1035");
         assert_eq!(dark.bad.to_hex(), "#ff9db0");
         assert_eq!(dark.code.to_hex(), "#0f0822");
+        assert_eq!(dark.ok_fg.to_hex(), "#10142e");
+        assert_eq!(dark.ok_from.to_hex(), "#2fd7c4");
+        assert_eq!(dark.ok_to.to_hex(), "#5ad1ff");
 
         let light = colors(Theme::Light);
         assert_eq!(hexes(&light), ["#f6f4ff", "#ebe7ff"]);
@@ -344,6 +349,10 @@ mod tests {
         assert_eq!(light.amber_text.to_hex(), "#9a5700");
         assert_eq!(light.bad.to_hex(), "#a3123a");
         assert_eq!(light.code.to_hex(), "#efecff");
+        assert_eq!(light.amber_fg.to_hex(), "#1b1035");
+        assert_eq!(light.ok_fg.to_hex(), "#10142e");
+        assert_eq!(light.ok_from.to_hex(), "#2fd7c4");
+        assert_eq!(light.ok_to.to_hex(), "#5ad1ff");
 
         let css = define_colors(Theme::Dark);
         assert!(css.contains("@define-color sentinel_amber #ffb648;\n"));
