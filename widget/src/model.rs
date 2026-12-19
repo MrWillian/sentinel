@@ -623,6 +623,9 @@ pub struct RequestView {
     pub lines: Vec<CodeLine>,
     /// `Pede permissão · <tempo desde a chegada>`.
     pub subtitle: String,
+    /// Time since the request arrived, for the card band. Kept apart from
+    /// [`Self::subtitle`], which is cleared when it repeats the session's.
+    pub request_time: String,
     pub buttons: Vec<ActionButton>,
     /// `Já resolvido` for 2 seconds after a `409`.
     pub notice: Option<&'static str>,
@@ -711,6 +714,7 @@ impl RequestView {
             body: pending.body.clone(),
             lines: code_lines(&pending.tool, &pending.body),
             subtitle: format!("Pede permissão · {}", format_elapsed(since, now)),
+            request_time: format_elapsed(since, now),
             buttons: request_buttons(pending, notice),
             notice,
             pulse_ms: None,

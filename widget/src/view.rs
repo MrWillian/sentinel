@@ -352,7 +352,7 @@ fn session_card(
     }
 
     for request in &session.requests {
-        card.append(&request_card(request, handlers, selected));
+        card.append(&request_card(request, &session.name, handlers, selected));
     }
     card
 }
@@ -386,14 +386,20 @@ fn tone_icon(tone: Tone) -> gtk4::Box {
     square
 }
 
+/// The permission card (V3-04): an amber band with `Pede permissão` and the
+/// time, the session name, the whole body in a mono block (AD-020) and the three
+/// buttons. The border and glow come from `.request-card` in the stylesheet.
 fn request_card(
     request: &model::RequestView,
+    session_name: &str,
     handlers: &Handlers,
     selected: Option<&str>,
 ) -> gtk4::Box {
-    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     card.add_css_class("request-card");
     card.set_focusable(true);
+    // Clip the band to the rounded corners.
+    card.set_overflow(gtk4::Overflow::Hidden);
     let id = request.id.clone();
     let on_select = Rc::clone(&handlers.select);
     let focus = gtk4::EventControllerFocus::new();
@@ -409,25 +415,44 @@ fn request_card(
             card.grab_focus();
         });
     }
-    if !request.subtitle.is_empty() {
-        let subtitle = gtk4::Label::new(Some(&request.subtitle));
-        subtitle.add_css_class("dim-label");
-        subtitle.set_halign(gtk4::Align::Start);
-        subtitle.set_hexpand(true);
-        subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-        card.append(&subtitle);
+    if let Some(ms) = request.pulse_ms {
+        arriving(&card, ms);
     }
+
+    let band = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    band.add_css_class("request-band");
+    let label = gtk4::Label::new(Some("⚠ Pede permissão"));
+    label.set_halign(gtk4::Align::Start);
+    label.set_hexpand(true);
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    band.append(&label);
+    if !request.request_time.is_empty() {
+        let time = gtk4::Label::new(Some(&request.request_time));
+        time.set_halign(gtk4::Align::End);
+        band.append(&time);
+    }
+    card.append(&band);
+
+    let body = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    body.add_css_class("request-body");
+    let name = gtk4::Label::new(Some(session_name));
+    name.add_css_class("heading");
+    name.set_halign(gtk4::Align::Start);
+    name.set_hexpand(true);
+    name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    body.append(&name);
     if let Some(notice) = request.notice {
         let label = gtk4::Label::new(Some(notice));
         label.set_halign(gtk4::Align::Start);
-        card.append(&label);
+        body.append(&label);
     }
     if !request.lines.is_empty() {
-        card.append(&code_block(&request.lines));
+        body.append(&code_block(&request.lines));
     }
     if !request.buttons.is_empty() {
         let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         row.set_homogeneous(true);
+        row.set_margin_top(8);
         for action in &request.buttons {
             let button = action_button(action);
             let request_id = request.id.clone();
@@ -436,9 +461,25 @@ fn request_card(
             button.connect_clicked(move |_| on_request(&request_id, &action));
             row.append(&button);
         }
-        card.append(&row);
+        body.append(&row);
     }
+    card.append(&body);
     card
+}
+
+/// Technique A (spike): `.arriving` plays the `arrive` keyframes three times,
+/// and a negative `animation-delay` equal to the time already elapsed resumes
+/// the pulse where it was when the card is rebuilt. After the third pulse GTK
+/// stops by itself; the model returns `None` by then and the class is not set.
+#[allow(deprecated)]
+fn arriving(card: &gtk4::Box, elapsed_ms: u32) {
+    card.add_css_class("arriving");
+    let provider = gtk4::CssProvider::new();
+    provider.load_from_data(&format!(
+        ".arriving {{ animation-delay: -{elapsed_ms}ms; }}"
+    ));
+    card.style_context()
+        .add_provider(&provider, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
 }
 
 fn code_block(lines: &[CodeLine]) -> gtk4::Box {
