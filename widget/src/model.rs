@@ -1635,29 +1635,54 @@ mod tests {
 
     #[test]
     fn pill_text_fits_340_px_budget() {
-        for p in [0, 1, 12, 99] {
-            for r in [0, 1, 10, 99] {
-                for w in [0, 1, 11, 99] {
-                    let pill = pill_view(p, r, w, true);
-                    let text = pill_text(&pill.text_parts);
-                    let only_actions = pill.text_parts.iter().all(|(t, _)| !t.ends_with("rodando"));
-                    assert!(
-                        text.chars().count() <= PILL_BUDGET_CHARS || only_actions,
-                        "{p}/{r}/{w}: {text}"
-                    );
-                    // A part is whole or gone, never cut.
-                    for (part, _) in &pill.text_parts {
-                        assert!(
-                            part.ends_with("pendente")
-                                || part.ends_with("pendentes")
-                                || part.ends_with("rodando")
-                                || part.ends_with("esperando"),
-                            "{part}"
-                        );
+        // Every count combination, with and without finished sessions around.
+        for has_finished in [false, true] {
+            for p in [0, 1, 12, 99] {
+                for r in [0, 1, 10, 99] {
+                    for w in [0, 1, 11, 99] {
+                        let pill = pill_view(p, r, w, has_finished);
+                        let text = pill_text(&pill.text_parts);
+                        let case = format!("{p}/{r}/{w}/{has_finished}: {text}");
+                        let nothing = p == 0 && r == 0 && w == 0;
+                        if nothing {
+                            // Nothing to count: `Nenhuma sessão`, or the icon alone.
+                            assert_eq!(pill.icon_only, has_finished, "{case}");
+                            assert_eq!(pill.text_parts.is_empty(), has_finished, "{case}");
+                        } else {
+                            assert!(!pill.icon_only, "{case}");
+                        }
+                        // No escape hatch: the text always fits the budget, since
+                        // dropping `rodando` leaves at most `99 pendentes · 99 esperando`.
+                        assert!(text.chars().count() <= PILL_BUDGET_CHARS, "{case}");
+                        // The tooltip appears exactly when `rodando` was dropped, and
+                        // then carries the full text.
+                        let dropped =
+                            r > 0 && !pill.text_parts.iter().any(|(t, _)| t.ends_with("rodando"));
+                        assert_eq!(pill.tooltip.is_some(), dropped, "{case}");
+                        if let Some(full) = &pill.tooltip {
+                            assert!(full.contains("rodando"), "{case}");
+                            assert!(!full.contains("terminou"), "{case}");
+                        }
+                        // A part is whole or gone, never cut.
+                        for (part, _) in &pill.text_parts {
+                            assert!(
+                                part.ends_with("pendente")
+                                    || part.ends_with("pendentes")
+                                    || part.ends_with("rodando")
+                                    || part.ends_with("esperando")
+                                    || part == "Nenhuma sessão",
+                                "{case}: {part}"
+                            );
+                        }
                     }
                 }
             }
         }
+        // Icon only: no text at all, so nothing can overflow the pill.
+        let icon = pill_view(0, 0, 0, true);
+        assert!(icon.icon_only);
+        assert_eq!(pill_text(&icon.text_parts).chars().count(), 0);
+        assert_eq!(icon.tooltip, None);
     }
 
     #[test]
