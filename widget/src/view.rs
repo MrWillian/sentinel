@@ -419,21 +419,15 @@ fn request_card(
         arriving(&card, ms);
     }
 
-    // The subtitle is `Pede permissão · <tempo>`; the band shows the two apart.
-    let (label_text, time_text) = match request.subtitle.split_once(" · ") {
-        Some((label, time)) => (label, time),
-        None if request.subtitle.is_empty() => ("Pede permissão", ""),
-        None => (request.subtitle.as_str(), ""),
-    };
     let band = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     band.add_css_class("request-band");
-    let label = gtk4::Label::new(Some(&format!("⚠ {label_text}")));
+    let label = gtk4::Label::new(Some("⚠ Pede permissão"));
     label.set_halign(gtk4::Align::Start);
     label.set_hexpand(true);
     label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     band.append(&label);
-    if !time_text.is_empty() {
-        let time = gtk4::Label::new(Some(time_text));
+    if !request.request_time.is_empty() {
+        let time = gtk4::Label::new(Some(&request.request_time));
         time.set_halign(gtk4::Align::End);
         band.append(&time);
     }

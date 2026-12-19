@@ -545,6 +545,7 @@ fn request_card() -> RequestView {
             warning: false,
         }],
         subtitle: String::new(),
+        request_time: "40 s".to_string(),
         buttons: vec![
             button(
                 APPROVE,
