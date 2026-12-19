@@ -217,16 +217,18 @@ impl Model {
             .filter(|row| row.rank == state_rank("terminou"))
             .count();
         let empty = rows.is_empty().then_some(EMPTY);
-        let count = rows.len();
-        let count_text = if count == 1 {
-            "1 sessão".to_string()
-        } else {
-            format!("{count} sessões")
+        let summary = SummaryView {
+            attention: rows
+                .iter()
+                .filter(|row| row.rank <= state_rank("esperando"))
+                .count() as u32,
+            running: running as u32,
+            ready: finished as u32,
         };
         ViewModel {
             header: HeaderView {
                 connected,
-                count_text,
+                summary,
                 down_text: if connected {
                     None
                 } else {
@@ -364,11 +366,50 @@ pub fn icon_name(tone: Tone) -> &'static str {
     }
 }
 
+/// Sessions asking for you, running and finished, one count per session
+/// (V3-03, AD-052). Built from the rows on screen, so expiry, dismissal and
+/// leaving the stream update it in the same redraw.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SummaryView {
+    /// `Pede permissão` plus `Esperando você`.
+    pub attention: u32,
+    pub running: u32,
+    /// `Terminou` still in the list.
+    pub ready: u32,
+}
+
+impl SummaryView {
+    pub fn attention_label(&self) -> &'static str {
+        if self.attention == 1 {
+            "precisa de você"
+        } else {
+            "precisam de você"
+        }
+    }
+
+    pub fn running_label(&self) -> &'static str {
+        "rodando"
+    }
+
+    pub fn ready_label(&self) -> &'static str {
+        if self.ready == 1 {
+            "terminou"
+        } else {
+            "terminaram"
+        }
+    }
+
+    /// The amber style only while someone is waiting; at 0 it is neutral.
+    pub fn attention_highlighted(&self) -> bool {
+        self.attention > 0
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct HeaderView {
     pub connected: bool,
-    /// `1 sessão` or `N sessões`, counting visible sessions.
-    pub count_text: String,
+    /// The three counters; they replace the `N sessões` badge (AD-052).
+    pub summary: SummaryView,
     /// `Daemon parado` while the stream is down.
     pub down_text: Option<&'static str>,
     pub pinned: bool,
@@ -905,6 +946,154 @@ mod tests {
         }
     }
 
+    fn summary_of(states: &[(&str, bool)]) -> (Model, SummaryView) {
+        let mut model = Model::new();
+        for (i, (state, with_pending)) in states.iter().enumerate() {
+            let mut info = session(&format!("s{i}"), "a", state, "2026-11-29T12:00:00.000Z");
+            if *with_pending {
+                info.pending = vec![
+                    pending(&format!("p{i}a"), true),
+                    pending(&format!("p{i}b"), true),
+                ];
+            }
+            model.apply(StreamEvent::Session(info));
+        }
+        let summary = model.view(at("2026-11-29T12:00:30.000Z")).header.summary;
+        (model, summary)
+    }
+
+    #[test]
+    fn summary_adds_pending_and_waiting_once_per_session() {
+        // Two requests in one session count once; a waiting session adds one.
+        let (_, summary) = summary_of(&[("rodando", true), ("esperando", false)]);
+        assert_eq!(summary.attention, 2);
+    }
+
+    #[test]
+    fn summary_counts_running_and_ready() {
+        let (_, summary) = summary_of(&[
+            ("rodando", false),
+            ("rodando", false),
+            ("terminou", false),
+            ("terminou", false),
+            ("terminou", false),
+            ("esperando", false),
+            ("rodando", true),
+        ]);
+        assert_eq!(
+            summary,
+            SummaryView {
+                attention: 2,
+                running: 2,
+                ready: 3
+            }
+        );
+    }
+
+    #[test]
+    fn summary_updates_on_state_change_expiry_dismiss_and_gone() {
+        let mut model = Model::new();
+        let t = "2026-11-29T12:00:00.000Z";
+        let now = at("2026-11-29T12:00:30.000Z");
+        model.apply(StreamEvent::Session(session("s1", "a", "rodando", t)));
+        model.apply(StreamEvent::Session(session("s2", "b", "terminou", t)));
+        model.apply(StreamEvent::Session(session("s3", "c", "esperando", t)));
+        assert_eq!(
+            model.view(now).header.summary,
+            SummaryView {
+                attention: 1,
+                running: 1,
+                ready: 1
+            }
+        );
+        // State change.
+        model.apply(StreamEvent::Session(session("s1", "a", "esperando", t)));
+        assert_eq!(
+            model.view(now).header.summary,
+            SummaryView {
+                attention: 2,
+                running: 0,
+                ready: 1
+            }
+        );
+        // Dismissed.
+        model.apply(StreamEvent::Session(session("s3", "c", "dispensada", t)));
+        assert_eq!(model.view(now).header.summary.attention, 1);
+        // Expiry of the finished one.
+        let t0 = Instant::now();
+        model.advance(t0, true);
+        model.advance(t0 + Duration::from_secs(120), true);
+        assert_eq!(
+            model
+                .view(at("2026-11-29T12:02:30.000Z"))
+                .header
+                .summary
+                .ready,
+            0
+        );
+        // Gone from the stream.
+        model.apply(StreamEvent::SessionGone { id: "s1".into() });
+        assert_eq!(model.view(now).header.summary, SummaryView::default());
+    }
+
+    #[test]
+    fn attention_label_is_singular_for_one() {
+        let one = SummaryView {
+            attention: 1,
+            running: 0,
+            ready: 0,
+        };
+        let two = SummaryView {
+            attention: 2,
+            ..one
+        };
+        let zero = SummaryView::default();
+        assert_eq!(one.attention_label(), "precisa de você");
+        assert_eq!(two.attention_label(), "precisam de você");
+        assert_eq!(zero.attention_label(), "precisam de você");
+    }
+
+    #[test]
+    fn ready_label_is_terminaram_and_singular_terminou() {
+        let one = SummaryView {
+            attention: 0,
+            running: 0,
+            ready: 1,
+        };
+        assert_eq!(one.ready_label(), "terminou");
+        assert_eq!(SummaryView { ready: 3, ..one }.ready_label(), "terminaram");
+        assert_eq!(SummaryView::default().ready_label(), "terminaram");
+        assert_eq!(one.running_label(), "rodando");
+    }
+
+    #[test]
+    fn zero_attention_is_not_highlighted() {
+        assert!(!SummaryView::default().attention_highlighted());
+        assert!(SummaryView {
+            attention: 1,
+            running: 0,
+            ready: 0
+        }
+        .attention_highlighted());
+    }
+
+    #[test]
+    fn summary_replaces_the_session_count_badge() {
+        // The header carries the three counters and nothing else about count.
+        let (_, summary) = summary_of(&[("rodando", false), ("terminou", false)]);
+        let HeaderView { summary: s, .. } =
+            Model::new().view(at("2026-11-29T12:00:30.000Z")).header;
+        assert_eq!(s, SummaryView::default());
+        assert_eq!(
+            summary,
+            SummaryView {
+                attention: 0,
+                running: 1,
+                ready: 1
+            }
+        );
+    }
+
     #[test]
     fn an_expired_session_leaves_the_counts() {
         let mut model = Model::new();
@@ -922,7 +1111,7 @@ mod tests {
         assert!(model.advance(t0 + Duration::from_secs(120), true));
         let view = model.view(at("2026-11-29T12:02:30.000Z"));
         assert!(view.sessions.is_empty(), "the finished session is gone");
-        assert_eq!(view.header.count_text, "0 sessões");
+        assert_eq!(view.header.summary, SummaryView::default());
         assert_eq!(
             view.pill
                 .text_parts
@@ -1854,13 +2043,20 @@ mod tests {
             ],
         }));
         let now = at("2026-11-29T12:00:00.000Z");
-        assert_eq!(one.view(now).header.count_text, "0 sessões");
-        assert_eq!(alone.view(now).header.count_text, "1 sessão");
+        assert_eq!(one.view(now).header.summary.running, 0);
+        assert_eq!(alone.view(now).header.summary.running, 1);
         let up = three.view_with(now, true, true, true);
         assert!(up.header.connected);
         assert_eq!(up.header.down_text, None);
         assert!(up.header.pinned);
-        assert_eq!(up.header.count_text, "3 sessões");
+        assert_eq!(
+            up.header.summary,
+            SummaryView {
+                attention: 1,
+                running: 1,
+                ready: 1
+            }
+        );
         let down = three.view_with(now, false, false, true);
         assert!(!down.header.connected);
         assert_eq!(down.header.down_text, Some("Daemon parado"));

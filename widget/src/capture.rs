@@ -501,10 +501,10 @@ fn pending_parts() -> PillView {
     }
 }
 
-fn header(count: &str) -> HeaderView {
+fn header(_count: &str) -> HeaderView {
     HeaderView {
         connected: true,
-        count_text: count.to_string(),
+        summary: crate::model::SummaryView::default(),
         down_text: None,
         pinned: true,
         draggable: crate::model::draggable(true),
@@ -604,7 +604,6 @@ mod tests {
 
     fn texts(model: &ViewModel) -> String {
         let mut out = String::new();
-        out.push_str(&model.header.count_text);
         for (text, _) in &model.pill.text_parts {
             out.push(' ');
             out.push_str(text);
@@ -665,7 +664,6 @@ mod tests {
         );
         assert!(light_text.contains("12 min"), "{light_text}");
         assert!(light_text.contains("frontend"), "{light_text}");
-        assert!(light_text.contains("2 sessões"), "{light_text}");
 
         let dark = fixture("expandido-escuro").expect("escuro");
         let Fixture::Window {
@@ -690,7 +688,6 @@ mod tests {
             "12 min",
             "Uso Postgres ou SQLite para o cache?",
             "Atualizei o guia de instalação",
-            "4 sessões",
             "Abrir",
         ] {
             assert!(dark_text.contains(needle), "{needle} em {dark_text}");

@@ -202,12 +202,6 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     title.set_valign(gtk4::Align::Center);
     drag.append(&title);
 
-    let count = gtk4::Label::new(Some(&header.count_text));
-    count.add_css_class("pill");
-    count.add_css_class("dim-label");
-    count.set_valign(gtk4::Align::Center);
-    drag.append(&count);
-
     row.append(&drag_area(drag.upcast_ref(), header.draggable));
 
     let pin = gtk4::Button::builder()
@@ -640,7 +634,7 @@ mod tests {
     fn header_for(pinned: bool) -> gtk4::Widget {
         let header = model::HeaderView {
             connected: true,
-            count_text: "1 sessão".into(),
+            summary: model::SummaryView::default(),
             down_text: None,
             pinned,
             draggable: model::draggable(pinned),
@@ -710,7 +704,7 @@ mod tests {
             let vm = ViewModel {
                 header: model::HeaderView {
                     connected: true,
-                    count_text: "46 sessões".into(),
+                    summary: model::SummaryView::default(),
                     down_text: None,
                     pinned: true,
                     draggable: model::draggable(true),
