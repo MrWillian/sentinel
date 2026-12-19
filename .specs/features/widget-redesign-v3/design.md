@@ -77,6 +77,7 @@ Todas entregam o mesmo: 3 pulsos de 0,8 s ao chegar, depois parado; sem pulso co
   - `contrast(a: Rgb, b: Rgb) -> f64`: razão WCAG 2.1 (luminância relativa).
   - `PAIRS: &[Pair { name, fg, bg, kind: Text | Graphic }]`: todo par que o widget desenha. Os testes exigem 4,5 para `Text` e 3,0 para `Graphic` nos dois temas.
 - **Reuses**: nada; puro.
+- **Valores aprovados pelo dono em 2026-12-19 (AD-055)**: âmbar `#ffb648` como preenchimento (faixa, contador, pílula) nos dois temas; `#9a5700` onde o âmbar é texto ou borda no claro (5,16:1 sobre `#f6f4ff`, 4,66:1 sobre `#ebe7ff`, 5,62:1 sobre branco); `--line` `#7b75b5` no escuro (4,16:1) e `#7b75a8` no claro (3,90:1 e 3,52:1).
 - Regra de fundo translúcido: um par cujo fundo é `--card` (branco com 7% de opacidade no escuro) é medido sobre o fundo do gradiente, no ponto mais claro e no mais escuro.
 
 ### style.css

@@ -255,6 +255,7 @@ T13 → T14 → T15 → T16 → T17
 
 - [ ] Testes `model::tests::pill_does_not_count_finished`, `model::tests::pill_ladder_drops_only_running`, `model::tests::pill_with_only_finished_is_icon_only`, `model::tests::pill_without_a_session_says_nenhuma_sessao`, `model::tests::pill_is_amber_only_with_a_pending_request` e `model::tests::pill_text_fits_340_px_budget`
 - [ ] Os testes antigos da pílula que esperavam `terminou` são trocados pelos novos (a AD-051 os substitui), sem apagar teste de outro comportamento
+- [ ] O texto da pílula cabe em 340 px sem cortar dentro de uma parte; corte escada de rótulos conforme necessário.
 - [ ] Gate quick passa
 
 **Tests**: unit
@@ -368,6 +369,7 @@ T13 → T14 → T15 → T16 → T17
 
 - [ ] Modo leve, 340 × 620, 3 sessões, com um pedido pendente e sessões em `Terminou`: Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB, mediana e mín–máx
 - [ ] CPU ocioso dentro da faixa mín–máx da `main`, medido no display virtual
+- [ ] Remedição de CPU com mais rodadas para confirmar valor acima da faixa da main.
 - [ ] Se passar da meta: a feature para e volta ao dono com os números
 - [ ] Gate build passa
 

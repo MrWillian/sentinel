@@ -446,6 +446,14 @@
 - **Date**: 2026-12-18
 - **Status**: active (AD-054)
 
+### AD-055
+- **Decision**: Cores do spike T1 aprovadas: `#ffb648` continua como preenchimento (faixa, contador, pílula) nos dois temas; `#9a5700` onde o âmbar é texto ou borda no tema claro; `--line` fica `#7b75b5` no escuro e `#7b75a8` no claro.
+- **Reason**: Decisão do dono em 2026-12-19, ao aprovar o spike T1 (`.specs/features/widget-redesign-v3/spike.md`): com essas cores todos os pares medidos passam nos dois temas, sem mudar o tema escuro nem o preenchimento do mockup.
+- **Trade-off**: O claro usa dois âmbares (`#ffb648` de preenchimento e `#9a5700` de texto e borda), e `--line` se afasta do valor do mockup.
+- **Scope**: widget-redesign-v3 — `palette.rs` e o contraste (AD-049).
+- **Date**: 2026-12-19
+- **Status**: active (AD-055)
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)
