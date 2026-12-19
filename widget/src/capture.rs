@@ -2,7 +2,7 @@
 
 use crate::env;
 use crate::model::{
-    ActionButton, ButtonAction, ButtonStyle, CodeLine, GroupView, HeaderView, PillView,
+    ActionButton, ButtonAction, ButtonStyle, CardLayout, CodeLine, GroupView, HeaderView, PillView,
     RequestView, SessionView, Tone, ViewModel, APPROVE, DENY, DISMISS, DISMISS_ICON, OPEN_SESSION,
     SHORT_ALWAYS, SHORT_OPEN,
 };
@@ -526,6 +526,7 @@ fn session(
         requests,
         subtitle: subtitle.to_string(),
         excerpt: None,
+        layout: CardLayout::Output,
         actions,
         running: tone == Tone::Success,
         rank: 0,

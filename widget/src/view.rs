@@ -305,6 +305,7 @@ fn session_card(
                 "dim-label"
             },
         )),
+        None if session.layout == model::CardLayout::Compact => {}
         None => {
             let subtitle = gtk4::Label::new(Some(&session.subtitle));
             subtitle.add_css_class(if tone == Tone::Warning {
