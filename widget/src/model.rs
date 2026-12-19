@@ -244,7 +244,7 @@ impl Model {
             empty,
             pill: PillView {
                 pulse_ms: pill_pulse,
-                ..pill_view(pending, running, waiting, finished)
+                ..pill_view(pending, running, waiting, finished > 0)
             },
         }
     }
@@ -448,6 +448,8 @@ pub struct PillView {
     pub tone: Tone,
     /// Milliseconds into the pulse of the newest request, `None` when still.
     pub pulse_ms: Option<u32>,
+    /// Only finished sessions are visible: the pill is the icon, without text (AD-051).
+    pub icon_only: bool,
 }
 
 /// Character budget for the pill text. Measured on the host with the stylesheet
@@ -461,31 +463,39 @@ pub struct PillView {
 pub const PILL_BUDGET_CHARS: usize = 36;
 
 /// The collapsed pill: only the non-zero counts, in the order the list shows
-/// them — pending, running, waiting, finished (AD-036).
+/// them — pending, running, waiting (AD-036). Finished sessions are not counted
+/// (AD-051): `has_finished` only decides whether the pill is an icon alone.
 ///
-/// Only `pendente` inflects for plural; `rodando`, `esperando` and `terminou`
-/// are state names and stay the same for any count. `Nenhuma sessão` shows only
-/// when no session is visible at all (dismissed ones never reach here).
+/// Only `pendente` inflects for plural; `rodando` and `esperando` are state
+/// names and stay the same for any count. `Nenhuma sessão` shows only when no
+/// session is visible at all (dismissed ones never reach here).
 ///
-/// When the full text is over [`PILL_BUDGET_CHARS`], whole parts are dropped,
-/// never a part cut in the middle: `terminou` first, then `rodando`. `pendente`
-/// and `esperando` stay, because they are the ones asking for action. The full
-/// text goes to the tooltip; the view only ellipsizes when those two alone still
-/// do not fit.
+/// When the full text is over [`PILL_BUDGET_CHARS`], the whole `rodando` part is
+/// dropped, never a part cut in the middle. `pendente` and `esperando` stay,
+/// because they are the ones asking for action. The full text goes to the
+/// tooltip; the view only ellipsizes when those two alone still do not fit.
 /// Visible to the crate so the width test in `view.rs` measures the pill the
 /// model actually builds, with the parts it drops (AD-036).
 pub(crate) fn pill_view(
     pending: usize,
     running: usize,
     waiting: usize,
-    finished: usize,
+    has_finished: bool,
 ) -> PillView {
-    if pending == 0 && running == 0 && waiting == 0 && finished == 0 {
+    if pending == 0 && running == 0 && waiting == 0 {
+        // Only finished sessions: the icon alone (AD-051). Nothing at all:
+        // `Nenhuma sessão` (AD-036).
+        let text_parts = if has_finished {
+            Vec::new()
+        } else {
+            vec![("Nenhuma sessão".to_string(), false)]
+        };
         return PillView {
-            text_parts: vec![("Nenhuma sessão".to_string(), false)],
+            text_parts,
             tooltip: None,
             tone: Tone::Neutral,
             pulse_ms: None,
+            icon_only: has_finished,
         };
     }
     let mut parts: Vec<(String, bool)> = Vec::new();
@@ -503,41 +513,31 @@ pub(crate) fn pill_view(
     if waiting > 0 {
         parts.push((format!("{waiting} esperando"), false));
     }
-    if finished > 0 {
-        parts.push((format!("{finished} terminou"), false));
-    }
     let full = pill_text(&parts);
-    // AD-036: drop whole parts, least important first — `terminou`, then
-    // `rodando`. `pendente` and `esperando` never drop, because they are the
-    // ones asking for action; the view ellipsizes only if those two alone still
-    // exceed the budget, and the tooltip carries the full text either way.
-    let keep = |drop_finished: bool, drop_running: bool| -> Vec<(String, bool)> {
+    // AD-036/AD-051: the only rung of the ladder drops `rodando` whole.
+    // `pendente` and `esperando` never drop; the view ellipsizes only if those
+    // alone still exceed the budget, and the tooltip carries the full text.
+    let shown_parts = if full.chars().count() <= PILL_BUDGET_CHARS {
+        parts.clone()
+    } else {
         parts
             .iter()
-            .filter(|(text, _)| {
-                !(drop_finished && text.ends_with("terminou")
-                    || drop_running && text.ends_with("rodando"))
-            })
+            .filter(|(text, _)| !text.ends_with("rodando"))
             .cloned()
             .collect()
     };
-    let fits =
-        |p: &[(String, bool)]| !p.is_empty() && pill_text(p).chars().count() <= PILL_BUDGET_CHARS;
-    let shown_parts = if fits(&parts) {
-        parts.clone()
-    } else if fits(&keep(true, false)) {
-        keep(true, false)
-    } else {
-        // Either the two action parts fit, or nothing does and the view
-        // ellipsizes them; in both cases `terminou` and `rodando` are gone.
-        keep(true, true)
-    };
     let tooltip = (shown_parts.len() < parts.len()).then_some(full);
     PillView {
-        tone: pill_tone(&shown_parts, pending, running, waiting),
+        // Amber only for a pending request; everything else is neutral (AD-051).
+        tone: if pending > 0 {
+            Tone::Warning
+        } else {
+            Tone::Neutral
+        },
         text_parts: shown_parts,
         tooltip,
         pulse_ms: None,
+        icon_only: false,
     }
 }
 
@@ -548,22 +548,6 @@ fn pill_text(parts: &[(String, bool)]) -> String {
         .map(|(text, _)| text.as_str())
         .collect::<Vec<_>>()
         .join(" · ")
-}
-
-/// Tone from the parts actually shown, so dropping `rodando` does not leave a
-/// success pill with nothing running visible. `pendente` and `esperando` are
-/// never dropped, so they can decide the tone directly.
-fn pill_tone(shown: &[(String, bool)], pending: usize, running: usize, waiting: usize) -> Tone {
-    let shows_running = shown.iter().any(|(text, _)| text.ends_with("rodando"));
-    if pending > 0 {
-        Tone::Warning
-    } else if running > 0 && shows_running {
-        Tone::Success
-    } else if waiting > 0 {
-        Tone::Accent
-    } else {
-        Tone::Neutral
-    }
 }
 
 fn group_views(rows: &[SessionView]) -> Vec<GroupView> {
@@ -1522,116 +1506,35 @@ mod tests {
         model
     }
 
-    #[test]
-    fn pill_tone_success_when_only_running() {
+    fn snapshot_of(states: &[&str]) -> ViewModel {
+        let sessions = states
+            .iter()
+            .enumerate()
+            .map(|(i, state)| {
+                session(
+                    &format!("s{i}"),
+                    &format!("n{i}"),
+                    state,
+                    "2026-11-29T12:00:00.000Z",
+                )
+            })
+            .collect();
         let mut model = Model::new();
-        model.apply(StreamEvent::Snapshot(SessionsResponse {
-            sessions: vec![session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z")],
-        }));
-        let one = model.view(at("2026-11-29T12:00:00.000Z"));
-        assert_eq!(one.pill.tone, Tone::Success);
-        assert_eq!(one.pill.text_parts, vec![("1 rodando".to_string(), false)]);
-        model.apply(StreamEvent::Session(session(
-            "s2",
-            "b",
-            "rodando",
-            "2026-11-29T12:01:00.000Z",
-        )));
-        let two = model.view(at("2026-11-29T12:02:00.000Z"));
-        assert_eq!(two.pill.tone, Tone::Success);
-        assert_eq!(two.pill.text_parts, vec![("2 rodando".to_string(), false)]);
+        model.apply(StreamEvent::Snapshot(SessionsResponse { sessions }));
+        model.view(at("2026-11-29T12:01:00.000Z"))
     }
 
     #[test]
-    fn pill_text_omits_zero_and_pluralizes() {
-        let one_and_one = pill_case(1, 1);
-        assert_eq!(one_and_one.pill.tone, Tone::Warning);
-        assert_eq!(
-            one_and_one.pill.text_parts,
-            vec![
-                ("1 pendente".to_string(), true),
-                ("1 rodando".to_string(), false),
-            ]
-        );
-        let two_pending = pill_case(2, 0);
-        assert_eq!(two_pending.pill.tone, Tone::Warning);
-        assert_eq!(
-            two_pending.pill.text_parts,
-            vec![("2 pendentes".to_string(), true)]
-        );
-    }
-
-    #[test]
-    fn pill_says_no_session_only_when_none_is_visible() {
-        // A finished session used to read as "Nenhuma sessão" here, which is the
-        // bug the owner reported: the session is open in the list.
-        let mut model = Model::new();
-        model.apply(StreamEvent::Session(session(
-            "s1",
-            "a",
-            "terminou",
-            "2026-11-29T12:00:00.000Z",
-        )));
-        let view = model.view(at("2026-11-29T12:00:00.000Z"));
-        assert_eq!(view.pill.tone, Tone::Neutral);
-        assert_eq!(
-            view.pill.text_parts,
-            vec![("1 terminou".to_string(), false)]
-        );
-
-        let empty = Model::new().view(at("2026-11-29T12:00:00.000Z"));
-        assert_eq!(empty.pill.tone, Tone::Neutral);
-        assert_eq!(
-            empty.pill.text_parts,
-            vec![("Nenhuma sessão".to_string(), false)]
-        );
-    }
-
-    #[test]
-    fn pill_counts_waiting_and_finished_with_the_right_tone() {
-        // Only waiting: Accent, the same tone as the "Esperando você" header.
-        let mut waiting = Model::new();
-        waiting.apply(StreamEvent::Snapshot(SessionsResponse {
-            sessions: vec![session("s1", "a", "esperando", "2026-11-29T12:00:00.000Z")],
-        }));
-        let view = waiting.view(at("2026-11-29T12:00:00.000Z"));
-        assert_eq!(view.pill.tone, Tone::Accent);
+    fn pill_does_not_count_finished() {
+        let view = snapshot_of(&["esperando", "terminou", "terminou"]);
         assert_eq!(
             view.pill.text_parts,
             vec![("1 esperando".to_string(), false)]
         );
-
-        // Waiting with finished: still Accent, both parts, in list order.
-        let mut both = Model::new();
-        both.apply(StreamEvent::Snapshot(SessionsResponse {
-            sessions: vec![
-                session("s1", "a", "esperando", "2026-11-29T12:00:00.000Z"),
-                session("s2", "b", "terminou", "2026-11-29T12:01:00.000Z"),
-                session("s3", "c", "terminou", "2026-11-29T12:02:00.000Z"),
-            ],
-        }));
-        let view = both.view(at("2026-11-29T12:03:00.000Z"));
-        assert_eq!(view.pill.tone, Tone::Accent);
-        assert_eq!(
-            view.pill.text_parts,
-            vec![
-                ("1 esperando".to_string(), false),
-                ("2 terminou".to_string(), false),
-            ]
-        );
-    }
-
-    /// Builds the pill for the four counts directly, so a test can name the
-    /// case without constructing sessions for it.
-    fn pill_four(pending: usize, running: usize, waiting: usize, finished: usize) -> PillView {
-        pill_view(pending, running, waiting, finished)
-    }
-
-    #[test]
-    fn pill_drops_finished_whole_when_four_parts_do_not_fit() {
-        // The case from the decision: 49 characters with one digit each, over
-        // the 36-character budget, so the last part goes whole.
-        let pill = pill_four(1, 2, 1, 3);
+        assert!(!view.pill.icon_only);
+        assert_eq!(view.pill.tooltip, None);
+        // The four-count case that used to drop `terminou`: it is never counted.
+        let pill = pill_view(1, 2, 1, true);
         assert_eq!(
             pill.text_parts,
             vec![
@@ -1640,19 +1543,16 @@ mod tests {
                 ("1 esperando".to_string(), false),
             ]
         );
-        assert_eq!(
-            pill.tooltip.as_deref(),
-            Some("1 pendente · 2 rodando · 1 esperando · 3 terminou"),
-            "the dropped count must stay reachable in the tooltip"
-        );
-        assert_eq!(pill.tone, Tone::Warning);
+        assert_eq!(pill.tooltip, None, "nothing was dropped");
+        assert!(pill
+            .text_parts
+            .iter()
+            .all(|(text, _)| !text.contains("terminou")));
     }
 
     #[test]
-    fn pill_drops_running_too_when_the_rest_still_does_not_fit() {
-        // After dropping `terminou`, `12 pendentes · 10 rodando · 11 esperando`
-        // is 40 characters, still over 36, so `rodando` goes too.
-        let pill = pill_four(12, 10, 11, 13);
+    fn pill_ladder_drops_only_running() {
+        let pill = pill_view(12, 10, 11, true);
         assert_eq!(
             pill.text_parts,
             vec![
@@ -1662,86 +1562,127 @@ mod tests {
         );
         assert_eq!(
             pill.tooltip.as_deref(),
-            Some("12 pendentes · 10 rodando · 11 esperando · 13 terminou")
+            Some("12 pendentes · 10 rodando · 11 esperando")
         );
-        assert_eq!(pill.tone, Tone::Warning);
+        // Without pending, the same counts fit and nothing drops.
+        let calm = pill_view(0, 10, 11, false);
+        assert_eq!(calm.text_parts.len(), 2);
+        assert_eq!(calm.tooltip, None);
+        // Pending and waiting never drop, whatever the counts.
+        for (p, r, w) in [(1, 2, 1), (12, 10, 11), (0, 10, 11), (99, 99, 99)] {
+            let pill = pill_view(p, r, w, true);
+            if p > 0 {
+                assert!(pill.text_parts.iter().any(|(t, _)| t.contains("pendente")));
+            }
+            if w > 0 {
+                assert!(pill
+                    .text_parts
+                    .iter()
+                    .any(|(t, _)| t.ends_with("esperando")));
+            }
+        }
     }
 
     #[test]
-    fn pill_tone_follows_the_parts_that_survive() {
-        // Dropping `rodando` only happens when `pendente` is large enough to
-        // push the rest over the budget (without pending, `10 rodando ·
-        // 11 esperando` is 25 characters and fits), so after that drop the tone
-        // is Warning from the pending, never a Success with nothing running.
-        let dropped = pill_four(12, 10, 11, 13);
-        assert!(
-            !dropped
-                .text_parts
-                .iter()
-                .any(|(t, _)| t.ends_with("rodando")),
-            "{:?}",
-            dropped.text_parts
-        );
-        assert_eq!(dropped.tone, Tone::Warning);
-
-        // Without pending, running stays on screen and keeps Success.
-        let running = pill_four(0, 10, 11, 13);
-        assert_eq!(
-            running.text_parts,
-            vec![
-                ("10 rodando".to_string(), false),
-                ("11 esperando".to_string(), false),
-            ],
-            "only `terminou` drops here: 25 characters fit"
-        );
-        assert_eq!(running.tone, Tone::Success);
+    fn pill_with_only_finished_is_icon_only() {
+        let view = snapshot_of(&["terminou", "terminou"]);
+        assert!(view.pill.icon_only);
+        assert!(view.pill.text_parts.is_empty());
+        assert_eq!(view.pill.tooltip, None);
+        assert_eq!(view.pill.tone, Tone::Neutral);
+        // With anything else visible, the pill has text.
+        assert!(!snapshot_of(&["terminou", "rodando"]).pill.icon_only);
     }
 
     #[test]
-    fn pill_keeps_every_part_that_fits() {
-        // The two-part case fits with room to spare, so nothing drops and the
-        // tooltip is not set (no redundant hover text).
-        let pill = pill_four(1, 1, 0, 0);
+    fn pill_without_a_session_says_nenhuma_sessao() {
+        let empty = Model::new().view(at("2026-11-29T12:00:00.000Z"));
+        assert!(!empty.pill.icon_only);
+        assert_eq!(empty.pill.tone, Tone::Neutral);
         assert_eq!(
-            pill.text_parts,
+            empty.pill.text_parts,
+            vec![("Nenhuma sessão".to_string(), false)]
+        );
+    }
+
+    #[test]
+    fn pill_is_amber_only_with_a_pending_request() {
+        assert_eq!(pill_case(1, 1).pill.tone, Tone::Warning);
+        assert_eq!(pill_case(2, 0).pill.tone, Tone::Warning);
+        assert_eq!(pill_view(12, 10, 11, false).tone, Tone::Warning);
+        // Waiting, running and finished leave the pill neutral.
+        assert_eq!(snapshot_of(&["esperando"]).pill.tone, Tone::Neutral);
+        assert_eq!(snapshot_of(&["rodando"]).pill.tone, Tone::Neutral);
+        assert_eq!(snapshot_of(&["terminou"]).pill.tone, Tone::Neutral);
+        assert_eq!(pill_view(0, 10, 11, true).tone, Tone::Neutral);
+        // Labels: plural only for `pendente`.
+        assert_eq!(
+            pill_case(2, 0).pill.text_parts,
+            vec![("2 pendentes".to_string(), true)]
+        );
+        assert_eq!(
+            pill_case(1, 1).pill.text_parts,
             vec![
                 ("1 pendente".to_string(), true),
                 ("1 rodando".to_string(), false),
             ]
         );
-        assert_eq!(pill.tooltip, None);
-        assert_eq!(pill.tone, Tone::Warning);
-
-        // Three parts still fit: `1 pendente · 2 rodando · 1 esperando` is 36.
-        let three = pill_four(1, 2, 1, 0);
-        assert_eq!(three.text_parts.len(), 3);
-        assert_eq!(three.tooltip, None);
+        assert_eq!(
+            snapshot_of(&["rodando", "rodando"]).pill.text_parts,
+            vec![("2 rodando".to_string(), false)]
+        );
     }
 
     #[test]
-    fn pill_never_drops_pending_or_waiting() {
-        // The four-part text always exceeds the budget, and only the two action
-        // parts may remain; if those two alone exceeded it, the view would
-        // ellipsize them rather than the model dropping them.
-        for (p, r, w, f) in [(1, 2, 1, 3), (12, 10, 11, 13), (0, 10, 11, 13)] {
-            let pill = pill_four(p, r, w, f);
-            if p > 0 {
-                assert!(
-                    pill.text_parts.iter().any(|(t, _)| t.contains("pendente")),
-                    "pending must survive: {:?}",
-                    pill.text_parts
-                );
-            }
-            if w > 0 {
-                assert!(
-                    pill.text_parts
-                        .iter()
-                        .any(|(t, _)| t.ends_with("esperando")),
-                    "waiting must survive: {:?}",
-                    pill.text_parts
-                );
+    fn pill_text_fits_340_px_budget() {
+        // Every count combination, with and without finished sessions around.
+        for has_finished in [false, true] {
+            for p in [0, 1, 12, 99] {
+                for r in [0, 1, 10, 99] {
+                    for w in [0, 1, 11, 99] {
+                        let pill = pill_view(p, r, w, has_finished);
+                        let text = pill_text(&pill.text_parts);
+                        let case = format!("{p}/{r}/{w}/{has_finished}: {text}");
+                        let nothing = p == 0 && r == 0 && w == 0;
+                        if nothing {
+                            // Nothing to count: `Nenhuma sessão`, or the icon alone.
+                            assert_eq!(pill.icon_only, has_finished, "{case}");
+                            assert_eq!(pill.text_parts.is_empty(), has_finished, "{case}");
+                        } else {
+                            assert!(!pill.icon_only, "{case}");
+                        }
+                        // No escape hatch: the text always fits the budget, since
+                        // dropping `rodando` leaves at most `99 pendentes · 99 esperando`.
+                        assert!(text.chars().count() <= PILL_BUDGET_CHARS, "{case}");
+                        // The tooltip appears exactly when `rodando` was dropped, and
+                        // then carries the full text.
+                        let dropped =
+                            r > 0 && !pill.text_parts.iter().any(|(t, _)| t.ends_with("rodando"));
+                        assert_eq!(pill.tooltip.is_some(), dropped, "{case}");
+                        if let Some(full) = &pill.tooltip {
+                            assert!(full.contains("rodando"), "{case}");
+                            assert!(!full.contains("terminou"), "{case}");
+                        }
+                        // A part is whole or gone, never cut.
+                        for (part, _) in &pill.text_parts {
+                            assert!(
+                                part.ends_with("pendente")
+                                    || part.ends_with("pendentes")
+                                    || part.ends_with("rodando")
+                                    || part.ends_with("esperando")
+                                    || part == "Nenhuma sessão",
+                                "{case}: {part}"
+                            );
+                        }
+                    }
+                }
             }
         }
+        // Icon only: no text at all, so nothing can overflow the pill.
+        let icon = pill_view(0, 0, 0, true);
+        assert!(icon.icon_only);
+        assert_eq!(pill_text(&icon.text_parts).chars().count(), 0);
+        assert_eq!(icon.tooltip, None);
     }
 
     #[test]
@@ -1806,6 +1747,7 @@ mod tests {
                 tooltip: None,
                 pulse_ms: None,
                 tone: Tone::Warning,
+                icon_only: false,
             }
         );
     }
