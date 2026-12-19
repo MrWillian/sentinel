@@ -252,7 +252,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             // `paint`, which borrows the model again to mark requests seen.
             let view = model
                 .borrow()
-                .view_with(SystemTime::now(), !down.get(), pinned.get());
+                .view_with(SystemTime::now(), !down.get(), pinned.get(), true);
             paint(
                 &body,
                 &window,

@@ -484,6 +484,7 @@ fn running_pill() -> ViewModel {
             text_parts: vec![("2 rodando".to_string(), false)],
             tooltip: None,
             tone: Tone::Success,
+            pulse_ms: None,
         },
     }
 }
@@ -496,6 +497,7 @@ fn pending_parts() -> PillView {
         ],
         tooltip: None,
         tone: Tone::Warning,
+        pulse_ms: None,
     }
 }
 
@@ -559,6 +561,7 @@ fn request_card() -> RequestView {
             ),
         ],
         notice: None,
+        pulse_ms: None,
     }
 }
 
