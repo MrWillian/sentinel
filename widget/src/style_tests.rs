@@ -123,7 +123,7 @@ fn style_css_has_no_hex_colors() {
 
 #[test]
 fn every_sentinel_color_in_style_css_is_defined_by_the_palette() {
-    use crate::palette::{Theme, define_colors};
+    use crate::palette::{define_colors, Theme};
     let css = include_str!("style.css");
     let names = sentinel_names(css);
     assert!(!names.is_empty());
