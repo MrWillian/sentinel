@@ -1,10 +1,11 @@
 //! Session list the widget shows (WID-01, WID-06, WID-09, WID-11, WID-15, WID-49, WID-51, WID-52).
 
 use sentinel::protocol::{PendingInfo, RequestEvent, SessionInfo, StreamEvent};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::expiry::Expiry;
+use crate::pulse;
 
 pub const APPROVE: &str = "Aprovar";
 pub const DENY: &str = "Negar";
@@ -44,6 +45,10 @@ pub struct Model {
     seen: HashSet<String>,
     /// Expanded time per finished session; only the widget knows it (AD-043).
     expiry: Expiry,
+    /// When a request arrived by a `request` event after the snapshot (V3-04).
+    /// Snapshot and reconnect register nothing, so they never pulse. The entry
+    /// leaves when the request resolves.
+    arrivals: HashMap<String, SystemTime>,
 }
 
 #[derive(Debug)]
@@ -83,10 +88,16 @@ impl Model {
     /// `gone` removes it. A `request` with `status` other than `pending` leaves
     /// the list, unless `mark_resolved` is still showing it.
     pub fn apply(&mut self, event: StreamEvent) {
+        self.apply_at(event, SystemTime::now());
+    }
+
+    /// [`Self::apply`] with the clock given, which is when a new request arrived.
+    pub fn apply_at(&mut self, event: StreamEvent, now: SystemTime) {
         match event {
             StreamEvent::Snapshot(body) => {
                 self.sessions = body.sessions;
                 self.seen.clear();
+                self.arrivals.clear();
             }
             StreamEvent::Session(info) => {
                 if let Some(slot) = self.sessions.iter_mut().find(|s| s.id == info.id) {
@@ -96,17 +107,23 @@ impl Model {
                 }
             }
             StreamEvent::SessionGone { id } => {
+                if let Some(gone) = self.sessions.iter().find(|s| s.id == id) {
+                    for pending in &gone.pending {
+                        self.arrivals.remove(&pending.id);
+                    }
+                }
                 self.sessions.retain(|s| s.id != id);
                 self.departed.retain(|(session_id, _)| session_id != &id);
                 self.held.retain(|held| held.session_id != id);
             }
-            StreamEvent::Request(req) => self.apply_request(req),
+            StreamEvent::Request(req) => self.apply_request(req, now),
         }
     }
 
-    fn apply_request(&mut self, req: RequestEvent) {
+    fn apply_request(&mut self, req: RequestEvent, now: SystemTime) {
         if req.status != "pending" {
             self.seen.remove(&req.id);
+            self.arrivals.remove(&req.id);
             let removed = self
                 .sessions
                 .iter_mut()
@@ -146,6 +163,7 @@ impl Model {
         if let Some(slot) = session.pending.iter_mut().find(|p| p.id == pending.id) {
             *slot = pending;
         } else {
+            self.arrivals.entry(pending.id.clone()).or_insert(now);
             session.pending.push(pending);
         }
     }
@@ -165,15 +183,22 @@ impl Model {
     }
 
     pub fn view(&self, now: SystemTime) -> ViewModel {
-        self.view_with(now, true, true)
+        self.view_with(now, true, true, true)
     }
 
     /// `connected` paints the header dot and `Daemon parado`. `pinned` is the pin.
-    pub fn view_with(&self, now: SystemTime, connected: bool, pinned: bool) -> ViewModel {
+    /// `animations` is `gtk-enable-animations`: off, nothing pulses (V3NF-03).
+    pub fn view_with(
+        &self,
+        now: SystemTime,
+        connected: bool,
+        pinned: bool,
+        animations: bool,
+    ) -> ViewModel {
         let mut rows: Vec<SessionView> = self
             .sessions
             .iter()
-            .filter_map(|session| self.session_view(session, now))
+            .filter_map(|session| self.session_view(session, now, animations))
             .collect();
         rows.sort_by(|a, b| a.rank.cmp(&b.rank).then(a.since.cmp(&b.since)));
         let pending = rows
@@ -181,6 +206,7 @@ impl Model {
             .flat_map(|row| &row.requests)
             .filter(|request| request.notice.is_none())
             .count();
+        let pill_pulse = self.newest_pulse(&rows, now, animations);
         let running = rows.iter().filter(|row| row.running).count();
         let waiting = rows
             .iter()
@@ -212,8 +238,22 @@ impl Model {
             groups: group_views(&rows),
             sessions: rows,
             empty,
-            pill: pill_view(pending, running, waiting, finished),
+            pill: PillView {
+                pulse_ms: pill_pulse,
+                ..pill_view(pending, running, waiting, finished)
+            },
         }
+    }
+
+    /// The pulse point of the newest request still waiting for an answer.
+    fn newest_pulse(&self, rows: &[SessionView], now: SystemTime, animations: bool) -> Option<u32> {
+        let arrived = rows
+            .iter()
+            .flat_map(|row| &row.requests)
+            .filter(|request| request.notice.is_none())
+            .filter_map(|request| self.arrivals.get(&request.id))
+            .max()?;
+        pulse::elapsed(*arrived, now, animations)
     }
 
     /// Enter aprova, Esc nega, setas trocam o pedido selecionado.
@@ -363,6 +403,8 @@ pub struct PillView {
     /// nothing was dropped, so the tooltip is not redundant.
     pub tooltip: Option<String>,
     pub tone: Tone,
+    /// Milliseconds into the pulse of the newest request, `None` when still.
+    pub pulse_ms: Option<u32>,
 }
 
 /// Character budget for the pill text. Measured on the host with the stylesheet
@@ -400,6 +442,7 @@ pub(crate) fn pill_view(
             text_parts: vec![("Nenhuma sessão".to_string(), false)],
             tooltip: None,
             tone: Tone::Neutral,
+            pulse_ms: None,
         };
     }
     let mut parts: Vec<(String, bool)> = Vec::new();
@@ -451,6 +494,7 @@ pub(crate) fn pill_view(
         tone: pill_tone(&shown_parts, pending, running, waiting),
         text_parts: shown_parts,
         tooltip,
+        pulse_ms: None,
     }
 }
 
@@ -582,10 +626,17 @@ pub struct RequestView {
     pub buttons: Vec<ActionButton>,
     /// `Já resolvido` for 2 seconds after a `409`.
     pub notice: Option<&'static str>,
+    /// Milliseconds into the arrival pulse, `None` when the card is still.
+    pub pulse_ms: Option<u32>,
 }
 
 impl Model {
-    fn session_view(&self, session: &SessionInfo, now: SystemTime) -> Option<SessionView> {
+    fn session_view(
+        &self,
+        session: &SessionInfo,
+        now: SystemTime,
+        animations: bool,
+    ) -> Option<SessionView> {
         let state = if session.pending.is_empty() {
             session.state.as_str()
         } else {
@@ -607,7 +658,14 @@ impl Model {
         let mut requests: Vec<RequestView> = session
             .pending
             .iter()
-            .map(|pending| RequestView::from_pending(pending, None, now))
+            .map(|pending| {
+                let mut view = RequestView::from_pending(pending, None, now);
+                view.pulse_ms = self
+                    .arrivals
+                    .get(&pending.id)
+                    .and_then(|arrived| pulse::elapsed(*arrived, now, animations));
+                view
+            })
             .collect();
         for held in &self.held {
             if held.session_id == session.id && now < held.until {
@@ -655,6 +713,7 @@ impl RequestView {
             subtitle: format!("Pede permissão · {}", format_elapsed(since, now)),
             buttons: request_buttons(pending, notice),
             notice,
+            pulse_ms: None,
         }
     }
 }
@@ -1450,6 +1509,7 @@ mod tests {
                     ("1 rodando".to_string(), false),
                 ],
                 tooltip: None,
+                pulse_ms: None,
                 tone: Tone::Warning,
             }
         );
@@ -1792,12 +1852,12 @@ mod tests {
         let now = at("2026-11-29T12:00:00.000Z");
         assert_eq!(one.view(now).header.count_text, "0 sessões");
         assert_eq!(alone.view(now).header.count_text, "1 sessão");
-        let up = three.view_with(now, true, true);
+        let up = three.view_with(now, true, true, true);
         assert!(up.header.connected);
         assert_eq!(up.header.down_text, None);
         assert!(up.header.pinned);
         assert_eq!(up.header.count_text, "3 sessões");
-        let down = three.view_with(now, false, false);
+        let down = three.view_with(now, false, false, true);
         assert!(!down.header.connected);
         assert_eq!(down.header.down_text, Some("Daemon parado"));
         assert!(!down.header.pinned);
@@ -1809,8 +1869,142 @@ mod tests {
         assert!(!draggable(true), "a pinned header is locked");
         let model = Model::new();
         let now = at("2026-11-29T12:00:00.000Z");
-        assert!(model.view_with(now, true, false).header.draggable);
-        assert!(!model.view_with(now, true, true).header.draggable);
+        assert!(model.view_with(now, true, false, true).header.draggable);
+        assert!(!model.view_with(now, true, true, true).header.draggable);
+    }
+
+    fn arrival(id: &str, session_id: &str) -> StreamEvent {
+        StreamEvent::Request(RequestEvent {
+            id: id.into(),
+            session_id: session_id.into(),
+            tool: "Bash".into(),
+            subject: "ls".into(),
+            title: "Bash".into(),
+            body: "ls".into(),
+            created_at: "2026-11-29T12:00:00.000Z".into(),
+            can_always: false,
+            status: "pending".into(),
+        })
+    }
+
+    fn pulse_of(model: &Model, now: SystemTime, id: &str) -> Option<u32> {
+        model
+            .view(now)
+            .sessions
+            .into_iter()
+            .flat_map(|row| row.requests)
+            .find(|request| request.id == id)
+            .unwrap()
+            .pulse_ms
+    }
+
+    fn model_with_session() -> Model {
+        let mut model = Model::new();
+        model.apply_at(
+            StreamEvent::Session(session(
+                "s1",
+                "alpha",
+                "rodando",
+                "2026-11-29T12:00:00.000Z",
+            )),
+            at("2026-11-29T12:00:00.000Z"),
+        );
+        model
+    }
+
+    #[test]
+    fn a_request_that_arrives_by_event_pulses() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        assert_eq!(pulse_of(&model, t0, "r1"), Some(0));
+        assert_eq!(
+            pulse_of(&model, t0 + Duration::from_millis(900), "r1"),
+            Some(900)
+        );
+        assert_eq!(
+            pulse_of(&model, t0 + Duration::from_millis(2400), "r1"),
+            None
+        );
+        let off = model.view_with(t0, true, true, false);
+        assert_eq!(off.sessions[0].requests[0].pulse_ms, None);
+        assert_eq!(off.pill.pulse_ms, None);
+    }
+
+    #[test]
+    fn snapshot_requests_do_not_pulse() {
+        let mut info = session("s1", "alpha", "rodando", "2026-11-29T12:00:00.000Z");
+        info.pending = vec![pending("r1", false)];
+        let mut model = Model::new();
+        let now = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(
+            StreamEvent::Snapshot(SessionsResponse {
+                sessions: vec![info],
+            }),
+            now,
+        );
+        assert_eq!(pulse_of(&model, now, "r1"), None);
+        // The same request replayed after a reconnect is not an arrival either.
+        model.apply_at(arrival("r1", "s1"), now);
+        assert_eq!(pulse_of(&model, now, "r1"), None);
+        assert_eq!(model.view(now).pill.pulse_ms, None);
+    }
+
+    #[test]
+    fn a_redraw_keeps_the_pulse_elapsed() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        let later = t0 + Duration::from_millis(500);
+        assert_eq!(pulse_of(&model, later, "r1"), Some(500));
+        assert_eq!(pulse_of(&model, later, "r1"), Some(500));
+        let more = t0 + Duration::from_millis(1000);
+        assert_eq!(pulse_of(&model, more, "r1"), Some(1000));
+    }
+
+    #[test]
+    fn a_replayed_request_keeps_its_first_arrival() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        model.apply_at(arrival("r1", "s1"), t0 + Duration::from_millis(700));
+        assert_eq!(
+            pulse_of(&model, t0 + Duration::from_millis(1000), "r1"),
+            Some(1000)
+        );
+    }
+
+    #[test]
+    fn two_requests_pulse_once_each() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        let t1 = t0 + Duration::from_millis(1000);
+        model.apply_at(arrival("r2", "s1"), t1);
+        let now = t0 + Duration::from_millis(2500);
+        assert_eq!(pulse_of(&model, now, "r1"), None);
+        assert_eq!(pulse_of(&model, now, "r2"), Some(1500));
+        // Resolving the first drops its arrival; a new request with that id is new.
+        model.apply_at(resolved("r1"), now);
+        model.apply_at(arrival("r1", "s1"), now);
+        assert_eq!(pulse_of(&model, now, "r1"), Some(0));
+    }
+
+    #[test]
+    fn a_collapsed_pill_gets_the_pulse_of_the_newest_request() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        let t1 = t0 + Duration::from_millis(1000);
+        model.apply_at(arrival("r2", "s1"), t1);
+        assert_eq!(
+            model.view(t1 + Duration::from_millis(300)).pill.pulse_ms,
+            Some(300)
+        );
+        assert_eq!(
+            model.view(t0 + Duration::from_millis(3500)).pill.pulse_ms,
+            None
+        );
     }
 
     fn resolved(id: &str) -> StreamEvent {
