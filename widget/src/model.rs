@@ -220,7 +220,9 @@ impl Model {
         let summary = SummaryView {
             attention: rows
                 .iter()
-                .filter(|row| row.rank <= state_rank("esperando"))
+                .filter(|row| {
+                    row.rank == state_rank("pede_permissao") || row.rank == state_rank("esperando")
+                })
                 .count() as u32,
             running: running as u32,
             ready: finished as u32,

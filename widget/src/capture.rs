@@ -133,7 +133,7 @@ fn card_fixture() -> ViewModel {
         vec![open_button(), dismiss_button()],
     );
     ViewModel {
-        header: header("2 sessões"),
+        header: header(),
         groups: vec![
             GroupView {
                 title: "ESPERANDO VOCÊ",
@@ -421,7 +421,7 @@ fn expanded(dark: bool) -> ViewModel {
         },
     ];
     let mut sessions = vec![asking, running];
-    let count = if dark {
+    if dark {
         let waiting = session(
             "infra",
             "\"Uso Postgres ou SQLite para o cache?\"",
@@ -451,12 +451,9 @@ fn expanded(dark: bool) -> ViewModel {
         });
         sessions.insert(1, waiting);
         sessions.push(finished);
-        "4 sessões"
-    } else {
-        "2 sessões"
-    };
+    }
     ViewModel {
-        header: header(count),
+        header: header(),
         groups,
         sessions,
         empty: None,
@@ -466,7 +463,7 @@ fn expanded(dark: bool) -> ViewModel {
 
 fn pending_pill() -> ViewModel {
     ViewModel {
-        header: header("2 sessões"),
+        header: header(),
         groups: Vec::new(),
         sessions: Vec::new(),
         empty: None,
@@ -476,7 +473,7 @@ fn pending_pill() -> ViewModel {
 
 fn running_pill() -> ViewModel {
     ViewModel {
-        header: header("2 sessões"),
+        header: header(),
         groups: Vec::new(),
         sessions: Vec::new(),
         empty: None,
@@ -501,9 +498,11 @@ fn pending_parts() -> PillView {
     }
 }
 
-fn header(_count: &str) -> HeaderView {
+fn header() -> HeaderView {
     HeaderView {
         connected: true,
+        // TODO(T10/T13): fill the three counters when the counters view and the
+        // recaptured fixtures land; until then the header shows none.
         summary: crate::model::SummaryView::default(),
         down_text: None,
         pinned: true,
