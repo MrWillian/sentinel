@@ -7,6 +7,7 @@
 pub mod fetch;
 pub mod package;
 pub mod release;
+pub mod signals;
 
 use crate::config::Paths;
 use crate::installer::{systemd, Stop as WidgetStop, System};
@@ -51,6 +52,28 @@ pub struct Env {
     pub timeouts: Timeouts,
     /// Where the `0700` working folder is made (`$TMPDIR`, or `/tmp`).
     pub tmp_dir: PathBuf,
+}
+
+impl Env {
+    /// The real machine: `SENTINEL_RELEASE_BASE` and `SENTINEL_INSECURE_TEST=1` (the names the
+    /// install script uses) move the releases for the tests; a user never sets them.
+    pub fn from_process() -> Env {
+        let base = std::env::var("SENTINEL_RELEASE_BASE")
+            .ok()
+            .filter(|base| !base.is_empty())
+            .unwrap_or_else(|| crate::version::RELEASES_BASE.to_string());
+        Env {
+            base: base.trim_end_matches('/').to_string(),
+            insecure_http: std::env::var("SENTINEL_INSECURE_TEST").is_ok_and(|v| v == "1"),
+            installed: Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version(0, 0, 0)),
+            platform: (
+                std::env::consts::OS.to_string(),
+                std::env::consts::ARCH.to_string(),
+            ),
+            timeouts: Timeouts::default(),
+            tmp_dir: std::env::temp_dir(),
+        }
+    }
 }
 
 /// Why the flow stopped.

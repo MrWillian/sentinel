@@ -967,3 +967,105 @@ fn update_interrupt_removes_temp_dir_and_reconciles() {
     assert_eq!(fx.temp_left(), Vec::<String>::new());
     assert!(!out.out.contains("Atualizado"));
 }
+
+// ---------------------------------------------------------------- T7: the real process
+
+fn sentinel(home: &Path, tmp: &Path, base: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_sentinel"));
+    cmd.env("HOME", home)
+        .env("TMPDIR", tmp)
+        .env("SENTINEL_RELEASE_BASE", base)
+        .env("SENTINEL_INSECURE_TEST", "1")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("XDG_DATA_HOME");
+    cmd
+}
+
+#[test]
+fn check_with_version_is_usage_error_exit_2() {
+    let dir = scratch("usage");
+    let out = sentinel(&dir, &dir, "http://127.0.0.1:1")
+        .args(["update", "--check", "--version", "v0.3.0"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("cannot be used with"), "{stderr}");
+    assert!(
+        stderr.contains("--check") && stderr.contains("--version"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn update_is_listed_in_help() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_sentinel"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        help.lines().any(|l| l.trim_start().starts_with("update")),
+        "{help}"
+    );
+}
+
+#[test]
+fn update_sigint_during_download_removes_temp_and_exits_130() {
+    // SHA256SUMS answers at once; the package sends its headers and ten bytes, then stalls.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                if request.contains("SHA256SUMS") {
+                    let sums = format!("{}  sentinel-v9.9.9-x86_64-linux.tar.gz\n", "0".repeat(64));
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sums}",
+                        sums.len()
+                    );
+                } else {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n0123456789"
+                    );
+                    let _ = stream.flush();
+                    tx.send(()).ok();
+                    std::thread::sleep(Duration::from_secs(10));
+                }
+            });
+        }
+    });
+    let dir = scratch("sigint");
+    let tmp = scratch("sigint-tmp");
+    let child = sentinel(&dir, &tmp, &base)
+        .arg("update")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    rx.recv_timeout(Duration::from_secs(10))
+        .expect("the package was never requested");
+    std::thread::sleep(Duration::from_millis(200));
+    // SAFETY: signalling the child this test started.
+    unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGINT) };
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(130),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let left: Vec<_> = std::fs::read_dir(&tmp).unwrap().flatten().collect();
+    assert!(left.is_empty(), "{left:?}");
+    // The signal came before any snapshot of the daemon: no systemctl, nothing in the home.
+    assert!(!dir.join(".config").exists() && !dir.join(".local/state").exists());
+}

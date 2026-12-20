@@ -214,14 +214,15 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Processo real: `sentinel update --check --version v0.3.0` sai com 2 e o clap explica (teste `check_with_version_is_usage_error_exit_2`)
-- [ ] `sentinel --help` lista `update`
-- [ ] Teste de processo `update_sigint_during_download_removes_temp_and_exits_130`: servidor local lento, `SIGINT` ao processo (`SENTINEL_RELEASE_BASE` + `SENTINEL_INSECURE_TEST=1`), saída 130 e nenhuma pasta `update-*` sobra; nenhuma chamada ao `systemctl` real, porque o sinal chega antes da foto do daemon
-- [ ] Gate full passa
+- [x] Processo real: `sentinel update --check --version v0.3.0` sai com 2 e o clap explica (teste `check_with_version_is_usage_error_exit_2`)
+- [x] `sentinel --help` lista `update`
+- [x] Teste de processo `update_sigint_during_download_removes_temp_and_exits_130`: servidor local lento, `SIGINT` ao processo (`SENTINEL_RELEASE_BASE` + `SENTINEL_INSECURE_TEST=1`), saída 130 e nenhuma pasta `update-*` sobra; nenhuma chamada ao `systemctl` real, porque o sinal chega antes da foto do daemon
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `feat(cli): add the update subcommand`
+**Status**: ✅ Complete
 
 ---
 
