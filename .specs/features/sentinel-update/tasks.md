@@ -190,16 +190,17 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Pacote de teste gerado em `tests/update_cli.rs` com um `sentinel` em `sh` que imprime `sentinel X.Y.Z` em `--version` e registra os argumentos e o ambiente ao rodar `install`
-- [ ] Testes: `update_latest_newer_installs_and_prints_atualizado`, `update_writes_nothing_before_sha_verified`, `update_installs_by_running_the_package_install`, `update_failed_package_install_reports_and_exits_1`, `update_unwritable_bin_dir_names_the_path`, `update_version_older_prints_revertido`, `update_rollback_below_0_4_0_prints_the_wget_note` (também confere que `v0.4.0` e acima não imprimem o aviso), `update_version_newer_prints_atualizado`, `update_restarts_active_daemon`, `update_stops_daemon_that_was_inactive`, `update_replaces_and_reopens_running_widget`, `update_closes_widget_the_installer_opened_when_none_ran`, `update_keeps_disabled_daemon_disabled`, `update_interrupt_removes_temp_dir_and_reconciles` (o `install` de mentira cria um marcador e dorme; uma thread do teste levanta a flag ao ver o marcador; esperado: o `install` termina, a reconciliação roda, a pasta some, saída 130), `update_sha_mismatch_refuses_and_never_runs_the_package`, `update_package_version_mismatch_refuses`, `update_concurrent_run_is_refused`, `update_removes_its_temp_dir_on_success_and_on_error`
-- [ ] `update_writes_nothing_before_sha_verified` compara a árvore de `$HOME` (nomes, tamanhos e conteúdo) antes e depois de um SHA errado
-- [ ] A pasta temporária `0700` é apagada também quando a task falha ou é interrompida (coberto por `update_removes_its_temp_dir_on_success_and_on_error`)
-- [ ] `fetch::get` recebe `max_bytes`: tarball e `SHA256SUMS` usam tetos próprios e `TooLarge` vira erro com a URL; `daemon_enabled` deve ser conferido para unit `static`/alias
-- [ ] Gate full passa; contagem de testes só sobe
+- [x] Pacote de teste gerado em `tests/update_cli.rs` com um `sentinel` em `sh` que imprime `sentinel X.Y.Z` em `--version` e registra os argumentos e o ambiente ao rodar `install`
+- [x] Testes: `update_latest_newer_installs_and_prints_atualizado`, `update_writes_nothing_before_sha_verified`, `update_installs_by_running_the_package_install`, `update_failed_package_install_reports_and_exits_1`, `update_unwritable_bin_dir_names_the_path`, `update_version_older_prints_revertido`, `update_rollback_below_0_4_0_prints_the_wget_note` (também confere que `v0.4.0` e acima não imprimem o aviso), `update_version_newer_prints_atualizado`, `update_restarts_active_daemon`, `update_stops_daemon_that_was_inactive`, `update_replaces_and_reopens_running_widget`, `update_closes_widget_the_installer_opened_when_none_ran`, `update_keeps_disabled_daemon_disabled`, `update_interrupt_removes_temp_dir_and_reconciles` (o `install` de mentira cria um marcador e dorme; uma thread do teste levanta a flag ao ver o marcador; esperado: o `install` termina, a reconciliação roda, a pasta some, saída 130), `update_sha_mismatch_refuses_and_never_runs_the_package`, `update_package_version_mismatch_refuses`, `update_concurrent_run_is_refused`, `update_removes_its_temp_dir_on_success_and_on_error`
+- [x] `update_writes_nothing_before_sha_verified` compara a árvore de `$HOME` (nomes, tamanhos e conteúdo) antes e depois de um SHA errado
+- [x] A pasta temporária `0700` é apagada também quando a task falha ou é interrompida (coberto por `update_removes_its_temp_dir_on_success_and_on_error`)
+- [x] `fetch::get` recebe `max_bytes`: tarball e `SHA256SUMS` usam tetos próprios e `TooLarge` vira erro com a URL; `daemon_enabled` deve ser conferido para unit `static`/alias
+- [x] Gate full passa; contagem de testes só sobe
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `feat(update): download, verify and install the release`
+**Status**: ✅ Complete
 
 ---
 

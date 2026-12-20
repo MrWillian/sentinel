@@ -124,7 +124,10 @@ fn tree(root: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 fn env(base: &str, installed: Version) -> Env {
+    static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Env {
+        tmp_dir: scratch(&format!("tmp-{n}")),
         base: base.to_string(),
         insecure_http: true,
         installed,
@@ -136,11 +139,33 @@ fn env(base: &str, installed: Version) -> Env {
     }
 }
 
-/// The machine of the test: records what the update asks of it.
-#[derive(Default)]
+/// The machine of the test: what runs is a file or a flag, and every request is recorded in
+/// order. The widget "runs" while `widget.running` exists in the home.
 struct FakeSystem {
-    systemctl: Mutex<Vec<Vec<String>>>,
-    stops: Mutex<Vec<&'static str>>,
+    active: bool,
+    enabled: bool,
+    widget_flag: PathBuf,
+    calls: Mutex<Vec<String>>,
+}
+
+impl FakeSystem {
+    fn new(paths: &Paths) -> FakeSystem {
+        FakeSystem {
+            active: false,
+            enabled: true,
+            widget_flag: paths.home.join("widget.running"),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn state(mut self, active: bool, enabled: bool) -> FakeSystem {
+        (self.active, self.enabled) = (active, enabled);
+        self
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
 }
 
 impl System for FakeSystem {
@@ -148,17 +173,17 @@ impl System for FakeSystem {
         None
     }
     fn systemctl(&self, args: &[&str]) -> Result<(), String> {
-        self.systemctl
+        self.calls
             .lock()
             .unwrap()
-            .push(args.iter().map(|a| a.to_string()).collect());
+            .push(format!("systemctl {}", args.join(" ")));
         Ok(())
     }
     fn daemon_active(&self) -> bool {
-        false
+        self.active
     }
     fn daemon_enabled(&self) -> bool {
-        false
+        self.enabled
     }
     fn path_var(&self) -> Option<OsString> {
         None
@@ -170,13 +195,17 @@ impl System for FakeSystem {
         false
     }
     fn widget_running(&self) -> bool {
-        false
+        self.widget_flag.exists()
     }
     fn stop_widget(&self, _path: &Path, which: Stop) -> Result<(), String> {
-        self.stops.lock().unwrap().push(match which {
-            Stop::Installed => "installed",
-            Stop::Any => "any",
-        });
+        self.calls.lock().unwrap().push(format!(
+            "stop_widget {}",
+            match which {
+                Stop::Installed => "installed",
+                Stop::Any => "any",
+            }
+        ));
+        let _ = std::fs::remove_file(&self.widget_flag);
         Ok(())
     }
     fn start_widget(&self, _path: &Path) -> Result<(), String> {
@@ -195,7 +224,7 @@ fn update(opts: Options, env: &Env, paths: &Paths) -> Outcome {
         opts,
         env,
         paths,
-        &FakeSystem::default(),
+        &FakeSystem::new(paths),
         &AtomicBool::new(false),
     )
 }
@@ -492,4 +521,449 @@ fn update_unsupported_platform_exits_1_without_connecting() {
         );
     }
     assert!(server.hits().is_empty());
+}
+
+// ---------------------------------------------------------------- T6: download, verify, install
+
+/// How the fake `sentinel install` of a test package behaves.
+#[derive(Clone, Copy, PartialEq)]
+enum Install {
+    /// Copies the package's binaries into `~/.local/bin`.
+    Copies,
+    /// Exits 1 before touching anything.
+    Fails,
+    /// Copies, and "opens the widget".
+    OpensWidget,
+    /// Leaves a marker, sleeps, then copies.
+    Slow,
+}
+
+/// A package whose `sentinel` is a shell script: `--version` prints `shown`, `install` logs to
+/// `log` and does what `how` says. Nothing in it touches `$HOME` or systemd.
+fn package(shown: &str, paths: &Paths, log: &Path, how: Install) -> (Vec<u8>, String) {
+    let bin = paths.bin_file().parent().unwrap().display().to_string();
+    let widget = paths.home.join("widget.running").display().to_string();
+    let marker = log.with_extension("started").display().to_string();
+    let log = log.display().to_string();
+    let copy = format!(
+        "cp \"$0\" \"{bin}/sentinel\"; cp \"$(dirname \"$0\")/sentinel-widget\" \"{bin}/sentinel-widget\""
+    );
+    let action = match how {
+        Install::Copies => copy,
+        Install::Fails => "exit 1".to_string(),
+        Install::OpensWidget => format!("{copy}; touch \"{widget}\""),
+        Install::Slow => format!("touch \"{marker}\"; sleep 1; {copy}"),
+    };
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel {shown}\" ;;\ninstall)\n  echo \"install\" >> \"{log}\"\n  if read -r _line; then echo stdin-open >> \"{log}\"; else echo stdin-closed >> \"{log}\"; fi\n  echo \"mode $(stat -c %a \"$(dirname \"$(dirname \"$0\")\")\")\" >> \"{log}\"\n  {action}\n  ;;\nesac\n"
+    );
+    let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    for (name, body) in [
+        ("sentinel", script.as_str()),
+        ("sentinel-widget", "#!/bin/sh\n"),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(body.len() as u64);
+        header.set_mode(0o755);
+        builder
+            .append_data(&mut header, name, body.as_bytes())
+            .unwrap();
+    }
+    let bytes = builder.into_inner().unwrap().finish().unwrap();
+    let sha = hex::encode(sha2::Sha256::digest(&bytes));
+    (bytes, sha)
+}
+
+use sha2::Digest;
+
+struct Fixture {
+    paths: Paths,
+    log: PathBuf,
+    server: Server,
+    env: Env,
+}
+
+/// A home at `installed`, and a server with release `version` whose package behaves as `how`.
+fn fixture(tag: &str, installed: Version, version: &str, how: Install) -> Fixture {
+    let paths = home(tag);
+    let log = scratch(&format!("{tag}-log")).join("install.log");
+    let (bytes, sha) = package(&version[1..], &paths, &log, how);
+    let server = Server::release(version, &bytes, &sha);
+    let env = env(&server.base, installed);
+    Fixture {
+        paths,
+        log,
+        server,
+        env,
+    }
+}
+
+impl Fixture {
+    fn bin(&self, name: &str) -> String {
+        std::fs::read_to_string(self.paths.home.join(".local/bin").join(name)).unwrap()
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(&self.log).unwrap_or_default()
+    }
+
+    fn temp_left(&self) -> Vec<String> {
+        std::fs::read_dir(&self.env.tmp_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn with_unit(&self) {
+        let unit = sentinel::installer::systemd::unit_file(&self.paths);
+        std::fs::create_dir_all(unit.parent().unwrap()).unwrap();
+        std::fs::write(unit, "[Unit]\n").unwrap();
+    }
+}
+
+#[test]
+fn update_latest_newer_installs_and_prints_atualizado() {
+    let fx = fixture("newer", V030, "v0.4.0", Install::Copies);
+    let out = update(Options::default(), &fx.env, &fx.paths);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(out.out, "Atualizado de v0.3.0 para v0.4.0.\n");
+    assert!(fx.bin("sentinel").contains("sentinel 0.4.0"));
+    assert_eq!(fx.server.tarball_hits(), 1);
+}
+
+#[test]
+fn update_installs_by_running_the_package_install() {
+    let fx = fixture("runs-install", V030, "v0.4.0", Install::Copies);
+    let out = update(Options::default(), &fx.env, &fx.paths);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert!(
+        fx.log().starts_with("install\nstdin-closed\n"),
+        "{}",
+        fx.log()
+    );
+    // The two binaries in `~/.local/bin` are the ones the package's install put there.
+    assert!(fx.bin("sentinel").contains("sentinel 0.4.0"));
+    assert_eq!(fx.bin("sentinel-widget"), "#!/bin/sh\n");
+}
+
+#[test]
+fn update_writes_nothing_before_sha_verified() {
+    let paths = home("sha-tree");
+    let log = scratch("sha-tree-log").join("install.log");
+    let (mut bytes, sha) = package("0.4.0", &paths, &log, Install::Copies);
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    let server = Server::release("v0.4.0", &bytes, &sha);
+    let before = tree(&paths.home);
+    let env = env(&server.base, V030);
+    let out = update(Options::default(), &env, &paths);
+    assert_eq!(out.code, 1);
+    assert_eq!(
+        out.err,
+        format!("sentinel update: SHA-256 não confere para {TARBALL}; nada foi alterado\n")
+    );
+    assert_eq!(tree(&paths.home), before);
+    assert!(!paths.state_dir.exists());
+}
+
+#[test]
+fn update_sha_mismatch_refuses_and_never_runs_the_package() {
+    let paths = home("sha-never");
+    let log = scratch("sha-never-log").join("install.log");
+    let (mut bytes, sha) = package("0.4.0", &paths, &log, Install::Copies);
+    bytes[10] ^= 0xff;
+    let server = Server::release("v0.4.0", &bytes, &sha);
+    let env = env(&server.base, V030);
+    let out = update(Options::default(), &env, &paths);
+    assert_eq!(out.code, 1);
+    assert!(out.err.contains("SHA-256 não confere"), "{}", out.err);
+    assert!(!log.exists(), "the package ran");
+    assert!(std::fs::read_dir(&env.tmp_dir).unwrap().next().is_none());
+}
+
+#[test]
+fn update_failed_package_install_reports_and_exits_1() {
+    let fx = fixture("fails", V030, "v0.4.0", Install::Fails);
+    let out = update(Options::default(), &fx.env, &fx.paths);
+    assert_eq!(out.code, 1);
+    assert_eq!(
+        out.err,
+        "sentinel update: a instalação de v0.4.0 falhou; a v0.3.0 continua instalada\n"
+    );
+    assert_eq!(fx.bin("sentinel"), "old-sentinel");
+    assert_eq!(fx.bin("sentinel-widget"), "old-widget");
+}
+
+#[test]
+fn update_unwritable_bin_dir_names_the_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fixture("readonly", V030, "v0.4.0", Install::Copies);
+    let dir = fx.paths.home.join(".local/bin");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let out = update(Options::default(), &fx.env, &fx.paths);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(out.code, 1);
+    assert_eq!(
+        out.err,
+        format!(
+            "sentinel update: não foi possível gravar {}\n",
+            dir.display()
+        )
+    );
+    assert_eq!(fx.bin("sentinel"), "old-sentinel");
+    assert!(fx.log().is_empty());
+}
+
+const WGET_NOTE: &str = "Aviso: a v0.3.0 não tem sentinel update; para atualizar de novo use: wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh\n";
+
+#[test]
+fn update_version_older_prints_revertido() {
+    let fx = fixture("older", V040, "v0.3.0", Install::Copies);
+    let out = update(pinned("v0.3.0"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(
+        out.out,
+        format!("Revertido de v0.4.0 para v0.3.0.\n{WGET_NOTE}")
+    );
+    assert!(fx.bin("sentinel").contains("sentinel 0.3.0"));
+}
+
+#[test]
+fn update_rollback_below_0_4_0_prints_the_wget_note() {
+    let fx = fixture("note", Version(0, 4, 1), "v0.3.0", Install::Copies);
+    let out = update(pinned("0.3.0"), &fx.env, &fx.paths);
+    assert!(out.out.ends_with(WGET_NOTE), "{}", out.out);
+    // v0.4.0 and above have `sentinel update`: no note.
+    for (target, installed) in [("v0.4.0", Version(0, 5, 0)), ("v0.4.1", Version(0, 5, 0))] {
+        let fx = fixture("nonote", installed, target, Install::Copies);
+        let out = update(pinned(target), &fx.env, &fx.paths);
+        assert_eq!(out.code, 0, "{}", out.err);
+        assert!(out.out.starts_with("Revertido"), "{}", out.out);
+        assert!(!out.out.contains("Aviso"), "{target}: {}", out.out);
+    }
+}
+
+#[test]
+fn update_version_newer_prints_atualizado() {
+    let fx = fixture("pinned-newer", V030, "v0.4.0", Install::Copies);
+    let out = update(pinned("0.4.0"), &fx.env, &fx.paths);
+    assert_eq!(
+        (out.code, out.out.as_str()),
+        (0, "Atualizado de v0.3.0 para v0.4.0.\n"),
+        "{}",
+        out.err
+    );
+}
+
+#[test]
+fn update_restarts_active_daemon() {
+    // An active daemon is left to the package's install, which restarts it: `update` neither
+    // stops nor disables anything.
+    let fx = fixture("active", V030, "v0.4.0", Install::Copies);
+    fx.with_unit();
+    let sys = FakeSystem::new(&fx.paths).state(true, true);
+    let out = update_with(
+        Options::default(),
+        &fx.env,
+        &fx.paths,
+        &sys,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert!(sys.calls().is_empty(), "{:?}", sys.calls());
+    assert!(fx.log().starts_with("install\n"));
+}
+
+#[test]
+fn update_stops_daemon_that_was_inactive() {
+    let fx = fixture("inactive", V030, "v0.4.0", Install::Copies);
+    fx.with_unit();
+    let sys = FakeSystem::new(&fx.paths).state(false, true);
+    let out = update_with(
+        Options::default(),
+        &fx.env,
+        &fx.paths,
+        &sys,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(
+        sys.calls().last().unwrap(),
+        "systemctl stop sentinel.service"
+    );
+    // A first install (no unit before) leaves the daemon to the installer.
+    let fx = fixture("no-unit", V030, "v0.4.0", Install::Copies);
+    let sys = FakeSystem::new(&fx.paths).state(false, false);
+    update_with(
+        Options::default(),
+        &fx.env,
+        &fx.paths,
+        &sys,
+        &AtomicBool::new(false),
+    );
+    assert!(sys.calls().is_empty(), "{:?}", sys.calls());
+}
+
+#[test]
+fn update_keeps_disabled_daemon_disabled() {
+    let fx = fixture("disabled", V030, "v0.4.0", Install::Copies);
+    fx.with_unit();
+    let sys = FakeSystem::new(&fx.paths).state(true, false);
+    let out = update_with(
+        Options::default(),
+        &fx.env,
+        &fx.paths,
+        &sys,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(out.code, 0, "{}", out.err);
+    // `disable` without `--now`: the running daemon keeps running, the next login skips it.
+    assert_eq!(sys.calls(), ["systemctl disable sentinel.service"]);
+}
+
+#[test]
+fn update_replaces_and_reopens_running_widget() {
+    let fx = fixture("widget-running", V030, "v0.4.0", Install::OpensWidget);
+    std::fs::write(fx.paths.home.join("widget.running"), "").unwrap();
+    let sys = FakeSystem::new(&fx.paths);
+    let out = update_with(
+        Options::default(),
+        &fx.env,
+        &fx.paths,
+        &sys,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert!(fx.paths.home.join("widget.running").exists());
+    assert!(
+        !sys.calls().iter().any(|c| c.starts_with("stop_widget")),
+        "{:?}",
+        sys.calls()
+    );
+}
+
+#[test]
+fn update_closes_widget_the_installer_opened_when_none_ran() {
+    let fx = fixture("widget-closed", V030, "v0.4.0", Install::OpensWidget);
+    let sys = FakeSystem::new(&fx.paths);
+    let out = update_with(
+        Options::default(),
+        &fx.env,
+        &fx.paths,
+        &sys,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert!(!fx.paths.home.join("widget.running").exists());
+    assert_eq!(sys.calls(), ["stop_widget installed"]);
+}
+
+#[test]
+fn update_package_version_mismatch_refuses() {
+    let paths = home("mismatch");
+    let log = scratch("mismatch-log").join("install.log");
+    let (bytes, sha) = package("0.9.9", &paths, &log, Install::Copies);
+    let server = Server::release("v0.4.0", &bytes, &sha);
+    let env = env(&server.base, V030);
+    let out = update(Options::default(), &env, &paths);
+    assert_eq!(out.code, 1);
+    assert_eq!(
+        out.err,
+        "sentinel update: o pacote não é da versão v0.4.0\n"
+    );
+    assert!(!log.exists());
+    assert_eq!(
+        std::fs::read_to_string(paths.bin_file()).unwrap(),
+        "old-sentinel"
+    );
+}
+
+#[test]
+fn update_concurrent_run_is_refused() {
+    let fx = fixture("locked", V030, "v0.4.0", Install::Copies);
+    std::fs::create_dir_all(&fx.paths.state_dir).unwrap();
+    let held = std::fs::File::create(fx.paths.state_dir.join("update.lock")).unwrap();
+    // SAFETY: `flock` on a descriptor this `File` owns.
+    assert_eq!(
+        unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&held), libc::LOCK_EX) },
+        0
+    );
+    let out = update(Options::default(), &fx.env, &fx.paths);
+    assert_eq!(out.code, 1);
+    assert_eq!(
+        out.err,
+        "sentinel update: já há outra atualização em andamento\n"
+    );
+    assert!(fx.log().is_empty());
+    assert_eq!(fx.bin("sentinel"), "old-sentinel");
+}
+
+#[test]
+fn update_removes_its_temp_dir_on_success_and_on_error() {
+    let ok = fixture("temp-ok", V030, "v0.4.0", Install::Copies);
+    assert_eq!(update(Options::default(), &ok.env, &ok.paths).code, 0);
+    assert_eq!(ok.temp_left(), Vec::<String>::new());
+    // The working folder was `0700` while the package ran (the fake install logs its mode).
+    assert!(ok.log().contains("mode 700"), "{}", ok.log());
+
+    let failed = fixture("temp-fail", V030, "v0.4.0", Install::Fails);
+    assert_eq!(
+        update(Options::default(), &failed.env, &failed.paths).code,
+        1
+    );
+    assert_eq!(failed.temp_left(), Vec::<String>::new());
+
+    // A package with an entry that must not be there: refused after the checksum matched.
+    let paths = home("temp-bad");
+    let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    let mut header = tar::Header::new_gnu();
+    header.set_size(1);
+    header.set_mode(0o755);
+    builder
+        .append_data(&mut header, "extra", &b"x"[..])
+        .unwrap();
+    let bytes = builder.into_inner().unwrap().finish().unwrap();
+    let server = Server::release("v0.4.0", &bytes, &hex::encode(sha2::Sha256::digest(&bytes)));
+    let env = env(&server.base, V030);
+    let out = update(Options::default(), &env, &paths);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.err
+            .starts_with("sentinel update: o pacote tem conteúdo inesperado: extra"),
+        "{}",
+        out.err
+    );
+    assert!(std::fs::read_dir(&env.tmp_dir).unwrap().next().is_none());
+}
+
+#[test]
+fn update_interrupt_removes_temp_dir_and_reconciles() {
+    let fx = fixture("interrupt", V030, "v0.4.0", Install::Slow);
+    fx.with_unit();
+    let sys = FakeSystem::new(&fx.paths).state(false, true);
+    let flag = Arc::new(AtomicBool::new(false));
+    let (marker, raised) = (fx.log.with_extension("started"), flag.clone());
+    std::thread::spawn(move || {
+        while !marker.exists() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        raised.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    let out = update_with(Options::default(), &fx.env, &fx.paths, &sys, &flag);
+    assert_eq!(out.code, 130, "{}", out.err);
+    // The package's install ran to its end, then the daemon that was stopped was stopped again.
+    assert!(fx.bin("sentinel").contains("sentinel 0.4.0"));
+    assert_eq!(
+        sys.calls().last().unwrap(),
+        "systemctl stop sentinel.service"
+    );
+    assert_eq!(fx.temp_left(), Vec::<String>::new());
+    assert!(!out.out.contains("Atualizado"));
 }
