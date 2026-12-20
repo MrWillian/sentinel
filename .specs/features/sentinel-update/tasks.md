@@ -101,16 +101,16 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] 200, 404, 403/429/503, conexão recusada e servidor mudo viram `Ok`, `NotFound`, `Status`, `Network`, `Network`
-- [ ] Redirecionamento de https para http é recusado (teste com servidor local que responde 302 `Location: http://...`)
-- [ ] `Timeouts` reduzidos (`read` de 300 ms) fazem o servidor mudo falhar em menos de 2 s; a flag levantada no meio do corpo dá `Interrupted`
-- [ ] Testes `fetch_refuses_redirect_to_http`, `update_stalled_server_times_out_as_sem_rede`, `update_other_http_status_is_reported` (a parte de `fetch`)
-- [ ] Gate quick passa; sem dependências novas nesta task
+- [x] 200, 404, 403/429/503, conexão recusada e servidor mudo viram `Ok`, `NotFound`, `Status`, `Network`, `Network`
+- [x] Redirecionamento de https para http é recusado (teste com servidor local que responde 302 `Location: http://...`)
+- [x] `Timeouts` reduzidos (`read` de 300 ms) fazem o servidor mudo falhar em menos de 2 s; a flag levantada no meio do corpo dá `Interrupted`
+- [x] Testes `fetch_refuses_redirect_to_http`, `update_stalled_server_times_out_as_sem_rede`, `update_other_http_status_is_reported` (a parte de `fetch`)
+- [x] Gate quick passa; sem dependências novas nesta task
 
 **Tests**: unit
 **Gate**: quick
 **Commit**: `feat(update): fetch over https with classified errors`
-
+**Status**: ✅ Complete
 ---
 
 ### T3: SHA-256 e extração restrita
