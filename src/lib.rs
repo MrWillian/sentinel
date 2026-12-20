@@ -13,4 +13,5 @@ pub mod render;
 pub mod status;
 pub mod token;
 pub mod transcript;
+pub mod update;
 pub mod version;

@@ -2,6 +2,7 @@
 //!
 //! The only code of the binary that talks to GitHub, and only when the user runs it (PROD-34).
 
+use crate::update::release::Version;
 use std::io::Write;
 use std::time::Duration;
 
@@ -34,17 +35,8 @@ pub fn run(api_base: &str, token: Option<&str>, timeout: Duration, mut out: impl
 }
 
 /// Whether `latest` is a higher X.Y.Z than `installed`; a tag that is not X.Y.Z never is.
-fn is_newer(latest: &str, installed: &str) -> bool {
-    fn parse(v: &str) -> Option<(u64, u64, u64)> {
-        let mut parts = v.trim_start_matches('v').split('.');
-        let found = (
-            parts.next()?.parse().ok()?,
-            parts.next()?.parse().ok()?,
-            parts.next()?.parse().ok()?,
-        );
-        parts.next().is_none().then_some(found)
-    }
-    matches!((parse(latest), parse(installed)), (Some(l), Some(i)) if l > i)
+pub(crate) fn is_newer(latest: &str, installed: &str) -> bool {
+    matches!((Version::parse(latest), Version::parse(installed)), (Ok(l), Ok(i)) if l > i)
 }
 
 fn latest(api_base: &str, token: Option<&str>, timeout: Duration) -> Option<String> {

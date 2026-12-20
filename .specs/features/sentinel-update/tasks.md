@@ -80,15 +80,15 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `Version::parse` recusa `1.2`, `v1.2.3.4`, `v1.2.x`, `latest`, `v1..2`; aceita `0.3.0` e `v0.3.0`
-- [ ] `parse_sums` usa as mesmas entradas do `tests/install_release_sh.rs` (primeira linha válida, `*` do binário, versão pedida, hash com 63 ou 65 dígitos recusado)
-- [ ] Testes `version_accepts_optional_v_prefix` e `parse_sums_matches_the_install_release_sh_rules`
-- [ ] Gate quick passa; nenhum teste removido
+- [x] `Version::parse` recusa `1.2`, `v1.2.3.4`, `v1.2.x`, `latest`, `v1..2`; aceita `0.3.0` e `v0.3.0`
+- [x] `parse_sums` usa as mesmas entradas do `tests/install_release_sh.rs` (primeira linha válida, `*` do binário, versão pedida, hash com 63 ou 65 dígitos recusado)
+- [x] Testes `version_accepts_optional_v_prefix` e `parse_sums_matches_the_install_release_sh_rules`
+- [x] Gate quick passa; nenhum teste removido
 
 **Tests**: unit
 **Gate**: quick
 **Commit**: `feat(update): parse versions and SHA256SUMS`
-
+**Status**: ✅ Complete
 ---
 
 ### T2: GET https com erro classificado
