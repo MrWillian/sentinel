@@ -1167,8 +1167,12 @@ fn only_version_and_update_touch_the_network() {
         }
         // Any other user of `ureq` is a client of the local daemon: listed, loopback only, no
         // https and no reference to the releases.
+        let only_loopback_urls = text
+            .match_indices("http://")
+            .all(|(at, _)| text[at + "http://".len()..].starts_with("127.0.0.1"));
         let loopback = LOOPBACK_CLIENTS.contains(&name.as_str())
             && text.contains("http://127.0.0.1")
+            && only_loopback_urls
             && !text.to_lowercase().contains("https")
             && !text.to_lowercase().contains("github");
         if !loopback {
@@ -1176,6 +1180,12 @@ fn only_version_and_update_touch_the_network() {
         }
     }
     assert!(offenders.is_empty(), "talks to the network: {offenders:?}");
+
+    // The loopback rule bites: a file with another host is refused.
+    let other = "ureq::get(\"http://127.0.0.1:1\"); ureq::get(\"http://example.test/x\")";
+    assert!(!other
+        .match_indices("http://")
+        .all(|(at, _)| other[at + 7..].starts_with("127.0.0.1")));
 
     // The audit itself finds the files it is meant to allow, so it cannot pass by scanning nothing.
     for allowed in ["src/version.rs", "src/update/fetch.rs"] {

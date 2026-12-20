@@ -230,7 +230,7 @@ Confirmado no código em 2026-12-19:
 
 **Coverage:** 37 total, 37 mapped to tasks, 0 unmapped
 
-UPD-35 (invariante de privacidade): The Sentinel SHALL falar com a rede só quando o usuário roda `sentinel version` ou `sentinel update`; nenhum processo do Sentinel (daemon, hook, widget) consulta releases nem agenda consulta (AD-056, PROD-34). Verificada por T6 (busca no código, ver Checks).
+UPD-35 (invariante de privacidade): The Sentinel SHALL falar com a rede só quando o usuário roda `sentinel version` ou `sentinel update`; nenhum processo do Sentinel (daemon, hook, widget) consulta releases nem agenda consulta (AD-056, PROD-34). O hook, o `status` e o widget usam `ureq` só para falar com o daemon local em `127.0.0.1`. Verificada por T10 (busca no código, ver Checks).
 
 ---
 
