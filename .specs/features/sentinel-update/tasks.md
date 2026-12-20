@@ -9,8 +9,8 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `.specs/features/sentinel-update/design.md`
-**Status**: Draft
-**Approved**: pendente - espera as respostas do dono às "Perguntas para o dono" da spec e a aprovação das tasks
+**Status**: Approved
+**Approved**: 2026-12-19 - user: "dono, 2026-12-19"
 **Build**: `dev/cargo build --workspace --all-targets --locked; dev/cargo clippy --workspace --all-targets --locked -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets --locked 2>&1`
 
@@ -181,12 +181,12 @@ T7 → T8 → T9 → T10 → T11
 **Where**: `src/update/mod.rs` (modify)
 **Depends on**: T5
 **Reuses**: `installer::{System, widget, systemd}`, `package`
-**Requirement**: UPD-01, UPD-04 a UPD-08, UPD-13 a UPD-17, UPD-25, UPD-29, UPD-31, UPD-32
+**Requirement**: UPD-01, UPD-04 a UPD-08, UPD-37, UPD-13 a UPD-17, UPD-25, UPD-29, UPD-31, UPD-32
 
 **Done when**:
 
 - [ ] Pacote de teste gerado em `tests/update_cli.rs` com um `sentinel` em `sh` que imprime `sentinel X.Y.Z` em `--version` e registra os argumentos e o ambiente ao rodar `install`
-- [ ] Testes: `update_latest_newer_installs_and_prints_atualizado`, `update_writes_nothing_before_sha_verified`, `update_installs_by_running_the_package_install`, `update_failed_package_install_reports_and_exits_1`, `update_unwritable_bin_dir_names_the_path`, `update_version_older_prints_revertido`, `update_version_newer_prints_atualizado`, `update_restarts_active_daemon`, `update_stops_daemon_that_was_inactive`, `update_replaces_and_reopens_running_widget`, `update_closes_widget_the_installer_opened_when_none_ran`, `update_keeps_disabled_daemon_disabled`, `update_interrupt_removes_temp_dir_and_reconciles` (o `install` de mentira cria um marcador e dorme; uma thread do teste levanta a flag ao ver o marcador; esperado: o `install` termina, a reconciliação roda, a pasta some, saída 130), `update_sha_mismatch_refuses_and_never_runs_the_package`, `update_package_version_mismatch_refuses`, `update_concurrent_run_is_refused`, `update_removes_its_temp_dir_on_success_and_on_error`
+- [ ] Testes: `update_latest_newer_installs_and_prints_atualizado`, `update_writes_nothing_before_sha_verified`, `update_installs_by_running_the_package_install`, `update_failed_package_install_reports_and_exits_1`, `update_unwritable_bin_dir_names_the_path`, `update_version_older_prints_revertido`, `update_rollback_below_0_4_0_prints_the_wget_note` (também confere que `v0.4.0` e acima não imprimem o aviso), `update_version_newer_prints_atualizado`, `update_restarts_active_daemon`, `update_stops_daemon_that_was_inactive`, `update_replaces_and_reopens_running_widget`, `update_closes_widget_the_installer_opened_when_none_ran`, `update_keeps_disabled_daemon_disabled`, `update_interrupt_removes_temp_dir_and_reconciles` (o `install` de mentira cria um marcador e dorme; uma thread do teste levanta a flag ao ver o marcador; esperado: o `install` termina, a reconciliação roda, a pasta some, saída 130), `update_sha_mismatch_refuses_and_never_runs_the_package`, `update_package_version_mismatch_refuses`, `update_concurrent_run_is_refused`, `update_removes_its_temp_dir_on_success_and_on_error`
 - [ ] `update_writes_nothing_before_sha_verified` compara a árvore de `$HOME` (nomes, tamanhos e conteúdo) antes e depois de um SHA errado
 - [ ] Gate full passa; contagem de testes só sobe
 
@@ -432,6 +432,9 @@ Proof: run unit | test update_sigint_during_download_removes_temp_and_exits_130 
 
 **C45** - unit existente e desabilitada: ao fim continua desabilitada, com `disable` sem `--now` (UPD-36, Reinício AC 6)
 Proof: run unit | test update_keeps_disabled_daemon_disabled ... ok
+
+**C46** - `--version` anterior a `v0.4.0` imprime, depois de `Revertido`, o aviso de que a versão não tem `sentinel update` com o comando `wget`; `v0.4.0` e acima não imprimem (UPD-37, --version AC 6)
+Proof: run unit | test update_rollback_below_0_4_0_prints_the_wget_note ... ok
 
 ---
 

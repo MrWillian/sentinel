@@ -1,6 +1,6 @@
 # sentinel update Specification
 
-**Approved**: pendente - a spec espera o dono; as respostas de "Perguntas para o dono" entram antes.
+**Approved**: 2026-12-19 - user: "dono, 2026-12-19"
 
 ## Problem Statement
 
@@ -32,6 +32,7 @@ Confirmado no código em 2026-12-19:
 | Atualizar o `install-release.sh` ou o pacote da release | A release (AD-035) fica como está; a spec só a consome |
 | Plataformas além de Linux x86_64 | O pacote só existe para elas (AD-035) |
 | Instalação em outro destino ou com `sudo` | O destino é fixo em `~/.local/bin` (instalador-binario) |
+| Opção `--no-hooks` (trocar só os binários) | Decisão 4 do dono: deixaria hooks e binário em versões diferentes |
 | Mudar o que `sentinel install` faz | `update` o reutiliza como está |
 | `.deb`, AUR, Flatpak | Fora do escopo do instalador |
 
@@ -45,17 +46,17 @@ Confirmado no código em 2026-12-19:
 | Reusar a lógica do instalador | Reusa o **contrato** do `install-release.sh` (nomes, `SHA256SUMS`, https) e o `sentinel install` do pacote; a baixada e a conferência são em Rust, não o script | Design: o script não distingue rede de versão inexistente, não deixa decidir o reinício, e executar código baixado sem checksum é o oposto do que o comando promete (design.md, Tech Decisions) | y (decidido no design; ver AD-056) |
 | Lugar das releases | `https://github.com/MrWillian/sentinel/releases`, mesmos caminhos do script (`latest/download/SHA256SUMS`, `download/vX.Y.Z/...`); a "última" não usa a API do GitHub | Igual ao script; sem limite de 60 consultas/h nem `GITHUB_TOKEN` | n |
 | Base alternativa para teste | `SENTINEL_RELEASE_BASE`, e `http://` só com `SENTINEL_INSECURE_TEST=1`; os mesmos nomes do script | O `dev/accept.sh` já sobe as releases locais assim; sem isso não há teste de ponta a ponta sem rede real | n |
-| O que é "instalada" | A versão do binário que roda o comando (`CARGO_PKG_VERSION`), como em `sentinel version` | Rodado como `~/.local/bin/sentinel`, é a instalada; Pergunta 2 | n |
+| O que é "instalada" | A versão do binário que roda o comando (`CARGO_PKG_VERSION`), como em `sentinel version` | Rodado como `~/.local/bin/sentinel`, é a instalada; de um build de dev compara com esse binário e atualiza `~/.local/bin` (decisão 2) | y - decisão do dono, 2026-12-19 |
 | Reinício | Daemon "rodando" = `systemctl --user is-active sentinel.service` ativo; widget "rodando" = processo `sentinel-widget` do usuário | Mesmos critérios que o instalador usa (`widget::any_running`) | n |
 | Como o reinício condicional é obtido | O `sentinel install` do pacote roda inteiro (hooks, unit, atalho do versão pedida) e depois o `update` desfaz o que não estava rodando (para o daemon, fecha o widget aberto pelo instalador) | Funciona para qualquer tag, inclusive as antigas que não conhecem flag nenhuma | n |
 | Sinais | O `update` instala um handler de SIGINT, SIGTERM e SIGHUP com `libc::sigaction` (já dependência) que só marca uma flag; o fluxo a lê entre os blocos e entre as etapas | Sem handler o processo morre sem `Drop` (a pasta sobra e a reconciliação não roda); `libc` evita dependência nova | n |
 | Reinício e `enable` | Reconciliação só quando a unit já existia: foto de `is-active` e `is-enabled`; parada se não ativa, `disable` (sem `--now`) se não habilitada. Sem unit anterior é instalação nova e o instalador decide | O `install` do pacote sempre faz `enable`; sem isso o daemon parado de propósito subiria no próximo login | n |
 | Tempo de espera | 10 s para conectar e 30 s sem receber dados, por pedido; os dois valores são campos de `Env` (`Timeouts`), reduzidos nos testes | O pacote tem ~15 MB; um prazo total fixo falharia em rede lenta | n |
-| Sem confirmação interativa | `update` não pergunta nada, nem no rollback | Igual ao script; roda em terminal sem tty | n |
-| Código de saída | `0` quando respondeu (inclusive "já está"), `1` em erro, `2` em uso errado (clap) | Convenção do `main.rs` (`finish`) | n |
+| Sem confirmação interativa | `update` não pergunta nada, nem no rollback | Igual ao script; roda em terminal sem tty | y - decisão do dono, 2026-12-19 |
+| Código de saída | `0` quando respondeu (inclusive "já está" e "há versão nova" no `--check`), `1` em erro, `2` em uso errado (clap); sem código próprio para "há versão nova" (decisão 1) | Convenção do `main.rs` (`finish`) | y - decisão do dono, 2026-12-19 |
 | Idioma das mensagens | Português, no formato `sentinel update: <erro>` em stderr | Convenção de `main.rs` | y |
 
-**Open questions:** none that the code can settle - as 4 perguntas de produto estão em "Perguntas para o dono", no fim, cada uma com a recomendação.
+**Open questions:** none - as 4 perguntas de produto foram respondidas pelo dono em 2026-12-19 e estão em "Decisões do dono", no fim.
 
 ---
 
@@ -94,6 +95,7 @@ Confirmado no código em 2026-12-19:
 3. WHEN o valor de `--version` aceita um `v` opcional (`0.3.0` e `v0.3.0` são a mesma versão) THEN o comando SHALL usar `v0.3.0` nas mensagens e na URL (UPD-10).
 4. IF o valor de `--version` não é `X.Y.Z` com só dígitos THEN o comando SHALL imprimir `sentinel update: versão inválida: use vX.Y.Z` e sair com 1 sem abrir conexão (UPD-11).
 5. IF a release pedida não existe (o servidor responde 404 ao `SHA256SUMS` dela) THEN o comando SHALL imprimir `sentinel update: a versão vX.Y.Z não existe nas releases` e sair com 1 sem alterar nada (UPD-12).
+6. WHEN o comando instala uma versão anterior à `v0.4.0`, a primeira com `sentinel update`, THEN ele SHALL imprimir, depois de `Revertido ...`, uma linha: `Aviso: a vX.Y.Z não tem sentinel update; para atualizar de novo use: wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh` (UPD-37).
 
 **Independent Test**: Com as releases `v0.3.0` e `v0.4.0` num servidor local e a `v0.4.0` instalada, `--version v0.3.0` deixa `sentinel --version` em `0.3.0` e imprime `Revertido`; `--version v9.9.9` sai com 1 e a mensagem de inexistente.
 
@@ -224,8 +226,9 @@ Confirmado no código em 2026-12-19:
 | UPD-34 | P3: version e README | Tasks | Pending |
 | UPD-35 | Invariante: privacidade | Tasks | Pending |
 | UPD-36 | P1: Reinício | Tasks | Pending |
+| UPD-37 | P1: --version | Tasks | Pending |
 
-**Coverage:** 36 total, 36 mapped to tasks, 0 unmapped
+**Coverage:** 37 total, 37 mapped to tasks, 0 unmapped
 
 UPD-35 (invariante de privacidade): The Sentinel SHALL falar com a rede só quando o usuário roda `sentinel version` ou `sentinel update`; nenhum processo do Sentinel (daemon, hook, widget) consulta releases nem agenda consulta (AD-056, PROD-34). Verificada por T6 (busca no código, ver Checks).
 
@@ -247,11 +250,11 @@ UPD-35 (invariante de privacidade): The Sentinel SHALL falar com a rede só quan
 
 ---
 
-## Perguntas para o dono
+## Decisões do dono
 
-Nenhuma bloqueia a leitura da spec, mas as quatro mudam o que se constrói; cada uma tem a recomendação que vale se o dono não responder.
+Respondidas em 2026-12-19, todas com a recomendação da spec; cada uma já está nos critérios e na tabela de assumptions.
 
-1. **`--check` e o código de saída.** Hoje saem 0 com "há versão nova" e com "já está". Quer um código próprio (ex.: 10) para "há versão nova", para usar em script? Recomendação: não; 0 e 1 como no resto do Sentinel.
-2. **O que é a versão "instalada" quando o comando roda de um binário fora de `~/.local/bin`** (um build de `target/release`). Hoje: compara com a versão do binário que roda, e atualiza `~/.local/bin` mesmo assim. Alternativa: recusar e pedir para rodar o instalado. Recomendação: o padrão atual; quem desenvolve não perde o comando.
-3. **Voltar para uma versão sem `update`** (qualquer release anterior à que esta feature entrega). Depois do rollback o comando `sentinel update` deixa de existir e o caminho de volta é o `wget`. Quer um aviso impresso nesse caso (`a vX.Y.Z não tem sentinel update; para voltar use: wget ...`)? Recomendação: sim, uma linha, só quando a versão pedida é anterior à primeira com `update`.
-4. **Pacote com `sentinel install` falhando por culpa do ambiente** (ex.: `~/.claude/settings.json` inválido). O `update` repassa o erro e sai com 1. Quer uma opção `--no-hooks` para trocar só os binários? Recomendação: não; a troca sem hooks deixaria hooks e binário em versões diferentes.
+1. **`--check` e o código de saída:** 0 com "há versão nova" e com "já está"; 1 em erro. Sem código próprio (UPD-18 a UPD-20, UPD-23).
+2. **Versão "instalada" num build de dev:** compara com a versão do binário que roda e atualiza `~/.local/bin` mesmo assim (Edge Cases).
+3. **Voltar para uma versão sem `update`:** imprime o aviso de uma linha, só quando a versão pedida é anterior à `v0.4.0` (UPD-37).
+4. **`--no-hooks`:** não existe; a troca sempre inclui o `sentinel install` do pacote (Out of Scope).

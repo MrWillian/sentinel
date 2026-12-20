@@ -1,7 +1,7 @@
 # sentinel update Design
 
 **Spec**: `.specs/features/sentinel-update/spec.md`
-**Status**: Draft
+**Status**: Approved
 
 ---
 
