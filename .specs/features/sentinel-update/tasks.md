@@ -169,13 +169,14 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Testes de `tests/update_cli.rs` com servidor local: `update_latest_equal_says_ja_esta_and_downloads_no_tarball`, `update_installed_newer_than_latest_does_nothing`, `update_version_equal_says_ja_esta`, `update_invalid_version_exits_1_without_connecting`, `update_missing_version_404_says_does_not_exist`, `check_newer_prints_ha_versao_nova`, `check_equal_prints_mais_recente`, `check_installed_newer_prints_note`, `check_downloads_only_sha256sums_and_writes_nothing` (compara a árvore de `$HOME` e a pasta de estado, sem `update.lock`), `check_leaves_home_tree_identical`, `check_without_network_exits_1`, `update_no_connection_says_sem_rede`, `update_other_http_status_is_reported`, `update_sums_without_the_package_line_is_an_error`, `update_refuses_http_without_insecure_flag`, `update_unsupported_platform_exits_1_without_connecting`
-- [ ] O servidor de teste conta os pedidos, para provar "zero conexões" e "sem pedido do tarball"
-- [ ] Gate full passa; contagem de testes só sobe
+- [x] Testes de `tests/update_cli.rs` com servidor local: `update_latest_equal_says_ja_esta_and_downloads_no_tarball`, `update_installed_newer_than_latest_does_nothing`, `update_version_equal_says_ja_esta`, `update_invalid_version_exits_1_without_connecting`, `update_missing_version_404_says_does_not_exist`, `check_newer_prints_ha_versao_nova`, `check_equal_prints_mais_recente`, `check_installed_newer_prints_note`, `check_downloads_only_sha256sums_and_writes_nothing` (compara a árvore de `$HOME` e a pasta de estado, sem `update.lock`), `check_leaves_home_tree_identical`, `check_without_network_exits_1`, `update_no_connection_says_sem_rede`, `update_other_http_status_is_reported`, `update_sums_without_the_package_line_is_an_error`, `update_refuses_http_without_insecure_flag`, `update_unsupported_platform_exits_1_without_connecting`
+- [x] O servidor de teste conta os pedidos, para provar "zero conexões" e "sem pedido do tarball"
+- [x] Gate full passa; contagem de testes só sobe
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `feat(update): resolve the release and answer --check`
+**Status**: ✅ Complete
 
 ---
 
@@ -189,16 +190,17 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Pacote de teste gerado em `tests/update_cli.rs` com um `sentinel` em `sh` que imprime `sentinel X.Y.Z` em `--version` e registra os argumentos e o ambiente ao rodar `install`
-- [ ] Testes: `update_latest_newer_installs_and_prints_atualizado`, `update_writes_nothing_before_sha_verified`, `update_installs_by_running_the_package_install`, `update_failed_package_install_reports_and_exits_1`, `update_unwritable_bin_dir_names_the_path`, `update_version_older_prints_revertido`, `update_rollback_below_0_4_0_prints_the_wget_note` (também confere que `v0.4.0` e acima não imprimem o aviso), `update_version_newer_prints_atualizado`, `update_restarts_active_daemon`, `update_stops_daemon_that_was_inactive`, `update_replaces_and_reopens_running_widget`, `update_closes_widget_the_installer_opened_when_none_ran`, `update_keeps_disabled_daemon_disabled`, `update_interrupt_removes_temp_dir_and_reconciles` (o `install` de mentira cria um marcador e dorme; uma thread do teste levanta a flag ao ver o marcador; esperado: o `install` termina, a reconciliação roda, a pasta some, saída 130), `update_sha_mismatch_refuses_and_never_runs_the_package`, `update_package_version_mismatch_refuses`, `update_concurrent_run_is_refused`, `update_removes_its_temp_dir_on_success_and_on_error`
-- [ ] `update_writes_nothing_before_sha_verified` compara a árvore de `$HOME` (nomes, tamanhos e conteúdo) antes e depois de um SHA errado
-- [ ] A pasta temporária `0700` é apagada também quando a task falha ou é interrompida (coberto por `update_removes_its_temp_dir_on_success_and_on_error`)
-- [ ] `fetch::get` recebe `max_bytes`: tarball e `SHA256SUMS` usam tetos próprios e `TooLarge` vira erro com a URL; `daemon_enabled` deve ser conferido para unit `static`/alias
-- [ ] Gate full passa; contagem de testes só sobe
+- [x] Pacote de teste gerado em `tests/update_cli.rs` com um `sentinel` em `sh` que imprime `sentinel X.Y.Z` em `--version` e registra os argumentos e o ambiente ao rodar `install`
+- [x] Testes: `update_latest_newer_installs_and_prints_atualizado`, `update_writes_nothing_before_sha_verified`, `update_installs_by_running_the_package_install`, `update_failed_package_install_reports_and_exits_1`, `update_unwritable_bin_dir_names_the_path`, `update_version_older_prints_revertido`, `update_rollback_below_0_4_0_prints_the_wget_note` (também confere que `v0.4.0` e acima não imprimem o aviso), `update_version_newer_prints_atualizado`, `update_restarts_active_daemon`, `update_stops_daemon_that_was_inactive`, `update_replaces_and_reopens_running_widget`, `update_closes_widget_the_installer_opened_when_none_ran`, `update_keeps_disabled_daemon_disabled`, `update_interrupt_removes_temp_dir_and_reconciles` (o `install` de mentira cria um marcador e dorme; uma thread do teste levanta a flag ao ver o marcador; esperado: o `install` termina, a reconciliação roda, a pasta some, saída 130), `update_sha_mismatch_refuses_and_never_runs_the_package`, `update_package_version_mismatch_refuses`, `update_concurrent_run_is_refused`, `update_removes_its_temp_dir_on_success_and_on_error`
+- [x] `update_writes_nothing_before_sha_verified` compara a árvore de `$HOME` (nomes, tamanhos e conteúdo) antes e depois de um SHA errado
+- [x] A pasta temporária `0700` é apagada também quando a task falha ou é interrompida (coberto por `update_removes_its_temp_dir_on_success_and_on_error`)
+- [x] `fetch::get` recebe `max_bytes`: tarball e `SHA256SUMS` usam tetos próprios e `TooLarge` vira erro com a URL; `daemon_enabled` deve ser conferido para unit `static`/alias
+- [x] Gate full passa; contagem de testes só sobe
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `feat(update): download, verify and install the release`
+**Status**: ✅ Complete
 
 ---
 
@@ -212,14 +214,15 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Processo real: `sentinel update --check --version v0.3.0` sai com 2 e o clap explica (teste `check_with_version_is_usage_error_exit_2`)
-- [ ] `sentinel --help` lista `update`
-- [ ] Teste de processo `update_sigint_during_download_removes_temp_and_exits_130`: servidor local lento, `SIGINT` ao processo (`SENTINEL_RELEASE_BASE` + `SENTINEL_INSECURE_TEST=1`), saída 130 e nenhuma pasta `update-*` sobra; nenhuma chamada ao `systemctl` real, porque o sinal chega antes da foto do daemon
-- [ ] Gate full passa
+- [x] Processo real: `sentinel update --check --version v0.3.0` sai com 2 e o clap explica (teste `check_with_version_is_usage_error_exit_2`)
+- [x] `sentinel --help` lista `update`
+- [x] Teste de processo `update_sigint_during_download_removes_temp_and_exits_130`: servidor local lento, `SIGINT` ao processo (`SENTINEL_RELEASE_BASE` + `SENTINEL_INSECURE_TEST=1`), saída 130 e nenhuma pasta `update-*` sobra; nenhuma chamada ao `systemctl` real, porque o sinal chega antes da foto do daemon
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `feat(cli): add the update subcommand`
+**Status**: ✅ Complete
 
 ---
 

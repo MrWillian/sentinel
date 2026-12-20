@@ -8,6 +8,8 @@ use std::time::Duration;
 
 /// Where the real command asks; tests pass a local server.
 pub const API_BASE: &str = "https://api.github.com/repos/MrWillian/sentinel";
+/// Where the releases are published; `sentinel update` downloads from here.
+pub const RELEASES_BASE: &str = "https://github.com/MrWillian/sentinel/releases";
 /// The one-command install, shown when a newer release exists.
 pub const UPDATE_COMMAND: &str =
     "wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh";

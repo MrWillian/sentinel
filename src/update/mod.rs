@@ -1,5 +1,433 @@
 //! `sentinel update`: update and roll back from the published releases (AD-056).
+//!
+//! `run` takes everything by parameter (the base URL, the platform, the paths, the system, the
+//! interrupt flag and both streams), so the tests reach every branch without the real network,
+//! the real systemd or a graphical session.
 
 pub mod fetch;
 pub mod package;
 pub mod release;
+pub mod signals;
+
+use crate::config::Paths;
+use crate::installer::{systemd, Stop as WidgetStop, System};
+use fetch::{FetchError, Scheme, Timeouts};
+use release::{Entry, Version};
+use std::cmp::Ordering;
+use std::ffi::CString;
+use std::fs::{self, File};
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::io::AsRawFd;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering as Flag};
+
+/// Largest `SHA256SUMS` accepted.
+const SUMS_MAX_BYTES: u64 = 1024 * 1024;
+/// Largest package accepted (the real one has about 15 MB).
+const TARBALL_MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// The first release that has `sentinel update` (AD-046).
+const FIRST_WITH_UPDATE: Version = Version(0, 4, 0);
+
+/// What the command line asked for.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    pub check: bool,
+    pub version: Option<String>,
+}
+
+/// Everything `run` reads from the machine.
+#[derive(Debug, Clone)]
+pub struct Env {
+    /// The releases base, without a trailing slash.
+    pub base: String,
+    /// `SENTINEL_INSECURE_TEST=1`: a plain-http base is allowed.
+    pub insecure_http: bool,
+    /// The version of the binary that runs the command.
+    pub installed: Version,
+    /// `(os, arch)` as in `std::env::consts`.
+    pub platform: (String, String),
+    pub timeouts: Timeouts,
+    /// Where the `0700` working folder is made (`$TMPDIR`, or `/tmp`).
+    pub tmp_dir: PathBuf,
+}
+
+impl Env {
+    /// The real machine: `SENTINEL_RELEASE_BASE` and `SENTINEL_INSECURE_TEST=1` (the names the
+    /// install script uses) move the releases for the tests; a user never sets them.
+    pub fn from_process() -> Env {
+        let base = std::env::var("SENTINEL_RELEASE_BASE")
+            .ok()
+            .filter(|base| !base.is_empty())
+            .unwrap_or_else(|| crate::version::RELEASES_BASE.to_string());
+        Env {
+            base: base.trim_end_matches('/').to_string(),
+            insecure_http: std::env::var("SENTINEL_INSECURE_TEST").is_ok_and(|v| v == "1"),
+            installed: Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version(0, 0, 0)),
+            platform: (
+                std::env::consts::OS.to_string(),
+                std::env::consts::ARCH.to_string(),
+            ),
+            timeouts: Timeouts::default(),
+            tmp_dir: std::env::temp_dir(),
+        }
+    }
+}
+
+/// Why the flow stopped.
+#[derive(Debug)]
+enum Stop {
+    Fail(String),
+    Interrupted,
+}
+
+fn fail(message: impl Into<String>) -> Stop {
+    Stop::Fail(message.into())
+}
+
+impl From<FetchError> for Stop {
+    fn from(error: FetchError) -> Stop {
+        match error {
+            FetchError::Interrupted => Stop::Interrupted,
+            other => Stop::Fail(other.to_string()),
+        }
+    }
+}
+
+/// Runs the command; the exit code is 0 when the question was answered or the release
+/// installed, 1 on error and 130 when interrupted.
+pub fn run(
+    opts: &Options,
+    env: &Env,
+    paths: &Paths,
+    sys: &dyn System,
+    interrupted: &AtomicBool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    match flow(opts, env, paths, sys, interrupted, out, err) {
+        Ok(()) => 0,
+        Err(Stop::Interrupted) => 130,
+        Err(Stop::Fail(message)) => {
+            let _ = writeln!(err, "sentinel update: {message}");
+            1
+        }
+    }
+}
+
+fn flow(
+    opts: &Options,
+    env: &Env,
+    paths: &Paths,
+    sys: &dyn System,
+    interrupted: &AtomicBool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), Stop> {
+    let wanted = match &opts.version {
+        Some(text) => Some(Version::parse(text).map_err(|_| fail("versão inválida: use vX.Y.Z"))?),
+        None => None,
+    };
+    if (env.platform.0.as_str(), env.platform.1.as_str()) != ("linux", "x86_64") {
+        return Err(fail(format!(
+            "sistema não suportado: {} {}. Há pacote só para Linux x86_64.",
+            env.platform.0, env.platform.1
+        )));
+    }
+    let policy = if env.insecure_http {
+        Scheme::AllowHttp
+    } else {
+        Scheme::HttpsOnly
+    };
+
+    let sums_url = release::sums_url(&env.base, wanted.as_ref());
+    let mut body = Vec::new();
+    fetch::get(
+        &sums_url,
+        policy,
+        env.timeouts,
+        SUMS_MAX_BYTES,
+        interrupted,
+        &mut body,
+    )
+    .map_err(|error| match (error, &wanted) {
+        (FetchError::NotFound(_), Some(version)) => {
+            fail(format!("a versão {version} não existe nas releases"))
+        }
+        (other, _) => Stop::from(other),
+    })?;
+    let entry =
+        release::parse_sums(&String::from_utf8_lossy(&body), wanted.as_ref()).ok_or_else(|| {
+            fail(format!(
+                "SHA256SUMS não tem a linha do pacote x86_64: {sums_url}"
+            ))
+        })?;
+
+    let (installed, found) = (env.installed, entry.version);
+    let say = |out: &mut dyn Write, line: String| {
+        let _ = writeln!(out, "{line}");
+    };
+    match (opts.check, wanted.is_some(), installed.cmp(&found)) {
+        (true, _, Ordering::Equal) => {
+            say(out, format!("Já está na versão {found}, a mais recente."))
+        }
+        (false, _, Ordering::Equal) => say(out, format!("Já está na versão {found}.")),
+        (true, _, Ordering::Greater) => say(
+            out,
+            format!(
+                "A versão instalada ({installed}) é mais nova que a última publicada ({found})."
+            ),
+        ),
+        (true, _, Ordering::Less) => say(
+            out,
+            format!("Há versão nova: {found} (instalada: {installed}). Rode: sentinel update"),
+        ),
+        (false, false, Ordering::Greater) => say(
+            out,
+            format!(
+                "A versão instalada ({installed}) é mais nova que a última publicada ({found}); nada a fazer. Use --version para trocar."
+            ),
+        ),
+        (false, _, _) => return install(env, paths, sys, interrupted, policy, &entry, out, err),
+    }
+    Ok(())
+}
+
+/// The `0700` working folder; removed on drop, so on every return, success or error.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn create(parent: &Path) -> Result<TempDir, Stop> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        let path = parent.join(format!("update-{}-{nanos}", std::process::id()));
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .map_err(|e| fail(format!("não foi possível criar {}: {e}", path.display())))?;
+        Ok(TempDir(path))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What ran before the install, to put back afterwards what was not running.
+struct Snapshot {
+    unit: bool,
+    active: bool,
+    enabled: bool,
+    widget: bool,
+}
+
+fn stop_if_raised(interrupted: &AtomicBool) -> Result<(), Stop> {
+    if interrupted.load(Flag::SeqCst) {
+        Err(Stop::Interrupted)
+    } else {
+        Ok(())
+    }
+}
+
+/// Runs a binary of the package in its own process group, so the Ctrl-C that reaches `update`
+/// does not also kill the package's `install` halfway; retries the brief `ETXTBSY` of a file just written.
+fn run_package(binary: &Path, arg: &str) -> std::io::Result<std::process::Output> {
+    let mut tries = 0;
+    loop {
+        match Command::new(binary)
+            .arg(arg)
+            .stdin(Stdio::null())
+            .process_group(0)
+            .output()
+        {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            other => return other,
+        }
+    }
+}
+
+/// Takes `update.lock` in the state folder; it goes away with the process.
+fn take_lock(paths: &Paths) -> Result<File, Stop> {
+    let path = paths.state_dir.join("update.lock");
+    let file = fs::create_dir_all(&paths.state_dir)
+        .and_then(|()| {
+            fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)
+        })
+        .map_err(|e| fail(format!("não foi possível gravar {}: {e}", path.display())))?;
+    // SAFETY: `flock` on a descriptor this `File` owns.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err(fail("já há outra atualização em andamento"));
+    }
+    Ok(file)
+}
+
+fn writable(dir: &Path) -> bool {
+    CString::new(dir.as_os_str().as_bytes())
+        // SAFETY: `access` on a NUL-terminated path.
+        .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
+}
+
+/// Puts back what was not running before the install, which starts the daemon and the widget.
+fn reconcile(paths: &Paths, sys: &dyn System, before: &Snapshot, err: &mut dyn Write) {
+    let mut warn = |what: String| {
+        let _ = writeln!(err, "aviso: {what}");
+    };
+    // Only a unit that already existed: without one this is a new install, and it decides.
+    if before.unit {
+        if !before.enabled {
+            if let Err(e) = sys.systemctl(&["disable", systemd::UNIT]) {
+                warn(format!("não foi possível desabilitar o daemon: {e}"));
+            }
+        }
+        if !before.active {
+            if let Err(e) = sys.systemctl(&["stop", systemd::UNIT]) {
+                warn(format!("não foi possível parar o daemon: {e}"));
+            }
+        }
+    }
+    if !before.widget && sys.widget_running() {
+        let widget = paths.bin_file().with_file_name("sentinel-widget");
+        if let Err(e) = sys.stop_widget(&widget, WidgetStop::Installed) {
+            warn(format!("não foi possível fechar o widget: {e}"));
+        }
+    }
+}
+
+/// Downloads the package, verifies it and installs it with its own `sentinel install`.
+#[allow(clippy::too_many_arguments)]
+fn install(
+    env: &Env,
+    paths: &Paths,
+    sys: &dyn System,
+    interrupted: &AtomicBool,
+    policy: Scheme,
+    entry: &Entry,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), Stop> {
+    let (from, to) = (env.installed, entry.version);
+    let bin_dir = paths.bin_file().parent().map(Path::to_path_buf);
+    if let Some(dir) = bin_dir.filter(|d| d.exists() && !writable(d)) {
+        return Err(fail(format!("não foi possível gravar {}", dir.display())));
+    }
+    let tmp = TempDir::create(&env.tmp_dir)?;
+
+    let tarball = tmp.0.join(&entry.tarball);
+    let url = release::tarball_url(&env.base, &to, &entry.tarball);
+    let mut file = File::create(&tarball).map_err(|e| {
+        fail(format!(
+            "não foi possível gravar {}: {e}",
+            tarball.display()
+        ))
+    })?;
+    fetch::get(
+        &url,
+        policy,
+        env.timeouts,
+        TARBALL_MAX_BYTES,
+        interrupted,
+        &mut file,
+    )?;
+    drop(file);
+    stop_if_raised(interrupted)?;
+
+    let found = package::sha256_hex(&tarball)
+        .map_err(|e| fail(format!("não foi possível ler {}: {e}", tarball.display())))?;
+    if found != entry.sha256 {
+        return Err(fail(format!(
+            "SHA-256 não confere para {}; nada foi alterado",
+            entry.tarball
+        )));
+    }
+    // After the checksum: until here only the working folder was written (UPD-04).
+    let _lock = take_lock(paths)?;
+
+    let pkg = tmp.0.join("pkg");
+    fs::create_dir(&pkg).map_err(|e| fail(format!("{}: {e}", pkg.display())))?;
+    package::extract(&tarball, &pkg).map_err(|e| {
+        fail(e.replacen(
+            "conteúdo inesperado no pacote",
+            "o pacote tem conteúdo inesperado",
+            1,
+        ))
+    })?;
+    stop_if_raised(interrupted)?;
+
+    let shown = run_package(&pkg.join("sentinel"), "--version")
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .unwrap_or_default();
+    if shown.trim() != format!("sentinel {}.{}.{}", to.0, to.1, to.2) {
+        return Err(fail(format!("o pacote não é da versão {to}")));
+    }
+    stop_if_raised(interrupted)?;
+
+    let before = Snapshot {
+        unit: systemd::unit_file(paths).is_file(),
+        active: sys.daemon_active(),
+        enabled: sys.daemon_enabled(),
+        widget: sys.widget_running(),
+    };
+    let digests_before = binary_digests(paths);
+    let ran = run_package(&pkg.join("sentinel"), "install");
+    reconcile(paths, sys, &before, err);
+
+    let installed = match ran {
+        Ok(output) => {
+            let _ = out.write_all(&output.stdout);
+            let _ = err.write_all(&output.stderr);
+            output.status.success()
+        }
+        Err(e) => {
+            let _ = writeln!(
+                err,
+                "aviso: não foi possível rodar o install do pacote: {e}"
+            );
+            false
+        }
+    };
+    if !installed {
+        if binary_digests(paths) != digests_before {
+            let _ = writeln!(
+                err,
+                "aviso: os binários em {} mudaram durante a instalação que falhou; confira com sentinel --version",
+                paths.bin_file().parent().unwrap_or(Path::new(".")).display()
+            );
+        }
+        stop_if_raised(interrupted)?;
+        return Err(fail(format!(
+            "a instalação de {to} falhou; a {from} continua instalada"
+        )));
+    }
+    let verb = if to < from { "Revertido" } else { "Atualizado" };
+    let _ = writeln!(out, "{verb} de {from} para {to}.");
+    if to < FIRST_WITH_UPDATE {
+        let _ = writeln!(
+            out,
+            "Aviso: a {to} não tem sentinel update; para atualizar de novo use: {}",
+            crate::version::UPDATE_COMMAND
+        );
+    }
+    // A signal that came while the install ran does not hide that it finished.
+    stop_if_raised(interrupted)
+}
+
+/// SHA-256 of the two installed binaries (`None` when absent), to notice a failed install that
+/// left them changed.
+fn binary_digests(paths: &Paths) -> [Option<String>; 2] {
+    let bin = paths.bin_file();
+    [bin.clone(), bin.with_file_name("sentinel-widget")].map(|path| package::sha256_hex(&path).ok())
+}

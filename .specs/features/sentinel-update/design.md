@@ -19,9 +19,9 @@ sequenceDiagram
     U->>R: GET SHA256SUMS (latest ou download/vX.Y.Z)
     R-->>U: 200 / 404 / erro
     U->>U: compara com a instalada (ja esta / mais nova / segue)
-    U->>U: so agora: trava update.lock (nunca em --check nem em ja esta)
     U->>R: GET tarball
     U->>U: SHA-256 confere? (se nao: para aqui)
+    U->>U: so agora: trava update.lock (nunca em --check nem em ja esta)
     U->>P: extrai so sentinel e sentinel-widget
     U->>P: sentinel --version == vX.Y.Z?
     U->>S: daemon ativo? habilitado? widget rodando? (foto)
@@ -134,7 +134,7 @@ flowchart TD
 
 ## Data Models
 
-Sem dados persistentes novos. `update.lock` em `paths.state_dir` é um arquivo vazio com `flock(LOCK_EX | LOCK_NB)`, tomado só depois de decidido que se instala (`--check` e "Já está" não criam nem o arquivo: UPD-21 é "não escreve nada"); a trava some com o processo, então não há trava velha.
+Sem dados persistentes novos. `update.lock` em `paths.state_dir` é um arquivo vazio com `flock(LOCK_EX | LOCK_NB)`, tomado só depois de o SHA-256 do pacote conferir, já decidido que se instala (desvio da primeira versão do design, que o tomava antes do download: UPD-04 exige a pasta de estado intocada até a conferência; o custo é que dois `update` simultâneos podem baixar ao mesmo tempo, e só um instala) (`--check` e "Já está" não criam nem o arquivo: UPD-21 é "não escreve nada"); a trava some com o processo, então não há trava velha.
 
 ---
 

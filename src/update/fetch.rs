@@ -142,9 +142,12 @@ fn follow(
                     if interrupted.load(Ordering::SeqCst) {
                         return Err(FetchError::Interrupted);
                     }
-                    let read = body
-                        .read(&mut block)
-                        .map_err(|e| FetchError::Network(current.clone(), e.to_string()))?;
+                    let read = match body.read(&mut block) {
+                        // A signal woke the read: the flag is read at the top of the loop.
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        other => other
+                            .map_err(|e| FetchError::Network(current.clone(), e.to_string()))?,
+                    };
                     if read == 0 {
                         return Ok(());
                     }
