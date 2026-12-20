@@ -20,6 +20,7 @@ use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::io::AsRawFd;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering as Flag};
@@ -234,11 +235,17 @@ fn stop_if_raised(interrupted: &AtomicBool) -> Result<(), Stop> {
     }
 }
 
-/// Runs a binary of the package; retries the brief `ETXTBSY` of a file just written.
+/// Runs a binary of the package in its own process group, so the Ctrl-C that reaches `update`
+/// does not also kill the package's `install` halfway; retries the brief `ETXTBSY` of a file just written.
 fn run_package(binary: &Path, arg: &str) -> std::io::Result<std::process::Output> {
     let mut tries = 0;
     loop {
-        match Command::new(binary).arg(arg).stdin(Stdio::null()).output() {
+        match Command::new(binary)
+            .arg(arg)
+            .stdin(Stdio::null())
+            .process_group(0)
+            .output()
+        {
             Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tries < 20 => {
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_millis(25));
@@ -374,9 +381,9 @@ fn install(
         enabled: sys.daemon_enabled(),
         widget: sys.widget_running(),
     };
+    let digests_before = binary_digests(paths);
     let ran = run_package(&pkg.join("sentinel"), "install");
     reconcile(paths, sys, &before, err);
-    stop_if_raised(interrupted)?;
 
     let installed = match ran {
         Ok(output) => {
@@ -393,6 +400,14 @@ fn install(
         }
     };
     if !installed {
+        if binary_digests(paths) != digests_before {
+            let _ = writeln!(
+                err,
+                "aviso: os binários em {} mudaram durante a instalação que falhou; confira com sentinel --version",
+                paths.bin_file().parent().unwrap_or(Path::new(".")).display()
+            );
+        }
+        stop_if_raised(interrupted)?;
         return Err(fail(format!(
             "a instalação de {to} falhou; a {from} continua instalada"
         )));
@@ -406,5 +421,13 @@ fn install(
             crate::version::UPDATE_COMMAND
         );
     }
-    Ok(())
+    // A signal that came while the install ran does not hide that it finished.
+    stop_if_raised(interrupted)
+}
+
+/// SHA-256 of the two installed binaries (`None` when absent), to notice a failed install that
+/// left them changed.
+fn binary_digests(paths: &Paths) -> [Option<String>; 2] {
+    let bin = paths.bin_file();
+    [bin.clone(), bin.with_file_name("sentinel-widget")].map(|path| package::sha256_hex(&path).ok())
 }

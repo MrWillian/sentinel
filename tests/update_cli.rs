@@ -532,6 +532,8 @@ enum Install {
     Copies,
     /// Exits 1 before touching anything.
     Fails,
+    /// Writes one of the binaries, then exits 1.
+    FailsAfterCopy,
     /// Copies, and "opens the widget".
     OpensWidget,
     /// Leaves a marker, sleeps, then copies.
@@ -551,11 +553,12 @@ fn package(shown: &str, paths: &Paths, log: &Path, how: Install) -> (Vec<u8>, St
     let action = match how {
         Install::Copies => copy,
         Install::Fails => "exit 1".to_string(),
+        Install::FailsAfterCopy => format!("cp \"$0\" \"{bin}/sentinel\"; exit 1"),
         Install::OpensWidget => format!("{copy}; touch \"{widget}\""),
         Install::Slow => format!("touch \"{marker}\"; sleep 1; {copy}"),
     };
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel {shown}\" ;;\ninstall)\n  echo \"install\" >> \"{log}\"\n  if read -r _line; then echo stdin-open >> \"{log}\"; else echo stdin-closed >> \"{log}\"; fi\n  echo \"mode $(stat -c %a \"$(dirname \"$(dirname \"$0\")\")\")\" >> \"{log}\"\n  {action}\n  ;;\nesac\n"
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel {shown}\" ;;\ninstall)\n  echo \"install\" >> \"{log}\"\n  if read -r _line; then echo stdin-open >> \"{log}\"; else echo stdin-closed >> \"{log}\"; fi\n  echo \"pgid $(cut -d' ' -f5 /proc/$$/stat)\" >> \"{log}\"\n  echo \"mode $(stat -c %a \"$(dirname \"$(dirname \"$0\")\")\")\" >> \"{log}\"\n  {action}\n  ;;\nesac\n"
     );
     let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
         Vec::new(),
@@ -965,7 +968,47 @@ fn update_interrupt_removes_temp_dir_and_reconciles() {
         "systemctl stop sentinel.service"
     );
     assert_eq!(fx.temp_left(), Vec::<String>::new());
-    assert!(!out.out.contains("Atualizado"));
+    // The install finished, so the exit 130 still says it did.
+    assert_eq!(out.out, "Atualizado de v0.3.0 para v0.4.0.\n");
+}
+
+#[test]
+fn update_runs_the_package_install_in_its_own_process_group() {
+    // Ctrl-C reaches the whole foreground group; the install must not be in it.
+    let fx = fixture("pgid", V030, "v0.4.0", Install::Copies);
+    let out = update(Options::default(), &fx.env, &fx.paths);
+    assert_eq!(out.code, 0, "{}", out.err);
+    // SAFETY: `getpgrp` has no preconditions.
+    let ours = unsafe { libc::getpgrp() };
+    let logged = fx
+        .log()
+        .lines()
+        .find_map(|l| l.strip_prefix("pgid ").map(String::from))
+        .unwrap();
+    assert_ne!(logged, ours.to_string(), "{}", fx.log());
+}
+
+#[test]
+fn update_failed_install_that_changed_a_binary_says_so() {
+    let fx = fixture("half", V030, "v0.4.0", Install::FailsAfterCopy);
+    let out = update(Options::default(), &fx.env, &fx.paths);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.err
+            .contains("a instalação de v0.4.0 falhou; a v0.3.0 continua instalada"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err.contains("aviso: os binários em ")
+            && out.err.contains("mudaram durante a instalação que falhou"),
+        "{}",
+        out.err
+    );
+    // A failure that touched nothing does not warn.
+    let fx = fixture("clean-fail", V030, "v0.4.0", Install::Fails);
+    let out = update(Options::default(), &fx.env, &fx.paths);
+    assert!(!out.err.contains("mudaram"), "{}", out.err);
 }
 
 // ---------------------------------------------------------------- T7: the real process
