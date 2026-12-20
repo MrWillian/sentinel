@@ -1112,3 +1112,19 @@ fn update_sigint_during_download_removes_temp_and_exits_130() {
     // The signal came before any snapshot of the daemon: no systemctl, nothing in the home.
     assert!(!dir.join(".config").exists() && !dir.join(".local/state").exists());
 }
+
+// ---------------------------------------------------------------- T8: the README
+
+#[test]
+fn readme_documents_update() {
+    let readme =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md")).unwrap();
+    for needed in ["sentinel update", "--version", "--check"] {
+        assert!(readme.contains(needed), "README without {needed}");
+    }
+    // The `wget` stays for the first install and for versions without `update`.
+    assert!(readme.contains("wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh"));
+    assert!(readme.contains("first install"));
+    assert!(readme.contains("Sentinel never updates itself"));
+    assert!(!readme.contains("Run the install command again"));
+}

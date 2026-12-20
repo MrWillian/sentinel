@@ -49,7 +49,8 @@ fn version_shows_installed_latest_and_update_command() {
     assert_eq!(code, 0);
     assert!(out.contains(&format!("Instalada: v{installed}")), "{out}");
     assert!(out.contains("Última publicada: v99.0.0"), "{out}");
-    assert!(out.contains(version::UPDATE_COMMAND), "{out}");
+    assert!(out.contains("Para atualizar: sentinel update"), "{out}");
+    assert!(!out.contains("wget"), "{out}");
 
     // Same version: no update command.
     let body: &'static str =
@@ -62,6 +63,18 @@ fn version_shows_installed_latest_and_update_command() {
         "{out}"
     );
     assert!(!out.contains("Para atualizar"), "{out}");
+}
+
+#[test]
+fn version_hints_sentinel_update() {
+    let (base, _) = server(Some(r#"{"tag_name":"v99.0.0"}"#));
+    let (code, out) = run(&base, None, SECOND);
+    assert_eq!(code, 0);
+    assert!(
+        out.lines().any(|l| l == "Para atualizar: sentinel update"),
+        "{out}"
+    );
+    assert!(!out.contains(version::UPDATE_COMMAND), "{out}");
 }
 
 #[test]

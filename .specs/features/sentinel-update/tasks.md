@@ -236,13 +236,14 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `tests/version_cli.rs` espera a linha nova; `readme_documents_update` confere `sentinel update`, `--version`, `--check` e o `wget` na primeira instalação
-- [ ] O README troca "To update, run the install command again" por `sentinel update` e mantém "Sentinel never updates itself" (só roda quando o usuário digita)
-- [ ] Gate full passa
+- [x] `tests/version_cli.rs` espera a linha nova; `readme_documents_update` confere `sentinel update`, `--version`, `--check` e o `wget` na primeira instalação
+- [x] O README troca "To update, run the install command again" por `sentinel update` e mantém "Sentinel never updates itself" (só roda quando o usuário digita)
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `docs(update): point version and the readme at sentinel update`
+**Status**: ✅ Complete
 
 ---
 
