@@ -123,16 +123,16 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `sha256_hex` bate com os vetores conhecidos (`""` e `"abc"`) e com `sha256sum` de um arquivo de teste
-- [ ] `extract` aceita o pacote bom e recusa `../x`, `/x`, pasta, link simbólico, link duro, terceiro arquivo e arquivo acima do limite, citando a entrada
-- [ ] Teste `extract_rejects_unexpected_entries`
-- [ ] `dev/cargo build --locked` passa com o `Cargo.lock` novo; o alvo musl continua estático (`dev/package.sh --selftest` e o build do CI)
-- [ ] Gate quick passa
+- [x] `sha256_hex` bate com os vetores conhecidos (`""` e `"abc"`) e com `sha256sum` de um arquivo de teste
+- [x] `extract` aceita o pacote bom e recusa `../x`, `/x`, pasta, link simbólico, link duro, terceiro arquivo e arquivo acima do limite, citando a entrada
+- [x] Teste `extract_rejects_unexpected_entries`
+- [x] `dev/cargo build --locked` passa com o `Cargo.lock` novo; o alvo musl continua estático (`dev/package.sh --selftest` e o build do CI)
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
 **Commit**: `feat(update): verify SHA-256 and extract only the two binaries`
-
+**Status**: ✅ Complete
 ---
 
 ### T4: `System::daemon_active`
