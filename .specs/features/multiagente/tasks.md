@@ -94,7 +94,7 @@ T29 → T30 → T31
 
 - [ ] Payload do hook atual dentro do Cursor CLI: campos, se `session_id` vem, qual evento, e o que `sentinel hook` faz com ele (AC 1); payload salvo sanitizado em `.specs/features/multiagente/spike/cursor-hook-claude-import.json`
 - [ ] Esquema de autenticação do servidor do opencode v2: tipo e nome do cabeçalho, onde a credencial vive, **sem o valor**, e se o plugin tem um cliente que responde a permissões (decide o caminho A ou B da AD-060) (AC 2); payloads reais de `permission.asked`, `permission.replied`, `form.created`, `session.execution.started` e `session.execution.succeeded` da v2.6.5, sanitizados, em `.specs/features/multiagente/spike/opencode-2.6.5/`
-- [ ] `comm` lido em `/proc/<pid>/comm` de `claude`, `opencode`, `opencode2`, `cursor-agent` e `agent` (AC 3)
+- [ ] `comm` lido em `/proc/<pid>/comm` e caminho do executável lido em `/proc/<pid>/exe` de `claude`, `opencode`, `opencode2`, `cursor-agent` e `agent`; diz se o `agent` do Cursor se distingue de outro programa de mesmo `comm` só pelo `exe` (AC 3)
 - [ ] Se o Cursor CLI evita pedir aprovação do que ele já libera, registrado como fato, sem decidir (AC 4)
 - [ ] Nada tocou a tela do dono nem a rede além de `127.0.0.1`; se o spike precisar do display real, do ponteiro, de rede ou de abrir sessão no Orca do dono, o worker para e pede o OK ao coordenador antes (AC 7)
 - [ ] `spike.md` termina com exatamente uma linha `Decisão: seguir` ou `Decisão: voltar ao dono`; com `voltar ao dono` lista o que faltou e as opções, e a feature para aqui (AC 5, 6)
@@ -109,22 +109,24 @@ T29 → T30 → T31
 
 ### T2: Congelar a suíte de `f5a276e`
 
-**What**: Criar `dev/frozen-suite.sh`, que falha se um teste existente em `f5a276e` sumiu ou se uma linha de `tests/` foi apagada ou alterada, e gravar a lista de testes de `f5a276e`.
+**What**: Criar `dev/frozen-suite.sh`, que compara por nome o corpo de cada teste e helper de teste de `f5a276e` com o de `HEAD` em `tests/`, `src/**` e `widget/src/**`, e só aceita a edição que acrescenta um campo novo a um literal de struct.
 **Where**: `dev/frozen-suite.sh`
 **Depends on**: T1
-**Reuses**: `dev/accept.sh` (estilo de script)
+**Reuses**: `tests/package_sh.rs` (teste de script em repositório temporário); `dev/accept.sh` (estilo de script)
 **Requirement**: AGE-17
 
 **Done when**:
 
 - [ ] Depende de `spike.md` terminar em `Decisão: seguir`; senão esta task não começa
 - [ ] `.specs/features/multiagente/baseline-tests.txt` gerado de `git worktree` em `f5a276e` com `dev/cargo test --workspace --all-targets -- --list`, ordenado, uma linha por teste
-- [ ] `sh dev/frozen-suite.sh` sai 0 quando todo nome de `baseline-tests.txt` ainda existe e `git diff -U0 f5a276e..HEAD -- tests/` não tem linha apagada ou alterada (só acrescentada)
-- [ ] O script sai 1, e diz qual teste ou arquivo, quando um nome some ou uma linha de `tests/` é apagada (demonstrado numa cópia temporária, registrado no commit)
-- [ ] Gate build passa
+- [ ] Região de teste de cada arquivo: `tests/**` inteiro, arquivos `*_tests.rs` inteiros e, nos outros de `src/**` e `widget/src/**`, do primeiro `#[cfg(test)]` até o fim; dentro dela o script compara o corpo de cada `fn` por nome com o de `f5a276e`
+- [ ] Aceita linhas acrescentadas só quando cada uma é `<campo>: <valor>,` com `<campo>` na lista fechada `agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason` (e `Target.agent`); aceita testes e helpers novos; rejeita linha apagada ou alterada, `assert` afrouxado e nome que sumiu
+- [ ] Testes `frozen_suite_accepts_an_added_struct_field_and_new_tests`, `frozen_suite_rejects_a_loosened_assert`, `frozen_suite_rejects_a_removed_test` e `frozen_suite_rejects_an_edited_test_in_tests_dir` em `tests/frozen_suite_sh.rs`, cada um num repositório git temporário
+- [ ] `sh dev/frozen-suite.sh` sai 0 em `HEAD` desta task
+- [ ] Gate full passa; 4 testes novos, nenhum removido
 
-**Tests**: none
-**Gate**: build
+**Tests**: integration
+**Gate**: full
 **Commit**: `test(core): freeze the test suite of f5a276e`
 
 ---
@@ -164,6 +166,7 @@ T29 → T30 → T31
 - [ ] Corpo antigo (sem `agent`, só `claude_pid`) desserializa e o `agent` efetivo é `claude`
 - [ ] `agent_pid` tem preferência sobre `claude_pid` quando os dois vêm
 - [ ] `SessionInfo` serializa `agent`, `observe_only` e `observe_reason`; um JSON antigo sem eles desserializa
+- [ ] Os literais de teste que listam todos os campos (`PermissionBody` em `src/render.rs:383` e `src/eventlog.rs:121`, `EventBody` em `src/render.rs:1191`, `SessionInfo` em `src/daemon/stream.rs:218` e `widget/src/model.rs:938`, `PendingInfo` em `src/daemon/stream.rs:231` e `widget/src/model.rs:951`) ganham só a linha do campo novo, a única edição de teste permitida (AGE-17); `sh dev/frozen-suite.sh` confirma
 - [ ] Testes `protocol::tests::body_without_agent_is_claude`, `protocol::tests::agent_pid_wins_over_claude_pid` e `protocol::tests::old_sessions_json_still_parses`
 - [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
@@ -183,9 +186,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] `find_agent(start, comms)`, `is_live_agent(id, comms)` e `verified_agent(pid, starttime, comms)` acrescentados; `comm_is_claude`, `find_claude`, `is_live_claude` e `verified` intactos e chamando as novas
-- [ ] Testes `procinfo::tests::session_of_a_dead_or_reused_pid_expires_for_every_agent`, `procinfo::tests::finds_the_opencode_process_by_any_of_its_comm_names` e `procinfo::tests::finds_the_cursor_agent_process`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] `find_agent(start, agent)`, `is_live_agent(id, agent)` e `verified_agent(pid, starttime, agent)` acrescentados; `comm_is_claude`, `find_claude`, `is_live_claude` e `verified` intactos e chamando as novas com `Agent::Claude`
+- [ ] Para o Cursor o `comm` não basta: `Agent::exe_must_contain` exige que `/proc/<pid>/exe` resolva para o executável do `cursor-agent` (valor do T1), e um processo `agent` de outro programa não casa
+- [ ] Testes `procinfo::tests::session_of_a_dead_or_reused_pid_expires_for_every_agent`, `procinfo::tests::finds_the_opencode_process_by_any_of_its_comm_names` e `procinfo::tests::finds_the_cursor_agent_process` e `procinfo::tests::a_generic_agent_comm_needs_the_cursor_exe`
+- [ ] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -204,6 +208,7 @@ T29 → T30 → T31
 **Done when**:
 
 - [ ] Corpo sem `agent` cria sessão `claude` com a chave de hoje; com `agent: opencode` a chave é `opencode:<id>`, e o mesmo id em dois agentes dá duas sessões
+- [ ] Qualquer literal de teste de `Session` que liste todos os campos ganha só a linha do campo novo (AGE-17)
 - [ ] `Session.claude` ganha o comentário de que guarda o processo de qualquer agente (AD-058)
 - [ ] Testes de integração em `tests/agent_core.rs`: `old_bodies_without_agent_list_the_session_as_claude`, `agent_field_is_listed_in_sessions`, `agent_pid_is_preferred_over_claude_pid`, `same_session_id_in_two_agents_is_two_sessions` e `observe_only_session_lists_flag_and_reason`
 - [ ] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
@@ -225,7 +230,7 @@ T29 → T30 → T31
 **Done when**:
 
 - [ ] Pedido de permissão de agente que não pode decidir: resposta `{decision: null}`, nenhum `PendingRequest`, a fase da sessão não vira `pede_permissao`
-- [ ] `agent` desconhecido: `400`, nenhuma sessão criada
+- [ ] `agent` desconhecido: `400`, nenhuma sessão criada, e o registro de integração usa o nome `desconhecido` (T10 prova o texto)
 - [ ] Rotas de agente sem token: `401`
 - [ ] Testes `observe_only_permission_request_creates_no_pending`, `unknown_agent_is_a_400_and_creates_no_session` e `agent_routes_require_the_token` em `tests/agent_core.rs`
 - [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
@@ -247,7 +252,7 @@ T29 → T30 → T31
 **Done when**:
 
 - [ ] `Target` ganha o agente; o comando vem de `Agent::resume_command` (`claude --resume`, `opencode -s`, `agent --resume`) no diretório da sessão
-- [ ] A regra de origem (`src/focus.rs:162-176`, `:230-262`) não muda: os testes de foco existentes passam sem alteração
+- [ ] A regra de origem (`src/focus.rs:162-176`, `:230-262`) não muda; os literais de `Target` dos testes (`src/focus.rs:648`, `:673`, `:690`) ganham só a linha `agent`, a única edição de teste permitida (AGE-17)
 - [ ] Testes `focus::tests::resume_uses_the_command_of_the_agent`, `focus::tests::opencode_resume_is_opencode_dash_s_in_the_session_cwd` e `focus::tests::cursor_resume_is_agent_dash_dash_resume_in_the_session_cwd`
 - [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
@@ -288,10 +293,11 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] `note_unrecognized(agent, now)` guarda só o primeiro instante; `GET /v1/integrations` lista `agent` e `since`
+- [ ] `note_unrecognized(agent, now)` guarda só o primeiro instante; `GET /v1/integrations` lista `agent` e `since`; o nome é um `Agent` conhecido ou o literal `desconhecido`, nunca o texto do corpo
+- [ ] `note_recognized(agent)` apaga o aviso do agente quando um evento reconhecido dele chega depois; sem esse evento o aviso fica até o daemon reiniciar
 - [ ] Um evento não reconhecido com sessão identificável não muda o estado dela
-- [ ] Testes `unrecognized_event_is_listed_in_integrations` e `unrecognized_event_keeps_the_last_known_state` em `tests/agent_core.rs`
-- [ ] Gate full passa; 2 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] Testes `unrecognized_event_is_listed_in_integrations`, `unrecognized_event_keeps_the_last_known_state`, `unknown_agent_name_is_recorded_as_desconhecido_never_the_body_text`, `warning_clears_after_a_recognized_event_of_the_same_agent` e `warning_stays_until_restart_without_a_recognized_event` em `tests/agent_core.rs`
+- [ ] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -501,8 +507,9 @@ T29 → T30 → T31
 
 - [ ] Caminho A: a decisão do widget sai na resposta da requisição longa do plugin como `once`, `always` ou `reject`, e o arquivo `opencode_client.rs` fica só com os tipos de resposta; caminho B: o cliente lê a credencial no instante do uso, em tipo sem `Debug` nem `Display`, e envia a resposta ao servidor falso em `127.0.0.1`
 - [ ] Servidor que recusa (credencial inválida ou pedido já respondido): o pedido fecha e a sessão continua
-- [ ] Testes `approve_once_sends_once_and_session_runs_again`, `always_sends_always`, `deny_sends_reject` e `opencode_credential_is_read_at_use_and_never_logged` em `tests/agent_opencode.rs`; o último usa uma senha de teste e procura por ela no log, no `events.jsonl`, na saída do `status` e nos cartões
-- [ ] Gate full passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] Pedido sem decisão fecha no `timeout_secs`; no caminho A, a conexão do plugin que cai com o pedido aberto fecha o pedido na hora; nos dois casos a sessão vai a `Esperando você`
+- [ ] Testes `approve_once_sends_once_and_session_runs_again`, `always_sends_always`, `deny_sends_reject`, `opencode_credential_is_read_at_use_and_never_logged`, `pending_without_decision_closes_at_the_timeout` e `plugin_connection_lost_closes_the_pending` em `tests/agent_opencode.rs`; o último usa uma senha de teste e procura por ela no log, no `events.jsonl`, na saída do `status` e nos cartões
+- [ ] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -522,6 +529,7 @@ T29 → T30 → T31
 
 - [ ] `dev/cargo` constrói a imagem nova e `node --version` roda dentro dela
 - [ ] Nenhum teste existente muda; o tamanho da imagem e o tempo de build ficam registrados no commit
+- [ ] O `node` é dependência só de desenvolvimento e de CI (a CI usa a mesma imagem): a spec a registra em Assumptions e a T31 a anota no README
 - [ ] Gate build passa
 
 **Tests**: none
@@ -620,7 +628,7 @@ T29 → T30 → T31
 **What**: Rodar o caminho do Cursor no hook: lê o stdin, traduz, envia o evento com o pid do `cursor-agent` e nunca escreve no stdout.
 **Where**: `src/hook/cursor.rs`
 **Depends on**: T25
-**Reuses**: `src/hook.rs` (`run`, `EVENT_TIMEOUT`)
+**Reuses**: `src/hook.rs` (`run`, `EVENT_TIMEOUT`); `procinfo::find_agent` da T5 (confirma o `cursor-agent` pelo `exe`)
 **Requirement**: AGE-04, AGE-13, AGE-14
 
 **Done when**:
@@ -731,6 +739,7 @@ T29 → T30 → T31
 **Done when**:
 
 - [ ] O README descreve os três agentes, o que cada um faz e o que não faz (Cursor só observa), as flags e a escolha gravada
+- [ ] O README anota que o `node` entra na imagem de `dev/` só para testar o plugin do opencode, e que quem instala o Sentinel não precisa dele
 - [ ] `Cargo.toml` continua em `0.4.1`; a 0.5.0 fica para a release
 - [ ] Gate build passa
 
@@ -749,7 +758,7 @@ Proof: walk - abrir `spike.md`: a seção do Cursor lista os campos e diz se `se
 Proof: walk - abrir `spike.md`: cabeçalho, origem da credencial e o caminho A ou B, sem valor
 
 **C3** - `spike.md` traz o `comm` de `claude`, `opencode`, `opencode2`, `cursor-agent` e `agent` (AGE-15, Spike AC 3)
-Proof: walk - abrir `spike.md`: tabela com os cinco `comm`
+Proof: walk - abrir `spike.md`: tabela com os cinco `comm` e os cinco `exe`
 
 **C4** - `spike.md` registra se o Cursor evita pedir o que ele já libera (AGE-15, Spike AC 4)
 Proof: walk - abrir `spike.md`: a observação sobre aprovação do Cursor
@@ -766,202 +775,232 @@ Proof: walk - `spike.md` diz que usou só `127.0.0.1` e o contêiner, ou cita o 
 **C8** - `spike.md` e `spike/` não trazem o valor de senha, chave ou token (AGE-16, AGENF-01, Spike AC 8)
 Proof: `! grep -rEiq '(password|api_?key|token|secret)"? *[:=] *"?[A-Za-z0-9+/_-]{12,}' .specs/features/multiagente/spike.md .specs/features/multiagente/spike`
 
-**C9** - A suíte de `f5a276e` passa sem teste removido nem linha de `tests/` alterada (AGE-17, Núcleo AC 1)
+**C9** - A suíte de `f5a276e` passa, e o corpo de cada teste e helper de teste só difere por campo novo acrescentado a um literal (AGE-17, Núcleo AC 1)
 Proof: sh dev/frozen-suite.sh
 
-**C10** - Corpo sem `agent` lista a sessão como `claude` (AGE-02, Núcleo AC 2)
+**C10** - O `frozen-suite` aceita o campo acrescentado e os testes novos (AGE-17, Núcleo AC 1)
+Proof: run unit | test frozen_suite_accepts_an_added_struct_field_and_new_tests ... ok
+
+**C11** - O `frozen-suite` rejeita um `assert` afrouxado (AGE-17, Núcleo AC 1)
+Proof: run unit | test frozen_suite_rejects_a_loosened_assert ... ok
+
+**C12** - O `frozen-suite` rejeita um teste removido (AGE-17, Núcleo AC 1)
+Proof: run unit | test frozen_suite_rejects_a_removed_test ... ok
+
+**C13** - O `frozen-suite` rejeita uma edição de teste em `tests/` (AGE-17, Núcleo AC 1)
+Proof: run unit | test frozen_suite_rejects_an_edited_test_in_tests_dir ... ok
+
+**C14** - Corpo sem `agent` lista a sessão como `claude` (AGE-02, Núcleo AC 2)
 Proof: run unit | test old_bodies_without_agent_list_the_session_as_claude ... ok
 
-**C11** - `GET /v1/sessions` lista o `agent` enviado no corpo (AGE-01, Núcleo AC 3)
+**C15** - `GET /v1/sessions` lista o `agent` enviado no corpo (AGE-01, Núcleo AC 3)
 Proof: run unit | test agent_field_is_listed_in_sessions ... ok
 
-**C12** - `agent` desconhecido responde `400` e não cria sessão (AGE-13, Núcleo AC 4)
+**C16** - `agent` desconhecido responde `400` e não cria sessão (AGE-13, Núcleo AC 4)
 Proof: run unit | test unknown_agent_is_a_400_and_creates_no_session ... ok
 
-**C13** - `agent_pid` vale mais que `claude_pid` quando os dois vêm (AGE-02, Núcleo AC 5)
+**C17** - O nome de agente desconhecido aparece como `desconhecido`, nunca o texto do corpo (AGE-13, Núcleo AC 4)
+Proof: run unit | test unknown_agent_name_is_recorded_as_desconhecido_never_the_body_text ... ok
+
+**C18** - `agent_pid` vale mais que `claude_pid` quando os dois vêm (AGE-02, Núcleo AC 5)
 Proof: run unit | test agent_pid_is_preferred_over_claude_pid ... ok
 
-**C14** - Pid morto ou reaproveitado expira a sessão de qualquer agente (AGE-18, Núcleo AC 6)
+**C19** - Pid morto ou reaproveitado expira a sessão de qualquer agente (AGE-18, Núcleo AC 6)
 Proof: run unit | test procinfo::tests::session_of_a_dead_or_reused_pid_expires_for_every_agent ... ok
 
-**C15** - Sessão de agente que só observa lista `observe_only: true` e o motivo (AGE-03, Núcleo AC 7)
+**C20** - Sessão de agente que só observa lista `observe_only: true` e o motivo (AGE-03, Núcleo AC 7)
 Proof: run unit | test observe_only_session_lists_flag_and_reason ... ok
 
-**C16** - Pedido de permissão de agente que só observa não cria pendência nem estado `pede_permissao` (AGE-04, Núcleo AC 8)
+**C21** - Pedido de permissão de agente que só observa não cria pendência nem estado `pede_permissao` (AGE-04, Núcleo AC 8)
 Proof: run unit | test observe_only_permission_request_creates_no_pending ... ok
 
-**C17** - Com dois agentes na lista o rótulo aparece em cada cartão e em cada `Terminou` (AGE-01, Núcleo AC 9)
+**C22** - Com dois agentes na lista o rótulo aparece em cada cartão e em cada `Terminou` (AGE-01, Núcleo AC 9)
 Proof: run unit | test model::tests::label_shows_with_two_agents ... ok
 
-**C18** - Com um agente só o rótulo fica escondido (AGE-01, Núcleo AC 10)
+**C23** - Com um agente só o rótulo fica escondido (AGE-01, Núcleo AC 10)
 Proof: run unit | test model::tests::label_hidden_with_one_agent ... ok
 
-**C19** - Com dois agentes a notificação traz o nome do agente, e com um não traz (AGE-01, Núcleo AC 11)
+**C24** - Com dois agentes a notificação traz o nome do agente, e com um não traz (AGE-01, Núcleo AC 11)
 Proof: run unit | test render::tests::notification_names_the_agent_with_two_agents ... ok
 
-**C20** - O cartão `observe_only` mostra `Só observação neste agente` e nenhum botão `Aprovar` ou `Negar` (AGE-03, Núcleo AC 12)
+**C25** - O cartão `observe_only` mostra `Só observação neste agente` e nenhum botão `Aprovar` ou `Negar` (AGE-03, Núcleo AC 12)
 Proof: run unit | test model::tests::observe_only_card_has_the_line_and_no_buttons ... ok
 
-**C21** - A dica do rótulo de uma sessão `observe_only` é o `observe_reason` (AGE-03, Núcleo AC 13)
+**C26** - A dica do rótulo de uma sessão `observe_only` é o `observe_reason` (AGE-03, Núcleo AC 13)
 Proof: run unit | test model::tests::observe_reason_is_the_label_tooltip ... ok
 
-**C22** - `observe_only` conta em Rodando e Terminou e nunca no âmbar (AGE-04, Núcleo AC 14)
+**C27** - `observe_only` conta em Rodando e Terminou e nunca no âmbar (AGE-04, Núcleo AC 14)
 Proof: run unit | test model::tests::observe_only_counts_in_running_and_done_never_amber ... ok
 
-**C23** - Quando o agente passa a decidir o cartão volta aos botões sem ação do usuário (AGE-03, Núcleo AC 15)
+**C28** - Quando o agente passa a decidir o cartão volta aos botões sem ação do usuário (AGE-03, Núcleo AC 15)
 Proof: run unit | test model::tests::card_returns_to_buttons_when_the_agent_can_decide ... ok
 
-**C24** - `Abrir` retoma com o comando do agente da sessão e a regra de origem do Orca segue igual (AGE-09, Núcleo AC 16)
+**C29** - `Abrir` retoma com o comando do agente da sessão e a regra de origem do Orca segue igual (AGE-09, Núcleo AC 16)
 Proof: run unit | test focus::tests::resume_uses_the_command_of_the_agent ... ok
 
-**C25** - O resumo de qualquer agente sai sem `NO_REPLY` e sem quebras cruas, e vazio sem texto (AGE-12, Núcleo AC 17)
+**C30** - O resumo de qualquer agente sai sem `NO_REPLY` e sem quebras cruas, e vazio sem texto (AGE-12, Núcleo AC 17)
 Proof: run unit | test render::tests::snippet_is_clean_for_every_agent ... ok
 
-**C26** - Evento não reconhecido entra em `GET /v1/integrations` sem criar cartão (AGE-13, Núcleo AC 18)
+**C31** - Evento não reconhecido entra em `GET /v1/integrations` sem criar cartão (AGE-13, Núcleo AC 18)
 Proof: run unit | test unrecognized_event_is_listed_in_integrations ... ok
 
-**C27** - `sentinel status` imprime `integração <agente>: eventos não reconhecidos desde <data/hora>` (AGE-13, Núcleo AC 19)
+**C32** - `sentinel status` imprime `integração <agente>: eventos não reconhecidos desde <data/hora>` (AGE-13, Núcleo AC 19)
 Proof: run unit | test status::tests::status_prints_the_integration_line ... ok
 
-**C28** - O cabeçalho do widget traz uma linha de aviso por agente afetado (AGE-13, Núcleo AC 19)
+**C33** - O cabeçalho do widget traz uma linha de aviso por agente afetado (AGE-13, Núcleo AC 19)
 Proof: run unit | test model::tests::integration_notice_has_one_line_per_agent ... ok
 
-**C29** - O cartão da sessão com evento não reconhecido mantém o último estado (AGE-13, Núcleo AC 20)
+**C34** - O cartão da sessão com evento não reconhecido mantém o último estado (AGE-13, Núcleo AC 20)
 Proof: run unit | test unrecognized_event_keeps_the_last_known_state ... ok
 
-**C30** - Sem daemon o hook de qualquer agente sai 0 e sem saída (AGE-14, Núcleo AC 21)
+**C35** - Sem daemon o hook de qualquer agente sai 0 e sem saída (AGE-14, Núcleo AC 21)
 Proof: run unit | test hook_exits_zero_and_silent_without_daemon_for_every_agent ... ok
 
-**C31** - Nenhuma credencial de agente aparece no log, no `events.jsonl`, no `status` nem nos cartões (AGENF-01, Núcleo AC 22)
+**C36** - Nenhuma credencial de agente aparece no log, no `events.jsonl`, no `status` nem nos cartões (AGENF-01, Núcleo AC 22)
 Proof: run unit | test opencode_credential_is_read_at_use_and_never_logged ... ok
 
-**C32** - Rota de agente sem token responde `401` (AGENF-02, Núcleo AC 23)
+**C37** - Rota de agente sem token responde `401` (AGENF-02, Núcleo AC 23)
 Proof: run unit | test agent_routes_require_the_token ... ok
 
-**C33** - `install` sem flags e sem terminal integra os detectados sem ler o stdin (AGE-10, Instalação AC 1)
+**C38** - Um processo `agent` de outro programa não é tomado pelo agente do Cursor (AGE-18, Núcleo AC 24)
+Proof: run unit | test procinfo::tests::a_generic_agent_comm_needs_the_cursor_exe ... ok
+
+**C39** - O aviso some quando chega um evento reconhecido do mesmo agente (AGE-13, Núcleo AC 25)
+Proof: run unit | test warning_clears_after_a_recognized_event_of_the_same_agent ... ok
+
+**C40** - Sem evento reconhecido o aviso fica até o daemon reiniciar (AGE-13, Núcleo AC 25)
+Proof: run unit | test warning_stays_until_restart_without_a_recognized_event ... ok
+
+**C41** - `install` sem flags e sem terminal integra os detectados sem ler o stdin (AGE-10, Instalação AC 1)
 Proof: run unit | test install_without_flags_integrates_detected_agents_and_never_reads_stdin ... ok
 
-**C34** - `--agent` integra um agente não detectado e grava a escolha (AGE-10, Instalação AC 2)
+**C42** - `--agent` integra um agente não detectado e grava a escolha (AGE-10, Instalação AC 2)
 Proof: run unit | test agent_flag_integrates_an_undetected_agent_and_records_it ... ok
 
-**C35** - `--skip-agent` remove o que era nosso, grava o `skip` e não toca nos outros (AGE-10, AGENF-04, Instalação AC 3)
+**C43** - `--skip-agent` remove o que era nosso, grava o `skip` e não toca nos outros (AGE-10, AGENF-04, Instalação AC 3)
 Proof: run unit | test skip_agent_removes_ours_and_records_the_skip ... ok
 
-**C36** - `--skip-agent claude` sai com erro de uso e não muda nada (AGE-10, Instalação AC 4)
+**C44** - `--skip-agent claude` sai com erro de uso e não muda nada (AGE-10, Instalação AC 4)
 Proof: run unit | test skip_agent_claude_is_a_usage_error ... ok
 
-**C37** - `sentinel update` reaplica a escolha gravada sem flags (AGE-10, Instalação AC 5)
+**C45** - `sentinel update` reaplica a escolha gravada sem flags (AGE-10, Instalação AC 5)
 Proof: run unit | test update_reapplies_the_recorded_choice ... ok
 
-**C38** - O resumo lista por agente o que entrou, onde e o que o `uninstall` remove, e omite os outros (AGE-10, Instalação AC 6)
+**C46** - O resumo lista por agente o que entrou, onde e o que o `uninstall` remove, e omite os outros (AGE-10, Instalação AC 6)
 Proof: run unit | test summary_lists_each_integrated_agent_and_omits_the_others ... ok
 
-**C39** - `uninstall` remove só o que o Sentinel acrescentou (AGE-10, Instalação AC 7)
+**C47** - `uninstall` remove só o que o Sentinel acrescentou (AGE-10, Instalação AC 7)
 Proof: run unit | test uninstall_removes_only_what_the_sentinel_added ... ok
 
-**C40** - `install` mantém as entradas de terceiros do `hooks.json` com o mesmo conteúdo e a mesma ordem (AGE-11, Instalação AC 8)
+**C48** - `install` mantém as entradas de terceiros do `hooks.json` com o mesmo conteúdo e a mesma ordem (AGE-11, Instalação AC 8)
 Proof: run unit | test cursor_install_keeps_third_party_hooks_in_order ... ok
 
-**C41** - `install` mantém os plugins de terceiros do opencode como estão (AGE-11, Instalação AC 9)
+**C49** - `install` mantém os plugins de terceiros do opencode como estão (AGE-11, Instalação AC 9)
 Proof: run unit | test opencode_install_keeps_third_party_plugins ... ok
 
-**C42** - `uninstall` deixa as entradas de terceiros com o mesmo conteúdo e a mesma ordem (AGE-11, Instalação AC 10)
+**C50** - `uninstall` deixa as entradas de terceiros com o mesmo conteúdo e a mesma ordem (AGE-11, Instalação AC 10)
 Proof: run unit | test uninstall_keeps_third_party_entries_in_order ... ok
 
-**C43** - `install` repetido não duplica entrada nem plugin (AGE-10, Instalação AC 11)
+**C51** - `install` repetido não duplica entrada nem plugin (AGE-10, Instalação AC 11)
 Proof: run unit | test install_twice_is_idempotent_for_every_agent ... ok
 
-**C44** - Arquivo de agente inválido não é escrito e os outros agentes são integrados (AGENF-04, Instalação AC 12)
+**C52** - Arquivo de agente inválido não é escrito e os outros agentes são integrados (AGENF-04, Instalação AC 12)
 Proof: run unit | test invalid_agent_config_is_not_written_and_others_proceed ... ok
 
-**C45** - Agente não detectado e não pedido não tem arquivo criado nem alterado (AGE-10, Instalação AC 13)
+**C53** - Agente não detectado e não pedido não tem arquivo criado nem alterado (AGE-10, Instalação AC 13)
 Proof: run unit | test undetected_agent_is_not_touched ... ok
 
-**C46** - Os testes de `tests/install.rs` e `tests/update_cli.rs` de `f5a276e` passam sem alteração (AGE-17, Instalação AC 14)
+**C54** - Os testes de `tests/install.rs` e `tests/update_cli.rs` de `f5a276e` passam sem alteração (AGE-17, Instalação AC 14)
 Proof: sh dev/frozen-suite.sh
 
-**C47** - `session.execution.started` lista uma sessão `Rodando` do agente `opencode` (AGE-01, AGE-05, opencode AC 1)
+**C55** - `session.execution.started` lista uma sessão `Rodando` do agente `opencode` (AGE-01, AGE-05, opencode AC 1)
 Proof: run unit | test opencode_execution_started_lists_a_running_opencode_session ... ok
 
-**C48** - `session.execution.succeeded` leva a sessão a `Terminou` (AGE-05, opencode AC 2)
+**C56** - `session.execution.succeeded` leva a sessão a `Terminou` (AGE-05, opencode AC 2)
 Proof: run unit | test opencode_execution_succeeded_marks_terminou ... ok
 
-**C49** - `form.created` leva a sessão a `Esperando você` (AGE-07, opencode AC 3)
+**C57** - `form.created` leva a sessão a `Esperando você` (AGE-07, opencode AC 3)
 Proof: run unit | test opencode_form_created_marks_esperando ... ok
 
-**C50** - `permission.asked` cria um pedido decidível, com `can_always` verdadeiro (AGE-06, opencode AC 4)
+**C58** - `permission.asked` cria um pedido decidível, com `can_always` verdadeiro (AGE-06, opencode AC 4)
 Proof: run unit | test opencode_permission_asked_creates_a_decidable_pending ... ok
 
-**C51** - Aprovar uma vez envia `once` ao servidor e a sessão volta a `Rodando` (AGE-06, opencode AC 5)
+**C59** - Aprovar uma vez envia `once` ao servidor e a sessão volta a `Rodando` (AGE-06, opencode AC 5)
 Proof: run unit | test approve_once_sends_once_and_session_runs_again ... ok
 
-**C52** - Sempre permitir envia `always` (AGE-06, opencode AC 6)
+**C60** - Sempre permitir envia `always` (AGE-06, opencode AC 6)
 Proof: run unit | test always_sends_always ... ok
 
-**C53** - Negar envia `reject` (AGE-06, opencode AC 7)
+**C61** - Negar envia `reject` (AGE-06, opencode AC 7)
 Proof: run unit | test deny_sends_reject ... ok
 
-**C54** - A resposta dada no terminal fecha o pedido pendente (AGE-06, opencode AC 8)
+**C62** - A resposta dada no terminal fecha o pedido pendente (AGE-06, opencode AC 8)
 Proof: run unit | test permission_replied_elsewhere_closes_the_pending ... ok
 
-**C55** - Ao reconectar o plugin relista as pendentes e envia só as que faltam (AGE-06, opencode AC 9)
+**C63** - Ao reconectar o plugin relista as pendentes e envia só as que faltam (AGE-06, opencode AC 9)
 Proof: run unit | test plugin_relists_pending_permissions_on_reconnect_without_duplicates ... ok
 
-**C56** - Sem daemon o plugin descarta o evento sem erro (AGE-14, opencode AC 10)
+**C64** - Sem daemon o plugin descarta o evento sem erro (AGE-14, opencode AC 10)
 Proof: run unit | test plugin_drops_the_event_silently_without_daemon ... ok
 
-**C57** - `opencode` e `opencode2` dão o agente e o rótulo `opencode` (AGE-05, opencode AC 11)
+**C65** - `opencode` e `opencode2` dão o agente e o rótulo `opencode` (AGE-05, opencode AC 11)
 Proof: run unit | test agents::opencode::tests::opencode_and_opencode2_are_one_agent_labeled_opencode ... ok
 
-**C58** - `Abrir` no opencode roda `opencode -s <id>` no diretório da sessão (AGE-09, opencode AC 12)
+**C66** - `Abrir` no opencode roda `opencode -s <id>` no diretório da sessão (AGE-09, opencode AC 12)
 Proof: run unit | test focus::tests::opencode_resume_is_opencode_dash_s_in_the_session_cwd ... ok
 
-**C59** - O texto do opencode com `NO_REPLY` e quebras cruas vira um resumo limpo (AGE-12, opencode AC 13)
+**C67** - O texto do opencode com `NO_REPLY` e quebras cruas vira um resumo limpo (AGE-12, opencode AC 13)
 Proof: run unit | test agents::opencode::tests::opencode_text_with_no_reply_and_raw_newlines_is_a_clean_snippet ... ok
 
-**C60** - A credencial do opencode é lida só no uso e não chega a log, evento, `status` nem cartão (AGENF-01, opencode AC 14)
+**C68** - A credencial do opencode é lida só no uso e não chega a log, evento, `status` nem cartão (AGENF-01, opencode AC 14)
 Proof: run unit | test opencode_credential_is_read_at_use_and_never_logged ... ok
 
-**C61** - `install` grava o plugin do opencode e `uninstall` o remove (AGE-10, opencode AC 15)
+**C69** - `install` grava o plugin do opencode e `uninstall` o remove (AGE-10, opencode AC 15)
 Proof: run unit | test opencode_install_writes_the_plugin_and_uninstall_removes_it ... ok
 
-**C62** - Os payloads reais da v2.6.5 do opencode traduzem para os eventos esperados (AGENF-05, opencode AC 16)
+**C70** - Os payloads reais da v2.6.5 do opencode traduzem para os eventos esperados (AGENF-05, opencode AC 16)
 Proof: run unit | test agents::opencode::tests::opencode_contract_v2_6_5_payloads_translate ... ok
 
-**C63** - Evento do opencode de formato novo avisa o agente e as outras sessões seguem (AGE-13, opencode AC 17)
+**C71** - Evento do opencode de formato novo avisa o agente e as outras sessões seguem (AGE-13, opencode AC 17)
 Proof: run unit | test unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working ... ok
 
-**C64** - `beforeSubmitPrompt` do Cursor lista uma sessão `Rodando` com o rótulo `Cursor` (AGE-08, Cursor AC 1)
+**C72** - Pedido do opencode sem decisão fecha no `timeout_secs` e a sessão vai a `Esperando você` (AGE-06, AGE-14, opencode AC 18)
+Proof: run unit | test pending_without_decision_closes_at_the_timeout ... ok
+
+**C73** - A conexão do plugin que cai com o pedido aberto fecha o pedido (AGE-06, AGE-14, opencode AC 18)
+Proof: run unit | test plugin_connection_lost_closes_the_pending ... ok
+
+**C74** - `beforeSubmitPrompt` do Cursor lista uma sessão `Rodando` com o rótulo `Cursor` (AGE-08, Cursor AC 1)
 Proof: run unit | test cursor_before_submit_prompt_marks_rodando_with_the_cursor_label ... ok
 
-**C65** - `stop` do Cursor leva a `Terminou` com `completed`, `aborted` e `error` (AGE-08, Cursor AC 2)
+**C75** - `stop` do Cursor leva a `Terminou` com `completed`, `aborted` e `error` (AGE-08, Cursor AC 2)
 Proof: run unit | test cursor_stop_is_terminou_for_every_status ... ok
 
-**C66** - A sessão do Cursor nunca fica em `Esperando você` nem em `Pede permissão` (AGE-04, Cursor AC 3)
+**C76** - A sessão do Cursor nunca fica em `Esperando você` nem em `Pede permissão` (AGE-04, Cursor AC 3)
 Proof: run unit | test cursor_session_never_waits_or_asks ... ok
 
-**C67** - O cartão do Cursor traz `Só observação neste agente` e o motivo na dica (AGE-03, Cursor AC 4)
+**C77** - O cartão do Cursor traz `Só observação neste agente` e o motivo na dica (AGE-03, Cursor AC 4)
 Proof: run unit | test cursor_card_says_observe_only_with_the_reason ... ok
 
-**C68** - `Abrir` no Cursor roda `agent --resume <id>` no diretório da sessão (AGE-08, AGE-09, Cursor AC 5)
+**C78** - `Abrir` no Cursor roda `agent --resume <id>` no diretório da sessão (AGE-08, AGE-09, Cursor AC 5)
 Proof: run unit | test focus::tests::cursor_resume_is_agent_dash_dash_resume_in_the_session_cwd ... ok
 
-**C69** - O hook do Cursor sai 0 com stdout vazio (AGE-14, AGE-04, Cursor AC 6)
+**C79** - O hook do Cursor sai 0 com stdout vazio (AGE-14, AGE-04, Cursor AC 6)
 Proof: run unit | test cursor_hook_exits_zero_with_empty_stdout ... ok
 
-**C70** - Payload do Cursor de formato novo: o hook sai 0 sem saída e o agente é sinalizado (AGE-13, Cursor AC 7)
+**C80** - Payload do Cursor de formato novo: o hook sai 0 sem saída e o agente é sinalizado (AGE-13, Cursor AC 7)
 Proof: run unit | test unrecognized_cursor_payload_exits_zero_and_flags_the_agent ... ok
 
-**C71** - O hook do Claude não cria sessão `claude` com o payload do Cursor (AGE-19, Cursor AC 8)
+**C81** - O hook do Claude não cria sessão `claude` com o payload do Cursor (AGE-19, Cursor AC 8)
 Proof: run unit | test claude_hook_ignores_the_cursor_payload ... ok
 
-**C72** - O `install` assina só `beforeSubmitPrompt` e `stop` no Cursor (AGE-10, AGE-04, Cursor AC 9)
+**C82** - O `install` assina só `beforeSubmitPrompt` e `stop` no Cursor (AGE-10, AGE-04, Cursor AC 9)
 Proof: run unit | test cursor_install_subscribes_only_the_two_non_blocking_events ... ok
 
-**C73** - Os payloads reais do Cursor de cada versão testada traduzem para os eventos esperados (AGENF-05, Cursor AC 10)
+**C83** - Os payloads reais do Cursor de cada versão testada traduzem para os eventos esperados (AGENF-05, Cursor AC 10)
 Proof: run unit | test agents::cursor::tests::cursor_contract_payloads_translate_per_version ... ok
 
-**C74** - `measurements.md` mostra Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB com dez sessões de três agentes (AGENF-03, Memória AC 1)
+**C84** - `measurements.md` mostra Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB com dez sessões de três agentes (AGENF-03, Memória AC 1)
 Proof: walk - `measurements.md` traz a mediana e o mín–máx de 5 rodadas e a comparação com 25 MB e 80 MB
 
 ---

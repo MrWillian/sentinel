@@ -9,7 +9,7 @@ O Sentinel só enxerga o Claude Code. Quem usa o opencode ou o Cursor CLI junto 
 ## Goals
 
 - [ ] Um spike (T1) escreve o que o Cursor faz com o hook atual, como o servidor do opencode v2 autentica e qual o `comm` real dos processos, e termina em `Decisão: seguir` ou `Decisão: voltar ao dono`.
-- [ ] O núcleo agnóstico de agente entra sem mudar o Claude: a suíte que existe hoje passa sem nenhum teste alterado.
+- [ ] O núcleo agnóstico de agente entra sem mudar o Claude: a suíte que existe hoje passa, e nenhum teste existente muda além de acrescentar o campo novo aos literais de struct que ele monta (regra checada por `dev/frozen-suite.sh`).
 - [ ] No opencode o dono aprova, nega e "sempre permite" pelo widget e pela notificação, e as perguntas do agente aparecem como `Esperando você`.
 - [ ] No Cursor CLI o dono vê `Rodando` e `Terminou`, consegue `Abrir` e nunca vê um botão que não funciona.
 - [ ] `install` e `update` integram os agentes detectados sem perguntar, e nunca apagam nem reordenam hooks e plugins de terceiros.
@@ -30,7 +30,7 @@ Explicitamente fora. Documentado para evitar crescimento do escopo.
 | Windows e macOS | O produto é Linux hoje |
 | Mudar a política de permissão de qualquer agente | O Sentinel só repassa a resposta do usuário |
 | Inferir `Esperando você` no Cursor a partir do texto do fim de turno | Decisão do dono (AD-057) |
-| Renomear `claude_pid`, `claude_starttime` e `Session.claude` no código | O núcleo só acrescenta (design.md, Tech Decisions): renomear exigiria alterar testes existentes, e a spec proíbe |
+| Renomear `claude_pid`, `claude_starttime` e `Session.claude` no código | O núcleo só acrescenta (design.md, Tech Decisions): renomear mudaria linhas de teste que não são só um campo acrescentado, e AGE-17 só aceita essa edição |
 | Subir a versão para 0.5.0 | Fica para a release, fora desta spec |
 | Começar a implementar antes de 24/12 | Decisão do dono (AD-057); esta spec só planeja |
 
@@ -54,9 +54,12 @@ Todas as linhas com `Confirmed? y` vêm do PRD aprovado ou das decisões do dono
 | `--agent` de agente não detectado | Integra mesmo assim, sem erro: o dono pediu | O PRD diz que o `install` não toca no agente não instalado só no caminho padrão | n - pergunta 2 |
 | `--skip-agent claude` | Rejeitado com erro de uso: o Claude é o produto base | O PRD só fala dos agentes novos | n - pergunta 3 |
 | Aviso de integração quebrada (AGE-13) | Uma linha no cabeçalho do widget expandido (`Integração <agente>: eventos não reconhecidos`) e o ícone da pílula inalterado | O PRD deixa "cabeçalho ou pílula"; o cabeçalho não mexe nos contadores nem na pílula (AD-051) | n - pergunta 4 |
+| Edição de testes existentes | Permitida só para acrescentar o campo novo a um literal de struct que o teste monta (`PermissionBody`, `EventBody`, `SessionInfo`, `PendingInfo`, `Target`); `dev/frozen-suite.sh` compara o corpo de cada teste e helper de teste por nome e só aceita linhas acrescentadas dessa forma | O acréscimo de um campo quebra a compilação dos literais de teste que listam todos os campos; a revisão do Dev Sênior pediu a regra escrita e checável | y - revisão do Dev Sênior, 2026-12-20 |
 | Aprovação do opencode, quem responde ao servidor | Decidido pelo T1: o plugin responde pelo cliente autenticado dele (preferido, o Sentinel nunca lê a senha) ou o daemon responde lendo a credencial só na hora (AD-060) | O esquema de autenticação não foi confirmado (discovery 2.2) | y - o T1 decide |
 | Opencode sem servidor acessível para responder | Se o T1 mostrar que não há caminho de resposta, o opencode entra só observando e o T1 termina em `Decisão: voltar ao dono` | Não prometer o que não dá para garantir | y - o T1 decide |
 | Hook do Claude dentro do Cursor | Fixado pelo T1; o default da spec é ignorar o payload do Cursor no hook do Claude, sem criar sessão `Claude` | PRD, risco; AGE-19 | y - o T1 decide |
+| `node` na imagem de desenvolvimento | A T21 acrescenta o `node` a `dev/Dockerfile` para testar o plugin do opencode; a CI usa a mesma imagem. É dependência só de desenvolvimento e de CI: o binário do Sentinel e quem instala não precisam de `node`. Fica anotada no README | Revisão do Dev Sênior, 2026-12-20 | y - revisão do Dev Sênior |
+| Aviso de integração, quando some | Some quando chega um evento reconhecido do mesmo agente depois do não reconhecido; sem isso fica até o daemon reiniciar. Um agente desconhecido aparece sempre como `desconhecido` | A revisão pediu a regra escrita; o evento reconhecido mostra que o formato voltou. O nome livre do corpo nunca chega ao widget | y - revisão do Dev Sênior pediu a regra; default do autor |
 | Testes | Contratos com payloads reais por versão de agente, sem rede real (só um servidor falso em `127.0.0.1` dentro do teste) e nada na sessão gráfica do dono | Pedido do dono; NF-05 | y - pedido do dono, 2026-12-20 |
 | Segredos | Fixtures sanitizadas: o valor de qualquer senha ou chave é trocado por `REDACTED` antes de entrar no repositório | NF-01; pedido do dono | y - pedido do dono, 2026-12-20 |
 
@@ -76,7 +79,7 @@ Todas as linhas com `Confirmed? y` vêm do PRD aprovado ou das decisões do dono
 
 1. WHEN o spike roda THEN `spike.md` SHALL registrar o payload que o hook atual `sentinel hook` recebe quando roda dentro do Cursor CLI (nomes dos campos, se `session_id` vem, qual evento) e o que o hook faz com ele hoje (AGE-15).
 2. WHEN o spike roda THEN `spike.md` SHALL registrar o esquema de autenticação do servidor do opencode v2 (tipo e nome do cabeçalho, onde a credencial vive, sem o valor) e qual cliente consegue responder a uma permissão: o plugin ou só o processo de fora (AGE-15).
-3. WHEN o spike roda THEN `spike.md` SHALL registrar o `comm` real dos processos de `claude`, `opencode`, `opencode2`, `cursor-agent` e `agent`, lido em `/proc/<pid>/comm` (AGE-15).
+3. WHEN o spike roda THEN `spike.md` SHALL registrar o `comm` real, lido em `/proc/<pid>/comm`, e o caminho do executável, lido em `/proc/<pid>/exe`, dos processos de `claude`, `opencode`, `opencode2`, `cursor-agent` e `agent` (AGE-15).
 4. WHEN o spike roda THEN `spike.md` SHALL registrar se o Cursor CLI evita pedir aprovação do que ele já libera sozinho, para o dono decidir sobre aprovar pelo Cursor depois (AGE-15).
 5. The `spike.md` SHALL terminar com exatamente uma linha `Decisão: seguir` ou `Decisão: voltar ao dono` (AGE-15).
 6. IF `spike.md` não termina em `Decisão: seguir` THEN nenhuma task depois da T1 SHALL começar (AGE-15).
@@ -95,10 +98,10 @@ Todas as linhas com `Confirmed? y` vêm do PRD aprovado ou das decisões do dono
 
 **Acceptance Criteria**:
 
-1. The system SHALL passar a suíte de testes que existe em `f5a276e`, sem alterar nem remover nenhum teste dela, ao fim da fase do núcleo e ao fim de cada fase depois dela (AGE-17).
+1. The system SHALL passar a suíte de testes que existe em `f5a276e` ao fim da fase do núcleo e ao fim de cada fase depois dela, sem remover nem renomear nenhum teste e sem alterar o corpo de nenhum teste ou helper de teste em `tests/`, `src/**` e `widget/src/**`, com uma única exceção: uma linha acrescentada que só dá valor a um campo novo de um literal de struct (`agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason`) (AGE-17).
 2. WHEN o corpo de `POST /v1/permission` ou de `POST /v1/event` chega sem o campo `agent` THEN o daemon SHALL tratar a sessão como do agente `claude` (AGE-02).
 3. WHEN o corpo traz `agent` com um agente conhecido THEN `GET /v1/sessions` SHALL listar esse valor em `agent` na sessão (AGE-01).
-4. IF o corpo traz um `agent` desconhecido THEN o daemon SHALL responder `400`, não criar sessão e registrar o evento como não reconhecido para esse nome (AGE-13).
+4. IF o corpo traz um `agent` desconhecido THEN o daemon SHALL responder `400`, não criar sessão e registrar o evento como não reconhecido sob o nome fixo `desconhecido`, sem gravar o texto que veio no corpo em `/v1/integrations`, no `status` nem no widget (AGE-13).
 5. WHEN o corpo traz `agent_pid` ou `claude_pid` THEN o daemon SHALL guardar o pid e o `starttime` da sessão, preferindo `agent_pid` quando os dois vêm (AGE-02).
 6. WHILE o processo do agente de uma sessão não existe mais no `/proc` ou o `starttime` mudou THEN o daemon SHALL expirar a sessão no prazo de hoje, para qualquer agente (AGE-18).
 7. WHERE o agente da sessão não aceita resposta de fora THEN `GET /v1/sessions` SHALL trazer `observe_only: true` e `observe_reason` com o motivo em linguagem simples (AGE-03).
@@ -118,6 +121,8 @@ Todas as linhas com `Confirmed? y` vêm do PRD aprovado ou das decisões do dono
 21. IF o daemon está fora do ar THEN `sentinel hook` de qualquer agente SHALL sair com código 0 e sem escrever na saída, e o agente SHALL seguir o fluxo próprio dele (AGE-14).
 22. The daemon SHALL NOT escrever no log, no `events.jsonl`, na pílula ou num cartão o valor de uma credencial de agente (AGENF-01).
 23. IF uma rota de agente é chamada sem o token THEN o daemon SHALL responder `401` (AGENF-02).
+24. WHEN um agente tem um `comm` genérico (o `agent` do Cursor) THEN o `procinfo` SHALL só aceitar o processo cujo executável (`/proc/<pid>/exe`) é o do agente; um processo `agent` de outro programa SHALL NOT ser tomado pelo agente da sessão (AGE-18).
+25. WHEN um evento reconhecido do mesmo agente chega depois de um não reconhecido THEN o daemon SHALL apagar o aviso de integração desse agente; sem esse evento o aviso SHALL ficar até o daemon reiniciar (AGE-13).
 
 **Independent Test**: Com a suíte antiga verde, enviar à mão um `POST /v1/event` com `agent: "opencode"` e outro sem `agent`: `GET /v1/sessions` lista os dois, o widget mostra o rótulo nos dois cartões, e o cartão de `Cursor` de teste mostra `Só observação neste agente`.
 
@@ -175,6 +180,7 @@ Todas as linhas com `Confirmed? y` vêm do PRD aprovado ou das decisões do dono
 15. WHEN o `install` integra o opencode THEN ele SHALL gravar o plugin do Sentinel no diretório de plugins do opencode, e o `uninstall` SHALL removê-lo (AGE-10).
 16. The adaptador do opencode SHALL ser coberto por testes de contrato com payloads reais da v2.6.5, e cada versão nova ganha o seu conjunto de payloads (AGENF-05).
 17. IF um evento do opencode tem formato não reconhecido THEN o adaptador SHALL tratá-lo como o critério 18 do núcleo e SHALL manter as outras sessões funcionando (AGE-13).
+18. IF o pedido do opencode passa `timeout_secs` (o prazo de hoje dos pedidos) sem decisão, ou a conexão do plugin com o pedido cai (o plugin morreu ou o opencode fechou) THEN o daemon SHALL fechar o pedido sem decisão, como fecha o do Claude, e a sessão SHALL ir a `Esperando você` (AGE-06, AGE-14).
 
 **Independent Test**: Com o servidor falso do teste de contrato, enviar `permission.asked`: o daemon lista o pedido; aprovar pelo `POST /v1/requests/{id}/decision` faz o servidor falso receber `once`.
 
