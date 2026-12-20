@@ -65,7 +65,7 @@ const V3_EXPANDED_CANVAS: Size = Size {
 };
 const V3_EXPANDED: Size = Size {
     width: 340,
-    height: 760,
+    height: 595,
 };
 const V3_PENDING_CANVAS: Size = Size {
     width: 477,
@@ -420,13 +420,14 @@ fn present(
             let child = if *pill {
                 loose_pill(&view::build_pill(model, &idle_handlers()))
             } else {
-                gtk4::ScrolledWindow::builder()
+                let scroll = gtk4::ScrolledWindow::builder()
                     .child(&view::build(model, &idle_handlers(), None))
                     .vexpand(true)
                     .hexpand(true)
                     .hscrollbar_policy(gtk4::PolicyType::Never)
-                    .build()
-                    .upcast()
+                    .build();
+                scroll.add_css_class("sentinel-scroll");
+                scroll.upcast()
             };
             (*logical, *canvas, child)
         }
@@ -459,13 +460,18 @@ fn present(
         window.add_css_class("capture-stage");
     }
     window.set_resizable(false);
-    window.set_default_size(logical.width, logical.height);
-    window.set_size_request(logical.width, logical.height);
+    // The window adds a 5 px inset on each side that the child does not get; the
+    // v3 expanded capture is the child alone, so the window grows by that much.
+    let inset = if canvas == V3_EXPANDED_CANVAS { 10 } else { 0 };
+    window.set_default_size(logical.width + inset, logical.height + inset);
+    window.set_size_request(logical.width + inset, logical.height + inset);
     let pills = matches!(
         scene,
         Fixture::Pills { .. } | Fixture::Window { pill: true, .. }
     );
-    let subject = if pills {
+    // The v3 expanded capture is the content alone, at 1:1: the window's own
+    // frame and shadow would add 22 px to each side and push the fit below 1.
+    let subject = if pills || canvas == V3_EXPANDED_CANVAS {
         child.clone()
     } else {
         window.clone().upcast()
@@ -1067,6 +1073,17 @@ mod tests {
                 height: 1230
             }
         );
+        // 1:1 (#78): the 340 x 595 reference at scale 2, with the white margin
+        // of 48 px on the sides and 20 px above and below.
+        assert_eq!(
+            V3_EXPANDED,
+            Size {
+                width: 340,
+                height: 595
+            }
+        );
+        assert_eq!(V3_EXPANDED_CANVAS.width, V3_EXPANDED.width * 2 + 2 * 48);
+        assert_eq!(V3_EXPANDED_CANVAS.height, V3_EXPANDED.height * 2 + 2 * 20);
         assert_eq!(
             V3_PENDING_CANVAS,
             Size {

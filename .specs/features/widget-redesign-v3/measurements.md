@@ -40,3 +40,19 @@ Recolher e expandir (20 s), `main`: 0,44–0,59 %, 12 trocas de tamanho. No v3 o
 ## Decisão
 
 Passa nas três metas (Anonymous + Swap, RSS, CPU ocioso). Decisão: seguir.
+
+
+---
+
+# Medição da 0.4.1: memória depois do gradiente e dos espaçamentos (#77, #78)
+
+**Base**: `447c5a0` (main, v0.4.0) com as mudanças desta branch. **Resultado**: dentro da AD-032. Decisão: seguir.
+
+- Como: release, `PERF_IMAGE=noble` (GTK 4.14.5, libadwaita 1.5), Xvfb do contêiner (nada tocou a sessão do dono), `GSK_RENDERER=cairo`, modo leve. Comando: `PERF_IMAGE=noble dev/perf/container.sh target/noble/release/sentinel-widget --runs 5 --renderer cairo --size 340x620 --sessions 3 --finished 1` (o mesmo da T16). O daemon do sandbox segurou 4 sessões e 1 pedido pendente na leitura.
+
+| Métrica | Mediana (KiB) | Mín–máx (KiB) | Limite | Resultado |
+| --- | --- | --- | --- | --- |
+| Anonymous (+ Swap 0) | 15 708 = 15,3 MiB | 15 164–15 792 | ≤ 25 MB | passa, folga de ~9,7 MB |
+| RSS | 64 732 = 63,2 MiB | 63 948–65 108 | ≤ 80 MB | passa, folga de ~16,8 MB |
+
+Pss 54 364, Private 49 020, Shared 15 816. Contra a T16 (Anonymous 15 336, RSS 64 360): +0,4 MiB de Anonymous e +0,4 MiB de RSS, dentro do ruído entre rodadas (as faixas se sobrepõem). O contêiner não tem swap. CPU não foi remedido: o gradiente é estático e o pulso não mudou.

@@ -315,11 +315,15 @@ fn empty_page(title: &str) -> libadwaita::StatusPage {
 fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("group");
-    let title = gtk4::Label::new(Some(group.title));
-    title.add_css_class("caption-heading");
-    title.add_css_class(tone_class(group.tone));
-    title.set_halign(gtk4::Align::Start);
-    block.append(&title);
+    // A group made only of permission cards has no title: the amber band of
+    // each card already says `Pede permissão`, as in the mockup.
+    if !group.sessions.iter().all(|s| !s.requests.is_empty()) {
+        let title = gtk4::Label::new(Some(group.title));
+        title.add_css_class("caption-heading");
+        title.add_css_class(tone_class(group.tone));
+        title.set_halign(gtk4::Align::Start);
+        block.append(&title);
+    }
     for session in &group.sessions {
         block.append(&session_card(session, group.tone, handlers, selected));
     }
@@ -337,6 +341,15 @@ fn session_card(
         // in the amber group), so the early return drops no request card.
         debug_assert!(session.requests.is_empty());
         return done_card(session, tone, handlers);
+    }
+    if !session.requests.is_empty() {
+        // The request card already carries the session name and the state in
+        // its amber band (V3-04), as in the mockup: no session row above it.
+        let stack = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+        for request in &session.requests {
+            stack.append(&request_card(request, &session.name, handlers, selected));
+        }
+        return stack;
     }
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     card.add_css_class("card");
@@ -403,10 +416,6 @@ fn session_card(
         button.set_hexpand(true);
         button.set_halign(gtk4::Align::Fill);
         card.append(&button);
-    }
-
-    for request in &session.requests {
-        card.append(&request_card(request, &session.name, handlers, selected));
     }
     card
 }

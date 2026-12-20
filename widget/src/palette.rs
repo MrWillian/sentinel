@@ -71,7 +71,10 @@ pub struct Palette {
 }
 
 const DARK_STOPS: [Rgb; 3] = [Rgb::hex(0x1b1035), Rgb::hex(0x241653), Rgb::hex(0x2e0f3f)];
-const LIGHT_STOPS: [Rgb; 2] = [Rgb::hex(0xf6f4ff), Rgb::hex(0xebe7ff)];
+/// The mockup's light gradient has two stops (`#f6f4ff` to `#ebe7ff`); the middle
+/// one is the same line at 55% (`#f0edff`), so both themes share the three-stop
+/// CSS in `style.css`.
+const LIGHT_STOPS: [Rgb; 3] = [Rgb::hex(0xf6f4ff), Rgb::hex(0xf0edff), Rgb::hex(0xebe7ff)];
 
 pub fn colors(theme: Theme) -> Palette {
     match theme {
@@ -335,7 +338,7 @@ mod tests {
         assert_eq!(dark.ok_to.to_hex(), "#5ad1ff");
 
         let light = colors(Theme::Light);
-        assert_eq!(hexes(&light), ["#f6f4ff", "#ebe7ff"]);
+        assert_eq!(hexes(&light), ["#f6f4ff", "#f0edff", "#ebe7ff"]);
         assert_eq!(light.fg.to_hex(), "#1b1035");
         assert_eq!(light.dim.to_hex(), "#554c80");
         assert_eq!(
@@ -360,6 +363,33 @@ mod tests {
         assert!(
             define_colors(Theme::Light).contains("@define-color sentinel_amber_text #9a5700;\n")
         );
+    }
+
+    #[test]
+    fn light_middle_stop_is_the_55_percent_point_of_the_two_stop_mockup_gradient() {
+        let light = colors(Theme::Light);
+        let (from, to) = (light.bg_stops[0], light.bg_stops[2]);
+        let mid =
+            |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * 0.55).round() as u8;
+        let expected = Rgb {
+            r: mid(from.r, to.r),
+            g: mid(from.g, to.g),
+            b: mid(from.b, to.b),
+        };
+        assert_eq!(light.bg_stops[1], expected);
+    }
+
+    #[test]
+    fn both_themes_define_the_three_window_stops() {
+        for theme in THEMES {
+            let css = define_colors(theme);
+            for name in ["bg_0", "bg_1", "bg_2"] {
+                assert!(
+                    css.contains(&format!("@define-color sentinel_{name} ")),
+                    "{theme:?} {name}"
+                );
+            }
+        }
     }
 
     #[test]

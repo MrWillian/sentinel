@@ -853,6 +853,7 @@ fn paint(
         .hexpand(true)
         .hscrollbar_policy(gtk4::PolicyType::Never)
         .build();
+    scroll.add_css_class("sentinel-scroll");
     body.append(&scroll);
     let _ = confirm_shown(paths, cfg, model, replies);
 }
