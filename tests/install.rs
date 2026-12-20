@@ -36,6 +36,9 @@ struct FakeSystem {
     widget_calls: Mutex<Vec<WidgetCall>>,
     /// Whether some widget is already running.
     widget_running: bool,
+    /// What `sentinel.service` reports to `is-active` and `is-enabled`.
+    daemon_active: bool,
+    daemon_enabled: bool,
     /// `"stop"` or `"start"`: that operation fails.
     widget_fails: Option<&'static str>,
 }
@@ -55,6 +58,8 @@ impl FakeSystem {
             display: true,
             widget_calls: Mutex::new(Vec::new()),
             widget_running: false,
+            daemon_active: false,
+            daemon_enabled: false,
             widget_fails: None,
         }
     }
@@ -87,6 +92,14 @@ impl System for FakeSystem {
         } else {
             Ok(())
         }
+    }
+
+    fn daemon_active(&self) -> bool {
+        self.daemon_active
+    }
+
+    fn daemon_enabled(&self) -> bool {
+        self.daemon_enabled
     }
 
     fn path_var(&self) -> Option<OsString> {

@@ -145,14 +145,14 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `daemon_active` e `daemon_enabled` são `true` só quando o `systemctl` sai com 0
-- [ ] Todos os testes de `tests/install.rs` e `src/installer` seguem verdes, nenhum removido
-- [ ] Gate full passa
+- [x] `daemon_active` e `daemon_enabled` são `true` só quando o `systemctl` sai com 0
+- [x] Todos os testes de `tests/install.rs` e `src/installer` seguem verdes, nenhum removido
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `feat(installer): ask whether the daemon is active`
-
+**Status**: ✅ Complete
 ---
 
 ### T5: Resolução e comparação (`--check` e "já está")

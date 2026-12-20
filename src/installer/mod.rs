@@ -42,6 +42,10 @@ pub trait System {
     fn claude_version(&self) -> Option<String>;
     /// Runs `systemctl --user <args>`.
     fn systemctl(&self, args: &[&str]) -> Result<(), String>;
+    /// Whether `sentinel.service` is active (`systemctl --user is-active`).
+    fn daemon_active(&self) -> bool;
+    /// Whether `sentinel.service` is enabled (`systemctl --user is-enabled`).
+    fn daemon_enabled(&self) -> bool;
     /// The process `PATH`, used to warn when `~/.local/bin` is missing from it.
     fn path_var(&self) -> Option<OsString>;
     /// What keeps the `sentinel-widget` at `path` from loading; empty when it loads.
@@ -58,6 +62,17 @@ pub trait System {
 
 /// The real machine: runs `claude` and `systemctl` from `PATH`.
 pub struct RealSystem;
+
+/// Whether `program` runs and exits with 0; its output is discarded.
+fn exits_zero(program: &str, args: &[&str]) -> bool {
+    Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
 
 impl System for RealSystem {
     fn claude_version(&self) -> Option<String> {
@@ -81,6 +96,14 @@ impl System for RealSystem {
                 args.join(" ")
             ))
         }
+    }
+
+    fn daemon_active(&self) -> bool {
+        exits_zero("systemctl", &["--user", "is-active", systemd::UNIT])
+    }
+
+    fn daemon_enabled(&self) -> bool {
+        exits_zero("systemctl", &["--user", "is-enabled", systemd::UNIT])
     }
 
     fn path_var(&self) -> Option<OsString> {
@@ -474,4 +497,16 @@ fn write_atomic(file: &Path, value: &Value) -> Result<(), String> {
         std::fs::set_permissions(&tmp, meta.permissions()).map_err(err)?;
     }
     std::fs::rename(&tmp, file).map_err(err)
+}
+
+#[cfg(test)]
+mod exits_zero_tests {
+    use super::exits_zero;
+
+    #[test]
+    fn exits_zero_is_true_only_for_status_zero() {
+        assert!(exits_zero("true", &[]));
+        assert!(!exits_zero("false", &[]));
+        assert!(!exits_zero("sentinel-no-such-program", &[]));
+    }
 }
