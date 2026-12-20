@@ -166,3 +166,14 @@ fn style_css_has_the_v3_classes_and_request_glow() {
     assert!(css.contains("border: 2px solid @sentinel_amber;"));
     assert!(css.contains("box-shadow: 0 0 22px"));
 }
+
+#[test]
+fn the_window_background_is_the_palette_gradient_at_160_degrees() {
+    let css = include_str!("style.css");
+    let rule = css
+        .split("}")
+        .find(|block| block.contains(".sentinel-scroll"))
+        .expect(".sentinel-scroll rule");
+    assert!(rule
+        .contains("linear-gradient(160deg, @sentinel_bg_0, @sentinel_bg_1 55%, @sentinel_bg_2)"));
+}

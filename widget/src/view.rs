@@ -312,14 +312,33 @@ fn empty_page(title: &str) -> libadwaita::StatusPage {
         .build()
 }
 
+/// A session whose only card is its permission request: the session is asking
+/// (the amber group), so the request card already carries its name and state in
+/// the band and there is no row above it. A request held after it was answered
+/// sits on a session in another state; that one keeps its normal card.
+fn request_only(session: &model::SessionView, tone: Tone) -> bool {
+    tone == Tone::Warning && !session.requests.is_empty()
+}
+
+/// A group made only of permission cards has no title: the amber band of each
+/// card already says `Pede permissão`, as in the mockup.
+fn group_has_title(group: &model::GroupView) -> bool {
+    group
+        .sessions
+        .iter()
+        .any(|session| !request_only(session, group.tone))
+}
+
 fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("group");
-    let title = gtk4::Label::new(Some(group.title));
-    title.add_css_class("caption-heading");
-    title.add_css_class(tone_class(group.tone));
-    title.set_halign(gtk4::Align::Start);
-    block.append(&title);
+    if group_has_title(group) {
+        let title = gtk4::Label::new(Some(group.title));
+        title.add_css_class("caption-heading");
+        title.add_css_class(tone_class(group.tone));
+        title.set_halign(gtk4::Align::Start);
+        block.append(&title);
+    }
     for session in &group.sessions {
         block.append(&session_card(session, group.tone, handlers, selected));
     }
@@ -337,6 +356,18 @@ fn session_card(
         // in the amber group), so the early return drops no request card.
         debug_assert!(session.requests.is_empty());
         return done_card(session, tone, handlers);
+    }
+    if request_only(session, tone) {
+        // The request card already carries the session name and the state in
+        // its amber band (V3-04), as in the mockup: no session row above it.
+        // Nothing is lost: a session that is asking has no actions (only
+        // `esperando` and `terminou` have them) and its subtitle is the band.
+        debug_assert!(session.actions.is_empty());
+        let stack = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+        for request in &session.requests {
+            stack.append(&request_card(request, &session.name, handlers, selected));
+        }
+        return stack;
     }
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     card.add_css_class("card");
@@ -404,7 +435,6 @@ fn session_card(
         button.set_halign(gtk4::Align::Fill);
         card.append(&button);
     }
-
     for request in &session.requests {
         card.append(&request_card(request, &session.name, handlers, selected));
     }
@@ -703,6 +733,104 @@ fn tone_class(tone: Tone) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn view_of(state: &str, with_request: bool) -> model::SessionView {
+        let mut session = model::SessionView {
+            id: state.to_string(),
+            name: state.to_string(),
+            label: String::new(),
+            elapsed: String::new(),
+            snippet: None,
+            requests: Vec::new(),
+            subtitle: String::new(),
+            excerpt: None,
+            layout: model::CardLayout::Output,
+            actions: Vec::new(),
+            running: false,
+            rank: 0,
+            since: std::time::SystemTime::UNIX_EPOCH,
+        };
+        if with_request {
+            session.requests.push(model::RequestView {
+                id: "r".to_string(),
+                title: String::new(),
+                body: String::new(),
+                lines: Vec::new(),
+                subtitle: String::new(),
+                request_time: String::new(),
+                buttons: Vec::new(),
+                notice: None,
+                pulse_ms: None,
+            });
+        }
+        session
+    }
+
+    fn group_of(tone: Tone, sessions: Vec<model::SessionView>) -> model::GroupView {
+        model::GroupView {
+            title: "GRUPO",
+            tone,
+            sessions,
+        }
+    }
+
+    #[test]
+    fn a_group_of_only_permission_cards_has_no_title() {
+        let only = group_of(Tone::Warning, vec![view_of("a", true), view_of("b", true)]);
+        assert!(!group_has_title(&only));
+        let mixed = group_of(Tone::Warning, vec![view_of("a", true), view_of("b", false)]);
+        assert!(group_has_title(&mixed));
+        assert!(group_has_title(&group_of(
+            Tone::Neutral,
+            vec![view_of("c", false)]
+        )));
+        assert!(!group_has_title(&group_of(Tone::Warning, Vec::new())));
+    }
+
+    #[test]
+    fn only_an_asking_session_drops_its_row_above_the_request() {
+        // Asking with a request: the card alone, no session row.
+        assert!(request_only(&view_of("a", true), Tone::Warning));
+        // A request held after the answer sits on a running or waiting session,
+        // which keeps its row (and its `Abrir`), so its group keeps the title.
+        assert!(!request_only(&view_of("r", true), Tone::Neutral));
+        assert!(!request_only(&view_of("w", true), Tone::Accent));
+        assert!(group_has_title(&group_of(
+            Tone::Neutral,
+            vec![view_of("r", true)]
+        )));
+        assert!(!request_only(&view_of("a", false), Tone::Warning));
+    }
+
+    /// The structural proof of the same rules on the built tree: the asking
+    /// session is the request card and nothing else, and the group has no title.
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn the_asking_session_is_only_the_request_card() {
+        crate::gtk_test::with_gtk(|| {
+            let handlers = Handlers {
+                request: Rc::new(|_, _| {}),
+                session: Rc::new(|_, _| {}),
+                pin: Rc::new(|| {}),
+                collapse: Rc::new(|| {}),
+                expand: Rc::new(|| {}),
+                close: Rc::new(|| {}),
+                select: Rc::new(|_| {}),
+            };
+            let group = group_of(Tone::Warning, vec![view_of("a", true)]);
+            let block = group_block(&group, &handlers, None);
+            let first = block.first_child().expect("a child");
+            assert!(
+                first
+                    .first_child()
+                    .is_some_and(|card| card.has_css_class("request-card")),
+                "the first child holds the request card"
+            );
+            assert!(!first.has_css_class("caption-heading"), "no group title");
+            assert!(!first.has_css_class("session"), "no session row");
+            assert_eq!(block.observe_children().n_items(), 1);
+        });
+    }
 
     #[test]
     fn the_drag_decision_comes_from_the_model() {

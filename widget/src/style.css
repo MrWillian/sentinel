@@ -2,8 +2,17 @@
    palette.rs defines per theme; no literal color values here. Spacing is a
    multiple of 4 px. The system font stays. */
 
+/* The window background: the 160deg gradient of the palette (AD-049). The
+   scrolled area fills the window, so the gradient covers all of it. No alpha
+   channel is needed; without composition the corners stay square. */
+.sentinel-scroll {
+  background-image: linear-gradient(160deg, @sentinel_bg_0, @sentinel_bg_1 55%, @sentinel_bg_2);
+}
+
+/* The horizontal inset (12 px, the mockup's 10 px on the 4 px grid) belongs to
+   each block, so the cards are 316 px wide in the 340 px window. */
 .sentinel {
-  padding: 8px 12px;
+  padding: 8px 0 12px 0;
 }
 
 .sentinel-header,
@@ -25,19 +34,17 @@
 }
 
 .group {
-  margin-top: 4px;
-  padding-left: 8px;
-  padding-right: 8px;
+  padding: 4px 12px;
   color: @sentinel_dim;
 }
 
 /* Summary: three counters under the header. */
 .summary {
-  padding: 0 8px;
+  padding: 0 12px;
 }
 
 .summary-chip {
-  padding: 8px 12px;
+  padding: 8px;
   border-radius: 12px;
   border: 1px solid @sentinel_line;
   background-color: @sentinel_card;
@@ -62,7 +69,7 @@
 
 /* The request that needs the owner: amber frame and glow (AD-049). */
 .request-card {
-  margin: 12px 8px 0 8px;
+  margin: 4px 0 0 0;
   padding: 0;
   border-radius: 16px;
   border: 2px solid @sentinel_amber;
@@ -137,7 +144,6 @@
 
 /* Session cards. */
 .session {
-  margin-top: 4px;
   padding: 8px 12px;
   border-radius: 12px;
   border: 1px solid @sentinel_line;
@@ -157,6 +163,7 @@
 
 .session button {
   min-width: 0;
+  min-height: 0;
   padding: 4px 8px;
   color: @sentinel_cyan;
 }
