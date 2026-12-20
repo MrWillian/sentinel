@@ -257,13 +257,14 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Cada caso imprime `ok <caso>`; o `systemctl.log` prova `restart` (ativo) e `stop` (inativo)
-- [ ] O `settings.json` do usuário mantém hooks de terceiros depois do update, e o backup existe
-- [ ] `dev/package.sh && dev/accept.sh` passa; nada roda na sessão gráfica do dono (só no contêiner)
+- [x] Cada caso imprime `ok <caso>`; o `systemctl.log` prova `restart` (ativo) e `stop` (inativo)
+- [x] O `settings.json` do usuário mantém hooks de terceiros depois do update, e o backup existe
+- [x] `dev/package.sh && dev/accept.sh` passa; nada roda na sessão gráfica do dono (só no contêiner)
 
 **Tests**: none (a própria aceitação é o teste)
 **Gate**: acceptance
 **Commit**: `test(accept): sentinel update on clean containers`
+**Status**: ✅ Complete
 
 ---
 
