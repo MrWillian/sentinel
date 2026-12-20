@@ -169,13 +169,14 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Testes de `tests/update_cli.rs` com servidor local: `update_latest_equal_says_ja_esta_and_downloads_no_tarball`, `update_installed_newer_than_latest_does_nothing`, `update_version_equal_says_ja_esta`, `update_invalid_version_exits_1_without_connecting`, `update_missing_version_404_says_does_not_exist`, `check_newer_prints_ha_versao_nova`, `check_equal_prints_mais_recente`, `check_installed_newer_prints_note`, `check_downloads_only_sha256sums_and_writes_nothing` (compara a árvore de `$HOME` e a pasta de estado, sem `update.lock`), `check_leaves_home_tree_identical`, `check_without_network_exits_1`, `update_no_connection_says_sem_rede`, `update_other_http_status_is_reported`, `update_sums_without_the_package_line_is_an_error`, `update_refuses_http_without_insecure_flag`, `update_unsupported_platform_exits_1_without_connecting`
-- [ ] O servidor de teste conta os pedidos, para provar "zero conexões" e "sem pedido do tarball"
-- [ ] Gate full passa; contagem de testes só sobe
+- [x] Testes de `tests/update_cli.rs` com servidor local: `update_latest_equal_says_ja_esta_and_downloads_no_tarball`, `update_installed_newer_than_latest_does_nothing`, `update_version_equal_says_ja_esta`, `update_invalid_version_exits_1_without_connecting`, `update_missing_version_404_says_does_not_exist`, `check_newer_prints_ha_versao_nova`, `check_equal_prints_mais_recente`, `check_installed_newer_prints_note`, `check_downloads_only_sha256sums_and_writes_nothing` (compara a árvore de `$HOME` e a pasta de estado, sem `update.lock`), `check_leaves_home_tree_identical`, `check_without_network_exits_1`, `update_no_connection_says_sem_rede`, `update_other_http_status_is_reported`, `update_sums_without_the_package_line_is_an_error`, `update_refuses_http_without_insecure_flag`, `update_unsupported_platform_exits_1_without_connecting`
+- [x] O servidor de teste conta os pedidos, para provar "zero conexões" e "sem pedido do tarball"
+- [x] Gate full passa; contagem de testes só sobe
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `feat(update): resolve the release and answer --check`
+**Status**: ✅ Complete
 
 ---
 
