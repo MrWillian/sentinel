@@ -461,8 +461,12 @@ fn present(
     }
     window.set_resizable(false);
     // The window adds a 5 px inset on each side that the child does not get; the
-    // v3 expanded capture is the child alone, so the window grows by that much.
-    let inset = if canvas == V3_EXPANDED_CANVAS { 10 } else { 0 };
+    // v3 expanded capture is the child alone, so the window grows by that much (`geometry::WINDOW_INSET`).
+    let inset = if canvas == V3_EXPANDED_CANVAS {
+        crate::geometry::WINDOW_INSET
+    } else {
+        0
+    };
     window.set_default_size(logical.width + inset, logical.height + inset);
     window.set_size_request(logical.width + inset, logical.height + inset);
     let pills = matches!(

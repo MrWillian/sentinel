@@ -14,6 +14,13 @@ pub const INITIAL: Size = Size {
     height: 620,
 };
 
+/// What the window's own CSS inset takes from the size it is given: 5 px on each
+/// side, so `width()`/`height()` and the content child are 10 px smaller than
+/// `set_default_size`/`set_size_request`. The expanded capture adds it back to
+/// draw the child at its real size (`capture.rs`); `ui.rs` saves the default size
+/// for the same reason.
+pub const WINDOW_INSET: i32 = 10;
+
 /// The smallest the owner can drag it to: 340 px keeps the header and the card
 /// buttons uncut (AD-042; AD-024 had the width).
 pub const MIN: Size = Size {

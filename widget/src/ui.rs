@@ -157,7 +157,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             // `width()`/`height()` are the content size, without the window's
             // own CSS inset; `set_default_size`, which restores the size, counts
             // that inset. Saving the content size made the window shrink by
-            // 10 px per cycle (5 px a side).
+            // 10 px per cycle (`geometry::WINDOW_INSET`, 5 px a side).
             let (width, height) = window_for_watch.default_size();
             let size = geometry::Size { width, height };
             if size.width <= 0 || size.height <= 0 {

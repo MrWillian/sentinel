@@ -56,3 +56,5 @@ Passa nas três metas (Anonymous + Swap, RSS, CPU ocioso). Decisão: seguir.
 | RSS | 64 732 = 63,2 MiB | 63 948–65 108 | ≤ 80 MB | passa, folga de ~16,8 MB |
 
 Pss 54 364, Private 49 020, Shared 15 816. Contra a T16 (Anonymous 15 336, RSS 64 360): +0,4 MiB de Anonymous e +0,4 MiB de RSS, dentro do ruído entre rodadas (as faixas se sobrepõem). O contêiner não tem swap. CPU não foi remedido: o gradiente é estático e o pulso não mudou.
+
+**Tamanho de medição (0.4.1).** O expandido de referência passou a ser 340 × 595 (#78), mas a medição continua em `--size 340x620`: 620 é o tamanho inicial da janela (`geometry::INITIAL`, AD-042/AD-044, a meta vale no tamanho inicial), e o conteúdo de ≈ 595 px cabe nela. Os números acima são, portanto, comparáveis com a T16. Os limites (Anonymous + Swap ≤ 25 MB, RSS ≤ 80 MB) seguem os mesmos.

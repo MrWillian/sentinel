@@ -265,3 +265,5 @@ As capturas foram geradas do mockup com o Chrome sem cabeça em escala 2, com as
 - [ ] Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB no widget construído.
 - [ ] Tempo mediano de decisão do pedido ≤ 8 s em `events.jsonl`, sem piora.
 - [ ] O dono, depois de 1 semana de uso, aprova o visual sem reserva.
+
+> **Nota (0.4.1, #78):** o expandido de referência do mockup é 340 × 595 (a altura das capturas). A medição de memória segue em 340 × 620 de propósito: é o tamanho inicial da janela (`geometry::INITIAL`, AD-042/AD-044, a meta vale no tamanho inicial) e o `--size 340x620` do `measure.sh`; a janela de 620 mapeia com 10 px de inset, e o conteúdo (≈ 595) cabe nela sem rolar. Mudar a altura inicial para 595 é decisão do dono e não faz parte do patch.
