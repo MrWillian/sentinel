@@ -462,6 +462,54 @@
 - **Date**: 2026-12-19
 - **Status**: active (AD-056)
 
+### AD-057
+- **Decision**: A feature "sessões de outros agentes" (0.5.0) entrega nesta ordem: spike da etapa 0, núcleo agnóstico, opencode (observar e aprovar), Cursor CLI (só observar). O Cursor é lançado só observando, com a frase `Só observação neste agente` sempre visível. O fim de turno do Cursor aparece sempre como `Terminou`, qualquer que seja o `status` do `stop`; o Sentinel não infere `Esperando você`. A implementação começa depois de 24/12.
+- **Reason**: As quatro perguntas do PRD `docs/PRD Sessoes de outros agentes (0.5.0).md` foram respondidas pelo dono em 2026-12-20 conforme as propostas: ordem ("opencode antes do Cursor"), Cursor sem aprovar ("só observando"), `Esperando você` no Cursor ("tudo como `Terminou`") e janela de início ("depois de 24/12").
+- **Trade-off**: O Sentinel não protege as ações do Cursor, e o usuário pode achar que protege; a frase fixa e a ausência de estado de permissão são a mitigação. Quem espera resposta no Cursor vê `Terminou`.
+- **Scope**: multiagente (`.specs/features/multiagente/`) — todas as fases; o PRD e o roadmap.
+- **Date**: 2026-12-20
+- **Status**: active (AD-057); decisão do dono
+
+### AD-058
+- **Decision**: O núcleo agnóstico só acrescenta; o Claude não muda. Cada agente tem um adaptador de borda que traduz o payload dele para os corpos de hoje (`PermissionBody`, `EventBody`) com o vocabulário de eventos do Claude (`Stop`, `UserPromptSubmit`, `Notification`, `PermissionRequest`) e um campo novo `agent` (`#[serde(default)]`, ausente vale `claude`). `Phase::after_event`, `claude_pid`, `claude_starttime` e `Session.claude` não são renomeados; o pid de qualquer agente entra em `agent_pid`/`agent_starttime` e é lido como `agent_pid.or(claude_pid)`. A chave da sessão é o id puro para o Claude e `<agente>:<id>` para os outros. A suíte de `f5a276e` passa sem teste alterado ao fim de cada fase, verificada por `dev/frozen-suite.sh`.
+- **Reason**: O discovery propôs trocar as strings de evento por um enum e renomear os campos de pid com alias; ambos exigem alterar testes existentes, e o dono pediu que a suíte atual passe sem alterações (pedido de 2026-12-20).
+- **Trade-off**: O nome `Session.claude` e `claude_pid` guardam o processo de qualquer agente e enganam quem lê; fica um comentário e a renomeação fica para uma spec futura que possa mexer nos testes.
+- **Scope**: multiagente — AGE-01 a AGE-04, AGE-17, AGE-18; `src/protocol.rs`, `src/daemon/`, `src/procinfo.rs`, `src/focus.rs`.
+- **Date**: 2026-12-20
+- **Status**: active (AD-058); aguarda a aprovação da spec
+
+### AD-059
+- **Decision**: `sentinel install` não faz perguntas. Integra o Claude e os agentes detectados; `--agent <nome>` e `--skip-agent <nome>` (repetíveis) mudam o conjunto, e a escolha fica gravada no registro de instalação (`agents.include`, `agents.skip`, `agents.integrated`). O conjunto aplicado é detectados mais `include`, menos `skip`, e o `sentinel update` o reaplica porque roda o `install` do pacote sem flags (AD-056). O instalador nunca apaga nem reordena entradas de terceiros: acrescenta no fim, reconhece o que é dele pelo comando, e o `uninstall` remove só isso. Os testes usam fixtures de `~/.cursor/hooks.json` e do diretório de plugins do opencode com entradas do Orca e do rtk.
+- **Reason**: O `update` roda o `install` sem terminal (AD-056), e uma pergunta o travaria; hooks de terceiros apagados quebrariam o Orca e o rtk do dono (PRD AGE-10, AGE-11).
+- **Trade-off**: Um agente instalado depois é integrado no próximo `update` sem pedir; quem não quer usa `--skip-agent`. Os defaults de `--agent` para agente não detectado e de `--skip-agent claude` aguardam o dono (spec, perguntas 1 a 3).
+- **Scope**: multiagente — AGE-10, AGE-11, AGENF-04; `src/installer/`, `src/main.rs`, `src/update/`.
+- **Date**: 2026-12-20
+- **Status**: active (AD-059); aguarda a aprovação da spec
+
+### AD-060
+- **Decision**: O opencode v2 é integrado por um plugin em `~/.config/opencode/plugins/sentinel.js` (nenhuma edição de `opencode.json`) que encaminha os eventos ao daemon (`POST /v1/agents/opencode/event`) e por uma resposta às permissões (`once`, `always`, `reject`). O caminho preferido é o plugin responder pelo cliente autenticado dele, e o Sentinel nunca lê a senha do servidor; o plano B é o daemon responder lendo a credencial só no instante do uso, sem copiá-la para log, evento, cartão nem estado. `opencode` e `opencode2` são o mesmo agente, rotulado `opencode`.
+- **Reason**: O esquema de autenticação do servidor não foi confirmado (discovery 2.2); o spike T1 escolhe o caminho e esta decisão vale com a escolha. NF-01 do PRD proíbe segredo em log.
+- **Trade-off**: A API v2 é experimental e os eventos são voláteis: o plugin lista as permissões pendentes ao reconectar e o daemon deduplica por id; os contratos por versão cobrem a mudança.
+- **Scope**: multiagente — AGE-05 a AGE-07, AGENF-01, AGENF-05; fase do opencode.
+- **Date**: 2026-12-20
+- **Status**: active (AD-060); caminho A ou B confirmado pelo T1
+
+### AD-061
+- **Decision**: O Cursor CLI só observa: o `sentinel hook --agent cursor` assina `beforeSubmitPrompt` e `stop` em `~/.cursor/hooks.json`, sai sempre com código 0 e nunca escreve no stdout, e a sessão nunca entra em `Esperando você` nem em `Pede permissão`. Os hooks que podem bloquear a ação (`beforeShellExecution`, `beforeMCPExecution`, `preToolUse`, `beforeReadFile`, `subagentStart`) não são assinados. O hook do Claude não cria sessão com o payload do Cursor importado de `~/.claude/settings.json`.
+- **Reason**: AD-057; o Cursor trata JSON inválido de um hook de ação como bloqueio, e não existe evento "permissão pedida" no Cursor (discovery 2.3).
+- **Trade-off**: O Cursor não é protegido pelo Sentinel; se o spike mostrar que dá para não pedir o que o Cursor já libera, aprovar pelo Cursor volta ao dono como decisão nova.
+- **Scope**: multiagente — AGE-04, AGE-08, AGE-19; fase do Cursor.
+- **Date**: 2026-12-20
+- **Status**: active (AD-061); detalhes do payload confirmados pelo T1
+
+### AD-062
+- **Decision**: Cada integração de agente tem testes de contrato com payloads reais, sanitizados, em `tests/fixtures/agents/<agente>/<versão>/`; versão nova de agente é diretório novo, sem alterar os anteriores. Nenhum teste usa rede real (só um servidor falso em `127.0.0.1` dentro do teste) nem a sessão gráfica do dono. Nenhuma fixture traz senha, chave ou token: o valor vira `REDACTED`.
+- **Reason**: NF-05 do PRD (API do opencode v2 experimental, docs do Cursor instáveis) e pedido do dono em 2026-12-20.
+- **Trade-off**: Cada atualização de agente pede a captura de um conjunto novo de payloads reais.
+- **Scope**: multiagente — AGENF-01, AGENF-05; `tests/`.
+- **Date**: 2026-12-20
+- **Status**: active (AD-062); aguarda a aprovação da spec
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)
