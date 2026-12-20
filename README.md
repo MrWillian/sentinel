@@ -61,11 +61,24 @@ To see which version you have and whether there is a newer one:
 sentinel version
 ```
 
-This is the only command that asks GitHub (anonymously, 5 s at most; set `GITHUB_TOKEN` only to raise GitHub's rate limit). Sentinel never updates itself.
+`sentinel version` and `sentinel update` are the only commands that talk to the network, and only when you type them. Sentinel never updates itself and never checks in the background. `sentinel version` asks GitHub anonymously, 5 s at most (set `GITHUB_TOKEN` only to raise GitHub's rate limit).
 
 ### Update
 
-Run the install command again: it replaces the binaries, keeps your settings and restarts the daemon and the widget.
+```sh
+sentinel update
+```
+
+Downloads the latest release, checks its SHA-256 before unpacking anything and runs the package's own `sentinel install`: it replaces the binaries and refreshes the hooks, unit and autostart, keeping your settings. It restarts only what was running: a stopped daemon stays stopped, a disabled one stays disabled, and the widget is reopened only if it was open. Nothing is asked and `sudo` is never used.
+
+```sh
+sentinel update --check            # only says whether a newer release exists; changes nothing
+sentinel update --version v0.3.0   # installs that release, older ones included (rollback)
+```
+
+`--check` and `--version` cannot be used together. Releases before `v0.4.0` have no `sentinel update`: going back to one of them prints the `wget` command above to update again. The `wget` command is also how you make the first install.
+
+`SENTINEL_RELEASE_BASE` points the download somewhere else and `SENTINEL_INSECURE_TEST=1` allows a plain-http base; both exist for the tests, and you never need them.
 
 ### Install from source (development)
 

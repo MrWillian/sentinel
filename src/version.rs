@@ -10,7 +10,7 @@ use std::time::Duration;
 pub const API_BASE: &str = "https://api.github.com/repos/MrWillian/sentinel";
 /// Where the releases are published; `sentinel update` downloads from here.
 pub const RELEASES_BASE: &str = "https://github.com/MrWillian/sentinel/releases";
-/// The one-command install, shown when a newer release exists.
+/// The install command, for the first install and for versions without `sentinel update`.
 pub const UPDATE_COMMAND: &str =
     "wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh";
 /// Longest wait for GitHub.
@@ -26,7 +26,7 @@ pub fn run(api_base: &str, token: Option<&str>, timeout: Duration, mut out: impl
         Some(tag) => {
             let _ = writeln!(out, "Última publicada: {tag}");
             if is_newer(&tag, installed) {
-                let _ = writeln!(out, "Para atualizar: {UPDATE_COMMAND}");
+                let _ = writeln!(out, "Para atualizar: sentinel update");
             }
         }
         None => {

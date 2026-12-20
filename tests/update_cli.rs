@@ -1112,3 +1112,94 @@ fn update_sigint_during_download_removes_temp_and_exits_130() {
     // The signal came before any snapshot of the daemon: no systemctl, nothing in the home.
     assert!(!dir.join(".config").exists() && !dir.join(".local/state").exists());
 }
+
+// ---------------------------------------------------------------- T8: the README
+
+#[test]
+fn readme_documents_update() {
+    let readme =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md")).unwrap();
+    for needed in ["sentinel update", "--version", "--check"] {
+        assert!(readme.contains(needed), "README without {needed}");
+    }
+    // The `wget` stays for the first install and for versions without `update`.
+    assert!(readme.contains("wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh"));
+    assert!(readme.contains("first install"));
+    assert!(readme.contains("Sentinel never updates itself"));
+    assert!(!readme.contains("Run the install command again"));
+}
+
+// ---------------------------------------------------------------- T10: the network audit
+
+/// The files that may use `ureq` for anything but the releases: the clients of the local
+/// daemon (`hook`, `status`, the widget), which only ever talk to `127.0.0.1`.
+const LOOPBACK_CLIENTS: [&str; 4] = [
+    "src/hook.rs",
+    "src/status.rs",
+    "widget/src/api.rs",
+    "widget/src/sse.rs",
+];
+
+#[test]
+fn only_version_and_update_touch_the_network() {
+    fn scan(dir: &Path, root: &Path, files: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                scan(&path, root, files);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let name = path.strip_prefix(root).unwrap().display().to_string();
+                files.push((name, std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    scan(&root.join("src"), root, &mut files);
+    scan(&root.join("widget/src"), root, &mut files);
+    assert!(files.len() > 20, "the scan found {} files", files.len());
+
+    let mut offenders = Vec::new();
+    for (name, text) in &files {
+        let releases_side = name == "src/version.rs" || name.starts_with("src/update/");
+        if releases_side || !text.contains("ureq") {
+            continue;
+        }
+        // Any other user of `ureq` is a client of the local daemon: listed, loopback only, no
+        // https and no reference to the releases.
+        let only_loopback_urls = text
+            .match_indices("http://")
+            .all(|(at, _)| text[at + "http://".len()..].starts_with("127.0.0.1"));
+        let loopback = LOOPBACK_CLIENTS.contains(&name.as_str())
+            && text.contains("http://127.0.0.1")
+            && only_loopback_urls
+            && !text.to_lowercase().contains("https")
+            && !text.to_lowercase().contains("github");
+        if !loopback {
+            offenders.push(name.clone());
+        }
+    }
+    assert!(offenders.is_empty(), "talks to the network: {offenders:?}");
+
+    // The loopback rule bites: a file with another host is refused.
+    let other = "ureq::get(\"http://127.0.0.1:1\"); ureq::get(\"http://example.test/x\")";
+    assert!(!other
+        .match_indices("http://")
+        .all(|(at, _)| other[at + 7..].starts_with("127.0.0.1")));
+
+    // The audit itself finds the files it is meant to allow, so it cannot pass by scanning nothing.
+    for allowed in ["src/version.rs", "src/update/fetch.rs"] {
+        assert!(
+            files
+                .iter()
+                .any(|(n, t)| n == allowed && t.contains("ureq")),
+            "{allowed}"
+        );
+    }
+    for client in LOOPBACK_CLIENTS {
+        assert!(
+            files.iter().any(|(n, t)| n == client && t.contains("ureq")),
+            "{client}"
+        );
+    }
+}

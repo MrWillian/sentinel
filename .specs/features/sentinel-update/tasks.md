@@ -236,13 +236,14 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `tests/version_cli.rs` espera a linha nova; `readme_documents_update` confere `sentinel update`, `--version`, `--check` e o `wget` na primeira instalação
-- [ ] O README troca "To update, run the install command again" por `sentinel update` e mantém "Sentinel never updates itself" (só roda quando o usuário digita)
-- [ ] Gate full passa
+- [x] `tests/version_cli.rs` espera a linha nova; `readme_documents_update` confere `sentinel update`, `--version`, `--check` e o `wget` na primeira instalação
+- [x] O README troca "To update, run the install command again" por `sentinel update` e mantém "Sentinel never updates itself" (só roda quando o usuário digita)
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `docs(update): point version and the readme at sentinel update`
+**Status**: ✅ Complete
 
 ---
 
@@ -256,19 +257,20 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] Cada caso imprime `ok <caso>`; o `systemctl.log` prova `restart` (ativo) e `stop` (inativo)
-- [ ] O `settings.json` do usuário mantém hooks de terceiros depois do update, e o backup existe
-- [ ] `dev/package.sh && dev/accept.sh` passa; nada roda na sessão gráfica do dono (só no contêiner)
+- [x] Cada caso imprime `ok <caso>`; o `systemctl.log` prova `restart` (ativo) e `stop` (inativo)
+- [x] O `settings.json` do usuário mantém hooks de terceiros depois do update, e o backup existe
+- [x] `dev/package.sh && dev/accept.sh` passa; nada roda na sessão gráfica do dono (só no contêiner)
 
 **Tests**: none (a própria aceitação é o teste)
 **Gate**: acceptance
 **Commit**: `test(accept): sentinel update on clean containers`
+**Status**: ✅ Complete
 
 ---
 
 ### T10: Auditoria de rede
 
-**What**: Teste que garante que só `version.rs` e `src/update/` usam `ureq`.
+**What**: Teste que garante que só `version.rs` e `src/update/` falam com as releases: nenhum outro arquivo usa `ureq`, salvo os quatro clientes do daemon local (`src/hook.rs`, `src/status.rs`, `widget/src/api.rs`, `widget/src/sse.rs`), que só podem usar URLs `http://127.0.0.1`.
 **Where**: `tests/update_cli.rs` (modify)
 **Depends on**: T9
 **Reuses**: varredura de arquivos como a de `tests/widget_audit.rs`
@@ -276,12 +278,13 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `only_version_and_update_touch_the_network` varre `src/` e `widget/src/` e falha se outro arquivo importa `ureq` ou fala https
-- [ ] Gate full passa
+- [x] `only_version_and_update_touch_the_network` varre `src/` e `widget/src/` e falha se outro arquivo usa `ureq`; os quatro clientes do daemon local são a lista fechada de exceções e falham se citam https, as releases, ou qualquer `http://` que não seja `http://127.0.0.1`
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `test(update): only version and update touch the network`
+**Status**: ✅ Complete
 
 ---
 
@@ -427,7 +430,7 @@ Proof: run unit | test version_hints_sentinel_update ... ok
 **C40** - README descreve `update`, `--version`, `--check` e mantém o `wget` só para a primeira instalação (UPD-34, version AC 2)
 Proof: run unit | test readme_documents_update ... ok
 
-**C41** - só `src/version.rs` e `src/update/` usam `ureq`; nenhuma outra fonte do crate ou do widget o importa (UPD-35, invariante)
+**C41** - só `src/version.rs` e `src/update/` falam com as releases: nenhuma outra fonte do crate ou do widget usa `ureq`, exceto os clientes do daemon local (`hook`, `status`, `widget/src/api.rs`, `widget/src/sse.rs`), que só têm URLs `http://127.0.0.1` (UPD-35, invariante)
 Proof: run unit | test only_version_and_update_touch_the_network ... ok
 
 **C42** - `--check` e "Já está na versão" deixam `$HOME` e a pasta de estado idênticos, sem `update.lock` (UPD-21, UPD-31)
