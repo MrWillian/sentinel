@@ -278,12 +278,13 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `only_version_and_update_touch_the_network` varre `src/` e `widget/src/` e falha se outro arquivo importa `ureq` ou fala https
-- [ ] Gate full passa
+- [x] `only_version_and_update_touch_the_network` varre `src/` e `widget/src/` e falha se outro arquivo importa `ureq` ou fala https
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `test(update): only version and update touch the network`
+**Status**: ✅ Complete
 
 ---
 
