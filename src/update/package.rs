@@ -57,7 +57,12 @@ fn extract_limited(tarball: &Path, dest: &Path, limit: u64) -> Result<(), String
             ));
         }
         let target = dest.join(&name);
-        let mut out = File::create(&target).map_err(|e| format!("{}: {e}", target.display()))?;
+        // create_new: never follow or overwrite a path that already exists.
+        let mut out = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map_err(|e| format!("{}: {e}", target.display()))?;
         let copied = io::copy(&mut (&mut entry).take(limit + 1), &mut out)
             .map_err(|e| format!("{name}: {e}"))?;
         if copied > limit {
@@ -231,5 +236,18 @@ mod tests {
             "{err}"
         );
         assert!(extract_limited(&pack(&dir, &GOOD), &out, 10).is_ok());
+    }
+
+    #[test]
+    fn extract_never_follows_an_existing_path() {
+        let dir = scratch("exists");
+        let out = dir.join("out");
+        fs::create_dir(&out).unwrap();
+        let victim = dir.join("victim");
+        fs::write(&victim, "intacto").unwrap();
+        std::os::unix::fs::symlink(&victim, out.join("sentinel")).unwrap();
+        let err = extract(&pack(&dir, &GOOD), &out).unwrap_err();
+        assert!(err.contains("sentinel"), "{err}");
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "intacto");
     }
 }

@@ -36,7 +36,9 @@ impl Default for Timeouts {
 #[derive(Debug, PartialEq, Eq)]
 pub enum FetchError {
     /// No connection, a broken one, or no data within the deadline.
-    Network(String),
+    Network(String, String),
+    /// The body is longer than the `max_bytes` asked for.
+    TooLarge(String, u64),
     /// Any other status than 200 and 404.
     Status(String, u16),
     NotFound(String),
@@ -49,7 +51,12 @@ pub enum FetchError {
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FetchError::Network(url) => write!(f, "sem rede: não foi possível baixar {url}"),
+            FetchError::Network(url, cause) => {
+                write!(f, "sem rede: não foi possível baixar {url} ({cause})")
+            }
+            FetchError::TooLarge(url, max) => {
+                write!(f, "{url} passa do limite de {max} bytes")
+            }
             FetchError::Status(url, code) => {
                 write!(f, "o servidor respondeu {code} para {url}")
             }
@@ -82,14 +89,16 @@ fn resolve(current: &str, location: &str) -> String {
 }
 
 /// Downloads `url` into `sink`, following up to five redirects that stay within `policy`.
+/// A body longer than `max_bytes` stops the download with `TooLarge`.
 pub fn get(
     url: &str,
     policy: Scheme,
     timeouts: Timeouts,
+    max_bytes: u64,
     interrupted: &AtomicBool,
     sink: impl Write,
 ) -> Result<(), FetchError> {
-    follow(url, policy, policy, timeouts, interrupted, sink)
+    follow(url, policy, policy, timeouts, max_bytes, interrupted, sink)
 }
 
 /// `get` with a separate policy for the first URL, so a test can start on a local http server
@@ -99,6 +108,7 @@ fn follow(
     first: Scheme,
     policy: Scheme,
     timeouts: Timeouts,
+    max_bytes: u64,
     interrupted: &AtomicBool,
     mut sink: impl Write,
 ) -> Result<(), FetchError> {
@@ -119,24 +129,31 @@ fn follow(
             Ok(response) => response,
             Err(ureq::Error::Status(404, _)) => return Err(FetchError::NotFound(current)),
             Err(ureq::Error::Status(code, _)) => return Err(FetchError::Status(current, code)),
-            Err(ureq::Error::Transport(_)) => return Err(FetchError::Network(current)),
+            Err(ureq::Error::Transport(e)) => {
+                return Err(FetchError::Network(current, e.to_string()))
+            }
         };
         match response.status() {
             200 => {
                 let mut body = response.into_reader();
                 let mut block = [0u8; 16 * 1024];
+                let mut total = 0u64;
                 loop {
                     if interrupted.load(Ordering::SeqCst) {
                         return Err(FetchError::Interrupted);
                     }
                     let read = body
                         .read(&mut block)
-                        .map_err(|_| FetchError::Network(current.clone()))?;
+                        .map_err(|e| FetchError::Network(current.clone(), e.to_string()))?;
                     if read == 0 {
                         return Ok(());
                     }
+                    total += read as u64;
+                    if total > max_bytes {
+                        return Err(FetchError::TooLarge(current, max_bytes));
+                    }
                     sink.write_all(&block[..read])
-                        .map_err(|_| FetchError::Network(current.clone()))?;
+                        .map_err(|e| FetchError::Network(current.clone(), e.to_string()))?;
                 }
             }
             301 | 302 | 303 | 307 | 308 => match response.header("Location") {
@@ -146,7 +163,10 @@ fn follow(
             code => return Err(FetchError::Status(current, code)),
         }
     }
-    Err(FetchError::Network(current))
+    Err(FetchError::Network(
+        current,
+        "redirecionamentos demais".into(),
+    ))
 }
 
 #[cfg(test)]
@@ -200,8 +220,15 @@ mod tests {
 
     fn fetch(url: &str, policy: Scheme) -> Result<String, FetchError> {
         let mut out = Vec::new();
-        get(url, policy, fast(), &AtomicBool::new(false), &mut out)
-            .map(|()| String::from_utf8(out).unwrap())
+        get(
+            url,
+            policy,
+            fast(),
+            1 << 20,
+            &AtomicBool::new(false),
+            &mut out,
+        )
+        .map(|()| String::from_utf8(out).unwrap())
     }
 
     #[test]
@@ -223,10 +250,14 @@ mod tests {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
             format!("http://{}/x", l.local_addr().unwrap())
         };
-        assert_eq!(
-            fetch(&closed, Scheme::AllowHttp),
-            Err(FetchError::Network(closed.clone()))
+        let err = fetch(&closed, Scheme::AllowHttp).unwrap_err();
+        assert!(matches!(&err, FetchError::Network(u, cause) if *u == closed && !cause.is_empty()));
+        let shown = err.to_string();
+        assert!(
+            shown.starts_with("sem rede: não foi possível baixar "),
+            "{shown}"
         );
+        assert!(shown.contains(&closed) && shown.ends_with(')'), "{shown}");
     }
 
     #[test]
@@ -259,6 +290,7 @@ mod tests {
             Scheme::AllowHttp,
             Scheme::HttpsOnly,
             fast(),
+            1 << 20,
             &AtomicBool::new(false),
             &mut out,
         );
@@ -280,10 +312,12 @@ mod tests {
         let base = serve(vec![None]);
         let url = format!("{base}/x");
         let started = std::time::Instant::now();
-        assert_eq!(
-            fetch(&url, Scheme::AllowHttp),
-            Err(FetchError::Network(url.clone()))
+        let err = fetch(&url, Scheme::AllowHttp).unwrap_err();
+        assert!(
+            matches!(&err, FetchError::Network(u, _) if *u == url),
+            "{err:?}"
         );
+        assert!(err.to_string().starts_with("sem rede: "));
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 
@@ -307,10 +341,44 @@ mod tests {
             &format!("{base}/x"),
             Scheme::AllowHttp,
             fast(),
+            1 << 20,
             &flag,
             Raise(flag.clone(), written.clone()),
         );
         assert_eq!(result, Err(FetchError::Interrupted));
         assert!(written.load(Ordering::SeqCst) < 100_000);
+    }
+
+    #[test]
+    fn fetch_stops_a_body_over_max_bytes() {
+        let base = serve(vec![
+            http("200 OK", "", &"x".repeat(50_000)),
+            http("200 OK", "", &"x".repeat(1000)),
+        ]);
+        let url = format!("{base}/x");
+        let mut out = Vec::new();
+        let result = get(
+            &url,
+            Scheme::AllowHttp,
+            fast(),
+            20_000,
+            &AtomicBool::new(false),
+            &mut out,
+        );
+        assert_eq!(result, Err(FetchError::TooLarge(url.clone(), 20_000)));
+        assert!(out.len() <= 20_000);
+        assert!(result.unwrap_err().to_string().contains("20000"));
+        // A body of exactly max_bytes passes.
+        let mut out = Vec::new();
+        get(
+            &url,
+            Scheme::AllowHttp,
+            fast(),
+            1000,
+            &AtomicBool::new(false),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(out.len(), 1000);
     }
 }
