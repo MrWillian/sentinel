@@ -80,14 +80,15 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `Version::parse` recusa `1.2`, `v1.2.3.4`, `v1.2.x`, `latest`, `v1..2`; aceita `0.3.0` e `v0.3.0`
-- [ ] `parse_sums` usa as mesmas entradas do `tests/install_release_sh.rs` (primeira linha válida, `*` do binário, versão pedida, hash com 63 ou 65 dígitos recusado)
-- [ ] Testes `version_accepts_optional_v_prefix` e `parse_sums_matches_the_install_release_sh_rules`
-- [ ] Gate quick passa; nenhum teste removido
+- [x] `Version::parse` recusa `1.2`, `v1.2.3.4`, `v1.2.x`, `latest`, `v1..2`; aceita `0.3.0` e `v0.3.0`
+- [x] `parse_sums` usa as mesmas entradas do `tests/install_release_sh.rs` (primeira linha válida, `*` do binário, versão pedida, hash com 63 ou 65 dígitos recusado)
+- [x] Testes `version_accepts_optional_v_prefix` e `parse_sums_matches_the_install_release_sh_rules`
+- [x] Gate quick passa; nenhum teste removido
 
 **Tests**: unit
 **Gate**: quick
 **Commit**: `feat(update): parse versions and SHA256SUMS`
+**Status**: ✅ Complete
 
 ---
 
@@ -101,15 +102,16 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] 200, 404, 403/429/503, conexão recusada e servidor mudo viram `Ok`, `NotFound`, `Status`, `Network`, `Network`
-- [ ] Redirecionamento de https para http é recusado (teste com servidor local que responde 302 `Location: http://...`)
-- [ ] `Timeouts` reduzidos (`read` de 300 ms) fazem o servidor mudo falhar em menos de 2 s; a flag levantada no meio do corpo dá `Interrupted`
-- [ ] Testes `fetch_refuses_redirect_to_http`, `update_stalled_server_times_out_as_sem_rede`, `update_other_http_status_is_reported` (a parte de `fetch`)
-- [ ] Gate quick passa; sem dependências novas nesta task
+- [x] 200, 404, 403/429/503, conexão recusada e servidor mudo viram `Ok`, `NotFound`, `Status`, `Network`, `Network`
+- [x] Redirecionamento de https para http é recusado (teste com servidor local que responde 302 `Location: http://...`)
+- [x] `Timeouts` reduzidos (`read` de 300 ms) fazem o servidor mudo falhar em menos de 2 s; a flag levantada no meio do corpo dá `Interrupted`
+- [x] Testes `fetch_refuses_redirect_to_http`, `update_stalled_server_times_out_as_sem_rede`, `update_other_http_status_is_reported` (a parte de `fetch`)
+- [x] Gate quick passa; sem dependências novas nesta task
 
 **Tests**: unit
 **Gate**: quick
 **Commit**: `feat(update): fetch over https with classified errors`
+**Status**: ✅ Complete
 
 ---
 
@@ -123,15 +125,16 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `sha256_hex` bate com os vetores conhecidos (`""` e `"abc"`) e com `sha256sum` de um arquivo de teste
-- [ ] `extract` aceita o pacote bom e recusa `../x`, `/x`, pasta, link simbólico, link duro, terceiro arquivo e arquivo acima do limite, citando a entrada
-- [ ] Teste `extract_rejects_unexpected_entries`
-- [ ] `dev/cargo build --locked` passa com o `Cargo.lock` novo; o alvo musl continua estático (`dev/package.sh --selftest` e o build do CI)
-- [ ] Gate quick passa
+- [x] `sha256_hex` bate com os vetores conhecidos (`""` e `"abc"`) e com `sha256sum` de um arquivo de teste
+- [x] `extract` aceita o pacote bom e recusa `../x`, `/x`, pasta, link simbólico, link duro, terceiro arquivo e arquivo acima do limite, citando a entrada
+- [x] Teste `extract_rejects_unexpected_entries`
+- [x] `dev/cargo build --locked` passa com o `Cargo.lock` novo; o alvo musl continua estático (`dev/package.sh --selftest` e o build do CI)
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
 **Commit**: `feat(update): verify SHA-256 and extract only the two binaries`
+**Status**: ✅ Complete
 
 ---
 
@@ -145,13 +148,14 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `daemon_active` e `daemon_enabled` são `true` só quando o `systemctl` sai com 0
-- [ ] Todos os testes de `tests/install.rs` e `src/installer` seguem verdes, nenhum removido
-- [ ] Gate full passa
+- [x] `daemon_active` e `daemon_enabled` são `true` só quando o `systemctl` sai com 0
+- [x] Todos os testes de `tests/install.rs` e `src/installer` seguem verdes, nenhum removido
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
 **Commit**: `feat(installer): ask whether the daemon is active`
+**Status**: ✅ Complete
 
 ---
 
@@ -188,6 +192,8 @@ T7 → T8 → T9 → T10 → T11
 - [ ] Pacote de teste gerado em `tests/update_cli.rs` com um `sentinel` em `sh` que imprime `sentinel X.Y.Z` em `--version` e registra os argumentos e o ambiente ao rodar `install`
 - [ ] Testes: `update_latest_newer_installs_and_prints_atualizado`, `update_writes_nothing_before_sha_verified`, `update_installs_by_running_the_package_install`, `update_failed_package_install_reports_and_exits_1`, `update_unwritable_bin_dir_names_the_path`, `update_version_older_prints_revertido`, `update_rollback_below_0_4_0_prints_the_wget_note` (também confere que `v0.4.0` e acima não imprimem o aviso), `update_version_newer_prints_atualizado`, `update_restarts_active_daemon`, `update_stops_daemon_that_was_inactive`, `update_replaces_and_reopens_running_widget`, `update_closes_widget_the_installer_opened_when_none_ran`, `update_keeps_disabled_daemon_disabled`, `update_interrupt_removes_temp_dir_and_reconciles` (o `install` de mentira cria um marcador e dorme; uma thread do teste levanta a flag ao ver o marcador; esperado: o `install` termina, a reconciliação roda, a pasta some, saída 130), `update_sha_mismatch_refuses_and_never_runs_the_package`, `update_package_version_mismatch_refuses`, `update_concurrent_run_is_refused`, `update_removes_its_temp_dir_on_success_and_on_error`
 - [ ] `update_writes_nothing_before_sha_verified` compara a árvore de `$HOME` (nomes, tamanhos e conteúdo) antes e depois de um SHA errado
+- [ ] A pasta temporária `0700` é apagada também quando a task falha ou é interrompida (coberto por `update_removes_its_temp_dir_on_success_and_on_error`)
+- [ ] `fetch::get` recebe `max_bytes`: tarball e `SHA256SUMS` usam tetos próprios e `TooLarge` vira erro com a URL; `daemon_enabled` deve ser conferido para unit `static`/alias
 - [ ] Gate full passa; contagem de testes só sobe
 
 **Tests**: integration
