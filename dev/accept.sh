@@ -29,6 +29,9 @@ trap 'exit 130' INT TERM
 # newer number (same length), so that its `sentinel --version` says what the release name says.
 BAD=9.9.8
 FAIL=9.9.7
+# OLD: a release from before `sentinel update` (below 0.4.0), whatever the current version is.
+OLD=0.3.0
+[ "${#VERSION}" = "${#OLD}" ] || { echo "a versão $VERSION e a antiga $OLD têm tamanhos diferentes"; exit 1; }
 [ "${#VERSION}" = "${#NEXT}" ] || { echo "a versão $VERSION e a seguinte $NEXT têm tamanhos diferentes"; exit 1; }
 PACK=$WORK/pack
 mkdir -p "$PACK"
@@ -37,6 +40,9 @@ pattern=$(printf %s "$VERSION" | sed 's/\./\\./g')
 LC_ALL=C sed "s/$pattern/$NEXT/g" "$PACK/sentinel" >"$PACK/sentinel.next"
 chmod 755 "$PACK/sentinel.next"
 [ "$("$PACK/sentinel.next" --version)" = "sentinel $NEXT" ] || { echo "o pacote $NEXT não diz $NEXT"; exit 1; }
+LC_ALL=C sed "s/$pattern/$OLD/g" "$PACK/sentinel" >"$PACK/sentinel.old"
+chmod 755 "$PACK/sentinel.old"
+[ "$("$PACK/sentinel.old" --version)" = "sentinel $OLD" ] || { echo "o pacote $OLD não diz $OLD"; exit 1; }
 mv "$PACK/sentinel.next" "$PACK/sentinel"
 publish() { # VERSION TARBALL
   dir=$WORK/site/releases/download/v$1
@@ -47,6 +53,11 @@ publish() { # VERSION TARBALL
 publish "$VERSION" "dist/sentinel-v$VERSION-x86_64-linux.tar.gz"
 tar -C "$PACK" --owner=0 --group=0 --numeric-owner -czf "$WORK/next.tar.gz" sentinel sentinel-widget
 publish "$NEXT" "$WORK/next.tar.gz"
+mkdir -p "$WORK/oldpack"
+cp "$PACK/sentinel.old" "$WORK/oldpack/sentinel"
+cp "$PACK/sentinel-widget" "$WORK/oldpack/sentinel-widget"
+tar -C "$WORK/oldpack" --owner=0 --group=0 --numeric-owner -czf "$WORK/old.tar.gz" sentinel sentinel-widget
+publish "$OLD" "$WORK/old.tar.gz"
 # BAD: a package whose SHA256SUMS line does not match it.
 publish "$BAD" "dist/sentinel-v$VERSION-x86_64-linux.tar.gz"
 printf '%064d  sentinel-v%s-x86_64-linux.tar.gz\n' 0 "$BAD" >"$WORK/site/releases/download/v$BAD/SHA256SUMS"
@@ -334,10 +345,10 @@ kill $(widget_pids)
 sleep 2
 rm /tmp/sc-active
 : >/tmp/systemctl.log
-upd --version "v$VERSION"
-[ "$code" = 0 ] && echo "$out" | grep -qxF "Revertido de v$NEXT para v$VERSION." || die "reverter: $code"
-echo "$out" | grep -qF "Aviso: a v$VERSION não tem sentinel update" || die "sem o aviso do wget"
-version_is "$VERSION"
+upd --version "v$OLD"
+[ "$code" = 0 ] && echo "$out" | grep -qxF "Revertido de v$NEXT para v$OLD." || die "reverter: $code"
+echo "$out" | grep -qF "Aviso: a v$OLD não tem sentinel update" || die "sem o aviso do wget"
+version_is "$OLD"
 [ "$(tail -n 1 /tmp/systemctl.log)" = "--user stop sentinel.service" ] || die "a última chamada não foi o stop"
 sleep 2
 [ -z "$(widget_pids)" ] || die "deixou o widget aberto"
@@ -393,7 +404,7 @@ latest "$VERSION"
 
 # The update case also waits for the newer release to be published.
 docker run --name "sentinel-update-$$" --network "$NET" \
-  -e NEXT="$NEXT" -e VERSION="$VERSION" -e BAD="$BAD" -e FAIL="$FAIL" \
+  -e NEXT="$NEXT" -e VERSION="$VERSION" -e BAD="$BAD" -e FAIL="$FAIL" -e OLD="$OLD" \
   -v "$WORK":/case:ro sentinel-accept:noble dbus-run-session -- sh /case/update.sh >"$WORK/update.log" 2>&1 &
 updating=$!
 while kill -0 "$updating" 2>/dev/null; do

@@ -298,13 +298,14 @@ T7 → T8 → T9 → T10 → T11
 
 **Done when**:
 
-- [ ] `0.4.0` nos dois manifestos e no lock; `dev/check-version.sh v0.4.0` sai 0
-- [ ] Gate build passa
-- [ ] A tag e o release são do dono (AD-035); a task não publica
+- [x] `0.4.0` nos dois manifestos e no lock; `dev/check-version.sh v0.4.0` sai 0
+- [x] Gate build passa
+- [x] A tag e o release são do dono (AD-035); a task não publica
 
 **Tests**: none
 **Gate**: build
 **Commit**: `chore: bump the version to 0.4.0`
+**Status**: ✅ Complete
 
 ---
 
