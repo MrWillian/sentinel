@@ -488,8 +488,8 @@ T29 → T30 → T31
 - [ ] `session.execution.started`, `session.execution.succeeded` e `form.created` levam a sessão a `rodando`, `terminou` e `esperando`
 - [ ] `permission.asked` cria o pedido com `can_always` e `can_decide` `true`; repetido com o mesmo id mantém um pedido e o segundo responde na hora sem decisão; evento de estado repetido com o mesmo id não notifica duas vezes; `permission.replied` fecha o pedido; resposta de pedido desconhecido é ignorada
 - [ ] Formato não reconhecido chama `integrations::note_unrecognized` e não derruba as outras sessões
-- [ ] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_interrupted_or_failed_execution_marks_terminou`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
-- [ ] Gate full passa; 8 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_interrupted_or_failed_execution_marks_terminou`, `duplicate_state_event_id_notifies_once`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
+- [ ] Gate full passa; 9 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -554,8 +554,8 @@ T29 → T30 → T31
 - [ ] Busca o diretório com `ctx.session.get`, guarda o texto do último `session.text.ended`, manda o pid e o `starttime` do próprio processo, responde com `ctx.permission.reply` e ignora `Permission request not found`
 - [ ] Sem daemon, o evento é descartado sem erro
 - [ ] Ao reconectar, relista as permissões pendentes e envia só as que o daemon não tem
-- [ ] Testes `plugin_drops_the_event_silently_without_daemon` e `plugin_relists_pending_permissions_on_reconnect_without_duplicates` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
-- [ ] Gate full passa; 2 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] Testes `plugin_drops_the_event_silently_without_daemon`, `plugin_relists_pending_permissions_on_reconnect_without_duplicates` e `plugin_does_not_reply_when_the_decision_is_null` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
+- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -1011,6 +1011,12 @@ Proof: run unit | test focus::tests::opencode_outside_orca_shows_directory_and_c
 
 **C86** - Execução do opencode interrompida ou com falha leva a sessão a `Terminou` (AGE-05, opencode AC 2)
 Proof: run unit | test opencode_interrupted_or_failed_execution_marks_terminou ... ok
+
+**C87** - O mesmo evento de estado do opencode, repetido com o mesmo id, notifica uma vez só (AGE-06, opencode, casos de borda)
+Proof: run unit | test duplicate_state_event_id_notifies_once ... ok
+
+**C88** - Com `{decision: null}` o plugin não chama `ctx.permission.reply` (AGE-06, AGE-14, casos de borda)
+Proof: run unit | test plugin_does_not_reply_when_the_decision_is_null ... ok
 
 ---
 

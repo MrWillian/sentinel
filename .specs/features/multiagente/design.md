@@ -154,6 +154,7 @@ O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), 
   - Claude e Cursor: a regra de hoje, com `Agent::resume_command`. No Cursor a leitura de `environ` é negada, e o worktree sai pelo caminho, o fallback que já existe; "processo morto" é decidido pela `cmdline` e pelo `starttime`.
   - opencode: sem foco por pid e sem `ORCA_WORKTREE_ID` do processo (o pid é do servidor compartilhado, com o ambiente de quem o subiu). Abre o worktree que contém o diretório da sessão; sem worktree, a notificação mostra o diretório e `opencode -s <id>`, e nenhum terminal é aberto.
   - O comando usa o id cru da sessão, não a chave `<agente>:<id>`.
+  - Quando a origem da sessão da AD-048 entrar, a de uma sessão do opencode nunca vem do ambiente do servidor (que é o de quem o subiu): só do diretório da sessão.
 
 ### `plugin sentinel.js` (opencode)
 

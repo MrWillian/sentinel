@@ -232,7 +232,8 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 - IF dois agentes usam o mesmo id de sessão THEN o daemon SHALL tratar como sessões diferentes, porque a chave da sessão inclui o agente.
 - IF o opencode envia `permission.asked` duas vezes para o mesmo pedido (reconexão) THEN o daemon SHALL manter um pedido só.
 - IF o opencode envia o evento de resposta de um pedido que o daemon não conhece THEN o daemon SHALL ignorá-lo sem erro.
-- IF o servidor do opencode recusa a resposta (credencial inválida ou pedido já respondido) THEN o daemon SHALL fechar o pedido, e o agente SHALL seguir o fluxo próprio dele.
+- IF `ctx.permission.reply` falha porque o pedido já foi respondido THEN o plugin SHALL ignorar o erro, e o `permission.replied` SHALL fechar o pedido no daemon.
+- IF o daemon responde `{decision: null}` ao plugin THEN o plugin SHALL NOT chamar `ctx.permission.reply`.
 - WHEN o `Stop` do Cursor chega para uma sessão que o daemon já tinha dispensado THEN o daemon SHALL tratá-la como a mesma regra de hoje para `Stop` de sessão dispensada.
 - IF o `~/.cursor/hooks.json` não existe THEN o instalador SHALL criá-lo só com as entradas do Sentinel, quando o agente está integrado.
 - IF o `hooks.json` do Cursor já tem uma entrada do Sentinel feita por uma versão anterior THEN o instalador SHALL substituí-la no mesmo lugar, sem mexer na ordem.
