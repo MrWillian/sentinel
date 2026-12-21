@@ -476,15 +476,15 @@
 - **Trade-off**: O nome `Session.claude` e `claude_pid` guardam o processo de qualquer agente e enganam quem lê; fica um comentário e a renomeação fica para uma spec futura que possa mexer nos testes. Uns dez literais de teste ganham uma linha com o campo novo.
 - **Scope**: multiagente — AGE-01 a AGE-04, AGE-17, AGE-18; `src/protocol.rs`, `src/daemon/`, `src/procinfo.rs`, `src/focus.rs`.
 - **Date**: 2026-12-20
-- **Status**: active (AD-058); aguarda a aprovação da spec
+- **Status**: active (AD-058); spec aprovada pelo dono em 2026-12-20
 
 ### AD-059
 - **Decision**: `sentinel install` não faz perguntas. Integra o Claude e os agentes detectados; `--agent <nome>` e `--skip-agent <nome>` (repetíveis) mudam o conjunto, e a escolha fica gravada no registro de instalação (`agents.include`, `agents.skip`, `agents.integrated`). O conjunto aplicado é detectados mais `include`, menos `skip`, e o `sentinel update` o reaplica porque roda o `install` do pacote sem flags (AD-056). O instalador nunca apaga nem reordena entradas de terceiros: acrescenta no fim, reconhece o que é dele pelo comando, e o `uninstall` remove só isso. Os testes usam fixtures de `~/.cursor/hooks.json` e do diretório de plugins do opencode com entradas do Orca e do rtk.
 - **Reason**: O `update` roda o `install` sem terminal (AD-056), e uma pergunta o travaria; hooks de terceiros apagados quebrariam o Orca e o rtk do dono (PRD AGE-10, AGE-11).
-- **Trade-off**: Um agente instalado depois é integrado no próximo `update` sem pedir; quem não quer usa `--skip-agent`. Os defaults de `--agent` para agente não detectado e de `--skip-agent claude` aguardam o dono (spec, perguntas 1 a 3).
+- **Trade-off**: Um agente instalado depois é integrado no próximo `update` sem pedir; quem não quer usa `--skip-agent`. `--agent` de agente não instalado integra mesmo assim e `--skip-agent claude` é recusado (AD-063).
 - **Scope**: multiagente — AGE-10, AGE-11, AGENF-04; `src/installer/`, `src/main.rs`, `src/update/`.
 - **Date**: 2026-12-20
-- **Status**: active (AD-059); aguarda a aprovação da spec
+- **Status**: active (AD-059); spec aprovada pelo dono em 2026-12-20
 
 ### AD-060
 - **Decision**: O opencode v2 é integrado por um plugin em `~/.config/opencode/plugins/sentinel.js` (nenhuma edição de `opencode.json`) que encaminha os eventos ao daemon (`POST /v1/agents/opencode/event`) e por uma resposta às permissões (`once`, `always`, `reject`). O caminho preferido é o plugin responder pelo cliente autenticado dele, e o Sentinel nunca lê a senha do servidor; o plano B é o daemon responder lendo a credencial só no instante do uso, sem copiá-la para log, evento, cartão nem estado. `opencode` e `opencode2` são o mesmo agente, rotulado `opencode`.
@@ -508,7 +508,15 @@
 - **Trade-off**: Cada atualização de agente pede a captura de um conjunto novo de payloads reais.
 - **Scope**: multiagente — AGENF-01, AGENF-05; `tests/`.
 - **Date**: 2026-12-20
-- **Status**: active (AD-062); aguarda a aprovação da spec
+- **Status**: active (AD-062); spec aprovada pelo dono em 2026-12-20
+
+### AD-063
+- **Decision**: (a) Um agente instalado depois do `install` entra no próximo `sentinel update`, salvo se excluído com `--skip-agent`. (b) `--agent` de um agente não instalado integra mesmo assim. (c) `--skip-agent claude` é recusado. (d) O aviso de integração quebrada vai no cabeçalho do widget expandido, e a pílula não muda. (e) Se o opencode não tiver como aprovar, entra só observando e a decisão volta ao dono.
+- **Reason**: Eram as cinco perguntas abertas da spec multiagente; o dono aprovou a spec em 2026-12-20 com o default de cada uma ("Aprovo; você mergeia", item 157).
+- **Trade-off**: (a) um agente novo é integrado sem o dono pedir; (b) pode criar arquivo de um agente que não está instalado; (e) o opencode pode sair sem aprovação até o dono decidir de novo.
+- **Scope**: multiagente — AGE-10, AGE-13; complementa a AD-059 e a AD-060.
+- **Date**: 2026-12-20
+- **Status**: active (AD-063); decisão do dono
 
 ## Handoff
 

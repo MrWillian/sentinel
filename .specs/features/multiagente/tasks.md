@@ -9,8 +9,8 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `.specs/features/multiagente/design.md`
-**Status**: Draft - aguarda a aprovação da spec e das tarefas
-**Approved**: pendente - o dono ainda não aprovou as tarefas
+**Status**: Approved - Aprovado (dono, 2026-12-20)
+**Approved**: 2026-12-20 - user: "Aprovo; você mergeia" (item 157, passado pelo coordenador)
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
 

@@ -1,7 +1,7 @@
 # Sessões de outros agentes Design
 
 **Spec**: `.specs/features/multiagente/spec.md`
-**Status**: Draft - aguarda a aprovação da spec e das tarefas
+**Status**: Approved - Aprovado (dono, 2026-12-20)
 
 O design usa o discovery técnico do Tech Lead (20/12) para os acoplamentos ao Claude. Cada `arquivo:linha` abaixo foi conferido em `f5a276e`. O que o spike (T1) ainda tem de confirmar está marcado `[T1]`: o design traz o caminho preferido e o plano B de cada um.
 
@@ -271,4 +271,4 @@ struct IntegrationInfo { agent: String, since: String /* RFC 3339 */ }
 | Rótulo no widget | Regra por contagem de agentes distintos na lista, calculada em `model.rs` | Roda onde os testes alcançam; o daemon usa a mesma regra para a notificação |
 | Sem versão nova | A 0.5.0 só na release | Pedido do dono; `Cargo.toml` fica em `0.4.1` |
 
-> **Project-level decisions** que esta feature fixa: AD-057 a AD-062 em `.specs/STATE.md`.
+> **Project-level decisions** que esta feature fixa: AD-057 a AD-063 em `.specs/STATE.md`.

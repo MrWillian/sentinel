@@ -1,6 +1,7 @@
 # Sessões de outros agentes Specification
 
-**Approved**: pendente - o dono aprovou o PRD em 2026-12-20; a aprovação desta spec ainda não foi dada
+**Status**: Aprovado (dono, 2026-12-20)
+**Approved**: 2026-12-20 - user: "Aprovo; você mergeia" (item 157, passado pelo coordenador)
 
 ## Problem Statement
 
@@ -38,7 +39,7 @@ Explicitamente fora. Documentado para evitar crescimento do escopo.
 
 ## Assumptions & Open Questions
 
-Todas as linhas com `Confirmed? y` vêm do PRD aprovado ou das decisões do dono em 20/12. As linhas com `n` são defaults meus que a spec adota até o dono responder; cada uma está em "Perguntas para o dono" no fim.
+Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono em 20/12 (AD-057 e AD-063), da revisão do Dev Sênior ou do código. As cinco que estavam abertas estão em "Decisões do dono", no fim.
 
 | Assumption / decision | Chosen default | Rationale | Confirmed? |
 | --------------------- | -------------- | --------- | ---------- |
@@ -50,20 +51,20 @@ Todas as linhas com `Confirmed? y` vêm do PRD aprovado ou das decisões do dono
 | `opencode2` | É o mesmo programa; o rótulo e o agente são `opencode` | PRD AGE-05; discovery (mesmo ELF, v2.6.5) | y - PRD |
 | Estados do Claude | O hook do Claude e o modelo de estados (`Phase::after_event`) não mudam. Os adaptadores novos traduzem para o vocabulário de eventos de hoje (`Stop`, `UserPromptSubmit`, `Notification`, `PermissionRequest`) | Mantém o Claude igual e a suíte intacta (AD-058) | y - código |
 | Comunicação | Só `127.0.0.1` com token, como hoje | PRD, NF-02; AD-004 | y - PRD |
-| Escolha gravada do install | Guarda `include` (de `--agent`) e `skip` (de `--skip-agent`); o conjunto aplicado é detectados mais `include`, menos `skip` | O PRD pede "integra os detectados" e "o update reaplica a mesma escolha"; este é o único modelo que cumpre as duas frases | n - pergunta 1 |
-| `--agent` de agente não detectado | Integra mesmo assim, sem erro: o dono pediu | O PRD diz que o `install` não toca no agente não instalado só no caminho padrão | n - pergunta 2 |
-| `--skip-agent claude` | Rejeitado com erro de uso: o Claude é o produto base | O PRD só fala dos agentes novos | n - pergunta 3 |
-| Aviso de integração quebrada (AGE-13) | Uma linha no cabeçalho do widget expandido (`Integração <agente>: eventos não reconhecidos`) e o ícone da pílula inalterado | O PRD deixa "cabeçalho ou pílula"; o cabeçalho não mexe nos contadores nem na pílula (AD-051) | n - pergunta 4 |
+| Escolha gravada do install | Guarda `include` (de `--agent`) e `skip` (de `--skip-agent`); o conjunto aplicado é detectados mais `include`, menos `skip` | O PRD pede "integra os detectados" e "o update reaplica a mesma escolha"; este é o único modelo que cumpre as duas frases | y - dono, 2026-12-20 (AD-063a) |
+| `--agent` de agente não detectado | Integra mesmo assim, sem erro: o dono pediu | O PRD diz que o `install` não toca no agente não instalado só no caminho padrão | y - dono, 2026-12-20 (AD-063b) |
+| `--skip-agent claude` | Rejeitado com erro de uso: o Claude é o produto base | O PRD só fala dos agentes novos | y - dono, 2026-12-20 (AD-063c) |
+| Aviso de integração quebrada (AGE-13) | Uma linha no cabeçalho do widget expandido (`Integração <agente>: eventos não reconhecidos`) e o ícone da pílula inalterado | O PRD deixa "cabeçalho ou pílula"; o cabeçalho não mexe nos contadores nem na pílula (AD-051) | y - dono, 2026-12-20 (AD-063d) |
 | Edição de testes existentes | Permitida só para acrescentar o campo novo a um literal de struct que o teste monta (`PermissionBody`, `EventBody`, `SessionInfo`, `PendingInfo`, `Target`); `dev/frozen-suite.sh` compara o corpo de cada teste e helper de teste por nome e só aceita linhas acrescentadas dessa forma | O acréscimo de um campo quebra a compilação dos literais de teste que listam todos os campos; a revisão do Dev Sênior pediu a regra escrita e checável | y - revisão do Dev Sênior, 2026-12-20 |
 | Aprovação do opencode, quem responde ao servidor | Decidido pelo T1: o plugin responde pelo cliente autenticado dele (preferido, o Sentinel nunca lê a senha) ou o daemon responde lendo a credencial só na hora (AD-060) | O esquema de autenticação não foi confirmado (discovery 2.2) | y - o T1 decide |
-| Opencode sem servidor acessível para responder | Se o T1 mostrar que não há caminho de resposta, o opencode entra só observando e o T1 termina em `Decisão: voltar ao dono` | Não prometer o que não dá para garantir | y - o T1 decide |
+| Opencode sem servidor acessível para responder | Se o T1 mostrar que não há caminho de resposta, o opencode entra só observando e o T1 termina em `Decisão: voltar ao dono` | Não prometer o que não dá para garantir | y - dono, 2026-12-20 (AD-063e) |
 | Hook do Claude dentro do Cursor | Fixado pelo T1; o default da spec é ignorar o payload do Cursor no hook do Claude, sem criar sessão `Claude` | PRD, risco; AGE-19 | y - o T1 decide |
 | `node` na imagem de desenvolvimento | A T21 acrescenta o `node` a `dev/Dockerfile` para testar o plugin do opencode; a CI usa a mesma imagem. É dependência só de desenvolvimento e de CI: o binário do Sentinel e quem instala não precisam de `node`. Fica anotada no README | Revisão do Dev Sênior, 2026-12-20 | y - revisão do Dev Sênior |
 | Aviso de integração, quando some | Some quando chega um evento reconhecido do mesmo agente depois do não reconhecido; sem isso fica até o daemon reiniciar. Um agente desconhecido aparece sempre como `desconhecido` | A revisão pediu a regra escrita; o evento reconhecido mostra que o formato voltou. O nome livre do corpo nunca chega ao widget | y - revisão do Dev Sênior pediu a regra; default do autor |
 | Testes | Contratos com payloads reais por versão de agente, sem rede real (só um servidor falso em `127.0.0.1` dentro do teste) e nada na sessão gráfica do dono | Pedido do dono; NF-05 | y - pedido do dono, 2026-12-20 |
 | Segredos | Fixtures sanitizadas: o valor de qualquer senha ou chave é trocado por `REDACTED` antes de entrar no repositório | NF-01; pedido do dono | y - pedido do dono, 2026-12-20 |
 
-**Open questions:** none blocking - as linhas `n` acima têm default e estão em "Perguntas para o dono"; a resposta só troca uma regra pequena.
+**Open questions:** none - all resolved.
 
 ---
 
@@ -276,7 +277,7 @@ IDs `AGE-01` a `AGE-14` são os do PRD; `AGE-15` a `AGE-19` são novos desta spe
 
 - `docs/PRD Sessoes de outros agentes (0.5.0).md` - aprovado pelo dono em 20/12; requisitos AGE-01 a AGE-14, NF-01 a NF-05, o que fica fora e as quatro decisões do dono (AD-057).
 - Discovery técnico do Tech Lead (20/12, `arquivo:linha` de cada acoplamento ao Claude) - fora do repositório; o que o design usa dele está citado em `design.md`.
-- `.specs/STATE.md` - AD-004, AD-028, AD-032, AD-035, AD-046, AD-051, AD-056 e as novas AD-057 a AD-062.
+- `.specs/STATE.md` - AD-004, AD-028, AD-032, AD-035, AD-046, AD-051, AD-056 e as novas AD-057 a AD-063.
 - `docs/PRD Resumo da sessao limpo.md` - regra do resumo (AGE-12); `docs/PRD Redesign do widget (v3).md` e `.specs/features/widget-redesign-v3/` - os contadores e a pílula que o rótulo não pode mexer.
 - Regra de origem do `Abrir`: a spec `abrir-origem` (AD-048), citada nas specs do widget v3.
 
@@ -293,12 +294,12 @@ IDs `AGE-01` a `AGE-14` são os do PRD; `AGE-15` a `AGE-19` são novos desta spe
 
 ---
 
-## Perguntas para o dono
+## Decisões do dono
 
-Nenhuma bloqueia o início; cada uma tem um default que a spec já usa.
+Respondidas em 2026-12-20, na aprovação da spec, com o default de cada pergunta (AD-063).
 
-1. **Agente instalado depois do `install`.** Se o dono instala o opencode ou o Cursor depois, o `sentinel update` os integra sozinho (detectado, sem `--skip-agent`)? Default: sim, porque o PRD manda integrar os detectados e o update não tem terminal para perguntar. A alternativa é integrar só o que estava na escolha gravada e exigir `--agent` para o novo.
-2. **`--agent` de um agente que não está instalado.** Integra mesmo assim ou recusa com erro? Default: integra, sem erro, porque o dono pediu (permite deixar o Sentinel pronto antes de instalar o agente).
-3. **`--skip-agent claude`.** Rejeitar? Default: rejeita com erro de uso, porque o Claude é o produto base e o PRD só trata dos agentes novos.
-4. **Onde fica o aviso de integração quebrada (AGE-13).** Default: uma linha no cabeçalho do widget expandido, e nada na pílula, para não mexer na pílula do v3 (AD-051). A alternativa é um ponto no ícone da pílula.
-5. **Servidor do opencode inalcançável.** Se o spike mostrar que o opencode não expõe um servidor que o Sentinel alcance numa sessão iniciada no terminal, o opencode entra só observando e o spike volta ao dono. É esse o desejado, ou o dono prefere exigir `opencode serve`/o serviço rodando para aprovar?
+a. **Agente instalado depois do `install`.** Entra no próximo `sentinel update`, salvo se o dono o excluiu com `--skip-agent`.
+b. **`--agent` de um agente que não está instalado.** Integra mesmo assim, sem erro.
+c. **`--skip-agent claude`.** É recusado com erro de uso.
+d. **Aviso de integração quebrada (AGE-13).** Vai no cabeçalho do widget expandido; a pílula não muda.
+e. **opencode sem caminho para aprovar.** O opencode entra só observando e a decisão volta ao dono (o spike termina em `Decisão: voltar ao dono`).
