@@ -115,16 +115,17 @@ T29 → T30 → T31
 **Depends on**: T1
 **Reuses**: `tests/package_sh.rs` (teste de script em repositório temporário); `dev/accept.sh` (estilo de script)
 **Requirement**: AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Depende de `spike.md` terminar em `Decisão: seguir`; senão esta task não começa
-- [ ] `.specs/features/multiagente/baseline-tests.txt` gerado de `git worktree` em `f5a276e` com `dev/cargo test --workspace --all-targets -- --list`, ordenado, uma linha por teste
-- [ ] Região de teste de cada arquivo: `tests/**` inteiro, arquivos `*_tests.rs` inteiros e, nos outros de `src/**` e `widget/src/**`, do primeiro `#[cfg(test)]` até o fim; dentro dela o script compara o corpo de cada `fn` por nome com o de `f5a276e`
-- [ ] Aceita linhas acrescentadas só quando cada uma é `<campo>: <valor>,` com `<campo>` na lista fechada `agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason` (e `Target.agent`); aceita testes e helpers novos; rejeita linha apagada ou alterada, `assert` afrouxado e nome que sumiu
-- [ ] Testes `frozen_suite_accepts_an_added_struct_field_and_new_tests`, `frozen_suite_rejects_a_loosened_assert`, `frozen_suite_rejects_a_removed_test` e `frozen_suite_rejects_an_edited_test_in_tests_dir` em `tests/frozen_suite_sh.rs`, cada um num repositório git temporário
-- [ ] `sh dev/frozen-suite.sh` sai 0 em `HEAD` desta task
-- [ ] Gate full passa; 4 testes novos, nenhum removido
+- [x] Depende de `spike.md` terminar em `Decisão: seguir`; senão esta task não começa
+- [x] `.specs/features/multiagente/baseline-tests.txt` gerado de `git worktree` em `f5a276e` com `dev/cargo test --workspace --all-targets -- --list`, ordenado, uma linha por teste
+- [x] Região de teste de cada arquivo: `tests/**` inteiro, arquivos `*_tests.rs` inteiros e, nos outros de `src/**` e `widget/src/**`, do primeiro `#[cfg(test)]` até o fim; dentro dela o script compara o corpo de cada `fn` por nome com o de `f5a276e`
+- [x] Aceita linhas acrescentadas só quando cada uma é `<campo>: <valor>,` com `<campo>` na lista fechada `agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason` (e `Target.agent`); aceita testes e helpers novos; rejeita linha apagada ou alterada, `assert` afrouxado e nome que sumiu
+- [x] Testes `frozen_suite_accepts_an_added_struct_field_and_new_tests`, `frozen_suite_rejects_a_loosened_assert`, `frozen_suite_rejects_a_removed_test` e `frozen_suite_rejects_an_edited_test_in_tests_dir` em `tests/frozen_suite_sh.rs`, cada um num repositório git temporário
+- [x] `sh dev/frozen-suite.sh` sai 0 em `HEAD` desta task
+- [x] Gate full passa; 4 testes novos, nenhum removido
 
 **Tests**: integration
 **Gate**: full
