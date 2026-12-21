@@ -140,14 +140,15 @@ T29 → T30 → T31
 **Depends on**: T2
 **Reuses**: `Phase::as_str` em `src/daemon/state.rs:18-30`
 **Requirement**: AGE-01, AGE-03, AGE-05
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `Agent::from_wire` reconhece `claude`, `opencode`, `cursor` e devolve `None` para o resto; `opencode2` não é um nome do fio, é um `comm` do `opencode`
-- [ ] `label` dá `Claude`, `opencode`, `Cursor`; `can_decide` é `true` para Claude e opencode e `false` para Cursor; `observe_reason` do Cursor é `o Cursor não avisa o Sentinel quando pede permissão`
-- [ ] `comms`, `cmdline_marker` e `resume_command` usam os valores do T1 (Cursor sem `comm`, com o marcador `/cursor-agent/versions/…/index.js`)
-- [ ] Testes `agent::tests::wire_names_round_trip`, `agent::tests::only_cursor_cannot_decide` e `agent::tests::comm_names_follow_the_spike`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido
+- [x] `Agent::from_wire` reconhece `claude`, `opencode`, `cursor` e devolve `None` para o resto; `opencode2` não é um nome do fio, é um `comm` do `opencode`
+- [x] `label` dá `Claude`, `opencode`, `Cursor`; `can_decide` é `true` para Claude e opencode e `false` para Cursor; `observe_reason` do Cursor é `o Cursor não avisa o Sentinel quando pede permissão`
+- [x] `comms`, `cmdline_marker` e `resume_command` usam os valores do T1 (Cursor sem `comm`, com o marcador `/cursor-agent/versions/…/index.js`)
+- [x] Testes `agent::tests::wire_names_round_trip`, `agent::tests::only_cursor_cannot_decide` e `agent::tests::comm_names_follow_the_spike`
+- [x] Gate quick passa; 3 testes novos, nenhum removido
 
 **Tests**: unit
 **Gate**: quick
