@@ -1,0 +1,46 @@
+{
+  "sessionStart": {
+    "conversation_id": "82de43f6-e238-472b-87b1-b119402cd225",
+    "generation_id": "82de43f6-e238-472b-87b1-b119402cd225",
+    "model": "fake-model",
+    "is_background_agent": false,
+    "session_id": "82de43f6-e238-472b-87b1-b119402cd225",
+    "hook_event_name": "sessionStart",
+    "cursor_version": "2026.12.10-bbb5732",
+    "workspace_roots": [
+      "/tmp/p"
+    ],
+    "user_email": null,
+    "transcript_path": null
+  },
+  "beforeSubmitPrompt": {
+    "conversation_id": "82de43f6-e238-472b-87b1-b119402cd225",
+    "generation_id": "88c571d4-1052-4e9c-bec8-23ac6ae6704b",
+    "model": "fake-model",
+    "prompt": "say hi",
+    "attachments": [],
+    "session_id": "82de43f6-e238-472b-87b1-b119402cd225",
+    "hook_event_name": "beforeSubmitPrompt",
+    "cursor_version": "2026.12.10-bbb5732",
+    "workspace_roots": [
+      "/tmp/p"
+    ],
+    "user_email": null,
+    "transcript_path": null
+  },
+  "stop": {
+    "conversation_id": "82de43f6-e238-472b-87b1-b119402cd225",
+    "generation_id": "88c571d4-1052-4e9c-bec8-23ac6ae6704b",
+    "model": "fake-model",
+    "status": "completed",
+    "loop_count": 0,
+    "session_id": "82de43f6-e238-472b-87b1-b119402cd225",
+    "hook_event_name": "stop",
+    "cursor_version": "2026.12.10-bbb5732",
+    "workspace_roots": [
+      "/tmp/p"
+    ],
+    "user_email": null,
+    "transcript_path": null
+  }
+}
