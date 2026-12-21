@@ -1,6 +1,6 @@
 # PRD: Sessões de outros agentes no Sentinel (0.5.0)
 
-**Status: Aprovado pelo dono em 20/12** · Dez 20, 2026 · PM (bot) · Spec em `.specs/features/multiagente/` · A implementação começa depois de 24/12
+**Status: Aprovado pelo dono em 20/12** · Dez 20, 2026 · PM (bot) · Spec em `.specs/features/multiagente/` · A implementação pode começar a partir de 20/12 (AD-064)
 
 Base técnica: discovery do Tech Lead (custos, riscos e `arquivo:linha`). Este PRD não repete o discovery; decide o que o usuário vê e o que fica de fora.
 
@@ -138,7 +138,7 @@ Regra geral: o cartão é o mesmo de hoje. Mudam o rótulo do agente e o que est
 | Usuário acha que o Cursor está protegido pelo Sentinel | Falsa sensação de controle | Frase fixa `Só observação neste agente` e nenhum estado de permissão |
 | Núcleo agnóstico toca muita coisa (protocolo, foco, estados, widget) | Regressão no Claude | Etapa 1 só entra com os testes atuais verdes e sem mudar o fluxo do Claude |
 | Credenciais de agentes (chave de provedor, senha do servidor) lidas do disco | Vazamento em log | NF-01; revisão específica na spec |
-| Escopo cresce antes da validação do widget terminar (24/12) | Distrai da validação real | Roadmap abaixo: só começa depois da janela de uso do widget |
+| Escopo cresce antes da validação do widget terminar (24/12) | Distrai da validação real | Risco aceito pelo dono em 20/12: a implementação não espera mais a janela (AD-064) |
 | Evento não reconhecido sem sessão identificável | Usuário não percebe que a integração quebrou | AGE-13: aviso por agente e linha no `sentinel status` |
 
 **Decisões do dono (20/12).** As quatro perguntas do PRD foram respondidas conforme as propostas. Viram as AD-057 em `.specs/STATE.md`.
@@ -146,13 +146,13 @@ Regra geral: o cartão é o mesmo de hoje. Mudam o rótulo do agente e o que est
 1. *Ordem.* O opencode vem antes do Cursor, porque entrega o caso completo (observar e aprovar).
 2. *Cursor sem aprovar.* O Cursor é lançado só observando, mesmo com o Sentinel sem proteger as ações dele, com a frase `Só observação neste agente` sempre visível.
 3. *`Esperando você` no Cursor.* O fim de turno do Cursor aparece sempre como `Terminou`. O Sentinel não infere `Esperando você` a partir do texto.
-4. *Janela de início.* A implementação começa depois de 24/12, depois da janela de validação do widget. A spec e as tarefas podem ser escritas antes.
+4. *Janela de início.* A resposta original era começar depois de 24/12, depois da janela de validação do widget. Mais tarde, no mesmo dia, o dono retirou a janela: a implementação pode começar a partir de 20/12 (AD-064).
 
 ## Roadmap
 
 | Etapa | Entrega | Valor | Gate para a próxima |
 | --- | --- | --- | --- |
-| 0 | Spike (T1 da spec): payload do hook dentro do Cursor, autenticação do servidor do opencode e `comm` real dos processos | Decide o que é viável | Só começa depois de 24/12. Resultado escrito, terminado em `Decisão: seguir` ou `Decisão: voltar ao dono`; dono decide sobre aprovar pelo Cursor |
+| 0 | Spike (T1 da spec): payload do hook dentro do Cursor, autenticação do servidor do opencode e `comm` real dos processos | Decide o que é viável | Pode começar a partir de 20/12 (AD-064). Resultado escrito, terminado em `Decisão: seguir` ou `Decisão: voltar ao dono`; dono decide sobre aprovar pelo Cursor |
 | 1 | Núcleo agnóstico: agente em cada sessão, eventos num formato só, rótulo no widget, `pode aprovar de fora` por agente | Claude igual ao de hoje, base pronta | Testes atuais verdes e uso diário do Claude sem diferença |
 | 2 | opencode e opencode2: observar e aprovar | Caso completo com um segundo agente | Uma semana de uso do dono sem pedido perdido |
 | 3 | Cursor CLI só observando | Painel único com o terceiro agente | Passeio manual sem botão que não funciona |
