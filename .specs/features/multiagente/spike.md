@@ -2,7 +2,7 @@
 
 **Spec**: `.specs/features/multiagente/spec.md` (P1: Spike da etapa 0, AC 1 a 8)
 **Base**: `main` em `c1f1298`
-**Resultado**: o caminho A da AD-060 funciona e o hook atual não cria sessão dentro do Cursor. Dois critérios aprovados não se cumprem como estão escritos (processo do Cursor e servidor compartilhado do opencode). Decisão no fim do arquivo.
+**Resultado**: o caminho A da AD-060 funciona e o hook atual não cria sessão dentro do Cursor. Dois critérios aprovados não se cumpriam como estavam escritos (processo do Cursor e servidor compartilhado do opencode); o dono aprovou as mudanças (AD-065). Decisão no fim do arquivo.
 
 ## Como foi medido
 
@@ -50,7 +50,7 @@ O Cursor importa os hooks de `~/.claude/settings.json` por padrão (num `HOME` n
 
 - O plugin de servidor (`export default { id, setup(ctx) }` em `~/.config/opencode/plugins/*.js`, carregado sem editar `opencode.json`) tem `ctx.permission.reply({ sessionID, requestID, decision })`, além de `ctx.permission.list({ sessionID })` e `get`. **Não precisa de senha.**
 - Medido com `once`, `reject` e `always`: a chamada resolve, o servidor emite `permission.replied` e o comando roda (`once`, `always`) ou não (`reject`). O campo é `decision`, também na rota HTTP `POST /api/session/{id}/permission/{req}/reply`.
-- Eventos por `ctx.event.subscribe()`, com o corpo em `data`. Payloads em `spike/opencode-2.6.5/`: `permission.asked`, `permission.replied`, `form.created`, `session.execution.started`, `session.execution.succeeded` e, a mais, `session.execution.interrupted`.
+- Eventos por `ctx.event.subscribe()`, com o corpo em `data`. Payloads em `spike/opencode-2.6.5/`: `permission.asked`, `permission.replied`, `form.created`, `session.execution.started`, `session.execution.succeeded` e, a mais, `session.execution.interrupted` e `session.execution.failed`.
 
 ### O que o design não previa
 
@@ -59,8 +59,8 @@ O Cursor importa os hooks de `~/.claude/settings.json` por padrão (num `HOME` n
    - ler `ORCA_WORKTREE_ID` do ambiente do processo (`src/focus.rs:234`) daria o worktree de quem subiu o serviço: o `Abrir` poderia ir ao worktree **errado**;
    - o foco por pid no X11 e o `opencode -s <id>` (só quando o processo morreu) também não valem.
 2. **O plugin é instanciado por diretório, no mesmo processo, e cada instância recebe todos os eventos.** Com 2 diretórios, cada evento chegou 2 vezes; a primeira resposta vale e a segunda dá `Permission request not found`. O daemon precisa deduplicar por id do pedido (inclusive duas requisições longas do mesmo pedido), ou o plugin filtrar por `location` e tratar os eventos que não a trazem.
-3. `session.execution.*` e `permission.replied` **não têm `location`**, e nenhum tem o diretório em `data`: o plugin precisa buscá-lo (`ctx.session.get`, presente; o formato da resposta não foi exercitado).
-4. Negar termina em `session.execution.interrupted`, não em `succeeded`. Sem mapear `interrupted` (e `session.execution.failed`, que existe no binário), a sessão fica `Rodando`.
+3. `session.execution.*` e `permission.replied` **não têm `location`**, e nenhum tem o diretório em `data`: o plugin o busca com `ctx.session.get({ sessionID })`, que devolve `location.directory` da sessão (igual nas duas instâncias). O `id` do evento (`evt_…`) também é igual nas duas.
+4. Negar termina em `session.execution.interrupted`, não em `succeeded`. Sem mapear `interrupted` (e `session.execution.failed`, capturado com o modelo falso respondendo `400`), a sessão fica `Rodando`.
 5. Em `form.created` o id da sessão é `data.form.sessionID`.
 6. O resumo não vem em `succeeded`: o texto está em `session.text.ended` (`data.text`), que o plugin precisa guardar. O `ctx.client` citado em v1 não existe.
 
@@ -98,10 +98,10 @@ Fatos, sem decisão. Comandos pedidos pela API falsa, hooks nativos registrando:
 ## Não medido
 
 - Cursor com conta e modelo reais (exige rede externa).
-- Senha do servidor no modo `acp`; `ctx.session.get`; `ctx.permission.list` depois de reconexão.
+- Senha do servidor no modo `acp`; `ctx.permission.list` depois de reconexão.
 - MCP e leitura de arquivo no Cursor (só shell).
 
-## O que falta e opções
+## O que faltava e as opções
 
 **1. Identificar o processo do Cursor** (spec, núcleo AC 24; design, `exe_must_contain` e `comms`). Impossível por `exe`.
 - a) (recomendada) Trocar o critério para `cmdline`: o processo só vale se um argumento é `…/cursor-agent/versions/<v>/index.js`, com o `starttime` de `stat`. Sem ler `environ`: o hook envia o `ORCA_WORKTREE_ID` no corpo, ou o `Abrir` usa o worktree pelo caminho, que já é o que acontece quando `environ` é negado.
@@ -112,6 +112,13 @@ Fatos, sem decisão. Comandos pedidos pela API falsa, hooks nativos registrando:
 - a) (recomendada) Para o opencode: `Abrir` pelo diretório da sessão (worktree por caminho), nunca pelo ambiente nem pelo pid; "processo morto" passa a ser o serviço morto, e o resto expira por inatividade. O `Abrir` fora do Orca precisa de regra nova (mostrar o diretório, ou retomar mesmo com o serviço vivo).
 - b) Plugin de TUI, que roda no processo do terminal, para informar pid e worktree por sessão: mantém os critérios, custa um segundo plugin e um spike curto (não medido).
 
-As correções que não mudam critério (itens 2 a 6 da seção 2 e `is_foreign_payload`) entram no `design.md` junto com a decisão.
+As correções que não mudam critério (itens 2 a 6 da seção 2 e `is_foreign_payload`) estão em `design.md`.
 
-Decisão: voltar ao dono
+## O que o dono aprovou
+
+Nota: dono, 2026-12-20. Aprovadas as duas recomendações (AD-065):
+
+1. **Cursor** (opção 1a): o processo é identificado pela `cmdline` (argumento `…/cursor-agent/versions/<v>/index.js`) com o `starttime` de `stat`, sem ler `environ` e sem pedir `CURSOR_AGENT_ALLOW_PROCESS_INSPECTION`.
+2. **opencode** (opção 2a): `Abrir` pelo diretório da sessão (worktree por caminho), nunca pelo ambiente nem pelo pid. "Processo morto" é o serviço morto; o resto expira por inatividade. Fora do Orca, `Abrir` mostra o diretório e o comando `opencode -s <id>`, sem abrir terminal.
+
+Decisão: seguir

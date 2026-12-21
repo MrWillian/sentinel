@@ -1,6 +1,6 @@
 # Sessões de outros agentes Specification
 
-**Status**: Aprovado (dono, 2026-12-20)
+**Status**: Aprovado (dono, 2026-12-20); emendado com o resultado do spike (AD-065, dono, 2026-12-20)
 **Approved**: 2026-12-20 - user: "Aprovo; você mergeia" (item 157, passado pelo coordenador)
 
 ## Problem Statement
@@ -56,10 +56,13 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 | `--skip-agent claude` | Rejeitado com erro de uso: o Claude é o produto base | O PRD só fala dos agentes novos | y - dono, 2026-12-20 (AD-063c) |
 | Aviso de integração quebrada (AGE-13) | Uma linha no cabeçalho do widget expandido (`Integração <agente>: eventos não reconhecidos`) e o ícone da pílula inalterado | O PRD deixa "cabeçalho ou pílula"; o cabeçalho não mexe nos contadores nem na pílula (AD-051) | y - dono, 2026-12-20 (AD-063d) |
 | Edição de testes existentes | Permitida só para acrescentar o campo novo a um literal de struct que o teste monta (`PermissionBody`, `EventBody`, `SessionInfo`, `PendingInfo`, `Target`); `dev/frozen-suite.sh` compara o corpo de cada teste e helper de teste por nome e só aceita linhas acrescentadas dessa forma | O acréscimo de um campo quebra a compilação dos literais de teste que listam todos os campos; a revisão do Dev Sênior pediu a regra escrita e checável | y - revisão do Dev Sênior, 2026-12-20 |
-| Aprovação do opencode, quem responde ao servidor | Decidido pelo T1: o plugin responde pelo cliente autenticado dele (preferido, o Sentinel nunca lê a senha) ou o daemon responde lendo a credencial só na hora (AD-060) | O esquema de autenticação não foi confirmado (discovery 2.2) | y - o T1 decide |
+| Aprovação do opencode, quem responde ao servidor | O plugin responde pelo `ctx.permission.reply` dele (caminho A); o Sentinel nunca lê a senha do servidor | Resultado do T1 (AD-060, AD-065) | y - T1 |
 | Opencode sem servidor acessível para responder | Se o T1 mostrar que não há caminho de resposta, o opencode entra só observando e o T1 termina em `Decisão: voltar ao dono` | Não prometer o que não dá para garantir | y - dono, 2026-12-20 (AD-063e) |
-| Hook do Claude dentro do Cursor | Fixado pelo T1; o default da spec é ignorar o payload do Cursor no hook do Claude, sem criar sessão `Claude` | PRD, risco; AGE-19 | y - o T1 decide |
+| Hook do Claude dentro do Cursor | O hook do Claude ignora o payload que traz `cursor_version` (o `session_id` também vem, então não serve de sinal) | T1; PRD, risco; AGE-19 | y - T1 |
 | `node` na imagem de desenvolvimento | A T21 acrescenta o `node` a `dev/Dockerfile` para testar o plugin do opencode; a CI usa a mesma imagem. É dependência só de desenvolvimento e de CI: o binário do Sentinel e quem instala não precisam de `node`. Fica anotada no README | Revisão do Dev Sênior, 2026-12-20 | y - revisão do Dev Sênior |
+| Processo do Cursor | Reconhecido pela `cmdline` (`…/cursor-agent/versions/<v>/index.js`) e pelo `starttime`; `comm`, `exe` e `environ` não servem | T1: o Cursor nega `exe` e `environ` (AD-065) | y - dono, 2026-12-20 |
+| `Abrir` e vida da sessão no opencode | Worktree pelo diretório; fora do Orca, mostrar diretório e comando; o processo da sessão é o servidor compartilhado | T1: um servidor atende todos os terminais (AD-065) | y - dono, 2026-12-20 |
+| Execução do opencode interrompida ou com falha | Aparece como `Terminou`, como o `stop` do Cursor com `aborted` e `error` | T1: negar um pedido termina em `session.execution.interrupted`; sem isso a sessão ficaria `Rodando` | y - default do autor, a confirmar no review |
 | Aviso de integração, quando some | Some quando chega um evento reconhecido do mesmo agente depois do não reconhecido; sem isso fica até o daemon reiniciar. Um agente desconhecido aparece sempre como `desconhecido` | A revisão pediu a regra escrita; o evento reconhecido mostra que o formato voltou. O nome livre do corpo nunca chega ao widget | y - revisão do Dev Sênior pediu a regra; default do autor |
 | Testes | Contratos com payloads reais por versão de agente, sem rede real (só um servidor falso em `127.0.0.1` dentro do teste) e nada na sessão gráfica do dono | Pedido do dono; NF-05 | y - pedido do dono, 2026-12-20 |
 | Segredos | Fixtures sanitizadas: o valor de qualquer senha ou chave é trocado por `REDACTED` antes de entrar no repositório | NF-01; pedido do dono | y - pedido do dono, 2026-12-20 |
@@ -104,7 +107,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 3. WHEN o corpo traz `agent` com um agente conhecido THEN `GET /v1/sessions` SHALL listar esse valor em `agent` na sessão (AGE-01).
 4. IF o corpo traz um `agent` desconhecido THEN o daemon SHALL responder `400`, não criar sessão e registrar o evento como não reconhecido sob o nome fixo `desconhecido`, sem gravar o texto que veio no corpo em `/v1/integrations`, no `status` nem no widget (AGE-13).
 5. WHEN o corpo traz `agent_pid` ou `claude_pid` THEN o daemon SHALL guardar o pid e o `starttime` da sessão, preferindo `agent_pid` quando os dois vêm (AGE-02).
-6. WHILE o processo do agente de uma sessão não existe mais no `/proc` ou o `starttime` mudou THEN o daemon SHALL expirar a sessão no prazo de hoje, para qualquer agente (AGE-18).
+6. WHILE o processo do agente de uma sessão não existe mais no `/proc` ou o `starttime` mudou THEN o daemon SHALL expirar a sessão no prazo de hoje, para qualquer agente; no opencode o processo é o servidor, compartilhado entre terminais, e a sessão de um terminal fechado SHALL expirar pelo prazo de inatividade (AGE-18).
 7. WHERE o agente da sessão não aceita resposta de fora THEN `GET /v1/sessions` SHALL trazer `observe_only: true` e `observe_reason` com o motivo em linguagem simples (AGE-03).
 8. IF um agente que não aceita resposta de fora envia um pedido de permissão THEN o daemon SHALL responder sem decisão, não criar pendência e não mudar o estado da sessão para `pede_permissao` (AGE-04).
 9. WHILE as sessões listadas são de dois ou mais agentes distintos THEN o widget SHALL mostrar o rótulo do agente em cada cartão e em cada linha de `Terminou` (AGE-01).
@@ -114,7 +117,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 13. WHEN o ponteiro para sobre o rótulo do agente de uma sessão `observe_only` THEN o widget SHALL mostrar o `observe_reason` dela (AGE-03).
 14. WHILE há sessões `observe_only` THEN o contador `Rodando` e o `Terminou` SHALL incluí-las, e o contador âmbar SHALL NOT contá-las (AGE-04).
 15. WHEN o agente de uma sessão passa a aceitar resposta de fora (`observe_only` vira `false` num `GET /v1/sessions` seguinte) THEN o cartão SHALL deixar de mostrar a linha e passar a mostrar os botões quando houver pedido, sem ação do usuário (AGE-03).
-16. WHEN `Abrir` é usado numa sessão THEN o daemon SHALL retomar com o comando do agente da sessão (`claude --resume <id>`, `opencode -s <id>` ou `agent --resume <id>`), seguindo a regra de origem de hoje: sessão do Orca abre no Orca, sessão de fora como hoje (AGE-09).
+16. WHEN `Abrir` é usado numa sessão do Claude ou do Cursor THEN o daemon SHALL retomar com o comando do agente da sessão (`claude --resume <id>` ou `agent --resume <id>`), seguindo a regra de origem de hoje: sessão do Orca abre no Orca, sessão de fora como hoje; a sessão do opencode segue o critério 12 da história dele (AGE-09).
 17. The resumo da sessão de qualquer agente SHALL seguir a regra de `PRD Resumo da sessao limpo`: sem `NO_REPLY` e sem quebras de linha cruas, e sem resumo quando o agente não fornece texto (AGE-12).
 18. IF um adaptador de agente recebe um evento que não reconhece THEN o daemon SHALL registrar o agente e a hora do primeiro evento não reconhecido, e `GET /v1/integrations` SHALL listá-lo, sem criar um cartão por sessão (AGE-13).
 19. WHILE um agente tem eventos não reconhecidos THEN `sentinel status` SHALL imprimir `integração <agente>: eventos não reconhecidos desde <data/hora>` e o widget expandido SHALL mostrar um aviso no cabeçalho, uma linha por agente (AGE-13).
@@ -122,7 +125,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 21. IF o daemon está fora do ar THEN `sentinel hook` de qualquer agente SHALL sair com código 0 e sem escrever na saída, e o agente SHALL seguir o fluxo próprio dele (AGE-14).
 22. The daemon SHALL NOT escrever no log, no `events.jsonl`, na pílula ou num cartão o valor de uma credencial de agente (AGENF-01).
 23. IF uma rota de agente é chamada sem o token THEN o daemon SHALL responder `401` (AGENF-02).
-24. WHEN um agente tem um `comm` genérico (o `agent` do Cursor) THEN o `procinfo` SHALL só aceitar o processo cujo executável (`/proc/<pid>/exe`) é o do agente; um processo `agent` de outro programa SHALL NOT ser tomado pelo agente da sessão (AGE-18).
+24. WHEN o daemon ou o hook procura o processo do Cursor THEN o `procinfo` SHALL aceitar só o processo que tem na `cmdline` um argumento terminado em `/cursor-agent/versions/<v>/index.js`, com o `starttime` de `/proc/<pid>/stat`, sem ler `environ` e sem exigir variável de ambiente; um processo de outro programa SHALL NOT ser tomado pelo agente da sessão (AGE-18).
 25. WHEN um evento reconhecido do mesmo agente chega depois de um não reconhecido THEN o daemon SHALL apagar o aviso de integração desse agente; sem esse evento o aviso SHALL ficar até o daemon reiniciar (AGE-13).
 
 **Independent Test**: Com a suíte antiga verde, enviar à mão um `POST /v1/event` com `agent: "opencode"` e outro sem `agent`: `GET /v1/sessions` lista os dois, o widget mostra o rótulo nos dois cartões, e o cartão de `Cursor` de teste mostra `Só observação neste agente`.
@@ -165,7 +168,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 **Acceptance Criteria**:
 
 1. WHEN o opencode começa a executar uma sessão THEN o widget SHALL mostrar a sessão como `Rodando` com o agente `opencode` (AGE-01, AGE-05).
-2. WHEN o opencode termina a execução de uma sessão com sucesso THEN o widget SHALL mostrar a sessão como `Terminou` (AGE-05).
+2. WHEN o opencode termina a execução de uma sessão, com sucesso, interrompida ou com falha, THEN o widget SHALL mostrar a sessão como `Terminou` (AGE-05).
 3. WHEN o opencode cria um formulário de pergunta ao usuário THEN o widget SHALL mostrar a sessão como `Esperando você` (AGE-07).
 4. WHEN o opencode pede uma permissão THEN o daemon SHALL criar o pedido com a ferramenta e o assunto vindos de `action` e `resources`, `can_always: true` e `can_decide: true`, e o widget e a notificação SHALL mostrá-lo como os do Claude (AGE-06).
 5. WHEN o usuário aprova uma vez um pedido do opencode THEN o servidor do opencode SHALL receber a resposta `once` e a sessão SHALL voltar a `Rodando` (AGE-06).
@@ -175,9 +178,9 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 9. WHEN o plugin se reconecta ao stream de eventos do opencode THEN ele SHALL listar as permissões pendentes e enviar ao daemon as que o daemon ainda não tem, sem duplicar as que ele tem (AGE-06).
 10. IF o daemon está fora do ar THEN o plugin SHALL descartar o evento sem erro visível e o opencode SHALL seguir o fluxo próprio dele (AGE-14).
 11. WHEN a sessão é do binário `opencode` ou do `opencode2` THEN o agente SHALL ser `opencode` e o rótulo SHALL ser `opencode` (AGE-05).
-12. WHEN `Abrir` é usado numa sessão do opencode THEN o daemon SHALL retomar com `opencode -s <id>` no diretório da sessão (AGE-09).
+12. WHEN `Abrir` é usado numa sessão do opencode THEN o daemon SHALL abrir o worktree do Orca que contém o diretório da sessão, sem ler o ambiente nem usar o pid do processo; IF nenhum worktree contém o diretório THEN SHALL mostrar o diretório e o comando `opencode -s <id>` e SHALL NOT abrir um terminal (AGE-09).
 13. IF o texto do evento do opencode traz `NO_REPLY` ou quebras de linha cruas THEN o resumo SHALL aparecer limpo (AGE-12).
-14. The Sentinel SHALL ler a credencial do servidor do opencode só no momento de usá-la e SHALL NOT copiá-la para o log, o evento, o cartão nem o estado do daemon (AGENF-01).
+14. The Sentinel SHALL NOT ler nem copiar a credencial do servidor do opencode: quem responde à permissão é o plugin, pelo cliente dele (AGENF-01).
 15. WHEN o `install` integra o opencode THEN ele SHALL gravar o plugin do Sentinel no diretório de plugins do opencode, e o `uninstall` SHALL removê-lo (AGE-10).
 16. The adaptador do opencode SHALL ser coberto por testes de contrato com payloads reais da v2.6.5, e cada versão nova ganha o seu conjunto de payloads (AGENF-05).
 17. IF um evento do opencode tem formato não reconhecido THEN o adaptador SHALL tratá-lo como o critério 18 do núcleo e SHALL manter as outras sessões funcionando (AGE-13).
