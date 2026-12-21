@@ -39,7 +39,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 ## Execution Plan
 
-Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. Nada começa antes de 24/12 (AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `f5a276e` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`). A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão fica em `0.4.1` e a 0.5.0 é da release.
+Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. A implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `f5a276e` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`). A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão fica em `0.4.1` e a 0.5.0 é da release.
 
 
 ### Phase 1: Spike da etapa 0 (para e espera a decisão)

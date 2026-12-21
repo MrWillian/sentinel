@@ -468,7 +468,7 @@
 - **Trade-off**: O Sentinel não protege as ações do Cursor, e o usuário pode achar que protege; a frase fixa e a ausência de estado de permissão são a mitigação. Quem espera resposta no Cursor vê `Terminou`.
 - **Scope**: multiagente (`.specs/features/multiagente/`) — todas as fases; o PRD e o roadmap.
 - **Date**: 2026-12-20
-- **Status**: active (AD-057); decisão do dono
+- **Status**: partially superseded by AD-064 ("A implementação começa depois de 24/12"); o resto active; decisão do dono
 
 ### AD-058
 - **Decision**: O núcleo agnóstico só acrescenta; o Claude não muda. Cada agente tem um adaptador de borda que traduz o payload dele para os corpos de hoje (`PermissionBody`, `EventBody`) com o vocabulário de eventos do Claude (`Stop`, `UserPromptSubmit`, `Notification`, `PermissionRequest`) e um campo novo `agent` (`#[serde(default)]`, ausente vale `claude`). `Phase::after_event`, `claude_pid`, `claude_starttime` e `Session.claude` não são renomeados; o pid de qualquer agente entra em `agent_pid`/`agent_starttime` e é lido como `agent_pid.or(claude_pid)`. A chave da sessão é o id puro para o Claude e `<agente>:<id>` para os outros. A suíte de `f5a276e` passa ao fim de cada task, e nenhum teste existente muda além de acrescentar o campo novo aos literais de struct que ele monta (`PermissionBody`, `EventBody`, `SessionInfo`, `PendingInfo`, `Target`); `dev/frozen-suite.sh` compara o corpo de cada teste e helper de teste por nome em `tests/`, `src/**` e `widget/src/**` e só aceita essa edição.
@@ -517,6 +517,14 @@
 - **Scope**: multiagente — AGE-10, AGE-13; complementa a AD-059 e a AD-060.
 - **Date**: 2026-12-20
 - **Status**: active (AD-063); decisão do dono
+
+### AD-064
+- **Decision**: A implementação da feature multiagente começa a partir de 2026-12-20, sem esperar 24/12. Substitui a frase "A implementação começa depois de 24/12" do AD-057; o resto do AD-057 continua valendo.
+- **Reason**: Decisão do dono em 2026-12-20, que retira a janela de validação do widget como condição de início.
+- **Trade-off**: A implementação pode correr junto com a validação do widget e disputar a atenção do dono (risco que o PRD citava).
+- **Scope**: multiagente (`.specs/features/multiagente/`) — o início das tasks; a T1 continua sendo o gate das demais.
+- **Date**: 2026-12-20
+- **Status**: active (AD-064); decisão do dono
 
 ## Handoff
 
