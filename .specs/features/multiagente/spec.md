@@ -33,7 +33,7 @@ Explicitamente fora. Documentado para evitar crescimento do escopo.
 | Inferir `Esperando você` no Cursor a partir do texto do fim de turno | Decisão do dono (AD-057) |
 | Renomear `claude_pid`, `claude_starttime` e `Session.claude` no código | O núcleo só acrescenta (design.md, Tech Decisions): renomear mudaria linhas de teste que não são só um campo acrescentado, e AGE-17 só aceita essa edição |
 | Subir a versão para 0.5.0 | Fica para a release, fora desta spec |
-| Começar a implementar antes de 24/12 | Decisão do dono (AD-057); esta spec só planeja |
+| Implementar como parte desta spec | Esta spec só planeja; a implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057) |
 
 ---
 
@@ -46,7 +46,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 | Ordem das entregas | spike, núcleo, opencode, Cursor | Decisão do dono, 2026-12-20 (AD-057) | y - dono, 2026-12-20 |
 | Cursor | Só observando; a frase `Só observação neste agente` sempre visível | Decisão do dono, 2026-12-20 (AD-057) | y - dono, 2026-12-20 |
 | Fim de turno do Cursor | Sempre `Terminou`, qualquer que seja o `status` do `stop` (`completed`, `aborted`, `error`) | Decisão do dono, 2026-12-20 (AD-057) | y - dono, 2026-12-20 |
-| Quando a implementação começa | Depois de 24/12 | Decisão do dono, 2026-12-20 (AD-057) | y - dono, 2026-12-20 |
+| Quando a implementação começa | A partir de 2026-12-20, sem janela de espera | Decisão do dono, 2026-12-20 (AD-064, substitui a janela de 24/12 do AD-057) | y - dono, 2026-12-20 (AD-064) |
 | Rótulo do agente | Escondido enquanto as sessões listadas são de um agente só; aparece em todos os cartões a partir do segundo agente distinto na lista. `Claude Code` aparece como `Claude`, o opencode como `opencode`, o Cursor como `Cursor` | PRD, premissa 5; o PRD não nomeia o rótulo do Claude | y - PRD |
 | `opencode2` | É o mesmo programa; o rótulo e o agente são `opencode` | PRD AGE-05; discovery (mesmo ELF, v2.6.5) | y - PRD |
 | Estados do Claude | O hook do Claude e o modelo de estados (`Phase::after_event`) não mudam. Os adaptadores novos traduzem para o vocabulário de eventos de hoje (`Stop`, `UserPromptSubmit`, `Notification`, `PermissionRequest`) | Mantém o Claude igual e a suíte intacta (AD-058) | y - código |
