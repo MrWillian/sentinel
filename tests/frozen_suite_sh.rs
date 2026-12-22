@@ -231,3 +231,105 @@ fn frozen_suite_exception_rejects_a_listed_body_different_from_reference() {
         "{out:?}"
     );
 }
+
+const FOCUS_BASE: &str = "#[cfg(test)]
+mod tests {
+    #[test]
+    fn missing_terminal_and_missing_cwd_fall_back_to_the_notice() {
+        assert_eq!(
+            last_body(&fake).await,
+            format!(\"Sessão em {}\", session.display())
+        );
+    }
+
+    #[test]
+    fn fallback_copies_dir_or_shows_session_path() {
+        assert_eq!(
+            last_body(&fake).await,
+            \"Não foi possível abrir a sessão; diretório copiado: /p/alpha &amp; co\"
+        );
+        assert_eq!(
+            last_body(&fake).await,
+                \"Sessão em /p/alpha &amp; co\",
+            \"{display:?}/{kind:?}\"
+        );
+    }
+
+    #[test]
+    fn a_session_without_a_known_claude_only_shows_the_notice() {
+        assert_eq!(
+            last_body(&fake).await,
+            format!(\"Sessão em {}\", session.display())
+        );
+    }
+}
+";
+
+const FOCUS_WRONG_TEST: &str = "#[cfg(test)]
+mod tests {
+    #[test]
+    fn another_test() {
+        assert_eq!(
+            last_body(&fake).await,
+            format!(\"Sessão em {}\", session.display())
+        );
+    }
+}
+";
+
+fn focus_notice_head(base: &str) -> String {
+    base.replace(
+        "            format!(\"Sessão em {}\", session.display())",
+        "            format!(\n                \"Não sei se o Claude ainda está rodando, então não retomo a sessão. {}\",\n                session.display()\n            )",
+    )
+    .replace(
+        "\"Não foi possível abrir a sessão; diretório copiado: /p/alpha &amp; co\"",
+        "\"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\"",
+    )
+    .replace(
+        "\"Sessão em /p/alpha &amp; co\",",
+        "\"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\",",
+    )
+}
+
+#[test]
+fn frozen_suite_accepts_only_the_ab_r_45_notice_text_in_focus_tests() {
+    let repo = Repo::new("focus-notice");
+    repo.write("src/focus.rs", FOCUS_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    let accepted = focus_notice_head(FOCUS_BASE);
+    repo.write("src/focus.rs", &accepted);
+    repo.commit();
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+
+    // Any other line changed in the same listed tests is rejected.
+    let extra = accepted.replace(
+        "            last_body(&fake).await,",
+        "            last_body(&fake).await.trim(),",
+    );
+    assert_ne!(extra, accepted);
+    repo.write("src/focus.rs", &extra);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn fallback_copies_dir_or_shows_session_path: corpo alterado"),
+        "{out:?}"
+    );
+
+    // The same notice swap in a test not listed is rejected too.
+    let repo = Repo::new("focus-notice-wrong");
+    repo.write("src/focus.rs", FOCUS_WRONG_TEST);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("src/focus.rs", &focus_notice_head(FOCUS_WRONG_TEST));
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn another_test: corpo alterado"),
+        "{out:?}"
+    );
+}

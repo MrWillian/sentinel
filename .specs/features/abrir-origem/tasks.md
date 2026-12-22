@@ -252,10 +252,10 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `a_session_without_origin_that_does_not_open_says_why` (os quatro motivos); `the_notice_still_copies_the_directory`
-- [ ] Os testes de `focus` de hoje que comparam o texto exato do aviso ganham o texto novo de ABR-45; é a única edição permitida neles, e nenhuma outra linha de teste muda
-- [ ] `dev/frozen-suite.sh` aceita só essa troca, nos testes `missing_terminal_and_missing_cwd_fall_back_to_the_notice`, `fallback_copies_dir_or_shows_session_path` e `a_session_without_a_known_claude_only_shows_the_notice` (AD-067), com teste novo em `tests/frozen_suite_sh.rs` que rejeita qualquer outra linha alterada; `sh dev/frozen-suite.sh` sai 0
-- [ ] Gate quick passa
+- [x] Testes: `a_session_without_origin_that_does_not_open_says_why` (os quatro motivos); `the_notice_still_copies_the_directory`
+- [x] Os testes de `focus` de hoje que comparam o texto exato do aviso ganham o texto novo de ABR-45; é a única edição permitida neles, e nenhuma outra linha de teste muda
+- [x] `dev/frozen-suite.sh` aceita só essa troca, nos testes `missing_terminal_and_missing_cwd_fall_back_to_the_notice`, `fallback_copies_dir_or_shows_session_path` e `a_session_without_a_known_claude_only_shows_the_notice` (AD-067), com teste novo em `tests/frozen_suite_sh.rs` que rejeita qualquer outra linha alterada; `sh dev/frozen-suite.sh` sai 0
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick

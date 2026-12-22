@@ -144,7 +144,7 @@ pub enum FocusOutcome {
     /// The directory went to the clipboard, and the notice says the window
     /// could not be opened.
     Copied,
-    /// "Sessão em <dir>" shown.
+    /// The notice with the reason and the directory was shown.
     Shown,
 }
 
@@ -207,10 +207,10 @@ pub async fn open_session(
     // when the original process is known and gone: the same pid with the same
     // `starttime` still is the agent. Without a known process there is nothing
     // to prove it gone, so it falls through to the notice (AD-028).
-    if target
+    let claude_live = target
         .claude
-        .is_some_and(|id| !proc_root.is_live_agent(id, target.agent))
-    {
+        .is_some_and(|id| proc_root.is_live_agent(id, target.agent));
+    if target.claude.is_some() && !claude_live {
         if let Some(terminal) = env.terminal() {
             let target = target.clone();
             let started =
@@ -222,36 +222,16 @@ pub async fn open_session(
             }
         }
     }
-    let copied = match env.clipboard() {
-        Some((tool, args)) => {
-            let dir = target.cwd.clone();
-            tokio::task::spawn_blocking(move || copy(&tool, args, &dir))
-                .await
-                .unwrap_or(false)
-        }
-        None => false,
-    };
-    let (body, outcome) = if copied {
-        (
-            format!(
-                "Não foi possível abrir a sessão; diretório copiado: {}",
-                target.cwd
-            ),
-            FocusOutcome::Copied,
-        )
+    let reason = if claude_live {
+        orca::Reason::ClaudeRunning
+    } else if target.claude.is_none() {
+        orca::Reason::ClaudeUnknown
+    } else if env.terminal().is_none() {
+        orca::Reason::NoTerminal
     } else {
-        (format!("Sessão em {}", target.cwd), FocusOutcome::Shown)
+        orca::Reason::TerminalFailed
     };
-    let _ = notifier
-        .show(NotificationSpec {
-            title: escape(&target.name),
-            body: escape(&body),
-            actions: Vec::new(),
-            urgency: Urgency::Normal,
-            replaces_id: None,
-        })
-        .await;
-    outcome
+    orca::notify_failure(reason, target, env, notifier).await
 }
 
 /// The worktree the session runs in, blocking. opencode's process is the
@@ -901,7 +881,10 @@ mod tests {
         assert_eq!(out, FocusOutcome::Shown);
         assert_eq!(
             last_body(&fake).await,
-            format!("Sessão em {}", session.display())
+            format!(
+                "Não sei se o Claude ainda está rodando, então não retomo a sessão. {}",
+                session.display()
+            )
         );
         let _ = std::fs::remove_dir_all(&bin);
         let _ = std::fs::remove_dir_all(&session);
@@ -940,7 +923,7 @@ mod tests {
         );
         assert_eq!(
             last_body(&fake).await,
-            "Não foi possível abrir a sessão; diretório copiado: /p/alpha &amp; co"
+            "Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co"
         );
         assert_eq!(fake.shown().last().unwrap().1.title, "alpha");
         let _ = std::fs::remove_dir_all(&bin);
@@ -957,7 +940,7 @@ mod tests {
         );
         assert_eq!(
             last_body(&fake).await,
-            "Não foi possível abrir a sessão; diretório copiado: /p/alpha &amp; co"
+            "Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co"
         );
         let _ = std::fs::remove_dir_all(&bin);
 
@@ -973,7 +956,7 @@ mod tests {
             assert_eq!(out, FocusOutcome::Shown, "{display:?}/{kind:?}");
             assert_eq!(
                 last_body(&fake).await,
-                "Sessão em /p/alpha &amp; co",
+                "Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co",
                 "{display:?}/{kind:?}"
             );
             assert_eq!(fake.shown().last().unwrap().1.title, "alpha");
@@ -1226,7 +1209,10 @@ mod tests {
         );
         assert_eq!(
             last_body(&fake).await,
-            format!("Sessão em {}", session.display())
+            format!(
+                "Não sei se o Claude ainda está rodando, então não retomo a sessão. {}",
+                session.display()
+            )
         );
         let _ = std::fs::remove_dir_all(&bin);
         let _ = std::fs::remove_dir_all(&session);
@@ -1604,6 +1590,133 @@ mod tests {
             "a terminal opened before the worktree"
         );
         assert!(fake.shown().is_empty());
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+        crate::procinfo::fake::drop_tree(&proc_root);
+    }
+
+    #[tokio::test]
+    async fn a_session_without_origin_that_does_not_open_says_why() {
+        // 1. The claude is alive, but X11 did not focus its window.
+        let bin = bin_with("out-live", None);
+        let session = session_dir("out-live");
+        let proc_root =
+            crate::procinfo::fake::proc_tree("out-live", &[(4_000_040, "claude", 1, 404)]);
+        let (target, env) = target_with(
+            &session,
+            Some(ProcId {
+                pid: 4_000_040,
+                starttime: 404,
+            }),
+            &bin,
+            &proc_root,
+        );
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(
+            last_body(&fake).await,
+            format!(
+                "O Claude ainda está rodando fora do Orca e o Sentinel não consegue focar essa janela. {}",
+                session.display()
+            )
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+        crate::procinfo::fake::drop_tree(&proc_root);
+
+        // 2. No claude process is known.
+        let bin = bin_with("out-unknown", None);
+        let session = session_dir("out-unknown");
+        let proc_root = crate::procinfo::fake::proc_tree("out-unknown", &[]);
+        let (target, env) = target_with(&session, None, &bin, &proc_root);
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(
+            last_body(&fake).await,
+            format!(
+                "Não sei se o Claude ainda está rodando, então não retomo a sessão. {}",
+                session.display()
+            )
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+        crate::procinfo::fake::drop_tree(&proc_root);
+
+        // 3. The claude is known and dead, but there is no gnome-terminal.
+        let bin = bin_with("out-noterm", None);
+        let session = session_dir("out-noterm");
+        let proc_root = crate::procinfo::fake::proc_tree("out-noterm", &[]);
+        let (target, env) = target_with(
+            &session,
+            Some(ProcId {
+                pid: 4_000_041,
+                starttime: 405,
+            }),
+            &bin,
+            &proc_root,
+        );
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(
+            last_body(&fake).await,
+            format!(
+                "Não achei o gnome-terminal para retomar a sessão. {}",
+                session.display()
+            )
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+        crate::procinfo::fake::drop_tree(&proc_root);
+
+        // 4. The terminal exists, but it did not open the session.
+        let bin = bin_with("out-termfail", None);
+        fake_terminal(&bin);
+        let proc_root = crate::procinfo::fake::proc_tree("out-termfail", &[]);
+        let missing = Path::new("/nonexistent/sentinel/session");
+        let (target, env) = target_with(
+            missing,
+            Some(ProcId {
+                pid: 4_000_042,
+                starttime: 406,
+            }),
+            &bin,
+            &proc_root,
+        );
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(
+            last_body(&fake).await,
+            "O terminal para retomar a sessão não abriu. /nonexistent/sentinel/session"
+        );
+        assert!(!bin.join("terminal-argv").exists());
+        let _ = std::fs::remove_dir_all(&bin);
+        crate::procinfo::fake::drop_tree(&proc_root);
+    }
+
+    #[tokio::test]
+    async fn the_notice_still_copies_the_directory() {
+        let bin = bin_with("out-copy", Some("wl-copy"));
+        let session = session_dir("out-copy");
+        let proc_root = crate::procinfo::fake::proc_tree("out-copy", &[]);
+        let (target, env) = target_with(&session, None, &bin, &proc_root);
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Copied);
+        assert_eq!(
+            std::fs::read_to_string(bin.join("copied")).unwrap(),
+            session.display().to_string()
+        );
+        assert_eq!(
+            last_body(&fake).await,
+            format!(
+                "Não sei se o Claude ainda está rodando, então não retomo a sessão. {}",
+                session.display()
+            )
+        );
         let _ = std::fs::remove_dir_all(&bin);
         let _ = std::fs::remove_dir_all(&session);
         crate::procinfo::fake::drop_tree(&proc_root);
