@@ -11,6 +11,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 **Design**: `.specs/features/abrir-origem/design.md`
 **Status**: Aprovado pelo dono em 21/12
 **Approved**: 2026-12-21 - user: "Aprovo tudo"
+**Mudanças confirmadas pelo dono em 22/12** (AD-048, AD-067)
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
 
@@ -38,7 +39,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 ## Execution Plan
 
-A feature entra na `main` antes da T2 da multiagente (que cria `dev/frozen-suite.sh`): a suíte congelada nasce já com o `origin` e o texto novo do aviso. Um PR por fase, empilhados: cada fase parte da anterior. A fase 3 para na T12 e espera o OK do dono para usar a tela dele.
+A feature entra na `main` depois da fase 2 da multiagente (T2 a T9) e antes da T26 dela, implementada pelo Dev Pleno (AD-067). A fase 2 já traz a suíte congelada, e esta feature a atualiza como exceção explícita e única: `dev/frozen-suite.sh` (e o `baseline-tests.txt`, se preciso) passa a aceitar só o campo `origin` nos literais de `EventBody`, `PermissionBody` e `Target` e o texto novo do aviso (ABR-45). Nenhum helper de teste existente muda: os CLIs falsos novos são helpers novos. Um PR por fase, empilhados: cada fase parte da anterior. A fase 3 para na T12 e espera o OK do dono para usar a tela dele.
 
 ### Phase 1: A origem viaja e fica guardada
 
@@ -78,6 +79,7 @@ T14
 
 **Done when**:
 
+- [ ] `dev/frozen-suite.sh` aceita a linha acrescentada `origin: <valor>,` (exceção da AD-067), com teste novo em `tests/frozen_suite_sh.rs`; `sh dev/frozen-suite.sh` sai 0
 - [ ] Testes: `origin_validation_accepts_a_bounded_orca_origin`; `origin_validation_rejects_unknown_kind_long_id_control_chars_and_bad_target`; `bodies_without_origin_still_parse` (corpo de hook antigo)
 - [ ] Gate quick passa
 
@@ -186,7 +188,7 @@ T14
 **What**: Módulo novo com `Reason` e seus textos, `valid_worktree_id`, `probe_worktree` (`worktree show`) e o `activate` com resultado de três vias.
 **Where**: `src/focus/orca.rs`
 **Depends on**: None
-**Reuses**: `run_with_timeout`, `fake_orca` (ganha `worktree show`)
+**Reuses**: `run_with_timeout`; um CLI falso novo, com `worktree show`, sem alterar o `fake_orca` (AD-067)
 **Requirement**: ABR-14, ABR-40, ABR-41, ABR-42, ABR-43, ABR-44
 
 **Done when**:
@@ -250,6 +252,7 @@ T14
 
 - [ ] Testes: `a_session_without_origin_that_does_not_open_says_why` (os quatro motivos); `the_notice_still_copies_the_directory`
 - [ ] Os testes de `focus` de hoje que comparam o texto exato do aviso ganham o texto novo de ABR-45; é a única edição permitida neles, e nenhuma outra linha de teste muda
+- [ ] `dev/frozen-suite.sh` aceita só essa troca, nos testes `missing_terminal_and_missing_cwd_fall_back_to_the_notice`, `fallback_copies_dir_or_shows_session_path` e `a_session_without_a_known_claude_only_shows_the_notice` (AD-067), com teste novo em `tests/frozen_suite_sh.rs` que rejeita qualquer outra linha alterada; `sh dev/frozen-suite.sh` sai 0
 - [ ] Gate quick passa
 
 **Tests**: unit

@@ -2,6 +2,7 @@
 
 **Spec**: `.specs/features/abrir-origem/spec.md`
 **Status**: Aprovado pelo dono em 21/12
+**Mudanças confirmadas pelo dono em 22/12** (AD-048, AD-067)
 
 ---
 
@@ -55,7 +56,7 @@ flowchart TD
 | --------- | -------- | ---------- |
 | `ProcRoot::chain`, `find_claude`, `is_live_claude` | `src/procinfo.rs` | O hook reaproveita a cadeia; os testes usam o `/proc` falso (`proc_tree`) |
 | `worktree_by_path`, `activate_worktree`, `run_with_timeout` | `src/focus.rs` | Mesmo CLI, mesmo timeout de 5 s, mesma regra do worktree mais profundo |
-| `fake_orca`, `fake_terminal`, `write_tool` | `src/focus.rs` (testes) | O CLI falso ganha `worktree show` e `terminal list/switch` |
+| `fake_orca`, `fake_terminal`, `write_tool` | `src/focus.rs` (testes) | Um CLI falso novo responde `worktree show` e `terminal list/switch`; os helpers de hoje não mudam (AD-067) |
 | `escape`, `NotificationSpec` | `src/render.rs`, `src/protocol.rs` | O aviso segue pelo mesmo caminho |
 | `touch_session_with` | `src/daemon/state.rs` | A origem entra por um método à parte, para não mexer na assinatura usada em dezenas de testes |
 

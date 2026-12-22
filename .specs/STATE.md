@@ -404,7 +404,7 @@
 - **Trade-off**: A origem só existe depois do primeiro evento do hook depois da atualização; até lá a sessão segue a AD-028. Chats de bots do Orca não trazem `ORCA_WORKTREE_ID`, então o worktree sai do diretório no clique (o mais profundo que o contém). Retomar com `claude --resume` deixa de existir para sessão do Orca e fica como ação separada, sem botão agora. O terminal exato só entra se o CLI do Orca fizer o que a documentação diz.
 - **Scope**: abrir-origem (`.specs/features/abrir-origem/`) — refina a AD-028 (passos 1 a 3 não valem para sessão do Orca); estende AD-003 (RF-17).
 - **Date**: 2026-12-18
-- **Status**: active (AD-048); aprovada pelo dono em 2026-12-21
+- **Status**: active (AD-048); aprovada pelo dono em 2026-12-21; mudanças confirmadas pelo dono em 22/12 (AD-067)
 
 ### AD-049
 - **Decision**: O widget usa uma paleta própria, derivada do ícone (violeta escuro, ciano e âmbar), em tema claro e escuro, escolhidos pelo tema do sistema. Os valores são os do mockup `docs/assets/redesign-widget-v3.html`: fundo escuro `#1b1035` → `#241653` → `#2e0f3f`, fundo claro `#f6f4ff` → `#ebe7ff`, âmbar `#ffb648`, ciano `#5ad1ff` (escuro) e `#0b6690` (claro), verde-água `#2fd7c4` (escuro) e `#0c6f63` (claro). A fonte continua a do sistema e o ícone do app não muda (AD-026). [O trecho sobre o ícone foi substituído pela AD-066; a paleta continua valendo.]
@@ -549,6 +549,14 @@
 - **Scope**: ícone do app (widget, `.desktop`, `hicolor`); o resto do redesign v4 fica de fora.
 - **Date**: 2026-12-20
 - **Status**: active (AD-066); decisão do dono
+
+### AD-067
+- **Decision**: A feature `abrir-origem` entra na `main` depois da fase 2 da multiagente (T2 a T9) e antes da T26 dela, implementada pelo Dev Pleno. Como exceção explícita e única à suíte congelada (AD-058, AGE-17), a implementação dela atualiza `dev/frozen-suite.sh` (e o `baseline-tests.txt`, se preciso) só para aceitar o campo `origin` nos literais de `EventBody`, `PermissionBody` e `Target` e o texto novo do aviso (ABR-45) nos testes de `focus` que o comparam. O `Abrir` sem origem (ABR-30, ABR-45) vale para Claude e Cursor; o opencode segue a AD-065 (b) e nunca manda `origin`; o hook do Cursor manda a origem (ABR-07).
+- **Reason**: Decisão do dono em 2026-12-22 (mudanças confirmadas). A fase 2 da multiagente já estava quase pronta, e esperar o `abrir-origem` a atrasaria.
+- **Trade-off**: A suíte congelada deixa de ser idêntica à de `f5a276e` nesses dois pontos, e o `frozen-suite.sh` muda depois de criado.
+- **Scope**: abrir-origem e multiagente — refina a AD-048 e a AD-058; complementa a AD-065.
+- **Date**: 2026-12-22
+- **Status**: active (AD-067); decisão do dono
 
 ## Handoff
 

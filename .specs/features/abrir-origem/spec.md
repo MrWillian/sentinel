@@ -2,6 +2,7 @@
 
 **Status**: Aprovado pelo dono em 21/12 (spec, as 9 premissas e o teste T12 na tela dele)
 **Approved**: 2026-12-21 - user: "Aprovo tudo"
+**Mudanças confirmadas pelo dono em 22/12** (AD-048, AD-067): texto do aviso nos testes de `focus`, `Abrir` sem origem só para Claude e Cursor (opencode pela AD-065 b), ABR-07, e a ordem: a feature entra depois da fase 2 da multiagente.
 
 ## Problem Statement
 
@@ -118,7 +119,7 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 1. WHEN the owner uses `Abrir` on a session of the Claude or the Cursor with no stored origin THEN the daemon SHALL follow the order of the AD-028: X11 window, Orca worktree by `ORCA_WORKTREE_ID` or by directory, `claude --resume` only when the `claude` process is known and dead, notice. <!-- ABR-30 -->
 2. WHEN a session that has no stored origin sends its next event with Orca markers THEN the daemon SHALL store the origin, and the next `Abrir` SHALL follow the Orca rule. <!-- ABR-31 -->
 
-Uma sessão do opencode não segue ABR-30 nem ABR-45: o `Abrir` dela é o da AD-065 (b), pelo diretório e sem terminal, na feature multiagente.
+Uma sessão do opencode não segue ABR-30 nem ABR-45: o `Abrir` dela é o da AD-065 (b), pelo diretório e sem terminal, na feature multiagente. O opencode nunca manda `origin`: o plugin não a envia, porque o ambiente dele é o do servidor compartilhado por todos os terminais (AD-065).
 
 **Independent Test**: os testes de `focus` de hoje passam para uma sessão sem origem; a única edição permitida neles é o texto esperado do aviso (ABR-45), nas asserções que comparam o texto exato (`src/focus.rs`, testes de `Shown` e `Copied`).
 
@@ -178,7 +179,7 @@ Uma sessão do opencode não segue ABR-30 nem ABR-45: o `Abrir` dela é o da AD-
 | ABR-45 | P1: O aviso diz o motivo | Tasks | Pending |
 | ABR-46 | P1: O aviso diz o motivo | Tasks | Pending |
 
-**Coverage:** 24 total, 0 mapped to tasks, 24 unmapped ⚠️
+**Coverage:** 25 total, 25 mapped to tasks, 0 unmapped.
 
 ---
 
