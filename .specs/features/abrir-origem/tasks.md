@@ -272,8 +272,8 @@ T14
 
 **Done when**:
 
-- [ ] Teste de integração em `tests/server_api.rs`: `a_later_event_with_origin_makes_open_follow_the_orca_rule` (CLI falso por `ORCA_CLI_COMMAND`)
-- [ ] Gate full passa
+- [x] Teste de integração em `tests/server_api.rs`: `a_later_event_with_origin_makes_open_follow_the_orca_rule` (CLI falso por `ORCA_CLI_COMMAND`)
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
