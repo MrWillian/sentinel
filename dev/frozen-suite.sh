@@ -67,7 +67,7 @@ function split_region(line, n, name, body, outside,    i, j, k, first, ind, bloc
   return blocks
 }
 function added_field(s) {
-  return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason): [^;{}]*,$/
+  return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason|origin): [^;{}]*,$/
 }
 function is_exception(fn,    n, parts, i) {
   if (exceptions == "") return 0

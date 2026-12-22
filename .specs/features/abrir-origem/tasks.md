@@ -49,6 +49,8 @@ T1 → T2 → T3 → T4 → T5 → T6
 
 ### Phase 2: O Abrir do Orca
 
+> Risco conhecido da Fase 1 (decisão do dono pendente): se o `environ` do claude não puder ser lido, o hook manda `claude_pid` sem `origin` e o daemon apaga a origem guardada (coerente com ABR-03/04, mas perde a origem). A Fase 2 não muda esse comportamento; fica para o dono decidir se o hook diferencia "não consegui ler" de "li e não tem marcador".
+
 ```
 T7 → T8 → T9 → T10 → T11
 ```
@@ -79,9 +81,9 @@ T14
 
 **Done when**:
 
-- [ ] `dev/frozen-suite.sh` aceita a linha acrescentada `origin: <valor>,` (exceção da AD-067), com teste novo em `tests/frozen_suite_sh.rs`; `sh dev/frozen-suite.sh` sai 0
-- [ ] Testes: `origin_validation_accepts_a_bounded_orca_origin`; `origin_validation_rejects_unknown_kind_long_id_control_chars_and_bad_target`; `bodies_without_origin_still_parse` (corpo de hook antigo)
-- [ ] Gate quick passa
+- [x] `dev/frozen-suite.sh` aceita a linha acrescentada `origin: <valor>,` (exceção da AD-067), com teste novo em `tests/frozen_suite_sh.rs`; `sh dev/frozen-suite.sh` sai 0
+- [x] Testes: `origin_validation_accepts_a_bounded_orca_origin`; `origin_validation_rejects_unknown_kind_long_id_control_chars_and_bad_target`; `bodies_without_origin_still_parse` (corpo de hook antigo)
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -98,8 +100,8 @@ T14
 
 **Done when**:
 
-- [ ] Teste: `bodies_carry_the_origin` (os dois corpos, com e sem origem)
-- [ ] Gate quick passa
+- [x] Teste: `bodies_carry_the_origin` (os dois corpos, com e sem origem)
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -109,7 +111,7 @@ T14
 
 ### T3: O hook lê a origem
 
-**What**: `origin_from_chain` lê o `environ` do `claude` e dos até 16 ancestrais e `forward` passa o resultado aos corpos.
+**What**: `origin_from_chain` lê o `environ` do `claude` e dos até 15 ancestrais (16 processos no total) e `forward` passa o resultado aos corpos.
 **Where**: `src/hook.rs`
 **Depends on**: T2
 **Reuses**: `ProcRoot::chain` e o `/proc` falso (`proc_tree`, `write_entry`)
@@ -117,10 +119,10 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `the_chain_environment_gives_an_orca_origin`; `the_origin_leaves_out_a_variable_that_is_not_set`; `a_chain_without_orca_markers_sends_no_origin`; `an_unreadable_environment_is_skipped`
-- [ ] `origin_from_chain` recebe o `ProcId` do processo do agente (hoje o `claude`), para o hook do Cursor reaproveitá-la (ABR-07, multiagente T26)
-- [ ] Os testes antigos de `claude_pid` do hook passam sem mudança
-- [ ] Gate quick passa
+- [x] Testes: `the_chain_environment_gives_an_orca_origin`; `the_origin_leaves_out_a_variable_that_is_not_set`; `a_chain_without_orca_markers_sends_no_origin`; `an_unreadable_environment_is_skipped`
+- [x] `origin_from_chain` recebe o `ProcId` do processo do agente (hoje o `claude`), para o hook do Cursor reaproveitá-la (ABR-07, multiagente T26)
+- [x] Os testes antigos de `claude_pid` do hook passam sem mudança
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -138,8 +140,8 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `set_origin_replaces_the_stored_origin` (troca; apaga com `claude_pid` e sem origem; mantém sem os dois); `set_origin_drops_an_invalid_origin`; `origin_never_reaches_the_snapshot`
-- [ ] Gate quick passa
+- [x] Testes: `set_origin_replaces_the_stored_origin` (troca; apaga com `claude_pid` e sem origem; mantém sem os dois); `set_origin_drops_an_invalid_origin`; `origin_never_reaches_the_snapshot`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -156,8 +158,8 @@ T14
 
 **Done when**:
 
-- [ ] Testes de integração em `tests/event_flow.rs`: `an_event_replaces_the_session_origin`; `an_event_with_an_invalid_origin_is_answered_as_without_one`; `origin_is_not_logged_or_listed` (nem `events.jsonl`, nem `GET /v1/sessions`)
-- [ ] Gate full passa
+- [x] Testes de integração em `tests/event_flow.rs`: `an_event_replaces_the_session_origin`; `an_event_with_an_invalid_origin_is_answered_as_without_one`; `origin_is_not_logged_or_listed` (nem `events.jsonl`, nem `GET /v1/sessions`)
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
@@ -174,8 +176,8 @@ T14
 
 **Done when**:
 
-- [ ] Teste de integração em `tests/permission_flow.rs`: `a_permission_request_stores_the_origin`
-- [ ] Gate full passa
+- [x] Teste de integração em `tests/permission_flow.rs`: `a_permission_request_stores_the_origin`
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full

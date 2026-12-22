@@ -4,6 +4,7 @@ mod common;
 
 use common::*;
 use sentinel::daemon::state::Resolution;
+use sentinel::protocol::SessionOrigin;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
@@ -643,4 +644,33 @@ async fn owner_change_close_does_not_dismiss_new_request() {
     d.fake.click(new_id, "approve");
     assert_eq!(second.await.unwrap().1["decision"], "allow");
     assert_eq!(first.await.unwrap().1, null_decision());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_request_stores_the_origin() {
+    let d = Daemon::start("permission-origin", config(30)).await;
+    let mut body: Value = serde_json::from_str(&permission_json("s1", "/p/a", "ls", true)).unwrap();
+    body["claude_pid"] = json!(123);
+    body["origin"] = json!({"kind": "orca", "id": "repo::/p", "target": "1:2"});
+    let req = ask(d.addr, body.to_string());
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    assert_eq!(
+        d.state.lock().await.origin_of("s1").cloned(),
+        Some(SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p".into()),
+            target: Some("1:2".into()),
+        })
+    );
+    d.fake.click(shown[0].0, "deny");
+    assert_eq!(req.await.unwrap().1["decision"], "deny");
+
+    // No origin and the agent found: the stored origin is cleared.
+    let mut body: Value = serde_json::from_str(&permission_json("s1", "/p/a", "ls", true)).unwrap();
+    body["claude_pid"] = json!(123);
+    let req = ask(d.addr, body.to_string());
+    let shown = d.wait_shown(2, Duration::from_secs(2)).await;
+    assert_eq!(d.state.lock().await.origin_of("s1").cloned(), None);
+    d.fake.click(shown[1].0, "deny");
+    assert_eq!(req.await.unwrap().1["decision"], "deny");
 }

@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use sentinel::protocol::SessionOrigin;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
@@ -415,4 +416,158 @@ async fn field_of(d: &Daemon, session_id: &str, field: &str) -> Value {
     let sessions = body["sessions"].as_array().unwrap();
     let session = sessions.iter().find(|s| s["id"] == session_id).unwrap();
     session[field].clone()
+}
+
+async fn stored_origin(d: &Daemon, session_id: &str) -> Option<SessionOrigin> {
+    d.state.lock().await.origin_of(session_id).cloned()
+}
+
+fn event_with(session_id: &str, extra: Value) -> String {
+    let mut body = json!({
+        "session_id": session_id,
+        "cwd": "/p/alpha",
+        "hook_event": "UserPromptSubmit",
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        body[key] = value.clone();
+    }
+    body.to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_replaces_the_session_origin() {
+    let d = Daemon::start("event-origin", config(30)).await;
+    let first = SessionOrigin {
+        kind: "orca".into(),
+        id: Some("repo::/one".into()),
+        target: Some("1:2".into()),
+    };
+    let second = SessionOrigin {
+        kind: "orca".into(),
+        id: Some("repo::/two".into()),
+        target: None,
+    };
+    let body = event_with(
+        "s1",
+        json!({
+            "claude_pid": 123,
+            "origin": {"kind": "orca", "id": "repo::/one", "target": "1:2"},
+        }),
+    );
+    assert_eq!(d.call("POST", "/v1/event", Some(&body)).await.0, 202);
+    assert_eq!(stored_origin(&d, "s1").await, Some(first.clone()));
+
+    let body = event_with(
+        "s1",
+        json!({
+            "claude_pid": 123,
+            "origin": {"kind": "orca", "id": "repo::/two"},
+        }),
+    );
+    assert_eq!(d.call("POST", "/v1/event", Some(&body)).await.0, 202);
+    assert_eq!(stored_origin(&d, "s1").await, Some(second));
+
+    let body = event_with("s1", json!({ "claude_pid": 123 }));
+    assert_eq!(d.call("POST", "/v1/event", Some(&body)).await.0, 202);
+    assert_eq!(stored_origin(&d, "s1").await, None);
+
+    let body = event_with(
+        "s1",
+        json!({
+            "claude_pid": 123,
+            "origin": {"kind": "orca", "id": "repo::/one", "target": "1:2"},
+        }),
+    );
+    assert_eq!(d.call("POST", "/v1/event", Some(&body)).await.0, 202);
+    let body = event_with("s1", json!({}));
+    assert_eq!(d.call("POST", "/v1/event", Some(&body)).await.0, 202);
+    assert_eq!(stored_origin(&d, "s1").await, Some(first));
+
+    let body = event_with(
+        "c1",
+        json!({
+            "agent": "cursor",
+            "agent_pid": 222,
+            "origin": {"kind": "orca"},
+        }),
+    );
+    assert_eq!(d.call("POST", "/v1/event", Some(&body)).await.0, 202);
+    assert_eq!(stored_origin(&d, "c1").await, None);
+    assert_eq!(
+        stored_origin(&d, "cursor:c1").await,
+        Some(SessionOrigin {
+            kind: "orca".into(),
+            id: None,
+            target: None,
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_with_an_invalid_origin_is_answered_as_without_one() {
+    let d = Daemon::start("event-invalid-origin", config(30)).await;
+    let invalid = [
+        json!({"kind": "vscode"}),
+        json!({"kind": "orca", "id": "a".repeat(513)}),
+        json!({"kind": "orca", "id": "a\nb"}),
+        json!({"kind": "orca", "target": "Z"}),
+    ];
+    for (index, origin) in invalid.into_iter().enumerate() {
+        let session = format!("s{index}");
+        let seed = event_with(
+            &session,
+            json!({
+                "claude_pid": 123,
+                "origin": {"kind": "orca", "id": "repo::/seed"},
+            }),
+        );
+        assert_eq!(d.call("POST", "/v1/event", Some(&seed)).await.0, 202);
+        assert!(stored_origin(&d, &session).await.is_some());
+
+        let body = event_with(&session, json!({ "claude_pid": 123, "origin": origin }));
+        let (status, raw) = d.call("POST", "/v1/event", Some(&body)).await;
+        assert_eq!((status, raw.as_str()), (202, ""), "{origin}");
+        assert_eq!(stored_origin(&d, &session).await, None, "{origin}");
+        let st = d.state.lock().await;
+        let snapshot = st.snapshot();
+        let listed = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == session)
+            .expect("event still creates the session");
+        assert_eq!(listed.last_event, "UserPromptSubmit");
+        assert_eq!(listed.state, "rodando");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn origin_is_not_logged_or_listed() {
+    let d = Daemon::start("event-origin-secret", config(30)).await;
+    let origin = SessionOrigin {
+        kind: "orca".into(),
+        id: Some("secret-worktree-id".into()),
+        target: Some("ab:cd".into()),
+    };
+    let body = json!({
+        "session_id": "s1",
+        "cwd": "/p/alpha",
+        "hook_event": "Stop",
+        "last_assistant_message": "Terminei.",
+        "claude_pid": 123,
+        "origin": {"kind": "orca", "id": "secret-worktree-id", "target": "ab:cd"},
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&body)).await.0, 202);
+    assert_eq!(stored_origin(&d, "s1").await, Some(origin));
+
+    let raw_log = std::fs::read_to_string(d.paths.events_file()).unwrap();
+    assert_eq!(d.log_lines().len(), 1);
+    assert!(!raw_log.contains("origin"), "{raw_log}");
+    assert!(!raw_log.contains("secret-worktree-id"), "{raw_log}");
+    assert!(!raw_log.contains("ab:cd"), "{raw_log}");
+
+    let (_, listed) = d.call("GET", "/v1/sessions", None).await;
+    assert!(!listed.contains("origin"), "{listed}");
+    assert!(!listed.contains("secret-worktree-id"), "{listed}");
+    assert!(!listed.contains("ab:cd"), "{listed}");
 }

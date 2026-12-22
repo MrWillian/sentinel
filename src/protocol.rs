@@ -28,6 +28,38 @@ pub struct HookInput {
     pub last_assistant_message: Option<String>,
 }
 
+/// Where a session came from, kept by the daemon in memory (AD-048).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionOrigin {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+}
+
+impl SessionOrigin {
+    pub fn validated(self) -> Option<SessionOrigin> {
+        if self.kind != "orca" {
+            return None;
+        }
+        if let Some(id) = &self.id {
+            if id.len() > 512 || id.chars().any(|c| c.is_control()) {
+                return None;
+            }
+        }
+        if let Some(target) = &self.target {
+            let allowed = target
+                .chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c) || c == '-' || c == ':');
+            if target.len() > 128 || !allowed {
+                return None;
+            }
+        }
+        Some(self)
+    }
+}
+
 /// Body of `POST /v1/permission`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PermissionBody {
@@ -53,6 +85,8 @@ pub struct PermissionBody {
     pub agent_pid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_starttime: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<SessionOrigin>,
 }
 
 /// Body of `POST /v1/event`.
@@ -82,6 +116,8 @@ pub struct EventBody {
     pub agent_pid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_starttime: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<SessionOrigin>,
 }
 
 macro_rules! agent_accessors {
@@ -501,5 +537,107 @@ mod tests {
         assert_eq!(old.sessions[0].last_event, new.sessions[0].last_event);
         assert_eq!(old.sessions[0].pending[0].tool, pending.tool);
         assert_eq!(old.sessions[0].pending[0].subject, pending.subject);
+    }
+
+    #[test]
+    fn origin_validation_accepts_a_bounded_orca_origin() {
+        let origin = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p/alpha".into()),
+            target: Some("ab-1:2f".into()),
+        };
+        assert_eq!(origin.clone().validated(), Some(origin));
+
+        let max = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("a".repeat(512)),
+            target: Some("a".repeat(128)),
+        };
+        assert_eq!(max.clone().validated(), Some(max));
+
+        let bare = SessionOrigin {
+            kind: "orca".into(),
+            id: None,
+            target: None,
+        };
+        assert_eq!(bare.clone().validated(), Some(bare));
+    }
+
+    #[test]
+    fn origin_validation_rejects_unknown_kind_long_id_control_chars_and_bad_target() {
+        let base = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p".into()),
+            target: Some("1:2".into()),
+        };
+        let invalid = [
+            SessionOrigin {
+                kind: "vscode".into(),
+                ..base.clone()
+            },
+            SessionOrigin {
+                id: Some("a".repeat(513)),
+                ..base.clone()
+            },
+            SessionOrigin {
+                id: Some("a\nb".into()),
+                ..base.clone()
+            },
+            SessionOrigin {
+                id: Some("a\u{0}b".into()),
+                ..base.clone()
+            },
+            SessionOrigin {
+                target: Some("a".repeat(129)),
+                ..base.clone()
+            },
+            SessionOrigin {
+                target: Some("TAB:1".into()),
+                ..base.clone()
+            },
+            SessionOrigin {
+                target: Some("tab_1:leaf".into()),
+                ..base.clone()
+            },
+            SessionOrigin {
+                target: Some("g".into()),
+                ..base.clone()
+            },
+            SessionOrigin {
+                target: Some("1:2\n".into()),
+                ..base.clone()
+            },
+        ];
+        for origin in invalid {
+            assert_eq!(origin.clone().validated(), None, "{origin:?}");
+        }
+    }
+
+    #[test]
+    fn bodies_without_origin_still_parse() {
+        let old_event = r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","claude_pid":7}"#;
+        let event: EventBody = serde_json::from_str(old_event).unwrap();
+        assert_eq!(event.origin, None);
+        assert!(!serde_json::to_string(&event).unwrap().contains("origin"));
+
+        let old_permission = r#"{"session_id":"s","cwd":"/p","hook_event":"PermissionRequest",
+            "tool":"Bash","input":{}}"#;
+        let permission: PermissionBody = serde_json::from_str(old_permission).unwrap();
+        assert_eq!(permission.origin, None);
+        assert!(!serde_json::to_string(&permission)
+            .unwrap()
+            .contains("origin"));
+
+        let with_origin = r#"{"session_id":"s","cwd":"/p","hook_event":"Stop",
+            "origin":{"kind":"orca","id":"repo::/p"}}"#;
+        let event: EventBody = serde_json::from_str(with_origin).unwrap();
+        assert_eq!(
+            event.origin,
+            Some(SessionOrigin {
+                kind: "orca".into(),
+                id: Some("repo::/p".into()),
+                target: None,
+            })
+        );
     }
 }

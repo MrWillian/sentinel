@@ -2,6 +2,7 @@
 
 use crate::protocol::{
     first_allow_rule, Decision, DecisionResponse, EventBody, HookInput, PermissionBody,
+    SessionOrigin,
 };
 use serde_json::{json, Value};
 
@@ -12,6 +13,15 @@ pub fn permission_body(
     input: &HookInput,
     claude_pid: Option<u32>,
     claude_starttime: Option<u64>,
+) -> PermissionBody {
+    permission_body_with_origin(input, claude_pid, claude_starttime, None)
+}
+
+pub fn permission_body_with_origin(
+    input: &HookInput,
+    claude_pid: Option<u32>,
+    claude_starttime: Option<u64>,
+    origin: Option<SessionOrigin>,
 ) -> PermissionBody {
     PermissionBody {
         session_id: input.session_id.clone(),
@@ -26,6 +36,7 @@ pub fn permission_body(
         agent: None,
         agent_pid: None,
         agent_starttime: None,
+        origin,
     }
 }
 
@@ -33,6 +44,15 @@ pub fn event_body(
     input: &HookInput,
     claude_pid: Option<u32>,
     claude_starttime: Option<u64>,
+) -> EventBody {
+    event_body_with_origin(input, claude_pid, claude_starttime, None)
+}
+
+pub fn event_body_with_origin(
+    input: &HookInput,
+    claude_pid: Option<u32>,
+    claude_starttime: Option<u64>,
+    origin: Option<SessionOrigin>,
 ) -> EventBody {
     EventBody {
         session_id: input.session_id.clone(),
@@ -47,6 +67,7 @@ pub fn event_body(
         agent: None,
         agent_pid: None,
         agent_starttime: None,
+        origin,
     }
 }
 
@@ -244,5 +265,25 @@ mod tests {
         assert_eq!(b.message, None);
         assert_eq!(b.claude_pid, Some(7));
         assert_eq!(b.claude_starttime, Some(77));
+    }
+
+    #[test]
+    fn bodies_carry_the_origin() {
+        let origin = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p".into()),
+            target: Some("1:2".into()),
+        };
+        let input: HookInput = serde_json::from_str(STOP).unwrap();
+        let event = event_body_with_origin(&input, Some(7), Some(77), Some(origin.clone()));
+        assert_eq!(event.origin, Some(origin.clone()));
+        let event = event_body_with_origin(&input, Some(7), Some(77), None);
+        assert_eq!(event.origin, None);
+
+        let ask =
+            permission_body_with_origin(&request(), Some(42), Some(4242), Some(origin.clone()));
+        assert_eq!(ask.origin, Some(origin));
+        let ask = permission_body_with_origin(&request(), Some(42), Some(4242), None);
+        assert_eq!(ask.origin, None);
     }
 }

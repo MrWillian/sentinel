@@ -196,6 +196,30 @@ fn frozen_suite_exception_accepts_a_listed_body_equal_to_reference() {
 }
 
 #[test]
+fn frozen_suite_accepts_the_origin_field_and_rejects_any_other_added_line() {
+    let repo = Repo::new("origin-field");
+    let with_origin = LIB.replace(
+        "            id: 1,\n",
+        "            id: 1,\n            origin: Some(origin),\n",
+    );
+    repo.write("src/lib.rs", &with_origin);
+    repo.commit();
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+
+    let repo = Repo::new("origin-other");
+    let with_other = LIB.replace(
+        "            id: 1,\n",
+        "            id: 1,\n            other: None,\n",
+    );
+    repo.write("src/lib.rs", &with_other);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(text(&out).contains("fn literal: corpo alterado"), "{out:?}");
+}
+
+#[test]
 fn frozen_suite_exception_rejects_a_listed_body_different_from_reference() {
     let repo = exception_repo("exception-bad");
     repo.write("tests/install.rs", INSTALL_EDITED);

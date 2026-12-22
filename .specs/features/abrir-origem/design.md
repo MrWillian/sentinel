@@ -87,9 +87,9 @@ flowchart TD
 
 - **Purpose**: montar a origem a partir do ambiente dos processos da cadeia.
 - **Location**: `src/hook.rs` (`origin_from_chain`) e `src/hook/translate.rs` (os dois corpos recebem a origem).
-- **Interfaces**: `origin_from_chain(proc_root: &ProcRoot, claude: ProcId) -> Option<SessionOrigin>`: percorre `claude` e até 16 ancestrais, lê `<root>/<pid>/environ`, pula o que não abre; o primeiro valor não vazio de cada variável vale (`ORCA_WORKTREE_ID` → `id`, `ORCA_PANE_KEY` → `target`). Devolve `orca` quando alguma das quatro variáveis (`ORCA_WORKTREE_ID`, `ORCA_PANE_KEY`, `ORCA_TERMINAL_HANDLE`, `ORCA_AGENT_SESSION_ID`) existe.
+- **Interfaces**: `origin_from_chain(proc_root: &ProcRoot, claude: ProcId) -> Option<SessionOrigin>`: percorre `claude` e até 15 ancestrais (16 processos no total), lê `<root>/<pid>/environ`, pula o que não abre; o primeiro valor não vazio de cada variável vale (`ORCA_WORKTREE_ID` → `id`, `ORCA_PANE_KEY` → `target`). Devolve `orca` quando alguma das quatro variáveis (`ORCA_WORKTREE_ID`, `ORCA_PANE_KEY`, `ORCA_TERMINAL_HANDLE`, `ORCA_AGENT_SESSION_ID`) existe.
 - **Dependencies**: `ProcRoot`.
-- **Reuses**: `ProcRoot::chain` (limite de 16 níveis da AD-028).
+- **Reuses**: `ProcRoot::chain` (limite de 16 processos no total da AD-028: o processo e até 15 ancestrais).
 
 ### Origem guardada na sessão
 
@@ -161,6 +161,7 @@ pub struct SessionOrigin {
 | `src/focus.rs` tem 1317 linhas, a maior parte teste | `src/focus.rs` | Mais um ramo inflaria o arquivo | O ramo novo vai para `src/focus/orca.rs`; `focus.rs` só chama |
 | O hook roda a cada evento e agora lê até 17 arquivos de `/proc` | `src/hook.rs` | Latência no hook | Leitura de `/proc` é de microssegundos; qualquer erro vira "sem origem" e o hook nunca falha por isso |
 | O id do worktree contém o caminho e o nome do dono | `src/daemon/events.rs` | Vazamento em log ou API | A origem fica fora de `GET /v1/sessions`, do stream, de `events.jsonl` e de `status` (ABR-06), com teste |
+| `environ` ilegível no hook (risco conhecido da Fase 1; decisão do dono pendente) | `src/hook.rs`, `src/daemon/state.rs` | O hook manda `claude_pid` sem `origin` e o daemon apaga a origem guardada; é coerente com ABR-03/04, mas perde a origem até o próximo evento com marcadores | A Fase 2 não muda o comportamento; fica para o dono decidir se o hook diferencia "não consegui ler" de "li e não tem marcador" |
 
 ---
 
