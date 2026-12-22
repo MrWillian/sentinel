@@ -102,7 +102,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 
 **Acceptance Criteria**:
 
-1. The system SHALL passar a suíte de testes que existe em `f5a276e` ao fim da fase do núcleo e ao fim de cada fase depois dela, sem remover nem renomear nenhum teste e sem alterar o corpo de nenhum teste ou helper de teste em `tests/`, `src/**` e `widget/src/**`, com uma única exceção: uma linha acrescentada que só dá valor a um campo novo de um literal de struct (`agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason`) (AGE-17).
+1. The system SHALL passar a suíte de testes que existe em `ebe9101` ao fim da fase do núcleo e ao fim de cada fase depois dela, sem remover nem renomear nenhum teste e sem alterar o corpo de nenhum teste ou helper de teste em `tests/`, `src/**` e `widget/src/**`, com uma única exceção: uma linha acrescentada que só dá valor a um campo novo de um literal de struct (`agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason`) (AGE-17).
 2. WHEN o corpo de `POST /v1/permission` ou de `POST /v1/event` chega sem o campo `agent` THEN o daemon SHALL tratar a sessão como do agente `claude` (AGE-02).
 3. WHEN o corpo traz `agent` com um agente conhecido THEN `GET /v1/sessions` SHALL listar esse valor em `agent` na sessão (AGE-01).
 4. IF o corpo traz um `agent` desconhecido THEN o daemon SHALL responder `400`, não criar sessão e registrar o evento como não reconhecido sob o nome fixo `desconhecido`, sem gravar o texto que veio no corpo em `/v1/integrations`, no `status` nem no widget (AGE-13).
@@ -153,7 +153,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 11. WHEN o `install` roda duas vezes seguidas THEN o segundo SHALL NOT duplicar nenhuma entrada nem plugin e SHALL terminar com os arquivos iguais aos da primeira (AGE-10).
 12. IF o arquivo de configuração de um agente não é JSON válido THEN o instalador SHALL NOT escrever nesse arquivo, SHALL dizer qual e por quê, e SHALL integrar os outros agentes (AGENF-04).
 13. IF o agente não está instalado e não foi pedido com `--agent` THEN o instalador SHALL NOT criar nem alterar arquivo nenhum dele (AGE-10).
-14. The instalador SHALL manter o comportamento atual para o Claude: os testes de `tests/install.rs` e `tests/update_cli.rs` de `f5a276e` passam sem alteração (AGE-17).
+14. The instalador SHALL manter o comportamento atual para o Claude: os testes de `tests/install.rs` e `tests/update_cli.rs` de `ebe9101` passam sem alteração (AGE-17).
 
 **Independent Test**: Num HOME de teste com `~/.cursor/hooks.json` do Orca e do rtk, rodar `sentinel install` duas vezes, depois `uninstall`: os arquivos voltam ao conteúdo e à ordem de antes, e o resumo diz o que foi feito.
 
@@ -290,7 +290,7 @@ IDs `AGE-01` a `AGE-14` são os do PRD; `AGE-15` a `AGE-19` são novos desta spe
 ## Success Criteria
 
 - [ ] Os três resultados do spike estão escritos e o dono decidiu o que fazer com o Cursor.
-- [ ] A suíte de `f5a276e` passa sem nenhum teste alterado ao fim de cada fase.
+- [ ] A suíte de `ebe9101` passa sem nenhum teste alterado ao fim de cada fase.
 - [ ] O dono usa Claude e opencode por uma semana e aprova os pedidos do opencode pelo widget sem voltar ao terminal.
 - [ ] O dono usa o Cursor CLI junto e o cartão mostra início e fim corretos, sem botão que não funciona.
 - [ ] `install` e `uninstall` numa máquina com Orca e rtk deixam as entradas deles com o mesmo conteúdo e na mesma ordem.

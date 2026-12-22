@@ -161,7 +161,7 @@ impl Model {
             can_always: req.can_always,
             title: req.title,
             body: req.body,
-            can_decide: true,
+            can_decide: !session.observe_only,
         };
         if let Some(slot) = session.pending.iter_mut().find(|p| p.id == pending.id) {
             *slot = pending;

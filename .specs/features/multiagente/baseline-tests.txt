@@ -92,6 +92,7 @@ dismiss_closes_status_notification
 dismiss_route_closes_status_notification
 dismiss_route_leaves_a_running_session
 downloads_only_over_https_unless_a_test_says_otherwise
+embedded_icons_are_the_designed_files
 env::tests::backend_moves_to_prepare
 env::tests::default_is_light
 env::tests::existing_vars_are_kept_or_extended
@@ -191,6 +192,7 @@ install_from_local_bin_keeps_file
 install_hooks_point_to_local_bin
 install_keeps_the_installed_widget_and_says_so
 install_prints_installed_binary_path
+install_refreshes_the_icon_theme
 install_registers_user_prompt_submit_once
 install_rejects_invalid_json_without_writing
 install_rejects_non_object_hooks_without_writing
@@ -228,6 +230,7 @@ installer::settings::tests::empty_hook_keys_are_recorded_and_restored
 installer::settings::tests::is_ours_matches_only_sentinel_hook_commands
 installer::settings::tests::permission_hook_timeout_is_timeout_plus_10
 installer::settings::tests::remove_hooks_drops_emptied_groups_and_events
+installer::tests::a_missing_icon_cache_tool_is_not_an_error
 installer::widget::tests::parse_ldd_names_symbols_and_versions_that_an_old_library_lacks
 installer::widget::tests::parse_ldd_names_the_missing_libraries_only
 installer::widget::tests::parse_ldd_of_a_widget_that_loads_is_empty

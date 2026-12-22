@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks that the test suite of the base commit (default f5a276e) is unchanged in HEAD (AGE-17).
+# Checks that the test suite of the base commit (default ebe9101, main at the start of phase 2) is unchanged in HEAD (AGE-17).
 # Usage: sh dev/frozen-suite.sh [base]; run it from anywhere inside the repository.
 #
 # Test region of a file: all of tests/** and of *_test.rs / *_tests.rs; in the other sources of
@@ -10,7 +10,7 @@
 # helpers and new files are accepted.
 set -eu
 
-BASE=${1:-f5a276e}
+BASE=${1:-ebe9101}
 cd "$(git rev-parse --show-toplevel)"
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || {
   echo "frozen-suite: commit base $BASE não encontrado" >&2
