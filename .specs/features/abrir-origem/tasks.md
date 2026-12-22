@@ -174,8 +174,8 @@ T14
 
 **Done when**:
 
-- [ ] Teste de integração em `tests/permission_flow.rs`: `a_permission_request_stores_the_origin`
-- [ ] Gate full passa
+- [x] Teste de integração em `tests/permission_flow.rs`: `a_permission_request_stores_the_origin`
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
