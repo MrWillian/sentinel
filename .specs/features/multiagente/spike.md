@@ -44,12 +44,11 @@ O Cursor importa os hooks de `~/.claude/settings.json` por padrão (num `HOME` n
   - `~/.config/opencode/service.json`, chave `password`;
   - `~/.local/state/opencode/service.json`, chaves `id`, `version`, `url`, `pid`, `password`.
 - Com `opencode2 serve` avulso a senha é impressa na saída; o binário também lê `OPENCODE_PASSWORD` e `OPENCODE_SERVER_PASSWORD`. No modo `acp` (chat do Orca) o filho é `serve --stdio`; onde fica a senha dele **não foi medido** (o caminho A não precisa).
-- Fora do escopo da integração, mas visto: o `~/.config/opencode/opencode.json` do dono tem a chave `provider.deepseek.options.apiKey` com modo `0664` (legível por outros usuários da máquina). O valor não foi lido nem copiado.
 
 ### Quem responde à permissão: **o plugin (caminho A)**
 
 - O plugin de servidor (`export default { id, setup(ctx) }` em `~/.config/opencode/plugins/*.js`, carregado sem editar `opencode.json`) tem `ctx.permission.reply({ sessionID, requestID, decision })`, além de `ctx.permission.list({ sessionID })` e `get`. **Não precisa de senha.**
-- Medido com `once`, `reject` e `always`: a chamada resolve, o servidor emite `permission.replied` e o comando roda (`once`, `always`) ou não (`reject`). O campo é `decision`, também na rota HTTP `POST /api/session/{id}/permission/{req}/reply`.
+- Medido com `once`, `reject` e `always`: a chamada resolve, o servidor emite `permission.replied` e o comando roda (`once`, `always`) ou não (`reject`). A chamada de resposta usa `decision`, também na rota HTTP `POST /api/session/{id}/permission/{req}/reply`; o evento `permission.replied` traz o campo `reply` (`spike/opencode-2.6.5/permission.replied.json`).
 - Eventos por `ctx.event.subscribe()`, com o corpo em `data`. Payloads em `spike/opencode-2.6.5/`: `permission.asked`, `permission.replied`, `form.created`, `session.execution.started`, `session.execution.succeeded` e, a mais, `session.execution.interrupted` e `session.execution.failed`.
 
 ### O que o design não previa
@@ -100,15 +99,16 @@ Fatos, sem decisão. Comandos pedidos pela API falsa, hooks nativos registrando:
 - Cursor com conta e modelo reais (exige rede externa).
 - Senha do servidor no modo `acp`; `ctx.permission.list` depois de reconexão.
 - MCP e leitura de arquivo no Cursor (só shell).
+- Payload de `session.text.ended` (origem do resumo).
 
 ## O que faltava e as opções
 
 **1. Identificar o processo do Cursor** (spec, núcleo AC 24; design, `exe_must_contain` e `comms`). Impossível por `exe`.
-- a) (recomendada) Trocar o critério para `cmdline`: o processo só vale se um argumento é `…/cursor-agent/versions/<v>/index.js`, com o `starttime` de `stat`. Sem ler `environ`: o hook envia o `ORCA_WORKTREE_ID` no corpo, ou o `Abrir` usa o worktree pelo caminho, que já é o que acontece quando `environ` é negado.
+- a) (recomendada) Trocar o critério para `cmdline`: o processo só vale se um argumento é `…/cursor-agent/versions/<v>/index.js`, com o `starttime` de `stat`. Sem ler `environ`: o hook envia o `ORCA_WORKTREE_ID` no corpo, ou o `Abrir` usa o worktree pelo caminho, que já é o que acontece quando `environ` é negado. Enviar o worktree no corpo do hook cria um campo fora da lista do AC 1 do núcleo (suíte congelada): a spec precisa incluí-lo; a spec `abrir-origem` (AD-048) já cria o campo `origin` e pode ser reusada. O plugin do opencode não deve enviá-lo.
 - b) Cursor sem pid: a sessão só expira pelo prazo de inatividade (perde AGE-18 no Cursor).
 - c) Pedir `CURSOR_AGENT_ALLOW_PROCESS_INSPECTION=1` ao usuário: enfraquece a proteção do Cursor. Não recomendada.
 
-**2. opencode com servidor compartilhado** (spec, AC 7 e 17 do núcleo, AC 12 do opencode; AD-048).
+**2. opencode com servidor compartilhado** (spec, AC 6 e 16 do núcleo, AC 12 do opencode; AD-048).
 - a) (recomendada) Para o opencode: `Abrir` pelo diretório da sessão (worktree por caminho), nunca pelo ambiente nem pelo pid; "processo morto" passa a ser o serviço morto, e o resto expira por inatividade. O `Abrir` fora do Orca precisa de regra nova (mostrar o diretório, ou retomar mesmo com o serviço vivo).
 - b) Plugin de TUI, que roda no processo do terminal, para informar pid e worktree por sessão: mantém os critérios, custa um segundo plugin e um spike curto (não medido).
 
