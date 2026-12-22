@@ -79,9 +79,9 @@ T14
 
 **Done when**:
 
-- [ ] `dev/frozen-suite.sh` aceita a linha acrescentada `origin: <valor>,` (exceção da AD-067), com teste novo em `tests/frozen_suite_sh.rs`; `sh dev/frozen-suite.sh` sai 0
-- [ ] Testes: `origin_validation_accepts_a_bounded_orca_origin`; `origin_validation_rejects_unknown_kind_long_id_control_chars_and_bad_target`; `bodies_without_origin_still_parse` (corpo de hook antigo)
-- [ ] Gate quick passa
+- [x] `dev/frozen-suite.sh` aceita a linha acrescentada `origin: <valor>,` (exceção da AD-067), com teste novo em `tests/frozen_suite_sh.rs`; `sh dev/frozen-suite.sh` sai 0
+- [x] Testes: `origin_validation_accepts_a_bounded_orca_origin`; `origin_validation_rejects_unknown_kind_long_id_control_chars_and_bad_target`; `bodies_without_origin_still_parse` (corpo de hook antigo)
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick

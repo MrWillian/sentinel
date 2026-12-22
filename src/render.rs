@@ -435,6 +435,7 @@ mod tests {
             agent: None,
             agent_pid: None,
             agent_starttime: None,
+            origin: None,
         }
     }
 
@@ -1246,6 +1247,7 @@ mod tests {
             agent: None,
             agent_pid: None,
             agent_starttime: None,
+            origin: None,
         }
     }
 

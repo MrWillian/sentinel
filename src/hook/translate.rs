@@ -26,6 +26,7 @@ pub fn permission_body(
         agent: None,
         agent_pid: None,
         agent_starttime: None,
+        origin: None,
     }
 }
 
@@ -47,6 +48,7 @@ pub fn event_body(
         agent: None,
         agent_pid: None,
         agent_starttime: None,
+        origin: None,
     }
 }
 
