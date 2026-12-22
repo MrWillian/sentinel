@@ -89,17 +89,18 @@ T29 → T30 → T31
 **Depends on**: None
 **Reuses**: `.specs/features/widget-redesign-v3/spike.md` (formato)
 **Requirement**: AGE-15, AGE-16, AGENF-01
+**Status**: ✅ Complete (`Decisão: seguir`, AD-065)
 
 **Done when**:
 
-- [ ] Payload do hook atual dentro do Cursor CLI: campos, se `session_id` vem, qual evento, e o que `sentinel hook` faz com ele (AC 1); payload salvo sanitizado em `.specs/features/multiagente/spike/cursor-hook-claude-import.json`
-- [ ] Esquema de autenticação do servidor do opencode v2: tipo e nome do cabeçalho, onde a credencial vive, **sem o valor**, e se o plugin tem um cliente que responde a permissões (decide o caminho A ou B da AD-060) (AC 2); payloads reais de `permission.asked`, `permission.replied`, `form.created`, `session.execution.started` e `session.execution.succeeded` da v2.6.5, sanitizados, em `.specs/features/multiagente/spike/opencode-2.6.5/`
-- [ ] `comm` lido em `/proc/<pid>/comm` e caminho do executável lido em `/proc/<pid>/exe` de `claude`, `opencode`, `opencode2`, `cursor-agent` e `agent`; diz se o `agent` do Cursor se distingue de outro programa de mesmo `comm` só pelo `exe` (AC 3)
-- [ ] Se o Cursor CLI evita pedir aprovação do que ele já libera, registrado como fato, sem decidir (AC 4)
-- [ ] Nada tocou a tela do dono nem a rede além de `127.0.0.1`; se o spike precisar do display real, do ponteiro, de rede ou de abrir sessão no Orca do dono, o worker para e pede o OK ao coordenador antes (AC 7)
-- [ ] `spike.md` termina com exatamente uma linha `Decisão: seguir` ou `Decisão: voltar ao dono`; com `voltar ao dono` lista o que faltou e as opções, e a feature para aqui (AC 5, 6)
-- [ ] Nenhum valor de senha, chave ou token em `spike.md` nem em `spike/` (AC 8)
-- [ ] Gate build passa
+- [x] Payload do hook atual dentro do Cursor CLI: campos, se `session_id` vem, qual evento, e o que `sentinel hook` faz com ele (AC 1); payload salvo sanitizado em `.specs/features/multiagente/spike/cursor-hook-claude-import.json`
+- [x] Esquema de autenticação do servidor do opencode v2: tipo e nome do cabeçalho, onde a credencial vive, **sem o valor**, e se o plugin tem um cliente que responde a permissões (decide o caminho A ou B da AD-060) (AC 2); payloads reais de `permission.asked`, `permission.replied`, `form.created`, `session.execution.started` e `session.execution.succeeded` da v2.6.5, sanitizados, em `.specs/features/multiagente/spike/opencode-2.6.5/`
+- [x] `comm` lido em `/proc/<pid>/comm` e caminho do executável lido em `/proc/<pid>/exe` de `claude`, `opencode`, `opencode2`, `cursor-agent` e `agent`; diz se o `agent` do Cursor se distingue de outro programa de mesmo `comm` só pelo `exe` (AC 3)
+- [x] Se o Cursor CLI evita pedir aprovação do que ele já libera, registrado como fato, sem decidir (AC 4)
+- [x] Nada tocou a tela do dono nem a rede além de `127.0.0.1`; se o spike precisar do display real, do ponteiro, de rede ou de abrir sessão no Orca do dono, o worker para e pede o OK ao coordenador antes (AC 7)
+- [x] `spike.md` termina com exatamente uma linha `Decisão: seguir` ou `Decisão: voltar ao dono`; com `voltar ao dono` lista o que faltou e as opções, e a feature para aqui (AC 5, 6)
+- [x] Nenhum valor de senha, chave ou token em `spike.md` nem em `spike/` (AC 8)
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -143,7 +144,7 @@ T29 → T30 → T31
 
 - [ ] `Agent::from_wire` reconhece `claude`, `opencode`, `cursor` e devolve `None` para o resto; `opencode2` não é um nome do fio, é um `comm` do `opencode`
 - [ ] `label` dá `Claude`, `opencode`, `Cursor`; `can_decide` é `true` para Claude e opencode e `false` para Cursor; `observe_reason` do Cursor é `o Cursor não avisa o Sentinel quando pede permissão`
-- [ ] `comms` e `resume_command` usam os valores do T1
+- [ ] `comms`, `cmdline_marker` e `resume_command` usam os valores do T1 (Cursor sem `comm`, com o marcador `/cursor-agent/versions/…/index.js`)
 - [ ] Testes `agent::tests::wire_names_round_trip`, `agent::tests::only_cursor_cannot_decide` e `agent::tests::comm_names_follow_the_spike`
 - [ ] Gate quick passa; 3 testes novos, nenhum removido
 
@@ -178,7 +179,7 @@ T29 → T30 → T31
 
 ### T5: `comm` por agente no `procinfo`
 
-**What**: Acrescentar as variantes do `procinfo` que recebem a lista de `comm` do agente, e fazer as de hoje chamá-las com `["claude"]`.
+**What**: Acrescentar as variantes do `procinfo` que recebem o `Agent` (lista de `comm` ou argumento da `cmdline`), e fazer as de hoje chamá-las com o Claude.
 **Where**: `src/procinfo.rs`
 **Depends on**: T4
 **Reuses**: `procinfo::fake` e `comm_is_claude` em `src/procinfo.rs:73-125`
@@ -187,8 +188,8 @@ T29 → T30 → T31
 **Done when**:
 
 - [ ] `find_agent(start, agent)`, `is_live_agent(id, agent)` e `verified_agent(pid, starttime, agent)` acrescentados; `comm_is_claude`, `find_claude`, `is_live_claude` e `verified` intactos e chamando as novas com `Agent::Claude`
-- [ ] Para o Cursor o `comm` não basta: `Agent::exe_must_contain` exige que `/proc/<pid>/exe` resolva para o executável do `cursor-agent` (valor do T1), e um processo `agent` de outro programa não casa
-- [ ] Testes `procinfo::tests::session_of_a_dead_or_reused_pid_expires_for_every_agent`, `procinfo::tests::finds_the_opencode_process_by_any_of_its_comm_names` e `procinfo::tests::finds_the_cursor_agent_process` e `procinfo::tests::a_generic_agent_comm_needs_the_cursor_exe`
+- [ ] Para o Cursor o processo casa só pela `cmdline` (argumento `…/cursor-agent/versions/<v>/index.js`) com o `starttime`; não lê `environ` nem `exe`; um processo de outro programa, com o mesmo `comm`, não casa (AD-065)
+- [ ] Testes `procinfo::tests::session_of_a_dead_or_reused_pid_expires_for_every_agent`, `procinfo::tests::finds_the_opencode_process_by_any_of_its_comm_names` e `procinfo::tests::finds_the_cursor_agent_process` e `procinfo::tests::another_program_is_not_taken_for_the_cursor_agent`
 - [ ] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
@@ -243,7 +244,7 @@ T29 → T30 → T31
 
 ### T8: Retomada por agente
 
-**What**: Trocar o `claude --resume` do fallback do `Abrir` pelo comando do agente da sessão, sem mudar a regra de origem do Orca.
+**What**: Trocar o `claude --resume` do fallback do `Abrir` pelo comando do agente da sessão; o opencode abre pelo worktree do diretório ou mostra o diretório e o comando.
 **Where**: `src/focus.rs`
 **Depends on**: T7
 **Reuses**: `Target.claude`, o fallback de `src/focus.rs:129-134`, `:452`
@@ -251,10 +252,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] `Target` ganha o agente; o comando vem de `Agent::resume_command` (`claude --resume`, `opencode -s`, `agent --resume`) no diretório da sessão
-- [ ] A regra de origem (`src/focus.rs:162-176`, `:230-262`) não muda; os literais de `Target` dos testes (`src/focus.rs:648`, `:673`, `:690`) ganham só a linha `agent`, a única edição de teste permitida (AGE-17)
-- [ ] Testes `focus::tests::resume_uses_the_command_of_the_agent`, `focus::tests::opencode_resume_is_opencode_dash_s_in_the_session_cwd` e `focus::tests::cursor_resume_is_agent_dash_dash_resume_in_the_session_cwd`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] `Target` ganha o agente; o comando vem de `Agent::resume_command` (`claude --resume`, `opencode -s`, `agent --resume`) com o id cru da sessão
+- [ ] A regra de origem do Claude e do Cursor (`src/focus.rs:162-176`, `:230-262`) não muda; o opencode não usa pid nem `ORCA_WORKTREE_ID`, e sem worktree mostra o diretório e `opencode -s <id>` sem abrir terminal (AD-065); os literais de `Target` dos testes (`src/focus.rs:648`, `:673`, `:690`) ganham só a linha `agent`, a única edição de teste permitida (AGE-17)
+- [ ] Testes `focus::tests::resume_uses_the_command_of_the_agent`, `focus::tests::opencode_opens_the_worktree_of_the_directory_never_by_env_or_pid`, `focus::tests::opencode_outside_orca_shows_directory_and_command_without_a_terminal` e `focus::tests::cursor_resume_is_agent_dash_dash_resume_in_the_session_cwd`
+- [ ] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -461,7 +462,7 @@ T29 → T30 → T31
 **Done when**:
 
 - [ ] `tests/fixtures/agents/opencode/2.6.5/*.json` copiados de `.specs/features/multiagente/spike/opencode-2.6.5/`, sanitizados (`REDACTED`)
-- [ ] `session.execution.started` vira `UserPromptSubmit`, `session.execution.succeeded` vira `Stop`, `form.created` vira `Notification` `elicitation_dialog`, `permission.asked` vira pedido com ferramenta e assunto de `action` e `resources`, `permission.replied` vira `Replied`; formato novo vira `Unrecognized`
+- [ ] `session.execution.started` vira `UserPromptSubmit`; `succeeded`, `interrupted` e `failed` viram `Stop`; `form.created` (sessão em `data.form.sessionID`) vira `Notification` `elicitation_dialog`; `permission.asked` vira pedido com ferramenta e assunto de `action` e `resources`; `permission.replied` vira `Replied`; formato novo vira `Unrecognized`; o diretório, o pid e o texto vêm do envelope do plugin
 - [ ] O binário `opencode` e o `opencode2` dão o mesmo agente `opencode`
 - [ ] O texto do evento passa pela regra do resumo limpo
 - [ ] Testes `agents::opencode::tests::opencode_contract_v2_6_5_payloads_translate`, `agents::opencode::tests::opencode_and_opencode2_are_one_agent_labeled_opencode`, `agents::opencode::tests::opencode_text_with_no_reply_and_raw_newlines_is_a_clean_snippet` e `agents::opencode::tests::unknown_event_shape_is_unrecognized`
@@ -484,10 +485,10 @@ T29 → T30 → T31
 **Done when**:
 
 - [ ] `session.execution.started`, `session.execution.succeeded` e `form.created` levam a sessão a `rodando`, `terminou` e `esperando`
-- [ ] `permission.asked` cria o pedido com `can_always` e `can_decide` `true`; repetido com o mesmo id mantém um pedido; `permission.replied` fecha o pedido; resposta de pedido desconhecido é ignorada
+- [ ] `permission.asked` cria o pedido com `can_always` e `can_decide` `true`; repetido com o mesmo id mantém um pedido e o segundo responde na hora sem decisão; evento de estado repetido com o mesmo id não notifica duas vezes; `permission.replied` fecha o pedido; resposta de pedido desconhecido é ignorada
 - [ ] Formato não reconhecido chama `integrations::note_unrecognized` e não derruba as outras sessões
-- [ ] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
-- [ ] Gate full passa; 7 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_interrupted_or_failed_execution_marks_terminou`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
+- [ ] Gate full passa; 8 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -497,18 +498,18 @@ T29 → T30 → T31
 
 ### T20: Resposta ao servidor do opencode
 
-**What**: Devolver `once`, `always` ou `reject` ao servidor do opencode pelo caminho que o T1 escolheu (A: a resposta da requisição longa que o plugin usa; B: `opencode_client`), sem expor a credencial.
+**What**: Devolver `once`, `always` ou `reject` ao plugin na resposta da requisição longa dele (caminho A, AD-065), sem ler a credencial do opencode.
 **Where**: `src/daemon/opencode_client.rs`
 **Depends on**: T19
-**Reuses**: `ureq`; servidor falso em `tests/daemon_bin.rs`
+**Reuses**: `permission::handle`; daemon real de `tests/daemon_bin.rs`
 **Requirement**: AGE-06, AGENF-01
 
 **Done when**:
 
-- [ ] Caminho A: a decisão do widget sai na resposta da requisição longa do plugin como `once`, `always` ou `reject`, e o arquivo `opencode_client.rs` fica só com os tipos de resposta; caminho B: o cliente lê a credencial no instante do uso, em tipo sem `Debug` nem `Display`, e envia a resposta ao servidor falso em `127.0.0.1`
-- [ ] Servidor que recusa (credencial inválida ou pedido já respondido): o pedido fecha e a sessão continua
+- [ ] A decisão do widget sai na resposta da requisição longa do plugin como `once`, `always` ou `reject`, e `opencode_client.rs` tem só os tipos de resposta
+- [ ] Pedido já respondido fora do Sentinel: o `permission.replied` o fecha e a sessão continua
 - [ ] Pedido sem decisão fecha no `timeout_secs`; no caminho A, a conexão do plugin que cai com o pedido aberto fecha o pedido na hora; nos dois casos a sessão vai a `Esperando você`
-- [ ] Testes `approve_once_sends_once_and_session_runs_again`, `always_sends_always`, `deny_sends_reject`, `opencode_credential_is_read_at_use_and_never_logged`, `pending_without_decision_closes_at_the_timeout` e `plugin_connection_lost_closes_the_pending` em `tests/agent_opencode.rs`; o último usa uma senha de teste e procura por ela no log, no `events.jsonl`, na saída do `status` e nos cartões
+- [ ] Testes `approve_once_sends_once_and_session_runs_again`, `always_sends_always`, `deny_sends_reject`, `opencode_credential_is_never_read_nor_logged`, `pending_without_decision_closes_at_the_timeout` e `plugin_connection_lost_closes_the_pending` em `tests/agent_opencode.rs`; o último usa uma senha de teste e procura por ela no log, no `events.jsonl`, na saída do `status` e nos cartões
 - [ ] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
@@ -540,7 +541,7 @@ T29 → T30 → T31
 
 ### T22: Plugin do opencode
 
-**What**: Escrever `sentinel.js`: encaminha os eventos ao daemon, responde às permissões (caminho A) e relista as pendentes ao reconectar.
+**What**: Escrever `sentinel.js`: envia os eventos ao daemon com diretório, pid e texto, responde às permissões e relista as pendentes ao reconectar.
 **Where**: `src/installer/agents/opencode_plugin.js`
 **Depends on**: T21
 **Reuses**: Desenho do plugin do Orca em `~/.config/opencode/plugins/orca-opencode-status-tui/tui.js` (só leitura)
@@ -549,6 +550,7 @@ T29 → T30 → T31
 **Done when**:
 
 - [ ] O plugin lê a porta e o token do arquivo do Sentinel a cada evento e nunca os guarda nem os loga
+- [ ] Busca o diretório com `ctx.session.get`, guarda o texto do último `session.text.ended`, manda o pid e o `starttime` do próprio processo, responde com `ctx.permission.reply` e ignora `Permission request not found`
 - [ ] Sem daemon, o evento é descartado sem erro
 - [ ] Ao reconectar, relista as permissões pendentes e envia só as que o daemon não tem
 - [ ] Testes `plugin_drops_the_event_silently_without_daemon` e `plugin_relists_pending_permissions_on_reconnect_without_duplicates` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
@@ -612,7 +614,7 @@ T29 → T30 → T31
 **Done when**:
 
 - [ ] `tests/fixtures/agents/cursor/<versão do T1>/*.json` copiados de `.specs/features/multiagente/spike/`, sanitizados
-- [ ] `beforeSubmitPrompt` vira `UserPromptSubmit`; `stop`, com `completed`, `aborted` ou `error`, vira `Stop`; os outros eventos viram `Ignore`; payload sem `conversation_id` ou sem `hook_event_name` vira `Unrecognized`
+- [ ] `beforeSubmitPrompt` vira `UserPromptSubmit`; `stop`, com `completed`, `aborted` ou `error`, vira `Stop`; os outros eventos viram `Ignore`; payload sem `conversation_id` ou sem `hook_event_name` vira `Unrecognized`; o diretório é `workspace_roots[0]`
 - [ ] Nenhum evento do Cursor vira `Notification` nem pedido de permissão
 - [ ] Testes `agents::cursor::tests::cursor_contract_payloads_translate_per_version`, `agents::cursor::tests::cursor_stop_is_stop_for_every_status` e `agents::cursor::tests::cursor_never_yields_a_wait_or_a_permission`
 - [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
@@ -625,10 +627,10 @@ T29 → T30 → T31
 
 ### T26: Hook `--agent cursor`
 
-**What**: Rodar o caminho do Cursor no hook: lê o stdin, traduz, envia o evento com o pid do `cursor-agent` e nunca escreve no stdout.
+**What**: Rodar o caminho do Cursor no hook: lê o stdin, traduz, envia o evento com o pid do processo do Cursor e nunca escreve no stdout.
 **Where**: `src/hook/cursor.rs`
 **Depends on**: T25
-**Reuses**: `src/hook.rs` (`run`, `EVENT_TIMEOUT`); `procinfo::find_agent` da T5 (confirma o `cursor-agent` pelo `exe`)
+**Reuses**: `src/hook.rs` (`run`, `EVENT_TIMEOUT`); `procinfo::find_agent` da T5 (reconhece o Cursor pela `cmdline`)
 **Requirement**: AGE-04, AGE-13, AGE-14
 
 **Done when**:
@@ -654,7 +656,7 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] `claude::is_foreign_payload` verdadeiro para o payload registrado no spike; o hook do Claude sai com 0 sem saída e sem `POST`
+- [ ] `claude::is_foreign_payload` verdadeiro para o payload com `cursor_version` registrado no spike; o hook do Claude sai com 0 sem saída e sem `POST`
 - [ ] Payloads do Claude de `tests/fixtures/` seguem como hoje
 - [ ] Teste `claude_hook_ignores_the_cursor_payload` em `tests/agent_cursor.rs`
 - [ ] Gate full passa; 1 teste novo, nenhum removido; `sh dev/frozen-suite.sh` sai 0
@@ -857,13 +859,13 @@ Proof: run unit | test unrecognized_event_keeps_the_last_known_state ... ok
 Proof: run unit | test hook_exits_zero_and_silent_without_daemon_for_every_agent ... ok
 
 **C36** - Nenhuma credencial de agente aparece no log, no `events.jsonl`, no `status` nem nos cartões (AGENF-01, Núcleo AC 22)
-Proof: run unit | test opencode_credential_is_read_at_use_and_never_logged ... ok
+Proof: run unit | test opencode_credential_is_never_read_nor_logged ... ok
 
 **C37** - Rota de agente sem token responde `401` (AGENF-02, Núcleo AC 23)
 Proof: run unit | test agent_routes_require_the_token ... ok
 
-**C38** - Um processo `agent` de outro programa não é tomado pelo agente do Cursor (AGE-18, Núcleo AC 24)
-Proof: run unit | test procinfo::tests::a_generic_agent_comm_needs_the_cursor_exe ... ok
+**C38** - O Cursor é reconhecido pela `cmdline`, e um processo de outro programa não é tomado por ele (AGE-18, Núcleo AC 24)
+Proof: run unit | test procinfo::tests::another_program_is_not_taken_for_the_cursor_agent ... ok
 
 **C39** - O aviso some quando chega um evento reconhecido do mesmo agente (AGE-13, Núcleo AC 25)
 Proof: run unit | test warning_clears_after_a_recognized_event_of_the_same_agent ... ok
@@ -946,14 +948,14 @@ Proof: run unit | test plugin_drops_the_event_silently_without_daemon ... ok
 **C65** - `opencode` e `opencode2` dão o agente e o rótulo `opencode` (AGE-05, opencode AC 11)
 Proof: run unit | test agents::opencode::tests::opencode_and_opencode2_are_one_agent_labeled_opencode ... ok
 
-**C66** - `Abrir` no opencode roda `opencode -s <id>` no diretório da sessão (AGE-09, opencode AC 12)
-Proof: run unit | test focus::tests::opencode_resume_is_opencode_dash_s_in_the_session_cwd ... ok
+**C66** - `Abrir` no opencode abre o worktree do diretório da sessão, sem ambiente nem pid (AGE-09, opencode AC 12)
+Proof: run unit | test focus::tests::opencode_opens_the_worktree_of_the_directory_never_by_env_or_pid ... ok
 
 **C67** - O texto do opencode com `NO_REPLY` e quebras cruas vira um resumo limpo (AGE-12, opencode AC 13)
 Proof: run unit | test agents::opencode::tests::opencode_text_with_no_reply_and_raw_newlines_is_a_clean_snippet ... ok
 
-**C68** - A credencial do opencode é lida só no uso e não chega a log, evento, `status` nem cartão (AGENF-01, opencode AC 14)
-Proof: run unit | test opencode_credential_is_read_at_use_and_never_logged ... ok
+**C68** - O Sentinel não lê a credencial do opencode, e ela não chega a log, evento, `status` nem cartão (AGENF-01, opencode AC 14)
+Proof: run unit | test opencode_credential_is_never_read_nor_logged ... ok
 
 **C69** - `install` grava o plugin do opencode e `uninstall` o remove (AGE-10, opencode AC 15)
 Proof: run unit | test opencode_install_writes_the_plugin_and_uninstall_removes_it ... ok
@@ -1002,6 +1004,12 @@ Proof: run unit | test agents::cursor::tests::cursor_contract_payloads_translate
 
 **C84** - `measurements.md` mostra Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB com dez sessões de três agentes (AGENF-03, Memória AC 1)
 Proof: walk - `measurements.md` traz a mediana e o mín–máx de 5 rodadas e a comparação com 25 MB e 80 MB
+
+**C85** - `Abrir` numa sessão do opencode sem worktree mostra o diretório e `opencode -s <id>` e não abre terminal (AGE-09, opencode AC 12)
+Proof: run unit | test focus::tests::opencode_outside_orca_shows_directory_and_command_without_a_terminal ... ok
+
+**C86** - Execução do opencode interrompida ou com falha leva a sessão a `Terminou` (AGE-05, opencode AC 2)
+Proof: run unit | test opencode_interrupted_or_failed_execution_marks_terminou ... ok
 
 ---
 

@@ -3,7 +3,7 @@
 **Spec**: `.specs/features/multiagente/spec.md`
 **Status**: Approved - Aprovado (dono, 2026-12-20)
 
-O design usa o discovery técnico do Tech Lead (20/12) para os acoplamentos ao Claude. Cada `arquivo:linha` abaixo foi conferido em `f5a276e`. O que o spike (T1) ainda tem de confirmar está marcado `[T1]`: o design traz o caminho preferido e o plano B de cada um.
+O design usa o discovery técnico do Tech Lead (20/12) para os acoplamentos ao Claude. Cada `arquivo:linha` abaixo foi conferido em `f5a276e`. O que o design deixava para o spike (T1) está decidido com o resultado dele (`spike.md`, AD-065).
 
 ---
 
@@ -21,10 +21,10 @@ flowchart LR
     S -->|SSE /v1/stream, GET /v1/sessions| W[widget]
     S --> N[notificações D-Bus]
     W -->|POST /v1/requests/id/decision| D
-    D -->|reply once/always/reject| OC
+    D -->|resposta once/always/reject| OC
 ```
 
-A aprovação do opencode, em duas formas (o T1 escolhe):
+A aprovação do opencode (caminho A, confirmado no T1):
 
 ```mermaid
 sequenceDiagram
@@ -36,12 +36,8 @@ sequenceDiagram
     P->>D: POST /v1/agents/opencode/event (token)
     D->>W: pedido (SSE) e notificação
     W->>D: decision (allow / always / deny)
-    alt Caminho A [T1] - o plugin responde
-        D-->>P: resposta da requisição longa
-        P->>O: reply once / always / reject (cliente do plugin)
-    else Caminho B [T1] - o daemon responde
-        D->>O: POST /api/session/{id}/permission/{req}/reply (credencial lida agora)
-    end
+    D-->>P: resposta da requisição longa
+    P->>O: ctx.permission.reply({ sessionID, requestID, decision })
 ```
 
 O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), então o Cursor nunca recebe `allow`, `deny` ou `ask` do Sentinel.
@@ -60,8 +56,8 @@ O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), 
 | `Phase::after_event` | `src/daemon/state.rs:31-40` | Sem mudança: os adaptadores emitem os nomes de evento de hoje |
 | `Session`, `touch_session` | `src/daemon/state.rs:78-96`, `:236-279` | Ganham `agent: Agent`; `Session.claude` fica e passa a guardar o processo de qualquer agente (nome histórico, ver Tech Decisions) |
 | `events::handle`, `permission::handle` | `src/daemon/events.rs`, `src/daemon/permission.rs` | Recebem `agent`; `permission::handle` recusa pedido de agente `observe_only` |
-| `procinfo` (`comm_is_claude`, `find_claude`, `is_live_claude`, `verified`) | `src/procinfo.rs:73-125` | Ganham variantes por agente que recebem o `Agent` (lista de `comm` e, quando há, a confirmação pelo `/proc/<pid>/exe`); as de hoje ficam e chamam as novas com `Agent::Claude` |
-| `focus::Target`, `claude --resume` | `src/focus.rs:129-134`, `:152`, `:180-183`, `:452` | O fallback de retomada passa a pedir o comando ao `Agent`; a regra de origem Orca (`:162-176`, `:230-262`) não muda |
+| `procinfo` (`comm_is_claude`, `find_claude`, `is_live_claude`, `verified`) | `src/procinfo.rs:73-125` | Ganham variantes por agente que recebem o `Agent` (lista de `comm` ou, no Cursor, o argumento da `cmdline`); as de hoje ficam e chamam as novas com `Agent::Claude` |
+| `focus::Target`, `claude --resume` | `src/focus.rs:129-134`, `:152`, `:180-183`, `:452` | O fallback de retomada passa a pedir o comando ao `Agent`. Para o Claude e o Cursor a regra de origem Orca (`:162-176`, `:230-262`) não muda; o opencode usa só o worktree por caminho (ver `focus` abaixo) |
 | `render::subject`, `first_allow_rule`, `can_always` | `src/render.rs:112-134`, `:206-240` | O `subject` do opencode vem do adaptador (`action` e `resources`); o Claude segue pelos nomes de ferramenta de hoje |
 | Instalador (`install`, `write_hooks`, `is_ours`, `install_record`, `write_backup`, `write_atomic`) | `src/installer/mod.rs:159-325`, `:153`, `:455`, `:488`; `src/installer/settings.rs:26-44` | O modelo do Claude (acrescentar sem apagar, reconhecer o que é nosso, backup, escrita atômica, registro do que foi criado) é copiado para `agents/cursor.rs` |
 | `sentinel update` | `src/update/mod.rs` (`install` na linha ~311) | Roda o `install` do pacote sem flags; o `install` lê a escolha gravada |
@@ -74,9 +70,9 @@ O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), 
 | System | Integration Method |
 | ------ | ------------------ |
 | Claude Code | Inalterado: `~/.claude/settings.json`, `sentinel hook` |
-| Cursor CLI | `~/.cursor/hooks.json`: entradas `"<exe>" hook --agent cursor` em `beforeSubmitPrompt` e `stop`, acrescentadas depois das de terceiros (Orca e rtk) |
+| Cursor CLI | `~/.cursor/hooks.json`: entradas `"<exe>" hook --agent cursor` em `beforeSubmitPrompt` e `stop`, acrescentadas depois das de terceiros (Orca e rtk). O Cursor também roda os hooks de `~/.claude/settings.json` com os nomes dele |
 | opencode v2 | Plugin `~/.config/opencode/plugins/sentinel.js` (autocarregado; nenhuma edição de `opencode.json`), falando com o daemon em `127.0.0.1` com o token |
-| Servidor do opencode v2 | `GET /api/session/{id}/permission`, `POST /api/session/{id}/permission/{req}/reply` (`once`, `always`, `reject`) `[T1]` |
+| Servidor do opencode v2 | O daemon não fala com ele. O plugin usa `ctx.event.subscribe`, `ctx.session.get`, `ctx.permission.list` e `ctx.permission.reply` |
 | Orca | Nenhuma. O `ORCA_WORKTREE_ID` continua sendo lido do ambiente do processo do agente (`src/focus.rs:230-262`) |
 
 ---
@@ -91,8 +87,8 @@ O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), 
   - `enum Agent { Claude, Opencode, Cursor }`
   - `Agent::from_wire(&str) -> Option<Agent>`, `Agent::wire(self) -> &'static str` (`claude`, `opencode`, `cursor`)
   - `Agent::label(self)` (`Claude`, `opencode`, `Cursor`)
-  - `Agent::comms(self) -> &'static [&'static str]` (`claude`; `opencode`, `opencode.exe`, `opencode2` `[T1]`; `cursor-agent`, `agent` `[T1]`)
-  - `Agent::exe_must_contain(self) -> Option<&'static str>`: para o Cursor, o componente de caminho que o executável resolvido em `/proc/<pid>/exe` tem de trazer (`cursor-agent`, valor final do T1), porque `agent` é um `comm` genérico; `None` para os outros
+  - `Agent::comms(self) -> &'static [&'static str]` (`claude`; `opencode`, `opencode2`, `opencode.exe`; vazio para o Cursor, cujo `comm` é `MainThread`)
+  - `Agent::cmdline_marker(self) -> Option<(&'static str, &'static str)>`: para o Cursor, o trecho `/cursor-agent/versions/` e o fim `/index.js` que um argumento de `/proc/<pid>/cmdline` tem de ter; `None` para os outros
   - `Agent::resume_command(self, session_id) -> Vec<String>` (`claude --resume`, `opencode -s`, `agent --resume`)
   - `Agent::can_decide(self) -> bool` (Claude e opencode `true`, Cursor `false`)
   - `Agent::observe_reason(self) -> Option<&'static str>` (Cursor: `o Cursor não avisa o Sentinel quando pede permissão`)
@@ -115,9 +111,10 @@ O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), 
 - **Purpose**: Transformar o payload de cada agente em corpos do daemon, sem rede nem `/proc`, para testar com payloads reais.
 - **Location**: `src/agents/mod.rs`, `src/agents/cursor.rs`, `src/agents/opencode.rs` (novos)
 - **Interfaces**:
-  - `cursor::translate(&Value) -> Translated` onde `Translated` é `Event(EventBody)`, `Ignore` ou `Unrecognized(String)`. `beforeSubmitPrompt` vira `UserPromptSubmit`; `stop` (qualquer `status`) vira `Stop`; os outros eventos viram `Ignore`; payload sem `conversation_id` ou sem `hook_event_name` vira `Unrecognized`.
-  - `opencode::translate(&Value) -> Translated` onde também existe `Permission(PermissionBody)`. `session.execution.started` vira `UserPromptSubmit`; `session.execution.succeeded` vira `Stop`; `form.created` vira `Notification` com `notification_type: "elicitation_dialog"` (o tipo que `WAITING_TYPES` já reconhece); `permission.asked` vira `Permission`; `permission.replied` vira `Replied(request_id)`.
-  - `claude::is_foreign_payload(&Value) -> bool`: verdadeiro para o payload do Cursor importado (sem `session_id`, com `conversation_id`) `[T1]`.
+  - `cursor::translate(&Value) -> Translated` onde `Translated` é `Event(EventBody)`, `Ignore` ou `Unrecognized(String)`. `beforeSubmitPrompt` vira `UserPromptSubmit`; `stop` (qualquer `status`) vira `Stop`; os outros eventos viram `Ignore`; payload sem `conversation_id` ou sem `hook_event_name` vira `Unrecognized`. Não há `cwd` no payload: o diretório é `workspace_roots[0]`.
+  - `opencode::translate(&Value) -> Translated` onde também existe `Permission(PermissionBody)`. A entrada é o envelope do plugin, `{ event, directory, agent_pid, agent_starttime, text }`, com o evento cru em `event` e o corpo dele em `event.data`. `session.execution.started` vira `UserPromptSubmit`; `session.execution.succeeded`, `.interrupted` e `.failed` viram `Stop` (negar um pedido termina em `interrupted`); `form.created` vira `Notification` com `notification_type: "elicitation_dialog"` (o tipo que `WAITING_TYPES` já reconhece), com a sessão em `data.form.sessionID`; `permission.asked` vira `Permission`; `permission.replied` vira `Replied(request_id)`.
+  - Os eventos de execução não trazem diretório: ele vem de `directory`, que o plugin lê com `ctx.session.get`. O resumo não vem em `succeeded`: o plugin guarda o `data.text` do último `session.text.ended` da sessão e o manda em `text`.
+  - `claude::is_foreign_payload(&Value) -> bool`: verdadeiro quando o payload traz `cursor_version` (o importado pelo Cursor tem `session_id`, então a falta dele não serve de sinal).
 - **Dependencies**: `protocol`, `agent`
 - **Reuses**: `translate::event_body` (`src/hook/translate.rs`) como modelo
 
@@ -125,7 +122,7 @@ O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), 
 
 - **Purpose**: Rodar o hook do Cursor com a mesma entrada de `sentinel hook`.
 - **Location**: `src/hook.rs`, `src/main.rs`
-- **Interfaces**: `sentinel hook [--agent cursor]`. Sem a flag é o hook do Claude de hoje, byte a byte. Com `--agent cursor`: lê o stdin, traduz, faz `POST /v1/event` com `agent: "cursor"` e o pid/starttime do processo `cursor-agent` da cadeia de pais, e **nunca** escreve no stdout. Qualquer falha termina em `exit 0` sem saída.
+- **Interfaces**: `sentinel hook [--agent cursor]`. Sem a flag é o hook do Claude de hoje, mais o `is_foreign_payload`. Com `--agent cursor`: lê o stdin, traduz, faz `POST /v1/event` com `agent: "cursor"` e o pid/starttime do processo do Cursor da cadeia de pais (achado pela `cmdline`), e **nunca** escreve no stdout. Qualquer falha termina em `exit 0` sem saída.
 - **Dependencies**: `adapters`, `procinfo`
 - **Reuses**: o `run` e o timeout de evento de `src/hook.rs:49-130`
 
@@ -138,24 +135,32 @@ O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), 
   - `POST /v1/agents/{agent}/event`: corpo cru do agente, o daemon chama o tradutor. Para `agent` desconhecido, `400`.
   - `integrations::note_unrecognized(agent, now)`: guarda o primeiro instante por agente; `GET /v1/integrations` lista. O nome é sempre um `Agent` conhecido ou o literal `desconhecido`; o texto livre do corpo nunca é gravado. `integrations::note_recognized(agent)` apaga o aviso do agente; o daemon a chama quando um evento reconhecido do mesmo agente chega depois do não reconhecido. Sem esse evento o aviso fica até o daemon reiniciar (spec, AC 25 do núcleo).
   - Em `permission::handle`: IF `!agent.can_decide()` THEN responde `{decision: null}` sem criar `PendingRequest`.
-  - Para o opencode (caminho A): `permission::handle` segura a requisição como hoje e o plugin devolve a resposta ao servidor. O pedido fecha sem decisão, como o do Claude, em duas situações: o prazo `config.timeout_secs` passa (`Resolution::Timeout`), ou a conexão do plugin cai com o pedido aberto (`Resolution::Disconnect`, `src/daemon/permission.rs:321`); a sessão vai a `Esperando você` (`Phase::after_resolution`). Para o caminho B: `opencode_client::reply(...)`, e só o prazo vale, porque não há requisição aberta.
+  - Para o opencode: `permission::handle` segura a requisição como hoje e o plugin devolve a resposta ao servidor. O pedido fecha sem decisão, como o do Claude, em duas situações: o prazo `config.timeout_secs` passa (`Resolution::Timeout`), ou a conexão do plugin cai com o pedido aberto (`Resolution::Disconnect`, `src/daemon/permission.rs:321`); a sessão vai a `Esperando você` (`Phase::after_resolution`).
+  - O plugin é instanciado uma vez por diretório no mesmo servidor, e cada instância recebe todos os eventos. O daemon deduplica: um pedido por id (`per_…`), e o segundo `POST` do mesmo pedido responde na hora com `{decision: null}`; um evento de estado por id (`evt_…`), para não notificar duas vezes.
 - **Dependencies**: `agent`, `adapters`, `protocol`
 - **Reuses**: `PendingRequest`/`oneshot`, `Resolution`, o SSE e o `eventlog`
 
-### `opencode_client` (só no caminho B)
+### `opencode_client` (tipos da resposta)
 
-- **Purpose**: Responder a uma permissão no servidor do opencode a partir do daemon.
-- **Location**: `src/daemon/opencode_client.rs` (novo; só existe se o T1 escolher B)
-- **Interfaces**: `reply(base, credential_source, session, request, Reply) -> Result<()>`, onde `credential_source` lê o `service.json` no instante da chamada e devolve o segredo num tipo que não implementa `Debug` nem `Display`. Reconexão e `GET /api/session/{id}/permission` periódico para recuperar pedidos perdidos.
-- **Dependencies**: `ureq`, o esquema que o T1 registrar
-- **Reuses**: `ureq` (já dependência); o servidor falso dos testes de `tests/daemon_bin.rs`
+- **Purpose**: Nomear a resposta que volta ao plugin (`once`, `always`, `reject`). Não há cliente HTTP: o daemon não fala com o servidor do opencode.
+- **Location**: `src/daemon/opencode_client.rs` (novo)
+- **Dependencies**: `protocol`
+
+### `focus` (`Abrir` por agente)
+
+- **Purpose**: Retomar cada sessão sem levar ao lugar errado.
+- **Location**: `src/focus.rs`
+- **Interfaces**:
+  - Claude e Cursor: a regra de hoje, com `Agent::resume_command`. No Cursor a leitura de `environ` é negada, e o worktree sai pelo caminho, o fallback que já existe; "processo morto" é decidido pela `cmdline` e pelo `starttime`.
+  - opencode: sem foco por pid e sem `ORCA_WORKTREE_ID` do processo (o pid é do servidor compartilhado, com o ambiente de quem o subiu). Abre o worktree que contém o diretório da sessão; sem worktree, a notificação mostra o diretório e `opencode -s <id>`, e nenhum terminal é aberto.
+  - O comando usa o id cru da sessão, não a chave `<agente>:<id>`.
 
 ### `plugin sentinel.js` (opencode)
 
 - **Purpose**: Encaminhar os eventos do opencode ao daemon e, no caminho A, responder às permissões.
 - **Location**: `src/installer/agents/opencode_plugin.js` (embutido com `include_str!`, escrito pelo `install`)
-- **Interfaces**: assina os eventos pelo contexto do plugin (`ctx.event.subscribe`), lê a porta e o token do arquivo de configuração do Sentinel a cada evento, envia `POST /v1/agents/opencode/event`, e ao reconectar lista as permissões pendentes. Sem daemon: descarta o evento sem erro.
-- **Dependencies**: o contexto de plugin da v2 `[T1]`
+- **Interfaces**: `export default { id, setup(ctx) }`; assina `ctx.event.subscribe`, lê a porta e o token do arquivo de configuração do Sentinel a cada evento, busca o diretório com `ctx.session.get`, guarda o texto do último `session.text.ended`, envia o envelope a `POST /v1/agents/opencode/event` com o pid e o `starttime` do próprio processo (o servidor), responde com `ctx.permission.reply` e, ao reconectar, lista as permissões pendentes com `ctx.permission.list`. Uma resposta `Permission request not found` é ignorada. Sem daemon: descarta o evento sem erro.
+- **Dependencies**: o contexto de plugin da v2 (medido na 2.6.5)
 - **Reuses**: o desenho do plugin do Orca (`~/.config/opencode/plugins/orca-opencode-status-tui/tui.js`, lido só como referência; o Sentinel não depende dele)
 
 ### `installer/agents` (um instalador por agente)
@@ -223,10 +228,10 @@ struct IntegrationInfo { agent: String, since: String /* RFC 3339 */ }
 | Payload de formato novo | O tradutor devolve `Unrecognized`, o hook sai `0`, o daemon anota o agente | Aviso por agente no cabeçalho e no `status`; o cartão mantém o último estado (AGE-13) |
 | `agent` desconhecido no corpo | `400`, nada criado, anotado como não reconhecido | Aviso por agente |
 | Pedido de permissão de agente que só observa | `{decision: null}`, nenhuma pendência | Nenhum botão sem efeito (AGE-04) |
-| Servidor do opencode recusa a resposta | Fecha o pedido com `Resolution::NotifyError`-equivalente, mantém a sessão | O opencode volta a perguntar no terminal |
+| `ctx.permission.reply` falha (pedido já respondido) | O plugin ignora; o `permission.replied` fecha o pedido no daemon | Nenhum |
 | Evento do opencode perdido na reconexão | O plugin lista as permissões pendentes e reenvia as que faltam; o daemon deduplica por id do pedido | Nenhum pedido some |
 | `hooks.json` com JSON inválido | Não escreve, diz qual arquivo e por quê, integra os outros | A integração do Cursor fica de fora até o arquivo ser corrigido |
-| Credencial do opencode ilegível | Não usa, anota a falha sem o valor | O pedido do opencode fica só observável nessa sessão |
+| O mesmo evento chega de duas instâncias do plugin | O daemon deduplica por id do pedido e do evento | Um pedido e uma notificação |
 | Sessão do agente morta | O `starttime` não bate: expira como hoje | Sem sessão fantasma (AGE-18) |
 
 ---
@@ -238,11 +243,11 @@ struct IntegrationInfo { agent: String, since: String /* RFC 3339 */ }
 | `HookInput.session_id` sem default faz o parse falhar em silêncio com payload de outro agente | `src/protocol.rs:8`, `src/hook.rs:71` | O hook do Claude dentro do Cursor sai mudo hoje; mudar o parse pode criar sessões fantasma | AGE-19: `claude::is_foreign_payload` ignora explicitamente; teste com o payload real do T1 |
 | O núcleo toca protocolo, daemon, procinfo, foco e widget; ~7000 linhas de testes, e literais de struct de teste listam todos os campos | `src/protocol.rs`, `src/daemon/state.rs`, `src/focus.rs`, `tests/*.rs`, `src/render.rs:383`, `:1191`, `src/eventlog.rs:121`, `src/daemon/stream.rs:218`, `:231`, `widget/src/model.rs:938`, `:951`, `src/focus.rs:648`, `:673`, `:690` | Regressão no Claude; testes que não compilam | Só acréscimos; as únicas edições de teste aceitas são o campo novo nos literais; `dev/frozen-suite.sh` compara o corpo dos testes por nome em `tests/`, `src/**` e `widget/src/**` com `f5a276e` ao fim de cada task |
 | `Session.claude` e `claude_pid` guardam o pid de qualquer agente | `src/daemon/state.rs:87`, `src/protocol.rs:43`, `:64` | Nome enganoso no código | Comentário no campo; renomear fica para depois (exige alterar testes, proibido aqui) |
-| `comm_is_claude` e `is_live_claude` decidem a vida da sessão pelo `comm` | `src/procinfo.rs:73-125` | Um `comm` errado para o opencode ou o Cursor expira a sessão ou a deixa viva; `agent` é genérico e pode casar outro programa | O `comm` e o `/proc/<pid>/exe` reais vêm do T1; o Cursor só casa se o executável é o do `cursor-agent`; teste com `/proc` falso por agente (`procinfo::fake`) |
+| `comm_is_claude` e `is_live_claude` decidem a vida da sessão pelo `comm` | `src/procinfo.rs:73-125` | O `comm` do Cursor (`MainThread`) é o de qualquer programa em Node | O Cursor casa pela `cmdline`; teste com `/proc` falso por agente (`procinfo::fake`) |
 | O `Stop` do Claude depende de `last_assistant_message` ou do JSONL do transcript | `src/daemon/events.rs:30-37`, `src/transcript.rs:12-45` | Resumo vazio ou errado em outros agentes | AGE-12: o resumo vem do adaptador; sem texto, sem resumo; teste por agente |
-| Credenciais em texto puro nos arquivos do opencode (`opencode.json`, `service.json`) | discovery 2.1 | Vazamento em log ou fixture | Caminho A não lê a senha; no B, tipo sem `Debug`/`Display`, leitura só no uso, teste que busca a senha de teste no log, no `events.jsonl` e na saída |
+| Credenciais em texto puro nos arquivos do opencode (`opencode.json`, `service.json`) | spike T1 | Vazamento em log ou fixture | O Sentinel não os lê (caminho A); teste que põe uma senha falsa no `HOME` de teste e a procura no log, no `events.jsonl` e na saída |
 | API v2 do opencode experimental, eventos voláteis | discovery 2.2 | Pedido perdido, aprovação que não chega | Reconexão + listagem de pendentes, deduplicação por id, contrato por versão (AGENF-05) |
-| Caminho A: plugin morto com a requisição longa aberta | `src/daemon/permission.rs:72`, `:321` | Pedido pendente para sempre no widget | Prazo `timeout_secs` e `Resolution::Disconnect` fecham o pedido sem decisão e levam a sessão a `Esperando você` (spec, opencode AC 18) |
+| Plugin morto com a requisição longa aberta | `src/daemon/permission.rs:72`, `:321` | Pedido pendente para sempre no widget | Prazo `timeout_secs` e `Resolution::Disconnect` fecham o pedido sem decisão e levam a sessão a `Esperando você` (spec, opencode AC 18) |
 | Nome de agente livre no corpo chegaria ao widget | `src/daemon/integrations.rs` (novo) | Texto arbitrário no cabeçalho | Só `Agent` conhecido ou o literal `desconhecido` entra no registro |
 | Docs do Cursor mudam e hoje trazem duas superfícies (`hooks.json` camelCase e `~/.grok/hooks`) | discovery 2.3 | A integração quebra em silêncio | AGE-13 torna a quebra visível; o T1 diz qual superfície o `cursor-agent` obedece; contrato por versão |
 | `hooks.json` do Cursor tem hooks do Orca e do rtk e o Cursor roda todos | discovery 2.3 | Apagar ou reordenar quebra o Orca ou o rtk | Só acrescenta no fim; fixtures com entradas de terceiros em `install` e `uninstall` (AGE-11) |
@@ -261,8 +266,8 @@ struct IntegrationInfo { agent: String, since: String /* RFC 3339 */ }
 | Renomear `claude_pid` e `Session.claude` | Não renomear; acrescentar `agent_pid` e ler `agent_pid.or(claude_pid)` | O PRD e o discovery falam em renomear com alias; renomear muda linhas de teste que não são só um campo acrescentado, e AGE-17 só aceita essa edição |
 | Literais de struct nos testes existentes | Aceitar a edição mecânica que só acrescenta o campo novo (`agent: ...`, `can_decide: ...`, `Target.agent`), e nenhuma outra | Acrescentar um campo quebra a compilação dos literais que listam todos os campos: `PermissionBody` (`src/render.rs:383`, `src/eventlog.rs:121`), `EventBody` (`src/render.rs:1191`), `SessionInfo` (`src/daemon/stream.rs:218`, `widget/src/model.rs:938`), `PendingInfo` (`src/daemon/stream.rs:231`, `widget/src/model.rs:951`), `Target` (`src/focus.rs:648`, `:673`, `:690`). Apontados na revisão do Dev Sênior; sem a regra, a promessa "nenhum teste alterado" não se cumpre |
 | Chave da sessão | Id puro para o Claude, `"<agent>:<id>"` para os outros | Sem colisão entre agentes e nenhum teste do Claude muda |
-| Quem responde ao servidor do opencode | Caminho A (o plugin responde pelo cliente dele) preferido; B (o daemon responde) só se o T1 mostrar que A não existe | A não exige que o Sentinel leia a senha (AGENF-01); B é o plano do discovery |
-| Rota do opencode | `POST /v1/agents/{agent}/event` com o corpo cru | O plugin fica burro (encaminha e responde) e a tradução, que muda com a versão, fica em Rust, onde o contrato é testável |
+| Quem responde ao servidor do opencode | O plugin, por `ctx.permission.reply` (caminho A, T1) | O Sentinel não lê a senha (AGENF-01, AD-065) |
+| Rota do opencode | `POST /v1/agents/{agent}/event` com o envelope do plugin e o evento cru dentro | O plugin só acrescenta o que o evento não traz (diretório, pid, texto); a tradução, que muda com a versão, fica em Rust, onde o contrato é testável |
 | Cursor | Só assina `beforeSubmitPrompt` e `stop`; nunca escreve no stdout | Não pode bloquear nem ser tomado por decisão; o `sessionStart`/`sessionEnd` ficam fora (fire-and-forget, sem valor no estado) |
 | Aviso de integração | Por agente, o primeiro instante, em `GET /v1/integrations`; sem tipo de evento novo no SSE | Uma rota pequena evita mexer no contrato do stream (`/v1/stream`); o widget a consulta ao receber o `snapshot` e a cada 30 s (T13) |
 | Teste de contrato | `tests/fixtures/agents/<agente>/<versão>/*.json`, um teste por arquivo que o roda pelo tradutor | A versão está no caminho; versão nova é diretório novo, sem mexer nos anteriores (AGENF-05) |

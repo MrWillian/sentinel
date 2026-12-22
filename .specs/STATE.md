@@ -526,6 +526,14 @@
 - **Date**: 2026-12-20
 - **Status**: active (AD-064); decisão do dono
 
+### AD-065
+- **Decision**: O spike T1 da feature multiagente termina em `Decisão: seguir`, com três decisões. (a) O processo do Cursor é identificado pela `cmdline` (um argumento que termina em `/cursor-agent/versions/<v>/index.js`) com o `starttime` de `/proc/<pid>/stat`, sem ler `environ`, sem olhar `comm` nem `exe` e sem pedir `CURSOR_AGENT_ALLOW_PROCESS_INSPECTION`. (b) No opencode, `Abrir` usa o worktree que contém o diretório da sessão, nunca o ambiente nem o pid do processo; fora do Orca mostra o diretório e o comando `opencode -s <id>`, sem abrir terminal; "processo morto" significa o servidor morto, e o resto expira por inatividade. (c) A AD-060 fica no caminho A: o plugin responde à permissão e o Sentinel não lê a senha do servidor.
+- **Reason**: O Cursor se marca como não inspecionável (`comm` `MainThread`, `exe` e `environ` negados ao próprio usuário), e o opencode atende todos os terminais com um servidor único, cujo ambiente é o de quem o subiu (`.specs/features/multiagente/spike.md`). (a) e (b) foram aprovadas pelo dono em 2026-12-20; (c) é o resultado do spike, previsto na AD-060.
+- **Trade-off**: A identificação do Cursor depende do caminho de instalação dele; se mudar, a sessão fica sem pid e só expira por inatividade. No opencode não há foco da janela por pid nem retomada automática, e fechar o terminal não tira a sessão da lista até o prazo de inatividade.
+- **Scope**: multiagente — AGE-05, AGE-09, AGE-18, AGENF-01; `src/procinfo.rs`, `src/focus.rs`, fases do opencode e do Cursor. Complementa a AD-048 (origem do `Abrir`) e a AD-060.
+- **Date**: 2026-12-20
+- **Status**: active (AD-065); decisão do dono
+
 ### AD-066
 - **Decision**: O ícone do Sentinel passa a ser a opção B, "Central": sessões em volta de um centro, uma em âmbar pedindo atenção. Três desenhos em `docs/assets/`: `icone-sentinel.svg` (48 px ou mais), `icone-sentinel-pequeno.svg` (32 px ou menos) e `icone-sentinel-mono.svg` (uma cor). Substitui a AD-026 e o trecho da AD-049 que diz que o ícone não muda; a paleta da AD-049 não muda. Continua sem ícone de bandeja.
 - **Reason**: Escolhido e aceito pelo dono em 2026-12-20.
