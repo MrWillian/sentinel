@@ -1,7 +1,9 @@
 //! `POST /v1/event`: `202` at once, then one status notification per session (design: daemon::server).
 
+use crate::agent::Agent;
 use crate::daemon::server::App;
 use crate::daemon::session_actions;
+use crate::daemon::state::State;
 use crate::eventlog::LogEntry;
 use crate::notifier::NotifierEvent;
 use crate::protocol::EventBody;
@@ -13,29 +15,35 @@ use std::path::Path;
 use std::time::Instant;
 
 pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBody>) -> StatusCode {
+    let Some(agent) = body.agent() else {
+        return StatusCode::BAD_REQUEST;
+    };
     let now = Instant::now();
     let deferred = deferred_transcript(&body);
+    let (pid, starttime) = body.process();
+    let key = State::session_key(agent, &body.session_id);
     {
         let mut st = app.ctx.state.lock().await;
         st.expire(now);
-        st.touch_session_with(
+        st.touch_session_with_agent(
+            agent,
             &body.session_id,
             &body.cwd,
             &body.hook_event,
-            body.claude_pid,
-            body.claude_starttime,
+            pid,
+            starttime,
             now,
             body.notification_type.as_deref(),
         );
         match body.hook_event.as_str() {
-            "UserPromptSubmit" => st.set_snippet(&body.session_id, None),
+            "UserPromptSubmit" => st.set_snippet(&key, None),
             // `None` clears it: a `NO_REPLY` reply leaves no snippet (AD-047).
             "Stop" if !deferred => {
-                st.set_snippet(&body.session_id, render::snippet(&body, None));
+                st.set_snippet(&key, render::snippet(&body, None));
             }
             "Notification" => {
                 if let Some(text) = render::snippet(&body, None) {
-                    st.set_snippet(&body.session_id, Some(text));
+                    st.set_snippet(&key, Some(text));
                 }
             }
             _ => {}
@@ -50,7 +58,7 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
                     .and_then(|path| transcript::last_assistant_text(Path::new(path)))
             })
             .flatten();
-        notify(app, body, fallback, deferred).await;
+        notify(app, body, key, fallback, deferred).await;
     });
     StatusCode::ACCEPTED
 }
@@ -67,37 +75,37 @@ fn deferred_transcript(body: &EventBody) -> bool {
 
 /// Shows the status notification, replacing the session's visible one.
 /// `fallback` is the transcript text already read for this event.
-async fn notify(app: App, body: EventBody, fallback: Option<String>, store_snippet: bool) {
+async fn notify(
+    app: App,
+    body: EventBody,
+    key: String,
+    fallback: Option<String>,
+    store_snippet: bool,
+) {
     if store_snippet {
         let text = render::snippet(&body, fallback.as_deref());
-        app.ctx
-            .state
-            .lock()
-            .await
-            .set_snippet(&body.session_id, text);
+        app.ctx.state.lock().await.set_snippet(&key, text);
     }
     if render::is_no_reply(&body, fallback.as_deref()) {
         // A silent reply leaves no status notification: close the previous one.
-        let previous = app
-            .ctx
-            .state
-            .lock()
-            .await
-            .take_status_notif(&body.session_id);
+        let previous = app.ctx.state.lock().await.take_status_notif(&key);
         if let Some(id) = previous {
             app.ctx.notifier.close(id).await;
         }
         return;
     }
-    let (name, replaces, gen) = {
+    let agent = body.agent().unwrap_or(Agent::Claude);
+    let (name, label, replaces, gen) = {
         let st = app.ctx.state.lock().await;
+        let label = (st.agents_in_use() >= 2).then(|| agent.label());
         (
-            st.display_name(&body.session_id),
-            st.status_notif(&body.session_id),
+            st.display_name(&key),
+            label,
+            st.status_notif(&key),
             st.notif_generation(),
         )
     };
-    let Some(mut spec) = render::status(&body, &name, fallback.as_deref()) else {
+    let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label) else {
         return;
     };
     spec.replaces_id = replaces;
@@ -105,8 +113,8 @@ async fn notify(app: App, body: EventBody, fallback: Option<String>, store_snipp
         let mut st = app.ctx.state.lock().await;
         // A later generation already put a new-server notification on screen;
         // do not point the session at this in-flight show's id.
-        if st.notif_generation() == gen || st.status_notif(&body.session_id).is_none() {
-            st.set_status_notif(&body.session_id, Some(id));
+        if st.notif_generation() == gen || st.status_notif(&key).is_none() {
+            st.set_status_notif(&key, Some(id));
         }
     }
 }

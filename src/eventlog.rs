@@ -128,6 +128,9 @@ mod tests {
             permission_suggestions: vec![],
             claude_pid: None,
             claude_starttime: None,
+            agent: None,
+            agent_pid: None,
+            agent_starttime: None,
         }
     }
 
@@ -232,6 +235,9 @@ mod tests {
             transcript_path: None,
             claude_pid: None,
             claude_starttime: None,
+            agent: None,
+            agent_pid: None,
+            agent_starttime: None,
         });
         assert!(!serde_json::to_string(&e).unwrap().contains("SECRET-REPLY"));
         assert_eq!(e.session_id, "abc123");

@@ -21,10 +21,11 @@ pub(crate) async fn open_session(app: &App, session_id: &str) -> StatusCode {
             return StatusCode::NOT_FOUND;
         };
         Target {
-            id: session_id.to_string(),
+            id: session.id.clone(),
             name: st.display_name(session_id),
             cwd: session.cwd.clone(),
             claude: session.claude,
+            agent: session.agent,
         }
     };
     let notifier = app.ctx.notifier.clone();

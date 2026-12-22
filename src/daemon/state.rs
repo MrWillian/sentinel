@@ -1,5 +1,6 @@
 //! Sessions and pending permission requests in memory (design: daemon::state).
 
+use crate::agent::Agent;
 use crate::procinfo::{ProcId, ProcRoot};
 use crate::protocol::{PendingInfo, SessionInfo, SessionsResponse};
 use crate::render::WAITING_TYPES;
@@ -82,9 +83,11 @@ pub struct Session {
     pub project: String,
     pub last_event: String,
     pub last_event_at: Instant,
-    /// The verified `claude` process: pid plus the `starttime` that rules out a
-    /// reused pid (AD-028). `None` means no resume.
+    /// The verified process of the session's agent: pid plus the `starttime`
+    /// that rules out a reused pid (AD-028, AD-058). Named `claude` for
+    /// history; it holds any agent's process. `None` means no resume.
     pub claude: Option<ProcId>,
+    pub agent: Agent,
     pub pending: Vec<RequestId>,
     /// Id of the session's visible status notification, for `replaces_id`.
     pub status_notif: Option<u32>,
@@ -207,8 +210,25 @@ impl State {
         *self.version.borrow()
     }
 
+    /// The map key of the session: the bare id for Claude, `<agent>:<id>` for
+    /// the others so two agents with the same id never collide. A Claude id
+    /// that starts with another agent's prefix gets `claude:` in front, which
+    /// keeps old ids intact and reserves the prefixes for the other agents.
+    pub fn session_key(agent: Agent, session_id: &str) -> String {
+        match agent {
+            Agent::Claude => {
+                if session_id.starts_with("opencode:") || session_id.starts_with("cursor:") {
+                    format!("claude:{session_id}")
+                } else {
+                    session_id.to_string()
+                }
+            }
+            other => format!("{}:{}", other.wire(), session_id),
+        }
+    }
+
     /// Creates or updates the session with its latest event. `hook_pid` and
-    /// `hook_starttime` are what the hook claims; see [`State::store_claude`].
+    /// `hook_starttime` are what the hook claims; see [`State::store_process`].
     pub fn touch_session(
         &mut self,
         session_id: &str,
@@ -233,24 +253,49 @@ impl State {
         now: Instant,
         notification_type: Option<&str>,
     ) {
-        let claude = self.store_claude(hook_pid, hook_starttime);
-        let s = self
-            .sessions
-            .entry(session_id.to_string())
-            .or_insert_with(|| Session {
-                id: session_id.to_string(),
-                cwd: String::new(),
-                project: String::new(),
-                last_event: String::new(),
-                last_event_at: now,
-                claude: None,
-                pending: Vec::new(),
-                status_notif: None,
-                phase: Phase::Esperando,
-                phase_since: now,
-                phase_since_wall: SystemTime::now(),
-                snippet: None,
-            });
+        self.touch_session_with_agent(
+            Agent::Claude,
+            session_id,
+            cwd,
+            event,
+            hook_pid,
+            hook_starttime,
+            now,
+            notification_type,
+        );
+    }
+
+    /// Same as `touch_session_with`, for the session's agent.
+    #[allow(clippy::too_many_arguments)]
+    pub fn touch_session_with_agent(
+        &mut self,
+        agent: Agent,
+        session_id: &str,
+        cwd: &str,
+        event: &str,
+        hook_pid: Option<u32>,
+        hook_starttime: Option<u64>,
+        now: Instant,
+        notification_type: Option<&str>,
+    ) {
+        let claude = self.store_process(agent, hook_pid, hook_starttime);
+        let key = Self::session_key(agent, session_id);
+        let s = self.sessions.entry(key).or_insert_with(|| Session {
+            id: session_id.to_string(),
+            cwd: String::new(),
+            project: String::new(),
+            last_event: String::new(),
+            last_event_at: now,
+            claude: None,
+            agent,
+            pending: Vec::new(),
+            status_notif: None,
+            phase: Phase::Esperando,
+            phase_since: now,
+            phase_since_wall: SystemTime::now(),
+            snippet: None,
+        });
+        s.agent = agent;
         s.cwd = cwd.to_string();
         s.project = Path::new(cwd)
             .file_name()
@@ -270,12 +315,17 @@ impl State {
     }
 
     /// Re-reads `/proc` for the pair the hook sent and stores it only when both
-    /// match: `comm == "claude"` (or the executable fallback) and the same
-    /// `starttime`. A hook that still sends a shell pid, a reused pid, or no
-    /// pair at all leaves the session without a pid, which is the safe side
-    /// (AD-028).
-    fn store_claude(&self, hook_pid: Option<u32>, hook_starttime: Option<u64>) -> Option<ProcId> {
-        self.proc_root.verified(hook_pid, hook_starttime)
+    /// match the agent's process and the same `starttime`. A hook that still
+    /// sends a shell pid, a reused pid, or no pair at all leaves the session
+    /// without a pid, which is the safe side (AD-028).
+    fn store_process(
+        &self,
+        agent: Agent,
+        hook_pid: Option<u32>,
+        hook_starttime: Option<u64>,
+    ) -> Option<ProcId> {
+        self.proc_root
+            .verified_agent(hook_pid, hook_starttime, agent)
     }
 
     /// `pede_permissao` while a request is open; otherwise the session phase.
@@ -289,6 +339,19 @@ impl State {
 
     pub fn session(&self, session_id: &str) -> Option<&Session> {
         self.sessions.get(session_id)
+    }
+
+    /// How many distinct agents have a listed session. The widget and the
+    /// notifications show the agent label only from two on (AGE-01).
+    pub fn agents_in_use(&self) -> usize {
+        let mut wires: Vec<&'static str> = Vec::new();
+        for session in self.sessions.values() {
+            let wire = session.agent.wire();
+            if !wires.contains(&wire) {
+                wires.push(wire);
+            }
+        }
+        wires.len()
     }
 
     /// Registers a pending request; the receiver gets its single resolution.
@@ -438,10 +501,10 @@ impl State {
     pub fn snapshot(&self) -> SessionsResponse {
         let sessions = self
             .sessions
-            .values()
-            .map(|s| SessionInfo {
-                id: s.id.clone(),
-                name: crate::render::visible(&self.display_name(&s.id)).concat(),
+            .iter()
+            .map(|(key, s)| SessionInfo {
+                id: key.clone(),
+                name: crate::render::visible(&self.display_name(key)).concat(),
                 cwd: s.cwd.clone(),
                 last_event: s.last_event.clone(),
                 pending: s
@@ -456,11 +519,15 @@ impl State {
                         can_always: p.can_always,
                         title: p.title.clone(),
                         body: p.body.clone(),
+                        can_decide: s.agent.can_decide(),
                     })
                     .collect(),
                 state: State::state_of(s).to_string(),
                 state_since: rfc3339_utc(s.phase_since_wall),
                 snippet: s.snippet.clone(),
+                agent: s.agent.wire().to_string(),
+                observe_only: !s.agent.can_decide(),
+                observe_reason: s.agent.observe_reason().map(str::to_string),
             })
             .collect();
         SessionsResponse { sessions }
@@ -500,9 +567,9 @@ impl State {
     /// The session whose status notification has this id.
     pub fn session_by_status_notif(&self, notif: u32) -> Option<String> {
         self.sessions
-            .values()
-            .find(|s| s.status_notif == Some(notif))
-            .map(|s| s.id.clone())
+            .iter()
+            .find(|(_, s)| s.status_notif == Some(notif))
+            .map(|(key, _)| key.clone())
     }
 
     pub fn status_notif(&self, session_id: &str) -> Option<u32> {
@@ -574,8 +641,8 @@ impl State {
         };
         let clash = self
             .sessions
-            .values()
-            .any(|o| o.id != s.id && o.project == s.project);
+            .iter()
+            .any(|(key, o)| key != session_id && o.project == s.project);
         if clash {
             let short: String = s.id.chars().take(4).collect();
             format!("{} ({short})", s.project)

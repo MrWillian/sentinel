@@ -39,7 +39,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 ## Execution Plan
 
-Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. A implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `f5a276e` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`). A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão fica em `0.4.1` e a 0.5.0 é da release.
+Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. A implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `f5a276e` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`), com a exceção estreita da T2 para os cinco testes de `tests/install.rs` que igualam a referência `ebe9101`. A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão fica em `0.4.1` e a 0.5.0 é da release.
 
 
 ### Phase 1: Spike da etapa 0 (para e espera a decisão)
@@ -110,21 +110,23 @@ T29 → T30 → T31
 
 ### T2: Congelar a suíte de `f5a276e`
 
-**What**: Criar `dev/frozen-suite.sh`, que compara por nome o corpo de cada teste e helper de teste de `f5a276e` com o de `HEAD` em `tests/`, `src/**` e `widget/src/**`, e só aceita a edição que acrescenta um campo novo a um literal de struct.
+**What**: Criar `dev/frozen-suite.sh`, que compara por nome o corpo de cada teste e helper de teste de `f5a276e` com o de `HEAD` em `tests/`, `src/**` e `widget/src/**`, e aceita só duas edições: acrescentar um campo novo a um literal de struct e a exceção estreita caminho:fn da lista fechada dos cinco testes de `tests/install.rs` (o PR 91 da main os alterou), aceita somente quando o corpo no HEAD for igual ao corpo de referência em `ebe9101` (main no início da fase 2). O mesmo mecanismo será reaproveitado pelo abrir-origem (AD-067); o ajuste do abrir-origem fica na implementação do abrir-origem.
 **Where**: `dev/frozen-suite.sh`
 **Depends on**: T1
 **Reuses**: `tests/package_sh.rs` (teste de script em repositório temporário); `dev/accept.sh` (estilo de script)
 **Requirement**: AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Depende de `spike.md` terminar em `Decisão: seguir`; senão esta task não começa
-- [ ] `.specs/features/multiagente/baseline-tests.txt` gerado de `git worktree` em `f5a276e` com `dev/cargo test --workspace --all-targets -- --list`, ordenado, uma linha por teste
-- [ ] Região de teste de cada arquivo: `tests/**` inteiro, arquivos `*_tests.rs` inteiros e, nos outros de `src/**` e `widget/src/**`, do primeiro `#[cfg(test)]` até o fim; dentro dela o script compara o corpo de cada `fn` por nome com o de `f5a276e`
-- [ ] Aceita linhas acrescentadas só quando cada uma é `<campo>: <valor>,` com `<campo>` na lista fechada `agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason` (e `Target.agent`); aceita testes e helpers novos; rejeita linha apagada ou alterada, `assert` afrouxado e nome que sumiu
-- [ ] Testes `frozen_suite_accepts_an_added_struct_field_and_new_tests`, `frozen_suite_rejects_a_loosened_assert`, `frozen_suite_rejects_a_removed_test` e `frozen_suite_rejects_an_edited_test_in_tests_dir` em `tests/frozen_suite_sh.rs`, cada um num repositório git temporário
-- [ ] `sh dev/frozen-suite.sh` sai 0 em `HEAD` desta task
-- [ ] Gate full passa; 4 testes novos, nenhum removido
+- [x] Depende de `spike.md` terminar em `Decisão: seguir`; senão esta task não começa
+- [x] `.specs/features/multiagente/baseline-tests.txt` gerado de `git worktree` em `f5a276e` com `dev/cargo test --workspace --all-targets -- --list`, ordenado, uma linha por teste
+- [x] Região de teste de cada arquivo: `tests/**` inteiro, arquivos `*_tests.rs` inteiros e, nos outros de `src/**` e `widget/src/**`, do primeiro `#[cfg(test)]` até o fim; dentro dela o script compara o corpo de cada `fn` por nome com o de `f5a276e`
+- [x] Aceita linhas acrescentadas só quando cada uma é `<campo>: <valor>,` com `<campo>` na lista fechada `agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason` (e `Target.agent`); aceita testes e helpers novos; rejeita linha apagada ou alterada, `assert` afrouxado e nome que sumiu
+- [x] Exceção explícita e estreita: lista fechada `caminho:fn` em `tests/install.rs` (`new`, `install_writes_icon_and_desktop_icon_line`, `install_without_widget_removes_the_icons`, `unloadable_widget_is_skipped_and_install_succeeds`, `uninstall_removes_both_binaries_and_restores_settings`) aceita somente quando o corpo no HEAD for igual ao corpo de referência em `ebe9101`; nenhum outro corpo nem outro `fn` é aceito
+- [x] Testes `frozen_suite_accepts_an_added_struct_field_and_new_tests`, `frozen_suite_rejects_a_loosened_assert`, `frozen_suite_rejects_a_removed_test`, `frozen_suite_rejects_an_edited_test_in_tests_dir`, `frozen_suite_exception_accepts_a_listed_body_equal_to_reference` e `frozen_suite_exception_rejects_a_listed_body_different_from_reference` em `tests/frozen_suite_sh.rs`, cada um num repositório git temporário
+- [x] `sh dev/frozen-suite.sh` sem argumento (baseline `f5a276e`, exceção em `ebe9101`) sai 0 no `HEAD` depois do merge da main
+- [x] Gate full passa; 6 testes novos, nenhum removido
 
 **Tests**: integration
 **Gate**: full
@@ -139,14 +141,15 @@ T29 → T30 → T31
 **Depends on**: T2
 **Reuses**: `Phase::as_str` em `src/daemon/state.rs:18-30`
 **Requirement**: AGE-01, AGE-03, AGE-05
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `Agent::from_wire` reconhece `claude`, `opencode`, `cursor` e devolve `None` para o resto; `opencode2` não é um nome do fio, é um `comm` do `opencode`
-- [ ] `label` dá `Claude`, `opencode`, `Cursor`; `can_decide` é `true` para Claude e opencode e `false` para Cursor; `observe_reason` do Cursor é `o Cursor não avisa o Sentinel quando pede permissão`
-- [ ] `comms`, `cmdline_marker` e `resume_command` usam os valores do T1 (Cursor sem `comm`, com o marcador `/cursor-agent/versions/…/index.js`)
-- [ ] Testes `agent::tests::wire_names_round_trip`, `agent::tests::only_cursor_cannot_decide` e `agent::tests::comm_names_follow_the_spike`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido
+- [x] `Agent::from_wire` reconhece `claude`, `opencode`, `cursor` e devolve `None` para o resto; `opencode2` não é um nome do fio, é um `comm` do `opencode`
+- [x] `label` dá `Claude`, `opencode`, `Cursor`; `can_decide` é `true` para Claude e opencode e `false` para Cursor; `observe_reason` do Cursor é `o Cursor não avisa o Sentinel quando pede permissão`
+- [x] `comms`, `cmdline_marker` e `resume_command` usam os valores do T1 (Cursor sem `comm`, com o marcador `/cursor-agent/versions/…/index.js`)
+- [x] Testes `agent::tests::wire_names_round_trip`, `agent::tests::only_cursor_cannot_decide` e `agent::tests::comm_names_follow_the_spike`
+- [x] Gate quick passa; 3 testes novos, nenhum removido
 
 **Tests**: unit
 **Gate**: quick
@@ -161,15 +164,16 @@ T29 → T30 → T31
 **Depends on**: T3
 **Reuses**: `sessions_json_accepts_the_old_body_and_the_new_one` em `src/protocol.rs`
 **Requirement**: AGE-01, AGE-02, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Corpo antigo (sem `agent`, só `claude_pid`) desserializa e o `agent` efetivo é `claude`
-- [ ] `agent_pid` tem preferência sobre `claude_pid` quando os dois vêm
-- [ ] `SessionInfo` serializa `agent`, `observe_only` e `observe_reason`; um JSON antigo sem eles desserializa
-- [ ] Os literais de teste que listam todos os campos (`PermissionBody` em `src/render.rs:383` e `src/eventlog.rs:121`, `EventBody` em `src/render.rs:1191`, `SessionInfo` em `src/daemon/stream.rs:218` e `widget/src/model.rs:938`, `PendingInfo` em `src/daemon/stream.rs:231` e `widget/src/model.rs:951`) ganham só a linha do campo novo, a única edição de teste permitida (AGE-17); `sh dev/frozen-suite.sh` confirma
-- [ ] Testes `protocol::tests::body_without_agent_is_claude`, `protocol::tests::agent_pid_wins_over_claude_pid` e `protocol::tests::old_sessions_json_still_parses`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Corpo antigo (sem `agent`, só `claude_pid`) desserializa e o `agent` efetivo é `claude`
+- [x] `agent_pid` tem preferência sobre `claude_pid` quando os dois vêm
+- [x] `SessionInfo` serializa `agent`, `observe_only` e `observe_reason`; um JSON antigo sem eles desserializa
+- [x] Os literais de teste que listam todos os campos (`PermissionBody` em `src/render.rs:383` e `src/eventlog.rs:121`, `EventBody` em `src/render.rs:1191`, `SessionInfo` em `src/daemon/stream.rs:218` e `widget/src/model.rs:938`, `PendingInfo` em `src/daemon/stream.rs:231` e `widget/src/model.rs:951`) ganham só a linha do campo novo, a única edição de teste permitida (AGE-17); `sh dev/frozen-suite.sh` confirma
+- [x] Testes `protocol::tests::body_without_agent_is_claude`, `protocol::tests::agent_pid_wins_over_claude_pid` e `protocol::tests::old_sessions_json_still_parses`
+- [x] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -184,13 +188,14 @@ T29 → T30 → T31
 **Depends on**: T4
 **Reuses**: `procinfo::fake` e `comm_is_claude` em `src/procinfo.rs:73-125`
 **Requirement**: AGE-18, AGE-02
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `find_agent(start, agent)`, `is_live_agent(id, agent)` e `verified_agent(pid, starttime, agent)` acrescentados; `comm_is_claude`, `find_claude`, `is_live_claude` e `verified` intactos e chamando as novas com `Agent::Claude`
-- [ ] Para o Cursor o processo casa só pela `cmdline` (argumento `…/cursor-agent/versions/<v>/index.js`) com o `starttime`; não lê `environ` nem `exe`; um processo de outro programa, com o mesmo `comm`, não casa (AD-065)
-- [ ] Testes `procinfo::tests::session_of_a_dead_or_reused_pid_expires_for_every_agent`, `procinfo::tests::finds_the_opencode_process_by_any_of_its_comm_names` e `procinfo::tests::finds_the_cursor_agent_process` e `procinfo::tests::another_program_is_not_taken_for_the_cursor_agent`
-- [ ] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `find_agent(start, agent)`, `is_live_agent(id, agent)` e `verified_agent(pid, starttime, agent)` acrescentados; `comm_is_claude`, `find_claude`, `is_live_claude` e `verified` intactos e chamando as novas com `Agent::Claude`
+- [x] Para o Cursor o processo casa só pela `cmdline` (argumento `…/cursor-agent/versions/<v>/index.js`) com o `starttime`; não lê `environ` nem `exe`; um processo de outro programa, com o mesmo `comm`, não casa (AD-065)
+- [x] Testes `procinfo::tests::session_of_a_dead_or_reused_pid_expires_for_every_agent`, `procinfo::tests::finds_the_opencode_process_by_any_of_its_comm_names` e `procinfo::tests::finds_the_cursor_agent_process` e `procinfo::tests::another_program_is_not_taken_for_the_cursor_agent`
+- [x] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -205,14 +210,15 @@ T29 → T30 → T31
 **Depends on**: T5
 **Reuses**: `Sessions::touch_session` em `src/daemon/state.rs:236-279`
 **Requirement**: AGE-01, AGE-02, AGE-03, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Corpo sem `agent` cria sessão `claude` com a chave de hoje; com `agent: opencode` a chave é `opencode:<id>`, e o mesmo id em dois agentes dá duas sessões
-- [ ] Qualquer literal de teste de `Session` que liste todos os campos ganha só a linha do campo novo (AGE-17)
-- [ ] `Session.claude` ganha o comentário de que guarda o processo de qualquer agente (AD-058)
-- [ ] Testes de integração em `tests/agent_core.rs`: `old_bodies_without_agent_list_the_session_as_claude`, `agent_field_is_listed_in_sessions`, `agent_pid_is_preferred_over_claude_pid`, `same_session_id_in_two_agents_is_two_sessions` e `observe_only_session_lists_flag_and_reason`
-- [ ] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Corpo sem `agent` cria sessão `claude` com a chave de hoje; com `agent: opencode` a chave é `opencode:<id>`, e o mesmo id em dois agentes dá duas sessões
+- [x] Qualquer literal de teste de `Session` que liste todos os campos ganha só a linha do campo novo (AGE-17)
+- [x] `Session.claude` ganha o comentário de que guarda o processo de qualquer agente (AD-058)
+- [x] Testes de integração em `tests/agent_core.rs`: `old_bodies_without_agent_list_the_session_as_claude`, `agent_field_is_listed_in_sessions`, `agent_pid_is_preferred_over_claude_pid`, `same_session_id_in_two_agents_is_two_sessions` e `observe_only_session_lists_flag_and_reason`
+- [x] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -227,14 +233,15 @@ T29 → T30 → T31
 **Depends on**: T6
 **Reuses**: `permission::handle`, o teste de token de `tests/server_api.rs`
 **Requirement**: AGE-04, AGE-13, AGENF-02
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Pedido de permissão de agente que não pode decidir: resposta `{decision: null}`, nenhum `PendingRequest`, a fase da sessão não vira `pede_permissao`
-- [ ] `agent` desconhecido: `400`, nenhuma sessão criada, e o registro de integração usa o nome `desconhecido` (T10 prova o texto)
-- [ ] Rotas de agente sem token: `401`
-- [ ] Testes `observe_only_permission_request_creates_no_pending`, `unknown_agent_is_a_400_and_creates_no_session` e `agent_routes_require_the_token` em `tests/agent_core.rs`
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Pedido de permissão de agente que não pode decidir: resposta `{decision: null}`, nenhum `PendingRequest`, a fase da sessão não vira `pede_permissao`
+- [x] `agent` desconhecido: `400`, nenhuma sessão criada, e o registro de integração usa o nome `desconhecido` (T10 prova o texto)
+- [x] Rotas de agente sem token: `401`
+- [x] Testes `observe_only_permission_request_creates_no_pending`, `unknown_agent_is_a_400_and_creates_no_session` e `agent_routes_require_the_token` em `tests/agent_core.rs`
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -249,13 +256,14 @@ T29 → T30 → T31
 **Depends on**: T7
 **Reuses**: `Target.claude`, o fallback de `src/focus.rs:129-134`, `:452`
 **Requirement**: AGE-09
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `Target` ganha o agente; o comando vem de `Agent::resume_command` (`claude --resume`, `opencode -s`, `agent --resume`) com o id cru da sessão
-- [ ] A regra de origem do Claude e do Cursor (`src/focus.rs:162-176`, `:230-262`) não muda; o opencode não usa pid nem `ORCA_WORKTREE_ID`, e sem worktree mostra o diretório e `opencode -s <id>` sem abrir terminal (AD-065); os literais de `Target` dos testes (`src/focus.rs:648`, `:673`, `:690`) ganham só a linha `agent`, a única edição de teste permitida (AGE-17)
-- [ ] Testes `focus::tests::resume_uses_the_command_of_the_agent`, `focus::tests::opencode_opens_the_worktree_of_the_directory_never_by_env_or_pid`, `focus::tests::opencode_outside_orca_shows_directory_and_command_without_a_terminal` e `focus::tests::cursor_resume_is_agent_dash_dash_resume_in_the_session_cwd`
-- [ ] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `Target` ganha o agente; o comando vem de `Agent::resume_command` (`claude --resume`, `opencode -s`, `agent --resume`) com o id cru da sessão
+- [x] A regra de origem do Claude e do Cursor (`src/focus.rs:162-176`, `:230-262`) não muda; o opencode não usa pid nem `ORCA_WORKTREE_ID`, e sem worktree mostra o diretório e `opencode -s <id>` sem abrir terminal (AD-065); os literais de `Target` dos testes (`src/focus.rs:648`, `:673`, `:690`) ganham só a linha `agent`, a única edição de teste permitida (AGE-17)
+- [x] Testes `focus::tests::resume_uses_the_command_of_the_agent`, `focus::tests::opencode_opens_the_worktree_of_the_directory_never_by_env_or_pid`, `focus::tests::opencode_outside_orca_shows_directory_and_command_without_a_terminal` e `focus::tests::cursor_resume_is_agent_dash_dash_resume_in_the_session_cwd`
+- [x] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -270,13 +278,14 @@ T29 → T30 → T31
 **Depends on**: T8
 **Reuses**: `render.rs:112-240` e `:288-352` (`snippet`)
 **Requirement**: AGE-01, AGE-12
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `Sessions::agents_in_use()` calculado no daemon; o rótulo entra no título e no corpo só com dois ou mais agentes
-- [ ] O resumo sem `NO_REPLY` e sem quebras cruas, e vazio quando o agente não manda texto
-- [ ] Testes `render::tests::notification_names_the_agent_with_two_agents`, `render::tests::notification_has_no_label_with_one_agent` e `render::tests::snippet_is_clean_for_every_agent`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `Sessions::agents_in_use()` calculado no daemon; o rótulo entra no título e no corpo só com dois ou mais agentes
+- [x] O resumo sem `NO_REPLY` e sem quebras cruas, e vazio quando o agente não manda texto
+- [x] Testes `render::tests::notification_names_the_agent_with_two_agents`, `render::tests::notification_has_no_label_with_one_agent` e `render::tests::snippet_is_clean_for_every_agent`
+- [x] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -487,8 +496,8 @@ T29 → T30 → T31
 - [ ] `session.execution.started`, `session.execution.succeeded` e `form.created` levam a sessão a `rodando`, `terminou` e `esperando`
 - [ ] `permission.asked` cria o pedido com `can_always` e `can_decide` `true`; repetido com o mesmo id mantém um pedido e o segundo responde na hora sem decisão; evento de estado repetido com o mesmo id não notifica duas vezes; `permission.replied` fecha o pedido; resposta de pedido desconhecido é ignorada
 - [ ] Formato não reconhecido chama `integrations::note_unrecognized` e não derruba as outras sessões
-- [ ] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_interrupted_or_failed_execution_marks_terminou`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
-- [ ] Gate full passa; 8 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_interrupted_or_failed_execution_marks_terminou`, `duplicate_state_event_id_notifies_once`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
+- [ ] Gate full passa; 9 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -553,8 +562,8 @@ T29 → T30 → T31
 - [ ] Busca o diretório com `ctx.session.get`, guarda o texto do último `session.text.ended`, manda o pid e o `starttime` do próprio processo, responde com `ctx.permission.reply` e ignora `Permission request not found`
 - [ ] Sem daemon, o evento é descartado sem erro
 - [ ] Ao reconectar, relista as permissões pendentes e envia só as que o daemon não tem
-- [ ] Testes `plugin_drops_the_event_silently_without_daemon` e `plugin_relists_pending_permissions_on_reconnect_without_duplicates` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
-- [ ] Gate full passa; 2 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] Testes `plugin_drops_the_event_silently_without_daemon`, `plugin_relists_pending_permissions_on_reconnect_without_duplicates` e `plugin_does_not_reply_when_the_decision_is_null` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
+- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -778,7 +787,7 @@ Proof: walk - `spike.md` diz que usou só `127.0.0.1` e o contêiner, ou cita o 
 **C8** - `spike.md` e `spike/` não trazem o valor de senha, chave ou token (AGE-16, AGENF-01, Spike AC 8)
 Proof: `! grep -rEiq '(password|api_?key|token|secret)"? *[:=] *"?[A-Za-z0-9+/_-]{12,}' .specs/features/multiagente/spike.md .specs/features/multiagente/spike`
 
-**C9** - A suíte de `f5a276e` passa, e o corpo de cada teste e helper de teste só difere por campo novo acrescentado a um literal (AGE-17, Núcleo AC 1)
+**C9** - A suíte de `f5a276e` passa, e o corpo de cada teste e helper de teste só difere por campo novo acrescentado a um literal ou pela exceção estreita caminho:fn que iguala `ebe9101` (AGE-17, Núcleo AC 1)
 Proof: sh dev/frozen-suite.sh
 
 **C10** - O `frozen-suite` aceita o campo acrescentado e os testes novos (AGE-17, Núcleo AC 1)
@@ -913,7 +922,7 @@ Proof: run unit | test invalid_agent_config_is_not_written_and_others_proceed ..
 **C53** - Agente não detectado e não pedido não tem arquivo criado nem alterado (AGE-10, Instalação AC 13)
 Proof: run unit | test undetected_agent_is_not_touched ... ok
 
-**C54** - Os testes de `tests/install.rs` e `tests/update_cli.rs` de `f5a276e` passam sem alteração (AGE-17, Instalação AC 14)
+**C54** - Os testes de `tests/install.rs` e `tests/update_cli.rs` de `f5a276e` passam sem alteração, salvo os cinco casos da lista fechada da T2 que igualam `ebe9101` (AGE-17, Instalação AC 14)
 Proof: sh dev/frozen-suite.sh
 
 **C55** - `session.execution.started` lista uma sessão `Rodando` do agente `opencode` (AGE-01, AGE-05, opencode AC 1)
@@ -1011,6 +1020,12 @@ Proof: run unit | test focus::tests::opencode_outside_orca_shows_directory_and_c
 
 **C86** - Execução do opencode interrompida ou com falha leva a sessão a `Terminou` (AGE-05, opencode AC 2)
 Proof: run unit | test opencode_interrupted_or_failed_execution_marks_terminou ... ok
+
+**C87** - O mesmo evento de estado do opencode, repetido com o mesmo id, notifica uma vez só (AGE-06, opencode, casos de borda)
+Proof: run unit | test duplicate_state_event_id_notifies_once ... ok
+
+**C88** - Com `{decision: null}` o plugin não chama `ctx.permission.reply` (AGE-06, AGE-14, casos de borda)
+Proof: run unit | test plugin_does_not_reply_when_the_decision_is_null ... ok
 
 ---
 
