@@ -3,7 +3,7 @@
 use crate::{
     api, env, geometry,
     log::Log,
-    model, persist, sse, view,
+    model, palette, persist, sse, view,
     x11::{self, PinAction, X11},
 };
 use gdk4_x11::X11Surface;
@@ -72,6 +72,20 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
     }
+    // The palette lives in a second provider above the stylesheet, so a theme
+    // switch swaps only the colours (V3-01).
+    let theme_css = gtk4::CssProvider::new();
+    if let Some(display) = gtk4::gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            &theme_css,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+        );
+    }
+    // `gtk-enable-animations` decides whether a new request pulses (V3NF-03).
+    // Technique A needs no timer of ours: GTK runs the three keyframe cycles and
+    // stops by itself, so nothing is left scheduled after the third pulse.
+    let animations = Rc::new(Cell::new(animations_enabled()));
     let (replies_tx, replies_rx) = mpsc::channel::<(String, api::Outcome)>();
     let replies_rx = Rc::new(RefCell::new(replies_rx));
     let origin = Rc::new(Cell::new((placement.x, placement.y)));
@@ -85,6 +99,18 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         placement.pinned,
         placement.collapsed
     ));
+    // A palette that does not parse leaves the system theme in place; the log
+    // is where that shows (design.md, Error Handling).
+    {
+        let log = log.clone();
+        theme_css.connect_parsing_error(move |_, section, error| {
+            log.write(&format!(
+                "widget: palette css error at line {}: {error}",
+                section.start_location().lines() + 1
+            ));
+        });
+    }
+    apply_theme(&theme_css, libadwaita::StyleManager::default().is_dark());
     let x11 = Rc::new(X11::new(log.clone()));
 
     let window = libadwaita::ApplicationWindow::builder()
@@ -131,7 +157,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             // `width()`/`height()` are the content size, without the window's
             // own CSS inset; `set_default_size`, which restores the size, counts
             // that inset. Saving the content size made the window shrink by
-            // 10 px per cycle (5 px a side).
+            // 10 px per cycle (`geometry::WINDOW_INSET`, 5 px a side).
             let (width, height) = window_for_watch.default_size();
             let size = geometry::Size { width, height };
             if size.width <= 0 || size.height <= 0 {
@@ -247,12 +273,16 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let last_mode = Rc::clone(&last_mode);
         let last_pill = Rc::clone(&last_pill);
         let flush_size = Rc::clone(&flush_size);
+        let animations = Rc::clone(&animations);
         Rc::new(move || {
             // The `Ref` from `borrow` lasts the whole statement. Drop it before
             // `paint`, which borrows the model again to mark requests seen.
-            let view = model
-                .borrow()
-                .view_with(SystemTime::now(), !down.get(), pinned.get());
+            let view = model.borrow().view_with(
+                SystemTime::now(),
+                !down.get(),
+                pinned.get(),
+                animations.get(),
+            );
             paint(
                 &body,
                 &window,
@@ -280,7 +310,21 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // `map`; repainting the tree applies them again right away.
     {
         let redraw = Rc::clone(&redraw);
-        libadwaita::StyleManager::default().connect_dark_notify(move |_| redraw());
+        let theme_css = theme_css.clone();
+        libadwaita::StyleManager::default().connect_dark_notify(move |manager| {
+            apply_theme(&theme_css, manager.is_dark());
+            redraw();
+        });
+    }
+    // Turning the system animations on or off repaints, so the pulse in progress
+    // appears or goes away right away.
+    if let Some(settings) = gtk4::Settings::default() {
+        let redraw = Rc::clone(&redraw);
+        let animations = Rc::clone(&animations);
+        settings.connect_gtk_enable_animations_notify(move |_| {
+            animations.set(animations_enabled());
+            redraw();
+        });
     }
 
     let keys = gtk4::EventControllerKey::new();
@@ -577,6 +621,22 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     window.present();
 }
 
+/// Loads the palette of the theme into its provider: the `@define-color` lines
+/// of `palette::define_colors` for dark or light.
+fn apply_theme(provider: &gtk4::CssProvider, dark: bool) {
+    let theme = if dark {
+        palette::Theme::Dark
+    } else {
+        palette::Theme::Light
+    };
+    provider.load_from_data(&palette::define_colors(theme));
+}
+
+/// The system's `gtk-enable-animations`; true when there are no settings.
+fn animations_enabled() -> bool {
+    gtk4::Settings::default().is_none_or(|s| s.is_gtk_enable_animations())
+}
+
 /// Closes the expanded stretch and arms the single expiry timeout for the
 /// nearest deadline (AJU-03, AJU-04). Collapsed, no timeout is armed at all,
 /// so an idle collapsed widget never wakes for this.
@@ -793,6 +853,7 @@ fn paint(
         .hexpand(true)
         .hscrollbar_policy(gtk4::PolicyType::Never)
         .build();
+    scroll.add_css_class("sentinel-scroll");
     body.append(&scroll);
     let _ = confirm_shown(paths, cfg, model, replies);
 }

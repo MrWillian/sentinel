@@ -1,16 +1,19 @@
 //! Session list the widget shows (WID-01, WID-06, WID-09, WID-11, WID-15, WID-49, WID-51, WID-52).
 
 use sentinel::protocol::{PendingInfo, RequestEvent, SessionInfo, StreamEvent};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::expiry::Expiry;
+use crate::pulse;
 
 pub const APPROVE: &str = "Aprovar";
 pub const DENY: &str = "Negar";
 pub const ALWAYS: &str = "Sempre permitir";
 pub const OPEN_SESSION: &str = "Abrir sessão";
 pub const DISMISS: &str = "Dispensar";
+pub const SHORT_APPROVE: &str = "Aprovar ⏎";
+pub const SHORT_DENY: &str = "Negar Esc";
 pub const SHORT_OPEN: &str = "Abrir";
 pub const SHORT_ALWAYS: &str = "Sempre";
 pub const DISMISS_ICON: &str = "×";
@@ -44,6 +47,10 @@ pub struct Model {
     seen: HashSet<String>,
     /// Expanded time per finished session; only the widget knows it (AD-043).
     expiry: Expiry,
+    /// When a request arrived by a `request` event after the snapshot (V3-04).
+    /// Snapshot and reconnect register nothing, so they never pulse. The entry
+    /// leaves when the request resolves.
+    arrivals: HashMap<String, SystemTime>,
 }
 
 #[derive(Debug)]
@@ -83,10 +90,16 @@ impl Model {
     /// `gone` removes it. A `request` with `status` other than `pending` leaves
     /// the list, unless `mark_resolved` is still showing it.
     pub fn apply(&mut self, event: StreamEvent) {
+        self.apply_at(event, SystemTime::now());
+    }
+
+    /// [`Self::apply`] with the clock given, which is when a new request arrived.
+    pub fn apply_at(&mut self, event: StreamEvent, now: SystemTime) {
         match event {
             StreamEvent::Snapshot(body) => {
                 self.sessions = body.sessions;
                 self.seen.clear();
+                self.arrivals.clear();
             }
             StreamEvent::Session(info) => {
                 if let Some(slot) = self.sessions.iter_mut().find(|s| s.id == info.id) {
@@ -96,17 +109,23 @@ impl Model {
                 }
             }
             StreamEvent::SessionGone { id } => {
+                if let Some(gone) = self.sessions.iter().find(|s| s.id == id) {
+                    for pending in &gone.pending {
+                        self.arrivals.remove(&pending.id);
+                    }
+                }
                 self.sessions.retain(|s| s.id != id);
                 self.departed.retain(|(session_id, _)| session_id != &id);
                 self.held.retain(|held| held.session_id != id);
             }
-            StreamEvent::Request(req) => self.apply_request(req),
+            StreamEvent::Request(req) => self.apply_request(req, now),
         }
     }
 
-    fn apply_request(&mut self, req: RequestEvent) {
+    fn apply_request(&mut self, req: RequestEvent, now: SystemTime) {
         if req.status != "pending" {
             self.seen.remove(&req.id);
+            self.arrivals.remove(&req.id);
             let removed = self
                 .sessions
                 .iter_mut()
@@ -146,6 +165,7 @@ impl Model {
         if let Some(slot) = session.pending.iter_mut().find(|p| p.id == pending.id) {
             *slot = pending;
         } else {
+            self.arrivals.entry(pending.id.clone()).or_insert(now);
             session.pending.push(pending);
         }
     }
@@ -165,15 +185,22 @@ impl Model {
     }
 
     pub fn view(&self, now: SystemTime) -> ViewModel {
-        self.view_with(now, true, true)
+        self.view_with(now, true, true, true)
     }
 
     /// `connected` paints the header dot and `Daemon parado`. `pinned` is the pin.
-    pub fn view_with(&self, now: SystemTime, connected: bool, pinned: bool) -> ViewModel {
+    /// `animations` is `gtk-enable-animations`: off, nothing pulses (V3NF-03).
+    pub fn view_with(
+        &self,
+        now: SystemTime,
+        connected: bool,
+        pinned: bool,
+        animations: bool,
+    ) -> ViewModel {
         let mut rows: Vec<SessionView> = self
             .sessions
             .iter()
-            .filter_map(|session| self.session_view(session, now))
+            .filter_map(|session| self.session_view(session, now, animations))
             .collect();
         rows.sort_by(|a, b| a.rank.cmp(&b.rank).then(a.since.cmp(&b.since)));
         let pending = rows
@@ -181,6 +208,7 @@ impl Model {
             .flat_map(|row| &row.requests)
             .filter(|request| request.notice.is_none())
             .count();
+        let pill_pulse = self.newest_pulse(&rows, now, animations);
         let running = rows.iter().filter(|row| row.running).count();
         let waiting = rows
             .iter()
@@ -191,16 +219,20 @@ impl Model {
             .filter(|row| row.rank == state_rank("terminou"))
             .count();
         let empty = rows.is_empty().then_some(EMPTY);
-        let count = rows.len();
-        let count_text = if count == 1 {
-            "1 sessão".to_string()
-        } else {
-            format!("{count} sessões")
+        let summary = SummaryView {
+            attention: rows
+                .iter()
+                .filter(|row| {
+                    row.rank == state_rank("pede_permissao") || row.rank == state_rank("esperando")
+                })
+                .count() as u32,
+            running: running as u32,
+            ready: finished as u32,
         };
         ViewModel {
             header: HeaderView {
                 connected,
-                count_text,
+                summary,
                 down_text: if connected {
                     None
                 } else {
@@ -212,8 +244,22 @@ impl Model {
             groups: group_views(&rows),
             sessions: rows,
             empty,
-            pill: pill_view(pending, running, waiting, finished),
+            pill: PillView {
+                pulse_ms: pill_pulse,
+                ..pill_view(pending, running, waiting, finished > 0)
+            },
         }
+    }
+
+    /// The pulse point of the newest request still waiting for an answer.
+    fn newest_pulse(&self, rows: &[SessionView], now: SystemTime, animations: bool) -> Option<u32> {
+        let arrived = rows
+            .iter()
+            .flat_map(|row| &row.requests)
+            .filter(|request| request.notice.is_none())
+            .filter_map(|request| self.arrivals.get(&request.id))
+            .max()?;
+        pulse::elapsed(*arrived, now, animations)
     }
 
     /// Enter aprova, Esc nega, setas trocam o pedido selecionado.
@@ -324,11 +370,50 @@ pub fn icon_name(tone: Tone) -> &'static str {
     }
 }
 
+/// Sessions asking for you, running and finished, one count per session
+/// (V3-03, AD-052). Built from the rows on screen, so expiry, dismissal and
+/// leaving the stream update it in the same redraw.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SummaryView {
+    /// `Pede permissão` plus `Esperando você`.
+    pub attention: u32,
+    pub running: u32,
+    /// `Terminou` still in the list.
+    pub ready: u32,
+}
+
+impl SummaryView {
+    pub fn attention_label(&self) -> &'static str {
+        if self.attention == 1 {
+            "precisa de você"
+        } else {
+            "precisam de você"
+        }
+    }
+
+    pub fn running_label(&self) -> &'static str {
+        "rodando"
+    }
+
+    pub fn ready_label(&self) -> &'static str {
+        if self.ready == 1 {
+            "terminou"
+        } else {
+            "terminaram"
+        }
+    }
+
+    /// The amber style only while someone is waiting; at 0 it is neutral.
+    pub fn attention_highlighted(&self) -> bool {
+        self.attention > 0
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct HeaderView {
     pub connected: bool,
-    /// `1 sessão` or `N sessões`, counting visible sessions.
-    pub count_text: String,
+    /// The three counters; they replace the `N sessões` badge (AD-052).
+    pub summary: SummaryView,
     /// `Daemon parado` while the stream is down.
     pub down_text: Option<&'static str>,
     pub pinned: bool,
@@ -363,6 +448,10 @@ pub struct PillView {
     /// nothing was dropped, so the tooltip is not redundant.
     pub tooltip: Option<String>,
     pub tone: Tone,
+    /// Milliseconds into the pulse of the newest request, `None` when still.
+    pub pulse_ms: Option<u32>,
+    /// Only finished sessions are visible: the pill is the icon, without text (AD-051).
+    pub icon_only: bool,
 }
 
 /// Character budget for the pill text. Measured on the host with the stylesheet
@@ -376,30 +465,39 @@ pub struct PillView {
 pub const PILL_BUDGET_CHARS: usize = 36;
 
 /// The collapsed pill: only the non-zero counts, in the order the list shows
-/// them — pending, running, waiting, finished (AD-036).
+/// them — pending, running, waiting (AD-036). Finished sessions are not counted
+/// (AD-051): `has_finished` only decides whether the pill is an icon alone.
 ///
-/// Only `pendente` inflects for plural; `rodando`, `esperando` and `terminou`
-/// are state names and stay the same for any count. `Nenhuma sessão` shows only
-/// when no session is visible at all (dismissed ones never reach here).
+/// Only `pendente` inflects for plural; `rodando` and `esperando` are state
+/// names and stay the same for any count. `Nenhuma sessão` shows only when no
+/// session is visible at all (dismissed ones never reach here).
 ///
-/// When the full text is over [`PILL_BUDGET_CHARS`], whole parts are dropped,
-/// never a part cut in the middle: `terminou` first, then `rodando`. `pendente`
-/// and `esperando` stay, because they are the ones asking for action. The full
-/// text goes to the tooltip; the view only ellipsizes when those two alone still
-/// do not fit.
+/// When the full text is over [`PILL_BUDGET_CHARS`], the whole `rodando` part is
+/// dropped, never a part cut in the middle. `pendente` and `esperando` stay,
+/// because they are the ones asking for action. The full text goes to the
+/// tooltip; the view only ellipsizes when those two alone still do not fit.
 /// Visible to the crate so the width test in `view.rs` measures the pill the
 /// model actually builds, with the parts it drops (AD-036).
 pub(crate) fn pill_view(
     pending: usize,
     running: usize,
     waiting: usize,
-    finished: usize,
+    has_finished: bool,
 ) -> PillView {
-    if pending == 0 && running == 0 && waiting == 0 && finished == 0 {
+    if pending == 0 && running == 0 && waiting == 0 {
+        // Only finished sessions: the icon alone (AD-051). Nothing at all:
+        // `Nenhuma sessão` (AD-036).
+        let text_parts = if has_finished {
+            Vec::new()
+        } else {
+            vec![("Nenhuma sessão".to_string(), false)]
+        };
         return PillView {
-            text_parts: vec![("Nenhuma sessão".to_string(), false)],
+            text_parts,
             tooltip: None,
             tone: Tone::Neutral,
+            pulse_ms: None,
+            icon_only: has_finished,
         };
     }
     let mut parts: Vec<(String, bool)> = Vec::new();
@@ -417,40 +515,31 @@ pub(crate) fn pill_view(
     if waiting > 0 {
         parts.push((format!("{waiting} esperando"), false));
     }
-    if finished > 0 {
-        parts.push((format!("{finished} terminou"), false));
-    }
     let full = pill_text(&parts);
-    // AD-036: drop whole parts, least important first — `terminou`, then
-    // `rodando`. `pendente` and `esperando` never drop, because they are the
-    // ones asking for action; the view ellipsizes only if those two alone still
-    // exceed the budget, and the tooltip carries the full text either way.
-    let keep = |drop_finished: bool, drop_running: bool| -> Vec<(String, bool)> {
+    // AD-036/AD-051: the only rung of the ladder drops `rodando` whole.
+    // `pendente` and `esperando` never drop; the view ellipsizes only if those
+    // alone still exceed the budget, and the tooltip carries the full text.
+    let shown_parts = if full.chars().count() <= PILL_BUDGET_CHARS {
+        parts.clone()
+    } else {
         parts
             .iter()
-            .filter(|(text, _)| {
-                !(drop_finished && text.ends_with("terminou")
-                    || drop_running && text.ends_with("rodando"))
-            })
+            .filter(|(text, _)| !text.ends_with("rodando"))
             .cloned()
             .collect()
     };
-    let fits =
-        |p: &[(String, bool)]| !p.is_empty() && pill_text(p).chars().count() <= PILL_BUDGET_CHARS;
-    let shown_parts = if fits(&parts) {
-        parts.clone()
-    } else if fits(&keep(true, false)) {
-        keep(true, false)
-    } else {
-        // Either the two action parts fit, or nothing does and the view
-        // ellipsizes them; in both cases `terminou` and `rodando` are gone.
-        keep(true, true)
-    };
     let tooltip = (shown_parts.len() < parts.len()).then_some(full);
     PillView {
-        tone: pill_tone(&shown_parts, pending, running, waiting),
+        // Amber only for a pending request; everything else is neutral (AD-051).
+        tone: if pending > 0 {
+            Tone::Warning
+        } else {
+            Tone::Neutral
+        },
         text_parts: shown_parts,
         tooltip,
+        pulse_ms: None,
+        icon_only: false,
     }
 }
 
@@ -461,22 +550,6 @@ fn pill_text(parts: &[(String, bool)]) -> String {
         .map(|(text, _)| text.as_str())
         .collect::<Vec<_>>()
         .join(" · ")
-}
-
-/// Tone from the parts actually shown, so dropping `rodando` does not leave a
-/// success pill with nothing running visible. `pendente` and `esperando` are
-/// never dropped, so they can decide the tone directly.
-fn pill_tone(shown: &[(String, bool)], pending: usize, running: usize, waiting: usize) -> Tone {
-    let shows_running = shown.iter().any(|(text, _)| text.ends_with("rodando"));
-    if pending > 0 {
-        Tone::Warning
-    } else if running > 0 && shows_running {
-        Tone::Success
-    } else if waiting > 0 {
-        Tone::Accent
-    } else {
-        Tone::Neutral
-    }
 }
 
 fn group_views(rows: &[SessionView]) -> Vec<GroupView> {
@@ -519,6 +592,15 @@ fn tone_of(state: &str) -> Tone {
     }
 }
 
+/// How much a session card shows (V3-02, AD-050).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardLayout {
+    /// One line: state, name and the actions. No excerpt, no subtitle.
+    Compact,
+    /// The name and up to two lines of output, or the state line.
+    Output,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionView {
     pub id: String,
@@ -533,6 +615,7 @@ pub struct SessionView {
     /// plain. `None` when there is nothing to read, so the card shows
     /// [`Self::subtitle`] instead.
     pub excerpt: Option<String>,
+    pub layout: CardLayout,
     pub actions: Vec<ActionButton>,
     pub(crate) running: bool,
     pub(crate) rank: u8,
@@ -579,13 +662,23 @@ pub struct RequestView {
     pub lines: Vec<CodeLine>,
     /// `Pede permissão · <tempo desde a chegada>`.
     pub subtitle: String,
+    /// Time since the request arrived, for the card band. Kept apart from
+    /// [`Self::subtitle`], which is cleared when it repeats the session's.
+    pub request_time: String,
     pub buttons: Vec<ActionButton>,
     /// `Já resolvido` for 2 seconds after a `409`.
     pub notice: Option<&'static str>,
+    /// Milliseconds into the arrival pulse, `None` when the card is still.
+    pub pulse_ms: Option<u32>,
 }
 
 impl Model {
-    fn session_view(&self, session: &SessionInfo, now: SystemTime) -> Option<SessionView> {
+    fn session_view(
+        &self,
+        session: &SessionInfo,
+        now: SystemTime,
+        animations: bool,
+    ) -> Option<SessionView> {
         let state = if session.pending.is_empty() {
             session.state.as_str()
         } else {
@@ -603,11 +696,28 @@ impl Model {
         let since = parse_time(&session.state_since).unwrap_or(now);
         let label = state_label(state);
         let elapsed = format_elapsed(since, now);
-        let subtitle = subtitle(state, &label, &elapsed, &session.snippet);
+        let layout = if state == "terminou" {
+            CardLayout::Compact
+        } else {
+            CardLayout::Output
+        };
+        let compact = layout == CardLayout::Compact;
+        let subtitle = if compact {
+            String::new()
+        } else {
+            subtitle(state, &label, &elapsed, &session.snippet)
+        };
         let mut requests: Vec<RequestView> = session
             .pending
             .iter()
-            .map(|pending| RequestView::from_pending(pending, None, now))
+            .map(|pending| {
+                let mut view = RequestView::from_pending(pending, None, now);
+                view.pulse_ms = self
+                    .arrivals
+                    .get(&pending.id)
+                    .and_then(|arrived| pulse::elapsed(*arrived, now, animations));
+                view
+            })
             .collect();
         for held in &self.held {
             if held.session_id == session.id && now < held.until {
@@ -630,7 +740,12 @@ impl Model {
             elapsed,
             snippet: session.snippet.clone(),
             subtitle,
-            excerpt: excerpt(state, &session.snippet),
+            excerpt: if compact {
+                None
+            } else {
+                excerpt(state, &session.snippet)
+            },
+            layout,
             requests,
             actions: session_actions(state),
             running: state == "rodando",
@@ -653,8 +768,10 @@ impl RequestView {
             body: pending.body.clone(),
             lines: code_lines(&pending.tool, &pending.body),
             subtitle: format!("Pede permissão · {}", format_elapsed(since, now)),
+            request_time: format_elapsed(since, now),
             buttons: request_buttons(pending, notice),
             notice,
+            pulse_ms: None,
         }
     }
 }
@@ -685,13 +802,13 @@ fn request_buttons(pending: &PendingInfo, notice: Option<&'static str>) -> Vec<A
     }
     let mut buttons = vec![
         ActionButton {
-            label: APPROVE,
+            label: SHORT_APPROVE,
             tooltip: APPROVE.to_string(),
             style: ButtonStyle::Suggested,
             action: ButtonAction::Approve,
         },
         ActionButton {
-            label: DENY,
+            label: SHORT_DENY,
             tooltip: DENY.to_string(),
             style: ButtonStyle::Destructive,
             action: ButtonAction::Deny,
@@ -842,6 +959,154 @@ mod tests {
         }
     }
 
+    fn summary_of(states: &[(&str, bool)]) -> (Model, SummaryView) {
+        let mut model = Model::new();
+        for (i, (state, with_pending)) in states.iter().enumerate() {
+            let mut info = session(&format!("s{i}"), "a", state, "2026-11-29T12:00:00.000Z");
+            if *with_pending {
+                info.pending = vec![
+                    pending(&format!("p{i}a"), true),
+                    pending(&format!("p{i}b"), true),
+                ];
+            }
+            model.apply(StreamEvent::Session(info));
+        }
+        let summary = model.view(at("2026-11-29T12:00:30.000Z")).header.summary;
+        (model, summary)
+    }
+
+    #[test]
+    fn summary_adds_pending_and_waiting_once_per_session() {
+        // Two requests in one session count once; a waiting session adds one.
+        let (_, summary) = summary_of(&[("rodando", true), ("esperando", false)]);
+        assert_eq!(summary.attention, 2);
+    }
+
+    #[test]
+    fn summary_counts_running_and_ready() {
+        let (_, summary) = summary_of(&[
+            ("rodando", false),
+            ("rodando", false),
+            ("terminou", false),
+            ("terminou", false),
+            ("terminou", false),
+            ("esperando", false),
+            ("rodando", true),
+        ]);
+        assert_eq!(
+            summary,
+            SummaryView {
+                attention: 2,
+                running: 2,
+                ready: 3
+            }
+        );
+    }
+
+    #[test]
+    fn summary_updates_on_state_change_expiry_dismiss_and_gone() {
+        let mut model = Model::new();
+        let t = "2026-11-29T12:00:00.000Z";
+        let now = at("2026-11-29T12:00:30.000Z");
+        model.apply(StreamEvent::Session(session("s1", "a", "rodando", t)));
+        model.apply(StreamEvent::Session(session("s2", "b", "terminou", t)));
+        model.apply(StreamEvent::Session(session("s3", "c", "esperando", t)));
+        assert_eq!(
+            model.view(now).header.summary,
+            SummaryView {
+                attention: 1,
+                running: 1,
+                ready: 1
+            }
+        );
+        // State change.
+        model.apply(StreamEvent::Session(session("s1", "a", "esperando", t)));
+        assert_eq!(
+            model.view(now).header.summary,
+            SummaryView {
+                attention: 2,
+                running: 0,
+                ready: 1
+            }
+        );
+        // Dismissed.
+        model.apply(StreamEvent::Session(session("s3", "c", "dispensada", t)));
+        assert_eq!(model.view(now).header.summary.attention, 1);
+        // Expiry of the finished one.
+        let t0 = Instant::now();
+        model.advance(t0, true);
+        model.advance(t0 + Duration::from_secs(120), true);
+        assert_eq!(
+            model
+                .view(at("2026-11-29T12:02:30.000Z"))
+                .header
+                .summary
+                .ready,
+            0
+        );
+        // Gone from the stream.
+        model.apply(StreamEvent::SessionGone { id: "s1".into() });
+        assert_eq!(model.view(now).header.summary, SummaryView::default());
+    }
+
+    #[test]
+    fn attention_label_is_singular_for_one() {
+        let one = SummaryView {
+            attention: 1,
+            running: 0,
+            ready: 0,
+        };
+        let two = SummaryView {
+            attention: 2,
+            ..one
+        };
+        let zero = SummaryView::default();
+        assert_eq!(one.attention_label(), "precisa de você");
+        assert_eq!(two.attention_label(), "precisam de você");
+        assert_eq!(zero.attention_label(), "precisam de você");
+    }
+
+    #[test]
+    fn ready_label_is_terminaram_and_singular_terminou() {
+        let one = SummaryView {
+            attention: 0,
+            running: 0,
+            ready: 1,
+        };
+        assert_eq!(one.ready_label(), "terminou");
+        assert_eq!(SummaryView { ready: 3, ..one }.ready_label(), "terminaram");
+        assert_eq!(SummaryView::default().ready_label(), "terminaram");
+        assert_eq!(one.running_label(), "rodando");
+    }
+
+    #[test]
+    fn zero_attention_is_not_highlighted() {
+        assert!(!SummaryView::default().attention_highlighted());
+        assert!(SummaryView {
+            attention: 1,
+            running: 0,
+            ready: 0
+        }
+        .attention_highlighted());
+    }
+
+    #[test]
+    fn summary_replaces_the_session_count_badge() {
+        // The header carries the three counters and nothing else about count.
+        let (_, summary) = summary_of(&[("rodando", false), ("terminou", false)]);
+        let HeaderView { summary: s, .. } =
+            Model::new().view(at("2026-11-29T12:00:30.000Z")).header;
+        assert_eq!(s, SummaryView::default());
+        assert_eq!(
+            summary,
+            SummaryView {
+                attention: 0,
+                running: 1,
+                ready: 1
+            }
+        );
+    }
+
     #[test]
     fn an_expired_session_leaves_the_counts() {
         let mut model = Model::new();
@@ -859,7 +1124,7 @@ mod tests {
         assert!(model.advance(t0 + Duration::from_secs(120), true));
         let view = model.view(at("2026-11-29T12:02:30.000Z"));
         assert!(view.sessions.is_empty(), "the finished session is gone");
-        assert_eq!(view.header.count_text, "0 sessões");
+        assert_eq!(view.header.summary, SummaryView::default());
         assert_eq!(
             view.pill
                 .text_parts
@@ -940,23 +1205,14 @@ mod tests {
         done.snippet = Some("Atualizei o guia de instalação.".into());
         model.apply(StreamEvent::Session(done));
         let view = model.view(at("2026-11-29T12:00:30.000Z"));
-        assert_eq!(
-            view.sessions[0].excerpt.as_deref(),
-            Some("Atualizei o guia de instalação."),
-            "the model holds the plain output; the card's TailText adds the quotes and cuts inside them (design.md:59)"
-        );
+        assert_eq!(view.sessions[0].excerpt, None, "finished cards are compact");
 
-        // No output: the card shows the state line instead.
         let mut silent = session("s2", "beta", "terminou", "2026-11-29T12:00:00.000Z");
         silent.snippet = Some(String::new());
         model.apply(StreamEvent::Session(silent));
         let view = model.view(at("2026-11-29T12:00:30.000Z"));
         let beta = view.sessions.iter().find(|s| s.name == "beta").unwrap();
-        assert_eq!(beta.excerpt, None, "nothing to read");
-        assert_eq!(
-            beta.subtitle, "Terminou · agora",
-            "the state line takes over"
-        );
+        assert_eq!(beta.subtitle, "", "a finished card has no state line");
 
         // Waiting shows its excerpt too; a running session has none.
         let mut waiting = session("s3", "gama", "esperando", "2026-11-29T12:00:00.000Z");
@@ -970,6 +1226,90 @@ mod tests {
         let delta = view.sessions.iter().find(|s| s.name == "delta").unwrap();
         assert_eq!(gama.excerpt.as_deref(), Some("precisa de você"));
         assert_eq!(delta.excerpt, None, "running keeps the plain state line");
+    }
+
+    fn card_views(now: &str) -> ViewModel {
+        let mut model = Model::new();
+        let mut done = session("d", "done", "terminou", "2026-11-29T12:00:00.000Z");
+        done.snippet = Some("Atualizei o guia.".into());
+        let mut waiting = session("w", "wait", "esperando", "2026-11-29T12:00:00.000Z");
+        waiting.snippet = Some("precisa de você".into());
+        let mut running = session("r", "run", "rodando", "2026-11-29T12:00:00.000Z");
+        running.snippet = Some("trabalhando".into());
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![done, waiting, running],
+        }));
+        model.view(at(now))
+    }
+
+    #[test]
+    fn silent_done_card_is_compact_without_text() {
+        for snippet in [None, Some(String::new()), Some("   ".to_string())] {
+            let mut model = Model::new();
+            let mut done = session("d", "done", "terminou", "2026-11-29T12:00:00.000Z");
+            done.snippet = snippet;
+            model.apply(StreamEvent::Session(done));
+            let view = model.view(at("2026-11-29T12:00:30.000Z"));
+            let done = &view.sessions[0];
+            assert_eq!(done.layout, CardLayout::Compact);
+            assert_eq!(done.excerpt, None);
+            assert_eq!(done.subtitle, "");
+            assert_eq!(done.actions.len(), 2);
+        }
+    }
+
+    #[test]
+    fn done_card_keeps_label_and_elapsed_and_never_pulses() {
+        let mut model = Model::new();
+        let mut done = session("d", "done", "terminou", "2026-11-29T12:00:00.000Z");
+        done.snippet = Some("pronto".into());
+        model.apply(StreamEvent::Session(done.clone()));
+        let first = model.view(at("2026-11-29T12:00:30.000Z"));
+        assert_eq!(first.sessions[0].label, "Terminou");
+        assert_eq!(first.sessions[0].elapsed, "agora");
+        // The same state arriving again must not restart the clock.
+        model.apply(StreamEvent::Session(done));
+        let later = model.view(at("2026-11-29T12:01:30.000Z"));
+        assert_eq!(later.sessions[0].label, "Terminou");
+        assert_eq!(later.sessions[0].elapsed, "1 min");
+        assert_eq!(later.sessions[0].layout, CardLayout::Compact);
+        assert!(later.sessions[0].requests.is_empty(), "no pulse to restart");
+    }
+
+    #[test]
+    fn done_card_has_no_excerpt() {
+        let view = card_views("2026-11-29T12:00:30.000Z");
+        let done = view.sessions.iter().find(|s| s.name == "done").unwrap();
+        assert_eq!(done.layout, CardLayout::Compact);
+        assert_eq!(done.excerpt, None);
+        assert_eq!(done.subtitle, "");
+    }
+
+    #[test]
+    fn done_card_actions_are_open_and_dismiss() {
+        let view = card_views("2026-11-29T12:00:30.000Z");
+        let done = view.sessions.iter().find(|s| s.name == "done").unwrap();
+        let actions: Vec<_> = done.actions.iter().map(|a| a.action).collect();
+        assert_eq!(actions, vec![ButtonAction::Open, ButtonAction::Dismiss]);
+    }
+
+    #[test]
+    fn waiting_card_keeps_the_output_layout() {
+        let view = card_views("2026-11-29T12:00:30.000Z");
+        let wait = view.sessions.iter().find(|s| s.name == "wait").unwrap();
+        assert_eq!(wait.layout, CardLayout::Output);
+        assert_eq!(wait.excerpt.as_deref(), Some("precisa de você"));
+        assert_eq!(wait.subtitle, "\"precisa de você\"");
+    }
+
+    #[test]
+    fn running_card_is_unchanged() {
+        let view = card_views("2026-11-29T12:00:30.000Z");
+        let run = view.sessions.iter().find(|s| s.name == "run").unwrap();
+        assert_eq!(run.layout, CardLayout::Output);
+        assert_eq!(run.excerpt, None);
+        assert_eq!(run.subtitle, "Rodando · agora");
+        assert!(run.actions.is_empty());
     }
 
     #[test]
@@ -1059,11 +1399,11 @@ mod tests {
         };
         assert_eq!(
             labels(&view.sessions[0].requests[0].buttons),
-            vec![APPROVE, DENY, SHORT_ALWAYS]
+            vec![SHORT_APPROVE, SHORT_DENY, SHORT_ALWAYS]
         );
         assert_eq!(
             labels(&view.sessions[1].requests[0].buttons),
-            vec![APPROVE, DENY]
+            vec![SHORT_APPROVE, SHORT_DENY]
         );
     }
 
@@ -1107,7 +1447,7 @@ mod tests {
                 .iter()
                 .map(|button| button.label)
                 .collect::<Vec<_>>(),
-            vec![APPROVE, DENY, SHORT_ALWAYS]
+            vec![SHORT_APPROVE, SHORT_DENY, SHORT_ALWAYS]
         );
         let tooltips: Vec<&str> = view.sessions[1]
             .actions
@@ -1168,116 +1508,35 @@ mod tests {
         model
     }
 
-    #[test]
-    fn pill_tone_success_when_only_running() {
+    fn snapshot_of(states: &[&str]) -> ViewModel {
+        let sessions = states
+            .iter()
+            .enumerate()
+            .map(|(i, state)| {
+                session(
+                    &format!("s{i}"),
+                    &format!("n{i}"),
+                    state,
+                    "2026-11-29T12:00:00.000Z",
+                )
+            })
+            .collect();
         let mut model = Model::new();
-        model.apply(StreamEvent::Snapshot(SessionsResponse {
-            sessions: vec![session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z")],
-        }));
-        let one = model.view(at("2026-11-29T12:00:00.000Z"));
-        assert_eq!(one.pill.tone, Tone::Success);
-        assert_eq!(one.pill.text_parts, vec![("1 rodando".to_string(), false)]);
-        model.apply(StreamEvent::Session(session(
-            "s2",
-            "b",
-            "rodando",
-            "2026-11-29T12:01:00.000Z",
-        )));
-        let two = model.view(at("2026-11-29T12:02:00.000Z"));
-        assert_eq!(two.pill.tone, Tone::Success);
-        assert_eq!(two.pill.text_parts, vec![("2 rodando".to_string(), false)]);
+        model.apply(StreamEvent::Snapshot(SessionsResponse { sessions }));
+        model.view(at("2026-11-29T12:01:00.000Z"))
     }
 
     #[test]
-    fn pill_text_omits_zero_and_pluralizes() {
-        let one_and_one = pill_case(1, 1);
-        assert_eq!(one_and_one.pill.tone, Tone::Warning);
-        assert_eq!(
-            one_and_one.pill.text_parts,
-            vec![
-                ("1 pendente".to_string(), true),
-                ("1 rodando".to_string(), false),
-            ]
-        );
-        let two_pending = pill_case(2, 0);
-        assert_eq!(two_pending.pill.tone, Tone::Warning);
-        assert_eq!(
-            two_pending.pill.text_parts,
-            vec![("2 pendentes".to_string(), true)]
-        );
-    }
-
-    #[test]
-    fn pill_says_no_session_only_when_none_is_visible() {
-        // A finished session used to read as "Nenhuma sessão" here, which is the
-        // bug the owner reported: the session is open in the list.
-        let mut model = Model::new();
-        model.apply(StreamEvent::Session(session(
-            "s1",
-            "a",
-            "terminou",
-            "2026-11-29T12:00:00.000Z",
-        )));
-        let view = model.view(at("2026-11-29T12:00:00.000Z"));
-        assert_eq!(view.pill.tone, Tone::Neutral);
-        assert_eq!(
-            view.pill.text_parts,
-            vec![("1 terminou".to_string(), false)]
-        );
-
-        let empty = Model::new().view(at("2026-11-29T12:00:00.000Z"));
-        assert_eq!(empty.pill.tone, Tone::Neutral);
-        assert_eq!(
-            empty.pill.text_parts,
-            vec![("Nenhuma sessão".to_string(), false)]
-        );
-    }
-
-    #[test]
-    fn pill_counts_waiting_and_finished_with_the_right_tone() {
-        // Only waiting: Accent, the same tone as the "Esperando você" header.
-        let mut waiting = Model::new();
-        waiting.apply(StreamEvent::Snapshot(SessionsResponse {
-            sessions: vec![session("s1", "a", "esperando", "2026-11-29T12:00:00.000Z")],
-        }));
-        let view = waiting.view(at("2026-11-29T12:00:00.000Z"));
-        assert_eq!(view.pill.tone, Tone::Accent);
+    fn pill_does_not_count_finished() {
+        let view = snapshot_of(&["esperando", "terminou", "terminou"]);
         assert_eq!(
             view.pill.text_parts,
             vec![("1 esperando".to_string(), false)]
         );
-
-        // Waiting with finished: still Accent, both parts, in list order.
-        let mut both = Model::new();
-        both.apply(StreamEvent::Snapshot(SessionsResponse {
-            sessions: vec![
-                session("s1", "a", "esperando", "2026-11-29T12:00:00.000Z"),
-                session("s2", "b", "terminou", "2026-11-29T12:01:00.000Z"),
-                session("s3", "c", "terminou", "2026-11-29T12:02:00.000Z"),
-            ],
-        }));
-        let view = both.view(at("2026-11-29T12:03:00.000Z"));
-        assert_eq!(view.pill.tone, Tone::Accent);
-        assert_eq!(
-            view.pill.text_parts,
-            vec![
-                ("1 esperando".to_string(), false),
-                ("2 terminou".to_string(), false),
-            ]
-        );
-    }
-
-    /// Builds the pill for the four counts directly, so a test can name the
-    /// case without constructing sessions for it.
-    fn pill_four(pending: usize, running: usize, waiting: usize, finished: usize) -> PillView {
-        pill_view(pending, running, waiting, finished)
-    }
-
-    #[test]
-    fn pill_drops_finished_whole_when_four_parts_do_not_fit() {
-        // The case from the decision: 49 characters with one digit each, over
-        // the 36-character budget, so the last part goes whole.
-        let pill = pill_four(1, 2, 1, 3);
+        assert!(!view.pill.icon_only);
+        assert_eq!(view.pill.tooltip, None);
+        // The four-count case that used to drop `terminou`: it is never counted.
+        let pill = pill_view(1, 2, 1, true);
         assert_eq!(
             pill.text_parts,
             vec![
@@ -1286,19 +1545,16 @@ mod tests {
                 ("1 esperando".to_string(), false),
             ]
         );
-        assert_eq!(
-            pill.tooltip.as_deref(),
-            Some("1 pendente · 2 rodando · 1 esperando · 3 terminou"),
-            "the dropped count must stay reachable in the tooltip"
-        );
-        assert_eq!(pill.tone, Tone::Warning);
+        assert_eq!(pill.tooltip, None, "nothing was dropped");
+        assert!(pill
+            .text_parts
+            .iter()
+            .all(|(text, _)| !text.contains("terminou")));
     }
 
     #[test]
-    fn pill_drops_running_too_when_the_rest_still_does_not_fit() {
-        // After dropping `terminou`, `12 pendentes · 10 rodando · 11 esperando`
-        // is 40 characters, still over 36, so `rodando` goes too.
-        let pill = pill_four(12, 10, 11, 13);
+    fn pill_ladder_drops_only_running() {
+        let pill = pill_view(12, 10, 11, true);
         assert_eq!(
             pill.text_parts,
             vec![
@@ -1308,86 +1564,127 @@ mod tests {
         );
         assert_eq!(
             pill.tooltip.as_deref(),
-            Some("12 pendentes · 10 rodando · 11 esperando · 13 terminou")
+            Some("12 pendentes · 10 rodando · 11 esperando")
         );
-        assert_eq!(pill.tone, Tone::Warning);
+        // Without pending, the same counts fit and nothing drops.
+        let calm = pill_view(0, 10, 11, false);
+        assert_eq!(calm.text_parts.len(), 2);
+        assert_eq!(calm.tooltip, None);
+        // Pending and waiting never drop, whatever the counts.
+        for (p, r, w) in [(1, 2, 1), (12, 10, 11), (0, 10, 11), (99, 99, 99)] {
+            let pill = pill_view(p, r, w, true);
+            if p > 0 {
+                assert!(pill.text_parts.iter().any(|(t, _)| t.contains("pendente")));
+            }
+            if w > 0 {
+                assert!(pill
+                    .text_parts
+                    .iter()
+                    .any(|(t, _)| t.ends_with("esperando")));
+            }
+        }
     }
 
     #[test]
-    fn pill_tone_follows_the_parts_that_survive() {
-        // Dropping `rodando` only happens when `pendente` is large enough to
-        // push the rest over the budget (without pending, `10 rodando ·
-        // 11 esperando` is 25 characters and fits), so after that drop the tone
-        // is Warning from the pending, never a Success with nothing running.
-        let dropped = pill_four(12, 10, 11, 13);
-        assert!(
-            !dropped
-                .text_parts
-                .iter()
-                .any(|(t, _)| t.ends_with("rodando")),
-            "{:?}",
-            dropped.text_parts
-        );
-        assert_eq!(dropped.tone, Tone::Warning);
-
-        // Without pending, running stays on screen and keeps Success.
-        let running = pill_four(0, 10, 11, 13);
-        assert_eq!(
-            running.text_parts,
-            vec![
-                ("10 rodando".to_string(), false),
-                ("11 esperando".to_string(), false),
-            ],
-            "only `terminou` drops here: 25 characters fit"
-        );
-        assert_eq!(running.tone, Tone::Success);
+    fn pill_with_only_finished_is_icon_only() {
+        let view = snapshot_of(&["terminou", "terminou"]);
+        assert!(view.pill.icon_only);
+        assert!(view.pill.text_parts.is_empty());
+        assert_eq!(view.pill.tooltip, None);
+        assert_eq!(view.pill.tone, Tone::Neutral);
+        // With anything else visible, the pill has text.
+        assert!(!snapshot_of(&["terminou", "rodando"]).pill.icon_only);
     }
 
     #[test]
-    fn pill_keeps_every_part_that_fits() {
-        // The two-part case fits with room to spare, so nothing drops and the
-        // tooltip is not set (no redundant hover text).
-        let pill = pill_four(1, 1, 0, 0);
+    fn pill_without_a_session_says_nenhuma_sessao() {
+        let empty = Model::new().view(at("2026-11-29T12:00:00.000Z"));
+        assert!(!empty.pill.icon_only);
+        assert_eq!(empty.pill.tone, Tone::Neutral);
         assert_eq!(
-            pill.text_parts,
+            empty.pill.text_parts,
+            vec![("Nenhuma sessão".to_string(), false)]
+        );
+    }
+
+    #[test]
+    fn pill_is_amber_only_with_a_pending_request() {
+        assert_eq!(pill_case(1, 1).pill.tone, Tone::Warning);
+        assert_eq!(pill_case(2, 0).pill.tone, Tone::Warning);
+        assert_eq!(pill_view(12, 10, 11, false).tone, Tone::Warning);
+        // Waiting, running and finished leave the pill neutral.
+        assert_eq!(snapshot_of(&["esperando"]).pill.tone, Tone::Neutral);
+        assert_eq!(snapshot_of(&["rodando"]).pill.tone, Tone::Neutral);
+        assert_eq!(snapshot_of(&["terminou"]).pill.tone, Tone::Neutral);
+        assert_eq!(pill_view(0, 10, 11, true).tone, Tone::Neutral);
+        // Labels: plural only for `pendente`.
+        assert_eq!(
+            pill_case(2, 0).pill.text_parts,
+            vec![("2 pendentes".to_string(), true)]
+        );
+        assert_eq!(
+            pill_case(1, 1).pill.text_parts,
             vec![
                 ("1 pendente".to_string(), true),
                 ("1 rodando".to_string(), false),
             ]
         );
-        assert_eq!(pill.tooltip, None);
-        assert_eq!(pill.tone, Tone::Warning);
-
-        // Three parts still fit: `1 pendente · 2 rodando · 1 esperando` is 36.
-        let three = pill_four(1, 2, 1, 0);
-        assert_eq!(three.text_parts.len(), 3);
-        assert_eq!(three.tooltip, None);
+        assert_eq!(
+            snapshot_of(&["rodando", "rodando"]).pill.text_parts,
+            vec![("2 rodando".to_string(), false)]
+        );
     }
 
     #[test]
-    fn pill_never_drops_pending_or_waiting() {
-        // The four-part text always exceeds the budget, and only the two action
-        // parts may remain; if those two alone exceeded it, the view would
-        // ellipsize them rather than the model dropping them.
-        for (p, r, w, f) in [(1, 2, 1, 3), (12, 10, 11, 13), (0, 10, 11, 13)] {
-            let pill = pill_four(p, r, w, f);
-            if p > 0 {
-                assert!(
-                    pill.text_parts.iter().any(|(t, _)| t.contains("pendente")),
-                    "pending must survive: {:?}",
-                    pill.text_parts
-                );
-            }
-            if w > 0 {
-                assert!(
-                    pill.text_parts
-                        .iter()
-                        .any(|(t, _)| t.ends_with("esperando")),
-                    "waiting must survive: {:?}",
-                    pill.text_parts
-                );
+    fn pill_text_fits_340_px_budget() {
+        // Every count combination, with and without finished sessions around.
+        for has_finished in [false, true] {
+            for p in [0, 1, 12, 99] {
+                for r in [0, 1, 10, 99] {
+                    for w in [0, 1, 11, 99] {
+                        let pill = pill_view(p, r, w, has_finished);
+                        let text = pill_text(&pill.text_parts);
+                        let case = format!("{p}/{r}/{w}/{has_finished}: {text}");
+                        let nothing = p == 0 && r == 0 && w == 0;
+                        if nothing {
+                            // Nothing to count: `Nenhuma sessão`, or the icon alone.
+                            assert_eq!(pill.icon_only, has_finished, "{case}");
+                            assert_eq!(pill.text_parts.is_empty(), has_finished, "{case}");
+                        } else {
+                            assert!(!pill.icon_only, "{case}");
+                        }
+                        // No escape hatch: the text always fits the budget, since
+                        // dropping `rodando` leaves at most `99 pendentes · 99 esperando`.
+                        assert!(text.chars().count() <= PILL_BUDGET_CHARS, "{case}");
+                        // The tooltip appears exactly when `rodando` was dropped, and
+                        // then carries the full text.
+                        let dropped =
+                            r > 0 && !pill.text_parts.iter().any(|(t, _)| t.ends_with("rodando"));
+                        assert_eq!(pill.tooltip.is_some(), dropped, "{case}");
+                        if let Some(full) = &pill.tooltip {
+                            assert!(full.contains("rodando"), "{case}");
+                            assert!(!full.contains("terminou"), "{case}");
+                        }
+                        // A part is whole or gone, never cut.
+                        for (part, _) in &pill.text_parts {
+                            assert!(
+                                part.ends_with("pendente")
+                                    || part.ends_with("pendentes")
+                                    || part.ends_with("rodando")
+                                    || part.ends_with("esperando")
+                                    || part == "Nenhuma sessão",
+                                "{case}: {part}"
+                            );
+                        }
+                    }
+                }
             }
         }
+        // Icon only: no text at all, so nothing can overflow the pill.
+        let icon = pill_view(0, 0, 0, true);
+        assert!(icon.icon_only);
+        assert_eq!(pill_text(&icon.text_parts).chars().count(), 0);
+        assert_eq!(icon.tooltip, None);
     }
 
     #[test]
@@ -1450,7 +1747,9 @@ mod tests {
                     ("1 rodando".to_string(), false),
                 ],
                 tooltip: None,
+                pulse_ms: None,
                 tone: Tone::Warning,
+                icon_only: false,
             }
         );
     }
@@ -1595,7 +1894,7 @@ mod tests {
             .actions
             .iter()
             .all(|action| action.label != DISMISS_ICON));
-        assert_eq!(row("done").subtitle, "\"pronto\"");
+        assert_eq!(row("done").subtitle, "");
         assert_eq!(
             row("done").actions,
             vec![
@@ -1627,7 +1926,7 @@ mod tests {
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
         let row = |name: &str| view.sessions.iter().find(|row| row.name == name).unwrap();
         assert_eq!(row("wait").subtitle, "Esperando você · agora");
-        assert_eq!(row("done").subtitle, "Terminou · agora");
+        assert_eq!(row("done").subtitle, "");
     }
 
     #[test]
@@ -1690,8 +1989,8 @@ mod tests {
                 .map(|button| (button.label, button.style, button.action))
                 .collect::<Vec<_>>(),
             vec![
-                (APPROVE, ButtonStyle::Suggested, ButtonAction::Approve),
-                (DENY, ButtonStyle::Destructive, ButtonAction::Deny),
+                (SHORT_APPROVE, ButtonStyle::Suggested, ButtonAction::Approve),
+                (SHORT_DENY, ButtonStyle::Destructive, ButtonAction::Deny),
                 (SHORT_ALWAYS, ButtonStyle::Plain, ButtonAction::Always),
             ]
         );
@@ -1790,14 +2089,21 @@ mod tests {
             ],
         }));
         let now = at("2026-11-29T12:00:00.000Z");
-        assert_eq!(one.view(now).header.count_text, "0 sessões");
-        assert_eq!(alone.view(now).header.count_text, "1 sessão");
-        let up = three.view_with(now, true, true);
+        assert_eq!(one.view(now).header.summary.running, 0);
+        assert_eq!(alone.view(now).header.summary.running, 1);
+        let up = three.view_with(now, true, true, true);
         assert!(up.header.connected);
         assert_eq!(up.header.down_text, None);
         assert!(up.header.pinned);
-        assert_eq!(up.header.count_text, "3 sessões");
-        let down = three.view_with(now, false, false);
+        assert_eq!(
+            up.header.summary,
+            SummaryView {
+                attention: 1,
+                running: 1,
+                ready: 1
+            }
+        );
+        let down = three.view_with(now, false, false, true);
         assert!(!down.header.connected);
         assert_eq!(down.header.down_text, Some("Daemon parado"));
         assert!(!down.header.pinned);
@@ -1809,8 +2115,142 @@ mod tests {
         assert!(!draggable(true), "a pinned header is locked");
         let model = Model::new();
         let now = at("2026-11-29T12:00:00.000Z");
-        assert!(model.view_with(now, true, false).header.draggable);
-        assert!(!model.view_with(now, true, true).header.draggable);
+        assert!(model.view_with(now, true, false, true).header.draggable);
+        assert!(!model.view_with(now, true, true, true).header.draggable);
+    }
+
+    fn arrival(id: &str, session_id: &str) -> StreamEvent {
+        StreamEvent::Request(RequestEvent {
+            id: id.into(),
+            session_id: session_id.into(),
+            tool: "Bash".into(),
+            subject: "ls".into(),
+            title: "Bash".into(),
+            body: "ls".into(),
+            created_at: "2026-11-29T12:00:00.000Z".into(),
+            can_always: false,
+            status: "pending".into(),
+        })
+    }
+
+    fn pulse_of(model: &Model, now: SystemTime, id: &str) -> Option<u32> {
+        model
+            .view(now)
+            .sessions
+            .into_iter()
+            .flat_map(|row| row.requests)
+            .find(|request| request.id == id)
+            .unwrap()
+            .pulse_ms
+    }
+
+    fn model_with_session() -> Model {
+        let mut model = Model::new();
+        model.apply_at(
+            StreamEvent::Session(session(
+                "s1",
+                "alpha",
+                "rodando",
+                "2026-11-29T12:00:00.000Z",
+            )),
+            at("2026-11-29T12:00:00.000Z"),
+        );
+        model
+    }
+
+    #[test]
+    fn a_request_that_arrives_by_event_pulses() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        assert_eq!(pulse_of(&model, t0, "r1"), Some(0));
+        assert_eq!(
+            pulse_of(&model, t0 + Duration::from_millis(900), "r1"),
+            Some(900)
+        );
+        assert_eq!(
+            pulse_of(&model, t0 + Duration::from_millis(2400), "r1"),
+            None
+        );
+        let off = model.view_with(t0, true, true, false);
+        assert_eq!(off.sessions[0].requests[0].pulse_ms, None);
+        assert_eq!(off.pill.pulse_ms, None);
+    }
+
+    #[test]
+    fn snapshot_requests_do_not_pulse() {
+        let mut info = session("s1", "alpha", "rodando", "2026-11-29T12:00:00.000Z");
+        info.pending = vec![pending("r1", false)];
+        let mut model = Model::new();
+        let now = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(
+            StreamEvent::Snapshot(SessionsResponse {
+                sessions: vec![info],
+            }),
+            now,
+        );
+        assert_eq!(pulse_of(&model, now, "r1"), None);
+        // The same request replayed after a reconnect is not an arrival either.
+        model.apply_at(arrival("r1", "s1"), now);
+        assert_eq!(pulse_of(&model, now, "r1"), None);
+        assert_eq!(model.view(now).pill.pulse_ms, None);
+    }
+
+    #[test]
+    fn a_redraw_keeps_the_pulse_elapsed() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        let later = t0 + Duration::from_millis(500);
+        assert_eq!(pulse_of(&model, later, "r1"), Some(500));
+        assert_eq!(pulse_of(&model, later, "r1"), Some(500));
+        let more = t0 + Duration::from_millis(1000);
+        assert_eq!(pulse_of(&model, more, "r1"), Some(1000));
+    }
+
+    #[test]
+    fn a_replayed_request_keeps_its_first_arrival() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        model.apply_at(arrival("r1", "s1"), t0 + Duration::from_millis(700));
+        assert_eq!(
+            pulse_of(&model, t0 + Duration::from_millis(1000), "r1"),
+            Some(1000)
+        );
+    }
+
+    #[test]
+    fn two_requests_pulse_once_each() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        let t1 = t0 + Duration::from_millis(1000);
+        model.apply_at(arrival("r2", "s1"), t1);
+        let now = t0 + Duration::from_millis(2500);
+        assert_eq!(pulse_of(&model, now, "r1"), None);
+        assert_eq!(pulse_of(&model, now, "r2"), Some(1500));
+        // Resolving the first drops its arrival; a new request with that id is new.
+        model.apply_at(resolved("r1"), now);
+        model.apply_at(arrival("r1", "s1"), now);
+        assert_eq!(pulse_of(&model, now, "r1"), Some(0));
+    }
+
+    #[test]
+    fn a_collapsed_pill_gets_the_pulse_of_the_newest_request() {
+        let mut model = model_with_session();
+        let t0 = at("2026-11-29T12:00:10.000Z");
+        model.apply_at(arrival("r1", "s1"), t0);
+        let t1 = t0 + Duration::from_millis(1000);
+        model.apply_at(arrival("r2", "s1"), t1);
+        assert_eq!(
+            model.view(t1 + Duration::from_millis(300)).pill.pulse_ms,
+            Some(300)
+        );
+        assert_eq!(
+            model.view(t0 + Duration::from_millis(3500)).pill.pulse_ms,
+            None
+        );
     }
 
     fn resolved(id: &str) -> StreamEvent {

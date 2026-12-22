@@ -2,9 +2,9 @@
 
 use crate::env;
 use crate::model::{
-    ActionButton, ButtonAction, ButtonStyle, CodeLine, GroupView, HeaderView, PillView,
+    ActionButton, ButtonAction, ButtonStyle, CardLayout, CodeLine, GroupView, HeaderView, PillView,
     RequestView, SessionView, Tone, ViewModel, APPROVE, DENY, DISMISS, DISMISS_ICON, OPEN_SESSION,
-    SHORT_ALWAYS, SHORT_OPEN,
+    SHORT_ALWAYS, SHORT_APPROVE, SHORT_DENY, SHORT_OPEN,
 };
 use crate::view::{self, Handlers};
 use gtk4::prelude::*;
@@ -57,7 +57,187 @@ const PILL_CANVAS: Size = Size {
     height: 280,
 };
 
+/// The v3 captures: the PNG of `captures/` with the same name, in device
+/// pixels at scale 2, so the canvas is the PNG size (AD-025).
+const V3_EXPANDED_CANVAS: Size = Size {
+    width: 776,
+    height: 1230,
+};
+const V3_EXPANDED: Size = Size {
+    width: 340,
+    height: 595,
+};
+const V3_PENDING_CANVAS: Size = Size {
+    width: 477,
+    height: 132,
+};
+const V3_CALM_CANVAS: Size = Size {
+    width: 308,
+    height: 132,
+};
+
+fn v3_fixture(name: &str) -> Option<Fixture> {
+    let (kind, theme) = match name {
+        "v3-expandido-claro" => ("expandido", Theme::Light),
+        "v3-expandido-escuro" => ("expandido", Theme::Dark),
+        "v3-pilula-pendente-claro" => ("pendente", Theme::Light),
+        "v3-pilula-pendente-escuro" => ("pendente", Theme::Dark),
+        "v3-pilula-tranquila-claro" => ("tranquila", Theme::Light),
+        "v3-pilula-tranquila-escuro" => ("tranquila", Theme::Dark),
+        _ => return None,
+    };
+    let (model, logical, canvas, pill) = match kind {
+        "expandido" => (v3_expanded(), V3_EXPANDED, V3_EXPANDED_CANVAS, false),
+        "pendente" => (
+            v3_pill(pending_pill_parts()),
+            half(V3_PENDING_CANVAS),
+            V3_PENDING_CANVAS,
+            true,
+        ),
+        _ => (
+            v3_pill(calm_pill_parts()),
+            half(V3_CALM_CANVAS),
+            V3_CALM_CANVAS,
+            true,
+        ),
+    };
+    Some(Fixture::Window {
+        model,
+        theme,
+        logical,
+        canvas,
+        pill,
+    })
+}
+
+fn half(canvas: Size) -> Size {
+    Size {
+        width: canvas.width / 2,
+        height: canvas.height / 2,
+    }
+}
+
+fn pending_pill_parts() -> PillView {
+    PillView {
+        text_parts: vec![
+            ("1 pendente".to_string(), true),
+            ("1 rodando".to_string(), false),
+        ],
+        tooltip: None,
+        tone: Tone::Warning,
+        pulse_ms: None,
+        icon_only: false,
+    }
+}
+
+fn calm_pill_parts() -> PillView {
+    PillView {
+        text_parts: vec![("1 rodando".to_string(), false)],
+        tooltip: None,
+        tone: Tone::Neutral,
+        pulse_ms: None,
+        icon_only: false,
+    }
+}
+
+fn v3_pill(pill: PillView) -> ViewModel {
+    ViewModel {
+        header: v3_header(1, 1, 3),
+        groups: Vec::new(),
+        sessions: Vec::new(),
+        empty: None,
+        pill,
+    }
+}
+
+fn v3_header(attention: u32, running: u32, ready: u32) -> HeaderView {
+    HeaderView {
+        summary: crate::model::SummaryView {
+            attention,
+            running,
+            ready,
+        },
+        ..header()
+    }
+}
+
+/// The mockup's list: one request, one running session, three finished.
+fn v3_expanded() -> ViewModel {
+    let mut asking = session(
+        "dev-mobile",
+        "Pede permissão · 40 s",
+        Tone::Warning,
+        vec![v3_request()],
+        Vec::new(),
+    );
+    asking.layout = CardLayout::Output;
+    let running = session(
+        "danio",
+        "Rodando · 5 min",
+        Tone::Neutral,
+        Vec::new(),
+        Vec::new(),
+    );
+    let finished: Vec<SessionView> = ["tech-lead-mobile", "tech-lead", "english-teacher"]
+        .into_iter()
+        .map(|name| {
+            let mut done = session(
+                name,
+                "Terminou · agora",
+                Tone::Success,
+                Vec::new(),
+                vec![open_button(), dismiss_button()],
+            );
+            done.layout = CardLayout::Compact;
+            done.subtitle.clear();
+            done
+        })
+        .collect();
+    let mut sessions = vec![asking.clone(), running.clone()];
+    sessions.extend(finished.iter().cloned());
+    ViewModel {
+        header: v3_header(1, 1, 3),
+        groups: vec![
+            GroupView {
+                title: "PEDE PERMISSÃO",
+                tone: Tone::Warning,
+                sessions: vec![asking],
+            },
+            GroupView {
+                title: "RODANDO",
+                tone: Tone::Neutral,
+                sessions: vec![running],
+            },
+            GroupView {
+                title: "TERMINOU",
+                tone: Tone::Success,
+                sessions: finished,
+            },
+        ],
+        sessions,
+        empty: None,
+        pill: pending_pill_parts(),
+    }
+}
+
+fn v3_request() -> RequestView {
+    let mut request = request_card();
+    request.id = "dev-mobile-bash".to_string();
+    request.body = "Bash: git push origin feat/onboarding".to_string();
+    request.lines = vec![CodeLine {
+        tool: Some("Bash".to_string()),
+        text: "git push origin feat/onboarding".to_string(),
+        warning: false,
+    }];
+    request.request_time = "40 s".to_string();
+    request.buttons[2].tooltip = "Sempre permitir: git push origin feat/onboarding".to_string();
+    request
+}
+
 pub fn fixture(name: &str) -> Option<Fixture> {
+    if let Some(v3) = v3_fixture(name) {
+        return Some(v3);
+    }
     match name {
         "expandido-claro" => Some(Fixture::Window {
             model: expanded(false),
@@ -133,7 +313,7 @@ fn card_fixture() -> ViewModel {
         vec![open_button(), dismiss_button()],
     );
     ViewModel {
-        header: header("2 sessões"),
+        header: header(),
         groups: vec![
             GroupView {
                 title: "ESPERANDO VOCÊ",
@@ -212,6 +392,19 @@ fn present(
     let theme = match scene {
         Fixture::Window { theme, .. } | Fixture::Pills { theme, .. } => *theme,
     };
+    // The palette goes in a second provider above the stylesheet, as in `ui::run`.
+    let palette_css = gtk4::CssProvider::new();
+    palette_css.load_from_data(&crate::palette::define_colors(match theme {
+        Theme::Light => crate::palette::Theme::Light,
+        Theme::Dark => crate::palette::Theme::Dark,
+    }));
+    if let Some(display) = gtk4::gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            &palette_css,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+        );
+    }
     libadwaita::StyleManager::default().set_color_scheme(match theme {
         Theme::Light => libadwaita::ColorScheme::ForceLight,
         Theme::Dark => libadwaita::ColorScheme::ForceDark,
@@ -227,13 +420,14 @@ fn present(
             let child = if *pill {
                 loose_pill(&view::build_pill(model, &idle_handlers()))
             } else {
-                gtk4::ScrolledWindow::builder()
+                let scroll = gtk4::ScrolledWindow::builder()
                     .child(&view::build(model, &idle_handlers(), None))
                     .vexpand(true)
                     .hexpand(true)
                     .hscrollbar_policy(gtk4::PolicyType::Never)
-                    .build()
-                    .upcast()
+                    .build();
+                scroll.add_css_class("sentinel-scroll");
+                scroll.upcast()
             };
             (*logical, *canvas, child)
         }
@@ -266,13 +460,22 @@ fn present(
         window.add_css_class("capture-stage");
     }
     window.set_resizable(false);
-    window.set_default_size(logical.width, logical.height);
-    window.set_size_request(logical.width, logical.height);
+    // The window adds a 5 px inset on each side that the child does not get; the
+    // v3 expanded capture is the child alone, so the window grows by that much (`geometry::WINDOW_INSET`).
+    let inset = if canvas == V3_EXPANDED_CANVAS {
+        crate::geometry::WINDOW_INSET
+    } else {
+        0
+    };
+    window.set_default_size(logical.width + inset, logical.height + inset);
+    window.set_size_request(logical.width + inset, logical.height + inset);
     let pills = matches!(
         scene,
         Fixture::Pills { .. } | Fixture::Window { pill: true, .. }
     );
-    let subject = if pills {
+    // The v3 expanded capture is the content alone, at 1:1: the window's own
+    // frame and shadow would add 22 px to each side and push the fit below 1.
+    let subject = if pills || canvas == V3_EXPANDED_CANVAS {
         child.clone()
     } else {
         window.clone().upcast()
@@ -339,32 +542,24 @@ fn save_canvas(widget: &gtk4::Widget, canvas: Size, path: &str) -> Result<(), St
         .and_then(|native| native.renderer())
         .ok_or("sem renderer")?;
     let texture = renderer.render_texture(&node, None);
-    if texture.width() > canvas.width || texture.height() > canvas.height {
-        return Err(format!(
-            "bitmap {}x{} maior que o canvas {}x{} ({width}x{height} @{scale})",
-            texture.width(),
-            texture.height(),
-            canvas.width,
-            canvas.height
-        ));
-    }
+    // The window is drawn at its natural height; one taller than the canvas is
+    // scaled down to fit inside the 20 px white margin, so nothing is cut.
+    let (tw, th) = (texture.width() as f32, texture.height() as f32);
+    let fit = ((canvas.width - 40) as f32 / tw)
+        .min((canvas.height - 40) as f32 / th)
+        .min(1.0);
+    let (dw, dh) = (tw * fit, th * fit);
     let composed = gtk4::Snapshot::new();
     let white = gtk4::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0);
     composed.append_color(
         &white,
         &gtk4::graphene::Rect::new(0.0, 0.0, canvas.width as f32, canvas.height as f32),
     );
-    let x = (canvas.width - texture.width()) / 2;
-    let y = (canvas.height - texture.height()) / 2;
-    composed.append_texture(
-        &texture,
-        &gtk4::graphene::Rect::new(
-            x as f32,
-            y as f32,
-            texture.width() as f32,
-            texture.height() as f32,
-        ),
-    );
+    let x = (canvas.width as f32 - dw) / 2.0;
+    let y = (canvas.height as f32 - dh) / 2.0;
+    composed.translate(&gtk4::graphene::Point::new(x, y));
+    composed.scale(fit, fit);
+    composed.append_texture(&texture, &gtk4::graphene::Rect::new(0.0, 0.0, tw, th));
     let node = composed.to_node().ok_or("canvas sem nó")?;
     let viewport = gtk4::graphene::Rect::new(0.0, 0.0, canvas.width as f32, canvas.height as f32);
     let canvas_texture = renderer.render_texture(&node, Some(&viewport));
@@ -421,7 +616,7 @@ fn expanded(dark: bool) -> ViewModel {
         },
     ];
     let mut sessions = vec![asking, running];
-    let count = if dark {
+    if dark {
         let waiting = session(
             "infra",
             "\"Uso Postgres ou SQLite para o cache?\"",
@@ -451,12 +646,9 @@ fn expanded(dark: bool) -> ViewModel {
         });
         sessions.insert(1, waiting);
         sessions.push(finished);
-        "4 sessões"
-    } else {
-        "2 sessões"
-    };
+    }
     ViewModel {
-        header: header(count),
+        header: header(),
         groups,
         sessions,
         empty: None,
@@ -466,7 +658,7 @@ fn expanded(dark: bool) -> ViewModel {
 
 fn pending_pill() -> ViewModel {
     ViewModel {
-        header: header("2 sessões"),
+        header: header(),
         groups: Vec::new(),
         sessions: Vec::new(),
         empty: None,
@@ -476,14 +668,16 @@ fn pending_pill() -> ViewModel {
 
 fn running_pill() -> ViewModel {
     ViewModel {
-        header: header("2 sessões"),
+        header: header(),
         groups: Vec::new(),
         sessions: Vec::new(),
         empty: None,
         pill: PillView {
             text_parts: vec![("2 rodando".to_string(), false)],
             tooltip: None,
-            tone: Tone::Success,
+            tone: Tone::Neutral,
+            pulse_ms: None,
+            icon_only: false,
         },
     }
 }
@@ -496,13 +690,17 @@ fn pending_parts() -> PillView {
         ],
         tooltip: None,
         tone: Tone::Warning,
+        pulse_ms: None,
+        icon_only: false,
     }
 }
 
-fn header(count: &str) -> HeaderView {
+fn header() -> HeaderView {
     HeaderView {
         connected: true,
-        count_text: count.to_string(),
+        // TODO(T10/T13): fill the three counters when the counters view and the
+        // recaptured fixtures land; until then the header shows none.
+        summary: crate::model::SummaryView::default(),
         down_text: None,
         pinned: true,
         draggable: crate::model::draggable(true),
@@ -525,6 +723,7 @@ fn session(
         requests,
         subtitle: subtitle.to_string(),
         excerpt: None,
+        layout: CardLayout::Output,
         actions,
         running: tone == Tone::Success,
         rank: 0,
@@ -543,14 +742,20 @@ fn request_card() -> RequestView {
             warning: false,
         }],
         subtitle: String::new(),
+        request_time: "40 s".to_string(),
         buttons: vec![
             button(
-                APPROVE,
+                SHORT_APPROVE,
                 APPROVE,
                 ButtonStyle::Suggested,
                 ButtonAction::Approve,
             ),
-            button(DENY, DENY, ButtonStyle::Destructive, ButtonAction::Deny),
+            button(
+                SHORT_DENY,
+                DENY,
+                ButtonStyle::Destructive,
+                ButtonAction::Deny,
+            ),
             button(
                 SHORT_ALWAYS,
                 "Sempre permitir: npm run test -- --coverage",
@@ -559,6 +764,7 @@ fn request_card() -> RequestView {
             ),
         ],
         notice: None,
+        pulse_ms: None,
     }
 }
 
@@ -600,7 +806,6 @@ mod tests {
 
     fn texts(model: &ViewModel) -> String {
         let mut out = String::new();
-        out.push_str(&model.header.count_text);
         for (text, _) in &model.pill.text_parts {
             out.push(' ');
             out.push_str(text);
@@ -661,7 +866,6 @@ mod tests {
         );
         assert!(light_text.contains("12 min"), "{light_text}");
         assert!(light_text.contains("frontend"), "{light_text}");
-        assert!(light_text.contains("2 sessões"), "{light_text}");
 
         let dark = fixture("expandido-escuro").expect("escuro");
         let Fixture::Window {
@@ -686,7 +890,6 @@ mod tests {
             "12 min",
             "Uso Postgres ou SQLite para o cache?",
             "Atualizei o guia de instalação",
-            "4 sessões",
             "Abrir",
         ] {
             assert!(dark_text.contains(needle), "{needle} em {dark_text}");
@@ -764,7 +967,7 @@ mod tests {
         assert!(pill);
         assert_eq!(theme, Theme::Dark);
         assert_eq!(canvas, PILL_CANVAS);
-        assert_eq!(model.pill.tone, Tone::Success);
+        assert_eq!(model.pill.tone, Tone::Neutral);
         assert!(texts(&model).contains("2 rodando"));
 
         let both = fixture("recolhido-pilula").expect("pilula");
@@ -784,5 +987,140 @@ mod tests {
         assert!(texts(&bottom).contains("2 rodando"));
 
         assert!(fixture("desconhecida").is_none());
+    }
+
+    fn pill_kind(name: &str) -> bool {
+        name.contains("pilula")
+    }
+
+    #[test]
+    fn v3_fixtures_exist_with_the_capture_sizes() {
+        let cases = [
+            (
+                "v3-expandido-escuro",
+                Theme::Dark,
+                V3_EXPANDED_CANVAS,
+                false,
+            ),
+            (
+                "v3-expandido-claro",
+                Theme::Light,
+                V3_EXPANDED_CANVAS,
+                false,
+            ),
+            (
+                "v3-pilula-pendente-escuro",
+                Theme::Dark,
+                V3_PENDING_CANVAS,
+                true,
+            ),
+            (
+                "v3-pilula-pendente-claro",
+                Theme::Light,
+                V3_PENDING_CANVAS,
+                true,
+            ),
+            (
+                "v3-pilula-tranquila-escuro",
+                Theme::Dark,
+                V3_CALM_CANVAS,
+                true,
+            ),
+            (
+                "v3-pilula-tranquila-claro",
+                Theme::Light,
+                V3_CALM_CANVAS,
+                true,
+            ),
+        ];
+        for (name, want_theme, want_canvas, want_pill) in cases {
+            let want_logical = match (pill_kind(name), want_canvas) {
+                (false, _) => Size {
+                    width: 340,
+                    height: 595,
+                },
+                (true, c) if c == V3_PENDING_CANVAS => Size {
+                    width: 238,
+                    height: 66,
+                },
+                _ => Size {
+                    width: 154,
+                    height: 66,
+                },
+            };
+            let Some(Fixture::Window {
+                model,
+                theme,
+                canvas,
+                pill,
+                logical,
+            }) = fixture(name)
+            else {
+                panic!("{name} é uma janela");
+            };
+            assert_eq!(theme, want_theme, "{name}");
+            assert_eq!(canvas, want_canvas, "{name}");
+            assert_eq!(pill, want_pill, "{name}");
+            assert_eq!(logical, want_logical, "{name}: tamanho lógico");
+            let want_tone = if !name.contains("tranquila") {
+                Tone::Warning
+            } else {
+                Tone::Neutral
+            };
+            assert_eq!(model.pill.tone, want_tone, "{name}: tom da pílula");
+            assert_eq!(model.pill.pulse_ms, None, "{name}: pulso parado");
+        }
+        assert_eq!(
+            V3_EXPANDED_CANVAS,
+            Size {
+                width: 776,
+                height: 1230
+            }
+        );
+        // 1:1 (#78): the 340 x 595 reference at scale 2, with the white margin
+        // of 48 px on the sides and 20 px above and below.
+        assert_eq!(
+            V3_EXPANDED,
+            Size {
+                width: 340,
+                height: 595
+            }
+        );
+        assert_eq!(V3_EXPANDED_CANVAS.width, V3_EXPANDED.width * 2 + 2 * 48);
+        assert_eq!(V3_EXPANDED_CANVAS.height, V3_EXPANDED.height * 2 + 2 * 20);
+        assert_eq!(
+            V3_PENDING_CANVAS,
+            Size {
+                width: 477,
+                height: 132
+            }
+        );
+        assert_eq!(
+            V3_CALM_CANVAS,
+            Size {
+                width: 308,
+                height: 132
+            }
+        );
+
+        let Some(Fixture::Window { model, .. }) = fixture("v3-expandido-escuro") else {
+            panic!("expandido");
+        };
+        let text = texts(&model);
+        for needle in [
+            "dev-mobile",
+            "git push origin feat/onboarding",
+            "danio",
+            "english-teacher",
+        ] {
+            assert!(text.contains(needle), "{needle} em {text}");
+        }
+        assert_eq!(model.header.summary.attention, 1);
+        assert_eq!(model.header.summary.ready, 3);
+        let Some(Fixture::Window { model, .. }) = fixture("v3-pilula-tranquila-claro") else {
+            panic!("tranquila");
+        };
+        assert_eq!(model.pill.tone, Tone::Neutral);
+        assert!(texts(&model).contains("1 rodando"));
     }
 }

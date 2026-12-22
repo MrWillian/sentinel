@@ -1,0 +1,21 @@
+{
+  "id": "evt_296828ef5001uTwG971engp9dW",
+  "created": 1797821468405,
+  "type": "session.execution.failed",
+  "durable": {
+    "aggregateID": "ses_d697d712effexnzwwAPY3FlAkm",
+    "seq": 7,
+    "version": 1
+  },
+  "data": {
+    "sessionID": "ses_d697d712effexnzwwAPY3FlAkm",
+    "error": {
+      "type": "provider.invalid-request",
+      "message": "fake provider failure",
+      "status": 400,
+      "response": {
+        "body": "{\"error\":{\"message\":\"fake provider failure\",\"type\":\"invalid_request_error\"}}"
+      }
+    }
+  }
+}

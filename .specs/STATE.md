@@ -208,7 +208,7 @@
 - **Trade-off**: Ícone colorido, não simbólico.
 - **Scope**: widget-interface — UIW-27 a UIW-29.
 - **Date**: 2026-12-02
-- **Status**: active (AD-026)
+- **Status**: superseded by AD-066
 
 ### AD-027
 - **Decision**: O "Sempre permitir" (linha na notificação, botão e `can_always` do daemon) usa uma única regra, `render::always_rule`, que exige a primeira sugestão `addRules`/`allow` e no máximo 120 caracteres visíveis. O daemon não aceita `always` para uma regra que a notificação não mostrou inteira.
@@ -301,7 +301,7 @@
 - **Trade-off**: A pílula fica mais larga do que a versão de duas contagens, e com as quatro partes em números de um dígito (`1 pendente · 2 rodando · 1 esperando · 3 terminou`, 49 caracteres) a de terminadas já sai da pílula e fica só no tooltip. Uma sessão com pedido pendente conta como pendente e não como esperando, porque o modelo já a move para `pede_permissao`.
 - **Scope**: widget-interface — UIW-14, UIW-15; substitui o texto da AD-023.
 - **Date**: 2026-12-09
-- **Status**: active (AD-036)
+- **Status**: active (AD-036); a parte `terminou` (contagem, escada de corte e tom) substituída pela AD-051
 
 ### AD-037
 - **Decision**: O widget usa **uma conexão X11 só**, aberta na primeira necessidade e guardada no processo (`widget/src/x11.rs`), no lugar de abrir e fechar uma a cada `set_above`, `place` e `current_origin`. Essa mesma conexão serve para enviar (`place`, `set_above`) e para observar `PropertyNotify` de `_NET_WM_STATE` na própria janela, por um `unix_fd_add_local` do glib. **Os timers foram removidos**: o pedido ao pin sai quando o pin muda, no map, no foco e no `is-active`, e é reenviado só quando a propriedade chega sem o `ABOVE` que o pin pede. A decisão reenviar-ou-não é a função pura `x11::pin_action(has_above, pinned)`.
@@ -340,7 +340,7 @@
 - **Trade-off**: O cartão do produto difere do mockup nesses dois pontos.
 - **Scope**: widget-ajustes — AJU-01; mantém AD-019.
 - **Date**: 2026-12-13
-- **Status**: active (AD-040)
+- **Status**: active (AD-040); a parte de cores do tema substituída pela AD-049; o `×` de Esperando você e a fonte continuam; os botões embaixo não valem para `Terminou` (AD-050)
 
 ### AD-041
 - **Decision**: O cartão mostra o final da saída da sessão em até 2 linhas, com `…` no começo. O corte e os escapes do daemon não mudam.
@@ -348,7 +348,7 @@
 - **Trade-off**: O começo do trecho fica oculto. Difere do "cortada com …" no fim que o PRD sugeria.
 - **Scope**: widget-ajustes — AJU-02.
 - **Date**: 2026-12-13
-- **Status**: active (AD-041)
+- **Status**: active (AD-041); não vale para `Terminou` (AD-050)
 
 ### AD-042
 - **Decision**: Com o Pin desligado a janela é redimensionável. 340 × 620 é o tamanho inicial e o mínimo é 340 × 360. O tamanho é salvo num arquivo próprio, `widget-size.json` (`width`, `height`); o `widget.json` não muda. A entrega depende de um teste técnico de redimensionamento.
@@ -380,7 +380,7 @@
 - **Trade-off**: Um cartão com saída de uma linha mostra espaço vazio na segunda. O cartão fica mais alto do que precisaria nesse caso. A memória com saídas longas foi medida na T14 (11,9 MB anônima, 57,3 MB RSS, dentro da meta de AD-032); a memória com saída curta não foi medida.
 - **Scope**: widget-ajustes — AJU-02; substitui o AC 8 da P1 (o texto passa a exigir duas linhas sempre) e refina o "1 ou 2 linhas" do `design.md`.
 - **Date**: 2026-12-13
-- **Status**: active (AD-045)
+- **Status**: active (AD-045); não vale para `Terminou` (AD-050)
 
 ### AD-046
 - **Decision**: Enquanto o projeto estiver em pré-1.0, um comportamento novo visível ao dono sobe o **minor** (`0.x.0`) e só uma correção sobe o **patch** (`0.x.y`). A versão vive nos dois `Cargo.toml` (`sentinel` e `sentinel-widget`) e no `Cargo.lock`; a tag `vX.Y.Z` precisa ser igual a ela, como a AD-035 já exige.
@@ -404,7 +404,151 @@
 - **Trade-off**: A origem só existe depois do primeiro evento do hook depois da atualização; até lá a sessão segue a AD-028. Chats de bots do Orca não trazem `ORCA_WORKTREE_ID`, então o worktree sai do diretório no clique (o mais profundo que o contém). Retomar com `claude --resume` deixa de existir para sessão do Orca e fica como ação separada, sem botão agora. O terminal exato só entra se o CLI do Orca fizer o que a documentação diz.
 - **Scope**: abrir-origem (`.specs/features/abrir-origem/`) — refina a AD-028 (passos 1 a 3 não valem para sessão do Orca); estende AD-003 (RF-17).
 - **Date**: 2026-12-18
-- **Status**: active (AD-048); aguardando a aprovação do dono e do Tech Lead
+- **Status**: active (AD-048); aprovada pelo dono em 2026-12-21
+
+### AD-049
+- **Decision**: O widget usa uma paleta própria, derivada do ícone (violeta escuro, ciano e âmbar), em tema claro e escuro, escolhidos pelo tema do sistema. Os valores são os do mockup `docs/assets/redesign-widget-v3.html`: fundo escuro `#1b1035` → `#241653` → `#2e0f3f`, fundo claro `#f6f4ff` → `#ebe7ff`, âmbar `#ffb648`, ciano `#5ad1ff` (escuro) e `#0b6690` (claro), verde-água `#2fd7c4` (escuro) e `#0c6f63` (claro). A fonte continua a do sistema e o ícone do app não muda (AD-026). [O trecho sobre o ícone foi substituído pela AD-066; a paleta continua valendo.]
+- **Reason**: PRD "Redesign do widget (v3)", V3-01, aprovado pelo dono em 2026-12-17 e repassado pelo PD. O PRD diz que vale sobre o UI-05 do PRD Interface do widget ("segue o tema do sistema, sem cores fixas") e sobre a parte de cores da AD-040 ("cores e fonte seguem o tema do sistema"), que o PRD v3 troca por paleta própria.
+- **Trade-off**: As cores deixam de vir do tema Adwaita, então o contraste AA passa a ser responsabilidade do widget e é conferido no spike (V3NF-02). Um tema do sistema com acento diferente não muda mais as cores do widget.
+- **Scope**: widget-redesign-v3 — V3-01; substitui UI-05 (UIW-17 de widget-interface) e a parte de cores da AD-040.
+- **Date**: 2026-12-18
+- **Status**: partially superseded by AD-066 (o ícone do app muda; a paleta continua); do PRD aprovado pelo dono em 2026-12-17; spec aprovada em 2026-12-18
+
+### AD-050
+- **Decision**: O cartão de uma sessão em `Terminou` ocupa uma linha só: estado, nome, `Abrir` e `×`, sem o trecho da saída. `Esperando você` não muda: `Abrir` embaixo, sem `×`, com a saída em duas linhas.
+- **Reason**: PRD "Redesign do widget (v3)", V3-02, aprovado pelo dono em 2026-12-17. O PRD diz que o `Abrir` na linha do nome em `Terminou` substitui a AJU-01 (`Abrir` em linha própria) e que `Terminou` sem saída substitui a AJU-02 e a AD-045 (saída sempre em 2 linhas), que continuam nos demais cartões.
+- **Trade-off**: O dono deixa de ler o final da resposta no cartão de `Terminou`; para lê-la, abre a sessão. A AD-041 e a AD-045 deixam de valer só para `Terminou`.
+- **Scope**: widget-redesign-v3 — V3-02; substitui a AJU-01 e a AJU-02 (widget-ajustes) para `Terminou`, e refina as AD-040, AD-041 e AD-045; a AD-019 e a AD-043 continuam.
+- **Date**: 2026-12-18
+- **Status**: active (AD-050); do PRD aprovado pelo dono em 2026-12-17; spec aprovada em 2026-12-18
+
+### AD-051
+- **Decision**: A pílula recolhida não conta as sessões em `Terminou`. O texto leva `pendente`, `rodando` e `esperando`, só as partes diferentes de zero, na ordem da AD-036; a escada de corte para 340 px tira só `rodando` e nunca `pendente` nem `esperando`. A pílula mostra o ícone do app e fica âmbar com pedido pendente; sem pedido pendente fica neutra. Com só terminadas visíveis a pílula mostra só o ícone, sem texto.
+- **Reason**: PRD "Redesign do widget (v3)", V3-05, aprovado pelo dono em 2026-12-17: "AD-036: a pílula conta `N terminou` → a pílula não conta as terminadas". A AD-036 foi decisão do dono em 2026-12-09 ("Contar esperando e terminou").
+- **Trade-off**: Uma pílula só com terminadas não tem texto: o dono decidiu em 2026-12-18 que ela mostra só o ícone. As terminadas continuam no contador `terminaram` da janela expandida.
+- **Scope**: widget-redesign-v3 — V3-05; substitui a AD-036 na parte `terminou` (contagem, escada de corte e tom neutro de "só terminou"); o resto da AD-036 continua.
+- **Date**: 2026-12-18
+- **Status**: active (AD-051); do PRD aprovado pelo dono em 2026-12-17; pílula só com o ícone decidida pelo dono em 2026-12-18; spec aprovada em 2026-12-18
+
+### AD-052
+- **Decision**: O topo da janela expandida tem três contadores no lugar do selo `N sessões` do cabeçalho: o âmbar, que soma as sessões em `Pede permissão` e em `Esperando você`; `rodando`; e `terminaram` (`terminou` com 1), as sessões em `Terminou` que ainda estão na lista. O âmbar tem o rótulo `precisam de você` (`precisa de você` com 1). O contador e o grupo usam o mesmo nome, `Terminou`, escrito como os outros contadores e a pílula. Cada sessão conta uma vez.
+- **Reason**: Decisão do dono, repassada pelo PM no PRD "Redesign do widget (v3)" (V3-03, 2026-12-17): o contador âmbar soma as duas. O selo `N sessões` (UIW-19) não aparece no mockup aprovado, então os contadores o substituem.
+- **Trade-off**: O mockup diz `pede permissão` e o contador soma também `Esperando você`; o rótulo `precisam de você` foi decidido pelo dono em 2026-12-18. O número total de sessões deixa de aparecer.
+- **Scope**: widget-redesign-v3 — V3-03; substitui o selo `N sessões` de UIW-19 (widget-interface).
+- **Date**: 2026-12-18
+- **Status**: active (AD-052); decisão do dono (contador âmbar, rótulo e nome `Terminou`, 2026-12-18); spec aprovada em 2026-12-18
+
+### AD-053
+- **Decision**: O pedido de permissão pulsa o brilho 3 vezes, de 0,8 s cada, ao chegar, e depois fica parado; o mesmo vale para a pílula âmbar quando o pedido chega com o widget recolhido. O widget não tem animação contínua, e com `gtk-enable-animations` falso o pedido aparece sem pulso. A meta de memória da AD-032 continua: Anonymous + Swap ≤ 25 MB e RSS ≤ 80 MB, no modo leve (`GSK_RENDERER=cairo`), no tamanho inicial (AD-044). A feature só segue depois do spike (tarefa T1) decidir `seguir`.
+- **Reason**: Decisões do dono, repassadas pelo PM (2026-12-17 e 2026-12-18): "o pulso acontece só 3 vezes, sem animação contínua, e não acontece quando o sistema está com animações desligadas"; "a meta de memória da AD-032 continua"; o spike vem primeiro. O PRD V3-NF-01 manda voltar ao dono se a medição estourar a meta.
+- **Trade-off**: Quem tem as animações desligadas no sistema não recebe o destaque do pulso, só o brilho parado. O spike pode mostrar que o brilho ou o pulso não cabem na meta; aí a feature volta ao dono com as opções.
+- **Scope**: widget-redesign-v3 — V3-04, V3NF-01, V3NF-03; refina a AD-032 e a AD-044.
+- **Date**: 2026-12-18
+- **Status**: active (AD-053); decisão do dono; spec aprovada em 2026-12-18
+
+### AD-054
+- **Decision**: Os botões do pedido de permissão mostram as dicas de tecla do mockup: `Aprovar ⏎` e `Negar Esc`. O nome acessível e o tooltip continuam os completos da AD-019 (`Aprovar`, `Negar`, `Sempre permitir: <regra>`), sem o glifo da tecla.
+- **Reason**: Decisão do dono em 2026-12-18 (passada pelo PM), ao aprovar a spec do redesign v3: valem a captura aprovada e a recomendação da spec. A AD-019 fixava o rótulo curto sem dizer das dicas.
+- **Trade-off**: O botão fica mais largo que o rótulo curto da AD-019, e o glifo da tecla aparece só na tela, não no nome acessível.
+- **Scope**: widget-redesign-v3 — V3-04; refina a AD-019 (rótulos de `Aprovar` e `Negar`); `Sempre`, `Abrir` e `×` não mudam.
+- **Date**: 2026-12-18
+- **Status**: active (AD-054)
+
+### AD-055
+- **Decision**: Cores do spike T1 aprovadas: `#ffb648` continua como preenchimento (faixa, contador, pílula) nos dois temas; `#9a5700` onde o âmbar é texto ou borda no tema claro; `--line` fica `#7b75b5` no escuro e `#7b75a8` no claro.
+- **Reason**: Decisão do dono em 2026-12-19, ao aprovar o spike T1 (`.specs/features/widget-redesign-v3/spike.md`): com essas cores todos os pares medidos passam nos dois temas, sem mudar o tema escuro nem o preenchimento do mockup.
+- **Trade-off**: O claro usa dois âmbares (`#ffb648` de preenchimento e `#9a5700` de texto e borda), e `--line` se afasta do valor do mockup.
+- **Scope**: widget-redesign-v3 — `palette.rs` e o contraste (AD-049).
+- **Date**: 2026-12-19
+- **Status**: active (AD-055)
+
+### AD-056
+- **Decision**: O Sentinel tem o comando `sentinel update` (`--version vX.Y.Z` para uma versão específica, inclusive mais antiga; `--check` só informa). Só roda quando o usuário o digita: **não há atualização automática, nem checagem de versão em segundo plano, nem aviso periódico**; o único código do Sentinel que fala com a rede é `sentinel version` e `sentinel update` (estende PROD-34). O comando baixa em Rust (`SHA256SUMS`, pacote, SHA-256 conferido antes de gravar qualquer coisa), extrai só `sentinel` e `sentinel-widget` e roda o `sentinel install` do pacote, que troca os binários por `rename`; depois reinicia o daemon e o widget só se estavam rodando. Não baixa nem executa o `install-release.sh`.
+- **Reason**: Decisão do Tech Lead em 2026-12-19: privacidade e rede ficam sob controle do dono. Rust em vez do script porque o script não separa falta de rede de versão inexistente, religa tudo no `install`, e executaria código que o `SHA256SUMS` não cobre (design.md de `sentinel-update`).
+- **Trade-off**: Dois leitores do `SHA256SUMS` (o script e o Rust) para manter alinhados, e três dependências novas (`sha2`, `flate2`, `tar`). O daemon parado pode subir por um instante durante a atualização antes de ser parado de novo, porque o `install` das tags antigas liga sempre; o `enable` que o `install` faz também é desfeito (`disable`) quando a unit existia desabilitada. SIGKILL ou queda de energia podem deixar a pasta temporária e pular essa reconciliação; SIGINT, SIGTERM e SIGHUP passam por um handler com `libc` (sem dependência nova). Quem tem uma versão sem `update` continua usando o `wget` uma vez.
+- **Scope**: sentinel-update (UPD-01 a UPD-36); complementa a AD-035 (formato da release) e a AD-046 (a entrega sobe o minor, `0.4.0`).
+- **Date**: 2026-12-19
+- **Status**: active (AD-056)
+
+### AD-057
+- **Decision**: A feature "sessões de outros agentes" (0.5.0) entrega nesta ordem: spike da etapa 0, núcleo agnóstico, opencode (observar e aprovar), Cursor CLI (só observar). O Cursor é lançado só observando, com a frase `Só observação neste agente` sempre visível. O fim de turno do Cursor aparece sempre como `Terminou`, qualquer que seja o `status` do `stop`; o Sentinel não infere `Esperando você`. A implementação começa depois de 24/12.
+- **Reason**: As quatro perguntas do PRD `docs/PRD Sessoes de outros agentes (0.5.0).md` foram respondidas pelo dono em 2026-12-20 conforme as propostas: ordem ("opencode antes do Cursor"), Cursor sem aprovar ("só observando"), `Esperando você` no Cursor ("tudo como `Terminou`") e janela de início ("depois de 24/12").
+- **Trade-off**: O Sentinel não protege as ações do Cursor, e o usuário pode achar que protege; a frase fixa e a ausência de estado de permissão são a mitigação. Quem espera resposta no Cursor vê `Terminou`.
+- **Scope**: multiagente (`.specs/features/multiagente/`) — todas as fases; o PRD e o roadmap.
+- **Date**: 2026-12-20
+- **Status**: partially superseded by AD-064 ("A implementação começa depois de 24/12"); o resto active; decisão do dono
+
+### AD-058
+- **Decision**: O núcleo agnóstico só acrescenta; o Claude não muda. Cada agente tem um adaptador de borda que traduz o payload dele para os corpos de hoje (`PermissionBody`, `EventBody`) com o vocabulário de eventos do Claude (`Stop`, `UserPromptSubmit`, `Notification`, `PermissionRequest`) e um campo novo `agent` (`#[serde(default)]`, ausente vale `claude`). `Phase::after_event`, `claude_pid`, `claude_starttime` e `Session.claude` não são renomeados; o pid de qualquer agente entra em `agent_pid`/`agent_starttime` e é lido como `agent_pid.or(claude_pid)`. A chave da sessão é o id puro para o Claude e `<agente>:<id>` para os outros. A suíte de `f5a276e` passa ao fim de cada task, e nenhum teste existente muda além de acrescentar o campo novo aos literais de struct que ele monta (`PermissionBody`, `EventBody`, `SessionInfo`, `PendingInfo`, `Target`); `dev/frozen-suite.sh` compara o corpo de cada teste e helper de teste por nome em `tests/`, `src/**` e `widget/src/**` e só aceita essa edição.
+- **Reason**: O discovery propôs trocar as strings de evento por um enum e renomear os campos de pid com alias; renomear exige editar linhas de teste que não são só um campo acrescentado, e o dono pediu que a suíte atual passe sem alterações (pedido de 2026-12-20). A revisão do Dev Sênior (2026-12-20) mostrou que acrescentar um campo também quebra literais de teste que listam todos os campos; a exceção para o campo acrescentado ficou escrita e checável.
+- **Trade-off**: O nome `Session.claude` e `claude_pid` guardam o processo de qualquer agente e enganam quem lê; fica um comentário e a renomeação fica para uma spec futura que possa mexer nos testes. Uns dez literais de teste ganham uma linha com o campo novo.
+- **Scope**: multiagente — AGE-01 a AGE-04, AGE-17, AGE-18; `src/protocol.rs`, `src/daemon/`, `src/procinfo.rs`, `src/focus.rs`.
+- **Date**: 2026-12-20
+- **Status**: active (AD-058); spec aprovada pelo dono em 2026-12-20
+
+### AD-059
+- **Decision**: `sentinel install` não faz perguntas. Integra o Claude e os agentes detectados; `--agent <nome>` e `--skip-agent <nome>` (repetíveis) mudam o conjunto, e a escolha fica gravada no registro de instalação (`agents.include`, `agents.skip`, `agents.integrated`). O conjunto aplicado é detectados mais `include`, menos `skip`, e o `sentinel update` o reaplica porque roda o `install` do pacote sem flags (AD-056). O instalador nunca apaga nem reordena entradas de terceiros: acrescenta no fim, reconhece o que é dele pelo comando, e o `uninstall` remove só isso. Os testes usam fixtures de `~/.cursor/hooks.json` e do diretório de plugins do opencode com entradas do Orca e do rtk.
+- **Reason**: O `update` roda o `install` sem terminal (AD-056), e uma pergunta o travaria; hooks de terceiros apagados quebrariam o Orca e o rtk do dono (PRD AGE-10, AGE-11).
+- **Trade-off**: Um agente instalado depois é integrado no próximo `update` sem pedir; quem não quer usa `--skip-agent`. `--agent` de agente não instalado integra mesmo assim e `--skip-agent claude` é recusado (AD-063).
+- **Scope**: multiagente — AGE-10, AGE-11, AGENF-04; `src/installer/`, `src/main.rs`, `src/update/`.
+- **Date**: 2026-12-20
+- **Status**: active (AD-059); spec aprovada pelo dono em 2026-12-20
+
+### AD-060
+- **Decision**: O opencode v2 é integrado por um plugin em `~/.config/opencode/plugins/sentinel.js` (nenhuma edição de `opencode.json`) que encaminha os eventos ao daemon (`POST /v1/agents/opencode/event`) e por uma resposta às permissões (`once`, `always`, `reject`). O caminho preferido é o plugin responder pelo cliente autenticado dele, e o Sentinel nunca lê a senha do servidor; o plano B é o daemon responder lendo a credencial só no instante do uso, sem copiá-la para log, evento, cartão nem estado. `opencode` e `opencode2` são o mesmo agente, rotulado `opencode`.
+- **Reason**: O esquema de autenticação do servidor não foi confirmado (discovery 2.2); o spike T1 escolhe o caminho e esta decisão vale com a escolha. NF-01 do PRD proíbe segredo em log.
+- **Trade-off**: A API v2 é experimental e os eventos são voláteis: o plugin lista as permissões pendentes ao reconectar e o daemon deduplica por id; os contratos por versão cobrem a mudança.
+- **Scope**: multiagente — AGE-05 a AGE-07, AGENF-01, AGENF-05; fase do opencode.
+- **Date**: 2026-12-20
+- **Status**: active (AD-060); caminho A ou B confirmado pelo T1
+
+### AD-061
+- **Decision**: O Cursor CLI só observa: o `sentinel hook --agent cursor` assina `beforeSubmitPrompt` e `stop` em `~/.cursor/hooks.json`, sai sempre com código 0 e nunca escreve no stdout, e a sessão nunca entra em `Esperando você` nem em `Pede permissão`. Os hooks que podem bloquear a ação (`beforeShellExecution`, `beforeMCPExecution`, `preToolUse`, `beforeReadFile`, `subagentStart`) não são assinados. O hook do Claude não cria sessão com o payload do Cursor importado de `~/.claude/settings.json`.
+- **Reason**: AD-057; o Cursor trata JSON inválido de um hook de ação como bloqueio, e não existe evento "permissão pedida" no Cursor (discovery 2.3).
+- **Trade-off**: O Cursor não é protegido pelo Sentinel; se o spike mostrar que dá para não pedir o que o Cursor já libera, aprovar pelo Cursor volta ao dono como decisão nova.
+- **Scope**: multiagente — AGE-04, AGE-08, AGE-19; fase do Cursor.
+- **Date**: 2026-12-20
+- **Status**: active (AD-061); detalhes do payload confirmados pelo T1
+
+### AD-062
+- **Decision**: Cada integração de agente tem testes de contrato com payloads reais, sanitizados, em `tests/fixtures/agents/<agente>/<versão>/`; versão nova de agente é diretório novo, sem alterar os anteriores. Nenhum teste usa rede real (só um servidor falso em `127.0.0.1` dentro do teste) nem a sessão gráfica do dono. Nenhuma fixture traz senha, chave ou token: o valor vira `REDACTED`.
+- **Reason**: NF-05 do PRD (API do opencode v2 experimental, docs do Cursor instáveis) e pedido do dono em 2026-12-20.
+- **Trade-off**: Cada atualização de agente pede a captura de um conjunto novo de payloads reais.
+- **Scope**: multiagente — AGENF-01, AGENF-05; `tests/`.
+- **Date**: 2026-12-20
+- **Status**: active (AD-062); spec aprovada pelo dono em 2026-12-20
+
+### AD-063
+- **Decision**: (a) Um agente instalado depois do `install` entra no próximo `sentinel update`, salvo se excluído com `--skip-agent`. (b) `--agent` de um agente não instalado integra mesmo assim. (c) `--skip-agent claude` é recusado. (d) O aviso de integração quebrada vai no cabeçalho do widget expandido, e a pílula não muda. (e) Se o opencode não tiver como aprovar, entra só observando e a decisão volta ao dono.
+- **Reason**: Eram as cinco perguntas abertas da spec multiagente; o dono aprovou a spec em 2026-12-20 com o default de cada uma ("Aprovo; você mergeia", item 157).
+- **Trade-off**: (a) um agente novo é integrado sem o dono pedir; (b) pode criar arquivo de um agente que não está instalado; (e) o opencode pode sair sem aprovação até o dono decidir de novo.
+- **Scope**: multiagente — AGE-10, AGE-13; complementa a AD-059 e a AD-060.
+- **Date**: 2026-12-20
+- **Status**: active (AD-063); decisão do dono
+
+### AD-064
+- **Decision**: A implementação da feature multiagente começa a partir de 2026-12-20, sem esperar 24/12. Substitui a frase "A implementação começa depois de 24/12" do AD-057; o resto do AD-057 continua valendo.
+- **Reason**: Decisão do dono em 2026-12-20, que retira a janela de validação do widget como condição de início.
+- **Trade-off**: A implementação pode correr junto com a validação do widget e disputar a atenção do dono (risco que o PRD citava).
+- **Scope**: multiagente (`.specs/features/multiagente/`) — o início das tasks; a T1 continua sendo o gate das demais.
+- **Date**: 2026-12-20
+- **Status**: active (AD-064); decisão do dono
+
+### AD-065
+- **Decision**: O spike T1 da feature multiagente termina em `Decisão: seguir`, com três decisões. (a) O processo do Cursor é identificado pela `cmdline` (um argumento que termina em `/cursor-agent/versions/<v>/index.js`) com o `starttime` de `/proc/<pid>/stat`, sem ler `environ`, sem olhar `comm` nem `exe` e sem pedir `CURSOR_AGENT_ALLOW_PROCESS_INSPECTION`. (b) No opencode, `Abrir` usa o worktree que contém o diretório da sessão, nunca o ambiente nem o pid do processo; fora do Orca mostra o diretório e o comando `opencode -s <id>`, sem abrir terminal; "processo morto" significa o servidor morto, e o resto expira por inatividade. (c) A AD-060 fica no caminho A: o plugin responde à permissão e o Sentinel não lê a senha do servidor.
+- **Reason**: O Cursor se marca como não inspecionável (`comm` `MainThread`, `exe` e `environ` negados ao próprio usuário), e o opencode atende todos os terminais com um servidor único, cujo ambiente é o de quem o subiu (`.specs/features/multiagente/spike.md`). (a) e (b) foram aprovadas pelo dono em 2026-12-20; (c) é o resultado do spike, previsto na AD-060.
+- **Trade-off**: A identificação do Cursor depende do caminho de instalação dele; se mudar, a sessão fica sem pid e só expira por inatividade. No opencode não há foco da janela por pid nem retomada automática, e fechar o terminal não tira a sessão da lista até o prazo de inatividade.
+- **Scope**: multiagente — AGE-05, AGE-09, AGE-18, AGENF-01; `src/procinfo.rs`, `src/focus.rs`, fases do opencode e do Cursor. Complementa a AD-048 (origem do `Abrir`) e a AD-060.
+- **Date**: 2026-12-20
+- **Status**: active (AD-065); decisão do dono
+
+### AD-066
+- **Decision**: O ícone do Sentinel passa a ser a opção B, "Central": sessões em volta de um centro, uma em âmbar pedindo atenção. Três desenhos em `docs/assets/`: `icone-sentinel.svg` (48 px ou mais), `icone-sentinel-pequeno.svg` (32 px ou menos) e `icone-sentinel-mono.svg` (uma cor). Substitui a AD-026 e o trecho da AD-049 que diz que o ícone não muda; a paleta da AD-049 não muda. Continua sem ícone de bandeja.
+- **Reason**: Escolhido e aceito pelo dono em 2026-12-20.
+- **Trade-off**: A pílula recolhida (32 px) usa o desenho pequeno, pela regra "32 px ou menos" do designer; o mockup v4 usa o principal em 30 px. O cabeçalho (34 px), a janela e a página vazia usam o principal. Se o design preferir o mockup, é trocar uma linha em `view.rs` (decisão a confirmar com o design). `dev/icons.sh --check` roda no CI e falha se os PNGs ou as cópias em `widget/assets/` não vierem dos SVGs, ou se o símbolo não desenhar o mesmo que o mono. O GTK 4.14 achou `sentinel` nos tamanhos certos (16/24/32 pequeno, 48 principal, 128 PNG) e `sentinel-symbolic` no `hicolor` do usuário. As capturas já registradas do widget mostram o ícone antigo e não são refeitas. O `sentinel-symbolic.svg` instalado é o mono com os três arcos convertidos em formas preenchidas, porque o GTK preenche todo caminho de um ícone simbólico.
+- **Scope**: ícone do app (widget, `.desktop`, `hicolor`); o resto do redesign v4 fica de fora.
+- **Date**: 2026-12-20
+- **Status**: active (AD-066); decisão do dono
 
 ## Handoff
 

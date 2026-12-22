@@ -42,6 +42,12 @@ pub trait System {
     fn claude_version(&self) -> Option<String>;
     /// Runs `systemctl --user <args>`.
     fn systemctl(&self, args: &[&str]) -> Result<(), String>;
+    /// Whether `sentinel.service` is active (`systemctl --user is-active`).
+    fn daemon_active(&self) -> bool;
+    /// Whether `sentinel.service` is enabled (`systemctl --user is-enabled`).
+    fn daemon_enabled(&self) -> bool;
+    /// Rebuilds the icon cache of `theme_dir`; `Ok` when the host has no tool for it.
+    fn update_icon_cache(&self, theme_dir: &Path) -> Result<(), String>;
     /// The process `PATH`, used to warn when `~/.local/bin` is missing from it.
     fn path_var(&self) -> Option<OsString>;
     /// What keeps the `sentinel-widget` at `path` from loading; empty when it loads.
@@ -58,6 +64,35 @@ pub trait System {
 
 /// The real machine: runs `claude` and `systemctl` from `PATH`.
 pub struct RealSystem;
+
+/// Whether `program` runs and exits with 0; its output is discarded.
+fn exits_zero(program: &str, args: &[&str]) -> bool {
+    Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Runs the icon cache tool over `theme_dir`; a host without it is not an error.
+fn run_icon_cache_tool(program: &str, theme_dir: &Path) -> Result<(), String> {
+    let status = Command::new(program)
+        // A user's hicolor directory usually has no `index.theme` of its own.
+        .args(["--force", "--ignore-theme-index", "--quiet"])
+        .arg(theme_dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("{program} saiu com {status}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
 
 impl System for RealSystem {
     fn claude_version(&self) -> Option<String> {
@@ -81,6 +116,18 @@ impl System for RealSystem {
                 args.join(" ")
             ))
         }
+    }
+
+    fn daemon_active(&self) -> bool {
+        exits_zero("systemctl", &["--user", "is-active", systemd::UNIT])
+    }
+
+    fn daemon_enabled(&self) -> bool {
+        exits_zero("systemctl", &["--user", "is-enabled", systemd::UNIT])
+    }
+
+    fn update_icon_cache(&self, theme_dir: &Path) -> Result<(), String> {
+        run_icon_cache_tool("gtk-update-icon-cache", theme_dir)
     }
 
     fn path_var(&self) -> Option<OsString> {
@@ -172,7 +219,9 @@ pub fn install(
             placed.iter().for_each(binary::Placed::keep);
             report.warnings.extend(systemd::install(paths, &dest, sys)?);
             if unloadable.is_empty() {
-                report.warnings.extend(autostart::install(paths, &dest)?);
+                report
+                    .warnings
+                    .extend(autostart::install(paths, &dest, sys)?);
                 open_widget(&widget, new_widget, sys, &mut report);
             } else {
                 report.warnings.extend(skip_widget(paths, sys, &unloadable));
@@ -237,7 +286,7 @@ fn skip_widget(paths: &Paths, sys: &dyn System, errors: &[String]) -> Vec<String
             )),
         }
     }
-    warnings.extend(autostart::uninstall(paths));
+    warnings.extend(autostart::uninstall(paths, sys));
     warnings
 }
 
@@ -342,7 +391,7 @@ pub fn uninstall(paths: &Paths, sys: &dyn System) -> Result<Report, String> {
     }
     let _ = std::fs::remove_file(install_record(paths));
     report.warnings.extend(systemd::uninstall(paths, sys));
-    report.warnings.extend(autostart::uninstall(paths));
+    report.warnings.extend(autostart::uninstall(paths, sys));
     if let Err(e) = sys.stop_widget(&widget_file(paths), Stop::Installed) {
         report.warnings.push(format!("widget não encerrado: {e}"));
     }
@@ -474,4 +523,31 @@ fn write_atomic(file: &Path, value: &Value) -> Result<(), String> {
         std::fs::set_permissions(&tmp, meta.permissions()).map_err(err)?;
     }
     std::fs::rename(&tmp, file).map_err(err)
+}
+
+#[cfg(test)]
+mod exits_zero_tests {
+    use super::exits_zero;
+
+    #[test]
+    fn exits_zero_is_true_only_for_status_zero() {
+        assert!(exits_zero("true", &[]));
+        assert!(!exits_zero("false", &[]));
+        assert!(!exits_zero("sentinel-no-such-program", &[]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_icon_cache_tool_is_not_an_error() {
+        let dir = std::env::temp_dir();
+        assert_eq!(
+            run_icon_cache_tool("sentinel-no-such-program", &dir),
+            Ok(())
+        );
+        assert!(run_icon_cache_tool("false", &dir).is_err());
+    }
 }

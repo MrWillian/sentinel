@@ -27,6 +27,14 @@ pub fn app_icon() -> gtk4::gdk::Texture {
     .expect("ícone do app")
 }
 
+/// The drawing for 32 px or less (AD-066), for the collapsed pill.
+fn app_icon_small() -> gtk4::gdk::Texture {
+    gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_static(include_bytes!(
+        "../assets/sentinel-small-64.png"
+    )))
+    .expect("ícone pequeno do app")
+}
+
 pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
     let icon = app_icon();
     let apply = {
@@ -48,6 +56,7 @@ pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk
     root.add_css_class("sentinel");
     root.set_hexpand(true);
     root.append(&header(&vm.header, handlers));
+    root.append(&summary_row(&vm.header.summary));
     if let Some(title) = vm.empty {
         root.append(&empty_page(title));
     } else {
@@ -73,22 +82,34 @@ pub const PILL_MAX_WIDTH: i32 = 340;
 /// 36 → 340 or less. Without the stylesheet the same pill under-reports by
 /// ~26 px, which is why the host test loads `style.css`.
 const PILL_MAX_CHARS: i32 = model::PILL_BUDGET_CHARS as i32;
+/// Width cap for the name on the one-line finished card.
+const DONE_NAME_MAX_CHARS: i32 = 24;
 
 pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
-    let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    // A click expands the widget, so assistive tech sees a button.
+    let pill = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(8)
+        .accessible_role(gtk4::AccessibleRole::Button)
+        .build();
     pill.add_css_class("pill");
     // The pill keeps the width of its own content, but never past the expanded
     // window: the window shrinks to it, so this is what keeps it under 340.
     pill.set_halign(gtk4::Align::Start);
     pill.set_hexpand(false);
+    // Amber only with a pending request (AD-051): `.hot` paints it.
     if vm.pill.tone == Tone::Warning {
-        pill.add_css_class("warning");
+        pill.add_css_class("hot");
     }
-    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    dot.add_css_class("dot");
-    dot.add_css_class(pill_dot(vm.pill.tone));
-    dot.set_valign(gtk4::Align::Center);
-    pill.append(&dot);
+    // The pulse resumes where it was when the pill is rebuilt (V3-04).
+    if let Some(ms) = vm.pill.pulse_ms {
+        arriving(&pill, ms);
+    }
+    let icon = gtk4::Image::from_paintable(Some(&app_icon_small()));
+    icon.set_pixel_size(32);
+    icon.add_css_class("pill-icon");
+    icon.set_valign(gtk4::Align::Center);
+    pill.append(&icon);
 
     // One label for the whole text, so the ellipsis can land anywhere in it,
     // and the pending part stays bold through markup.
@@ -111,7 +132,15 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     label.set_max_width_chars(PILL_MAX_CHARS);
     label.set_single_line_mode(true);
-    pill.append(&label);
+    // Only finished sessions: the icon alone, without text (AD-051).
+    if vm.pill.icon_only {
+        // No text to name it, so the pill is named for the screen reader.
+        pill.update_property(&[Property::Label("Sentinel")]);
+    } else {
+        pill.append(&label);
+        let plain: Vec<&str> = vm.pill.text_parts.iter().map(|(t, _)| t.as_str()).collect();
+        pill.update_property(&[Property::Label(&plain.join(", "))]);
+    }
     // When the ladder dropped a part, the tooltip carries the full text, so the
     // hidden count is still reachable (AD-036).
     if let Some(full) = &vm.pill.tooltip {
@@ -123,15 +152,6 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     click.connect_released(move |_, _, _, _| on_expand());
     pill.add_controller(click);
     pill.upcast()
-}
-
-fn pill_dot(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Warning => "warning",
-        Tone::Success => "success",
-        Tone::Neutral => "dim",
-        Tone::Accent => "accent",
-    }
 }
 
 fn escape_markup(text: &str) -> String {
@@ -189,11 +209,12 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     // this is a plain box instead, which keeps the window where it is.
     let drag = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     drag.set_hexpand(true);
-    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    dot.add_css_class("dot");
-    dot.add_css_class(if header.connected { "accent" } else { "dim" });
-    dot.set_valign(gtk4::Align::Center);
-    drag.append(&dot);
+    // Same texture as the window icon and the empty page (AD-066), at 34 px.
+    let icon = gtk4::Image::from_paintable(Some(&app_icon()));
+    icon.set_pixel_size(34);
+    icon.set_valign(gtk4::Align::Center);
+    icon.set_accessible_role(gtk4::AccessibleRole::Presentation);
+    drag.append(&icon);
 
     let title = gtk4::Label::new(Some("Sentinel"));
     title.add_css_class("heading");
@@ -202,11 +223,11 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     title.set_valign(gtk4::Align::Center);
     drag.append(&title);
 
-    let count = gtk4::Label::new(Some(&header.count_text));
-    count.add_css_class("pill");
-    count.add_css_class("dim-label");
-    count.set_valign(gtk4::Align::Center);
-    drag.append(&count);
+    let dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    dot.add_css_class("dot");
+    dot.add_css_class(if header.connected { "accent" } else { "dim" });
+    dot.set_valign(gtk4::Align::Center);
+    drag.append(&dot);
 
     row.append(&drag_area(drag.upcast_ref(), header.draggable));
 
@@ -258,6 +279,40 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     block
 }
 
+/// The three counters under the header (V3-03). Amber only while someone waits.
+fn summary_row(summary: &model::SummaryView) -> gtk4::Box {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    row.add_css_class("summary");
+    row.set_homogeneous(true);
+    let chips = [
+        (
+            summary.attention,
+            summary.attention_label(),
+            summary.attention_highlighted(),
+        ),
+        (summary.running, summary.running_label(), false),
+        (summary.ready, summary.ready_label(), false),
+    ];
+    for (count, label, attention) in chips {
+        let chip = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        chip.add_css_class("summary-chip");
+        if attention {
+            chip.add_css_class("attention");
+        }
+        let number = gtk4::Label::new(Some(&count.to_string()));
+        number.add_css_class("count");
+        number.set_halign(gtk4::Align::Start);
+        let text = gtk4::Label::new(Some(label));
+        text.set_halign(gtk4::Align::Start);
+        text.set_wrap(true);
+        text.set_xalign(0.0);
+        chip.append(&number);
+        chip.append(&text);
+        row.append(&chip);
+    }
+    row
+}
+
 fn empty_page(title: &str) -> libadwaita::StatusPage {
     libadwaita::StatusPage::builder()
         .paintable(&app_icon())
@@ -265,14 +320,33 @@ fn empty_page(title: &str) -> libadwaita::StatusPage {
         .build()
 }
 
+/// A session whose only card is its permission request: the session is asking
+/// (the amber group), so the request card already carries its name and state in
+/// the band and there is no row above it. A request held after it was answered
+/// sits on a session in another state; that one keeps its normal card.
+fn request_only(session: &model::SessionView, tone: Tone) -> bool {
+    tone == Tone::Warning && !session.requests.is_empty()
+}
+
+/// A group made only of permission cards has no title: the amber band of each
+/// card already says `Pede permissão`, as in the mockup.
+fn group_has_title(group: &model::GroupView) -> bool {
+    group
+        .sessions
+        .iter()
+        .any(|session| !request_only(session, group.tone))
+}
+
 fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("group");
-    let title = gtk4::Label::new(Some(group.title));
-    title.add_css_class("caption-heading");
-    title.add_css_class(tone_class(group.tone));
-    title.set_halign(gtk4::Align::Start);
-    block.append(&title);
+    if group_has_title(group) {
+        let title = gtk4::Label::new(Some(group.title));
+        title.add_css_class("caption-heading");
+        title.add_css_class(tone_class(group.tone));
+        title.set_halign(gtk4::Align::Start);
+        block.append(&title);
+    }
     for session in &group.sessions {
         block.append(&session_card(session, group.tone, handlers, selected));
     }
@@ -285,6 +359,24 @@ fn session_card(
     handlers: &Handlers,
     selected: Option<&str>,
 ) -> gtk4::Box {
+    if session.layout == model::CardLayout::Compact {
+        // A finished session never holds a pending request (the model puts it
+        // in the amber group), so the early return drops no request card.
+        debug_assert!(session.requests.is_empty());
+        return done_card(session, tone, handlers);
+    }
+    if request_only(session, tone) {
+        // The request card already carries the session name and the state in
+        // its amber band (V3-04), as in the mockup: no session row above it.
+        // Nothing is lost: a session that is asking has no actions (only
+        // `esperando` and `terminou` have them) and its subtitle is the band.
+        debug_assert!(session.actions.is_empty());
+        let stack = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+        for request in &session.requests {
+            stack.append(&request_card(request, &session.name, handlers, selected));
+        }
+        return stack;
+    }
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     card.add_css_class("card");
     card.add_css_class("session");
@@ -311,6 +403,7 @@ fn session_card(
                 "dim-label"
             },
         )),
+        None if session.layout == model::CardLayout::Compact => {}
         None => {
             let subtitle = gtk4::Label::new(Some(&session.subtitle));
             subtitle.add_css_class(if tone == Tone::Warning {
@@ -350,9 +443,46 @@ fn session_card(
         button.set_halign(gtk4::Align::Fill);
         card.append(&button);
     }
-
     for request in &session.requests {
-        card.append(&request_card(request, handlers, selected));
+        card.append(&request_card(request, &session.name, handlers, selected));
+    }
+    card
+}
+
+/// The finished card on one line (V3-02): the state icon, the name cut with `…`,
+/// then `Abrir` and `×`, which go through the same handler as before.
+fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> gtk4::Box {
+    let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    card.add_css_class("card");
+    card.add_css_class("session");
+    card.add_css_class("done");
+
+    let state = gtk4::Image::builder()
+        .icon_name(model::icon_name(tone))
+        .pixel_size(16)
+        .build();
+    state.add_css_class(tone_class(tone));
+    state.set_valign(gtk4::Align::Center);
+    state.set_tooltip_text(Some(&session.label));
+    state.update_property(&[Property::Label(&session.label)]);
+    card.append(&state);
+
+    let name = gtk4::Label::new(Some(&session.name));
+    name.add_css_class("heading");
+    name.set_halign(gtk4::Align::Start);
+    name.set_hexpand(true);
+    name.set_xalign(0.0);
+    name.set_single_line_mode(true);
+    name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    // Cap the natural width so a long name cannot widen the window.
+    name.set_max_width_chars(DONE_NAME_MAX_CHARS);
+    card.append(&name);
+
+    for action in &session.actions {
+        let button = card_action_button(session, action, handlers);
+        button.add_css_class("flat");
+        button.set_valign(gtk4::Align::Center);
+        card.append(&button);
     }
     card
 }
@@ -386,14 +516,20 @@ fn tone_icon(tone: Tone) -> gtk4::Box {
     square
 }
 
+/// The permission card (V3-04): an amber band with `Pede permissão` and the
+/// time, the session name, the whole body in a mono block (AD-020) and the three
+/// buttons. The border and glow come from `.request-card` in the stylesheet.
 fn request_card(
     request: &model::RequestView,
+    session_name: &str,
     handlers: &Handlers,
     selected: Option<&str>,
 ) -> gtk4::Box {
-    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     card.add_css_class("request-card");
     card.set_focusable(true);
+    // Clip the band to the rounded corners.
+    card.set_overflow(gtk4::Overflow::Hidden);
     let id = request.id.clone();
     let on_select = Rc::clone(&handlers.select);
     let focus = gtk4::EventControllerFocus::new();
@@ -409,25 +545,44 @@ fn request_card(
             card.grab_focus();
         });
     }
-    if !request.subtitle.is_empty() {
-        let subtitle = gtk4::Label::new(Some(&request.subtitle));
-        subtitle.add_css_class("dim-label");
-        subtitle.set_halign(gtk4::Align::Start);
-        subtitle.set_hexpand(true);
-        subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-        card.append(&subtitle);
+    if let Some(ms) = request.pulse_ms {
+        arriving(&card, ms);
     }
+
+    let band = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    band.add_css_class("request-band");
+    let label = gtk4::Label::new(Some("⚠ Pede permissão"));
+    label.set_halign(gtk4::Align::Start);
+    label.set_hexpand(true);
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    band.append(&label);
+    if !request.request_time.is_empty() {
+        let time = gtk4::Label::new(Some(&request.request_time));
+        time.set_halign(gtk4::Align::End);
+        band.append(&time);
+    }
+    card.append(&band);
+
+    let body = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    body.add_css_class("request-body");
+    let name = gtk4::Label::new(Some(session_name));
+    name.add_css_class("heading");
+    name.set_halign(gtk4::Align::Start);
+    name.set_hexpand(true);
+    name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    body.append(&name);
     if let Some(notice) = request.notice {
         let label = gtk4::Label::new(Some(notice));
         label.set_halign(gtk4::Align::Start);
-        card.append(&label);
+        body.append(&label);
     }
     if !request.lines.is_empty() {
-        card.append(&code_block(&request.lines));
+        body.append(&code_block(&request.lines));
     }
     if !request.buttons.is_empty() {
         let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         row.set_homogeneous(true);
+        row.set_margin_top(8);
         for action in &request.buttons {
             let button = action_button(action);
             let request_id = request.id.clone();
@@ -436,9 +591,25 @@ fn request_card(
             button.connect_clicked(move |_| on_request(&request_id, &action));
             row.append(&button);
         }
-        card.append(&row);
+        body.append(&row);
     }
+    card.append(&body);
     card
+}
+
+/// Technique A (spike): `.arriving` plays the `arrive` keyframes three times,
+/// and a negative `animation-delay` equal to the time already elapsed resumes
+/// the pulse where it was when the card is rebuilt. After the third pulse GTK
+/// stops by itself; the model returns `None` by then and the class is not set.
+#[allow(deprecated)]
+fn arriving(card: &impl IsA<gtk4::Widget>, elapsed_ms: u32) {
+    card.add_css_class("arriving");
+    let provider = gtk4::CssProvider::new();
+    provider.load_from_data(&format!(
+        ".arriving {{ animation-delay: -{elapsed_ms}ms; }}"
+    ));
+    card.style_context()
+        .add_provider(&provider, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
 }
 
 fn code_block(lines: &[CodeLine]) -> gtk4::Box {
@@ -571,6 +742,104 @@ fn tone_class(tone: Tone) -> &'static str {
 mod tests {
     use super::*;
 
+    fn view_of(state: &str, with_request: bool) -> model::SessionView {
+        let mut session = model::SessionView {
+            id: state.to_string(),
+            name: state.to_string(),
+            label: String::new(),
+            elapsed: String::new(),
+            snippet: None,
+            requests: Vec::new(),
+            subtitle: String::new(),
+            excerpt: None,
+            layout: model::CardLayout::Output,
+            actions: Vec::new(),
+            running: false,
+            rank: 0,
+            since: std::time::SystemTime::UNIX_EPOCH,
+        };
+        if with_request {
+            session.requests.push(model::RequestView {
+                id: "r".to_string(),
+                title: String::new(),
+                body: String::new(),
+                lines: Vec::new(),
+                subtitle: String::new(),
+                request_time: String::new(),
+                buttons: Vec::new(),
+                notice: None,
+                pulse_ms: None,
+            });
+        }
+        session
+    }
+
+    fn group_of(tone: Tone, sessions: Vec<model::SessionView>) -> model::GroupView {
+        model::GroupView {
+            title: "GRUPO",
+            tone,
+            sessions,
+        }
+    }
+
+    #[test]
+    fn a_group_of_only_permission_cards_has_no_title() {
+        let only = group_of(Tone::Warning, vec![view_of("a", true), view_of("b", true)]);
+        assert!(!group_has_title(&only));
+        let mixed = group_of(Tone::Warning, vec![view_of("a", true), view_of("b", false)]);
+        assert!(group_has_title(&mixed));
+        assert!(group_has_title(&group_of(
+            Tone::Neutral,
+            vec![view_of("c", false)]
+        )));
+        assert!(!group_has_title(&group_of(Tone::Warning, Vec::new())));
+    }
+
+    #[test]
+    fn only_an_asking_session_drops_its_row_above_the_request() {
+        // Asking with a request: the card alone, no session row.
+        assert!(request_only(&view_of("a", true), Tone::Warning));
+        // A request held after the answer sits on a running or waiting session,
+        // which keeps its row (and its `Abrir`), so its group keeps the title.
+        assert!(!request_only(&view_of("r", true), Tone::Neutral));
+        assert!(!request_only(&view_of("w", true), Tone::Accent));
+        assert!(group_has_title(&group_of(
+            Tone::Neutral,
+            vec![view_of("r", true)]
+        )));
+        assert!(!request_only(&view_of("a", false), Tone::Warning));
+    }
+
+    /// The structural proof of the same rules on the built tree: the asking
+    /// session is the request card and nothing else, and the group has no title.
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn the_asking_session_is_only_the_request_card() {
+        crate::gtk_test::with_gtk(|| {
+            let handlers = Handlers {
+                request: Rc::new(|_, _| {}),
+                session: Rc::new(|_, _| {}),
+                pin: Rc::new(|| {}),
+                collapse: Rc::new(|| {}),
+                expand: Rc::new(|| {}),
+                close: Rc::new(|| {}),
+                select: Rc::new(|_| {}),
+            };
+            let group = group_of(Tone::Warning, vec![view_of("a", true)]);
+            let block = group_block(&group, &handlers, None);
+            let first = block.first_child().expect("a child");
+            assert!(
+                first
+                    .first_child()
+                    .is_some_and(|card| card.has_css_class("request-card")),
+                "the first child holds the request card"
+            );
+            assert!(!first.has_css_class("caption-heading"), "no group title");
+            assert!(!first.has_css_class("session"), "no session row");
+            assert_eq!(block.observe_children().n_items(), 1);
+        });
+    }
+
     #[test]
     fn the_drag_decision_comes_from_the_model() {
         // The view maps the model's flag: `draggable: false` (the pin on) locks
@@ -599,7 +868,7 @@ mod tests {
     fn header_for(pinned: bool) -> gtk4::Widget {
         let header = model::HeaderView {
             connected: true,
-            count_text: "1 sessão".into(),
+            summary: model::SummaryView::default(),
             down_text: None,
             pinned,
             draggable: model::draggable(pinned),
@@ -669,7 +938,7 @@ mod tests {
             let vm = ViewModel {
                 header: model::HeaderView {
                     connected: true,
-                    count_text: "46 sessões".into(),
+                    summary: model::SummaryView::default(),
                     down_text: None,
                     pinned: true,
                     draggable: model::draggable(true),
@@ -677,7 +946,7 @@ mod tests {
                 groups: Vec::new(),
                 sessions: Vec::new(),
                 empty: None,
-                pill: model::pill_view(12, 10, 11, 13),
+                pill: model::pill_view(12, 10, 11, true),
             };
             let pill = build_pill(&vm, &handlers);
             let (_, natural, _, _) = pill.measure(gtk4::Orientation::Horizontal, -1);
@@ -699,7 +968,7 @@ mod tests {
             // as the pill's tooltip, so the hidden count is still reachable.
             assert_eq!(
                 pill.tooltip_text().as_deref(),
-                Some("12 pendentes · 10 rodando · 11 esperando · 13 terminou"),
+                Some("12 pendentes · 10 rodando · 11 esperando"),
                 "the dropped parts must survive in the tooltip"
             );
         });

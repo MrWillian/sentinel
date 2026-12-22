@@ -2,12 +2,15 @@
 //!
 //! The only code of the binary that talks to GitHub, and only when the user runs it (PROD-34).
 
+use crate::update::release::Version;
 use std::io::Write;
 use std::time::Duration;
 
 /// Where the real command asks; tests pass a local server.
 pub const API_BASE: &str = "https://api.github.com/repos/MrWillian/sentinel";
-/// The one-command install, shown when a newer release exists.
+/// Where the releases are published; `sentinel update` downloads from here.
+pub const RELEASES_BASE: &str = "https://github.com/MrWillian/sentinel/releases";
+/// The install command, for the first install and for versions without `sentinel update`.
 pub const UPDATE_COMMAND: &str =
     "wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh";
 /// Longest wait for GitHub.
@@ -23,7 +26,7 @@ pub fn run(api_base: &str, token: Option<&str>, timeout: Duration, mut out: impl
         Some(tag) => {
             let _ = writeln!(out, "Última publicada: {tag}");
             if is_newer(&tag, installed) {
-                let _ = writeln!(out, "Para atualizar: {UPDATE_COMMAND}");
+                let _ = writeln!(out, "Para atualizar: sentinel update");
             }
         }
         None => {
@@ -34,17 +37,8 @@ pub fn run(api_base: &str, token: Option<&str>, timeout: Duration, mut out: impl
 }
 
 /// Whether `latest` is a higher X.Y.Z than `installed`; a tag that is not X.Y.Z never is.
-fn is_newer(latest: &str, installed: &str) -> bool {
-    fn parse(v: &str) -> Option<(u64, u64, u64)> {
-        let mut parts = v.trim_start_matches('v').split('.');
-        let found = (
-            parts.next()?.parse().ok()?,
-            parts.next()?.parse().ok()?,
-            parts.next()?.parse().ok()?,
-        );
-        parts.next().is_none().then_some(found)
-    }
-    matches!((parse(latest), parse(installed)), (Some(l), Some(i)) if l > i)
+pub(crate) fn is_newer(latest: &str, installed: &str) -> bool {
+    matches!((Version::parse(latest), Version::parse(installed)), (Ok(l), Ok(i)) if l > i)
 }
 
 fn latest(api_base: &str, token: Option<&str>, timeout: Duration) -> Option<String> {

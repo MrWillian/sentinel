@@ -27,6 +27,15 @@ enum Command {
     Status,
     /// Show the installed version and the latest release
     Version,
+    /// Update Sentinel to the latest release, or install a given one
+    Update {
+        /// Only say whether a newer release exists; change nothing
+        #[arg(long)]
+        check: bool,
+        /// Install this release (vX.Y.Z), older ones included
+        #[arg(long, conflicts_with = "check", value_name = "vX.Y.Z")]
+        version: Option<String>,
+    },
 }
 
 fn main() {
@@ -65,6 +74,18 @@ fn main() {
             sentinel::version::TIMEOUT,
             std::io::stdout().lock(),
         )),
+        Command::Update { check, version } => {
+            let interrupted = sentinel::update::signals::install();
+            std::process::exit(sentinel::update::run(
+                &sentinel::update::Options { check, version },
+                &sentinel::update::Env::from_process(),
+                &Paths::from_env(),
+                &RealSystem,
+                interrupted,
+                &mut std::io::stdout().lock(),
+                &mut std::io::stderr().lock(),
+            ))
+        }
         Command::Status => {
             let paths = Paths::from_env();
             let cfg = Config::load(&paths);
