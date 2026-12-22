@@ -9,8 +9,8 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `.specs/features/abrir-origem/design.md`
-**Status**: Approved
-**Approved**: 2026-12-18 - user: "Spec Aprovada"
+**Status**: Aprovado pelo dono em 21/12
+**Approved**: 2026-12-21 - user: "Aprovo tudo"
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
 
@@ -283,7 +283,7 @@ T14
 
 **Done when**:
 
-- [ ] Pedir o OK do dono antes de trocar a tela dele (a task para e espera)
+- [ ] Pedir o OK do dono antes de trocar a tela dele (a task para e espera). O dono aprovou o teste na tela dele em 21/12; quem rodar a T12 confirma o momento antes de trocar a tela
 - [ ] `spike.md` registra o que `terminal list` devolveu, qual `terminal switch` rodou e o que a tela mostrou, com o veredito `funciona` ou `não funciona`
 - [ ] Gate build passa
 

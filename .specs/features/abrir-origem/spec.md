@@ -1,6 +1,7 @@
 # Abrir pela origem da sessão Specification
 
-**Approved**: 2026-12-18 - user: "Spec Aprovada"
+**Status**: Aprovado pelo dono em 21/12 (spec, as 9 premissas e o teste T12 na tela dele)
+**Approved**: 2026-12-21 - user: "Aprovo tudo"
 
 ## Problem Statement
 
@@ -27,19 +28,19 @@ O `Abrir` decide como abrir olhando o processo do Claude só no clique. Quando o
 
 ## Assumptions & Open Questions
 
-Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui ficam os padrões escolhidos pelo agente, a confirmar na aprovação.
+Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui ficam os padrões escolhidos pelo agente, confirmados pelo dono em 21/12.
 
 | Assumption / decision | Chosen default | Rationale | Confirmed? |
 | --------------------- | -------------- | --------- | ---------- |
-| Sessão antiga, aberta antes desta versão, que ainda não mandou outro evento | Segue a regra de hoje (AD-028) até o próximo evento do hook; depois ganha a origem | O hook só grava a origem quando roda; não há como saber antes | n |
-| Sessão de fora do Orca: o passo "casar o diretório com um worktree do Orca" da AD-028 | Continua valendo, como hoje | "Mantém a regra de hoje" lida literalmente; tirar o passo muda comportamento que ninguém pediu | n |
-| Sessão do Orca sem `ORCA_WORKTREE_ID` no ambiente (chats de bots, workers: só têm `ORCA_AGENT_SESSION_ID` ou `ORCA_TERMINAL_HANDLE`) | A origem vem com o tipo `orca` e sem `id`; o daemon acha o worktree pelo diretório no clique (o mais profundo que contém o diretório) | O ambiente dessas sessões não traz o worktree, e o CLI do Orca é lento demais para rodar no hook | n |
-| Terminal exato (ABR-20 a ABR-22) | Só entra se a T12 provar, no desktop do dono e com o OK dele, que `terminal switch` mostra o terminal certo com dois agentes no mesmo worktree; se não provar, a história cai e fica só o worktree | O CLI lista terminais com `tabId` e `leafId` iguais ao `ORCA_PANE_KEY`, mas ninguém trocou de aba para conferir o efeito; trocar a tela do dono exige o OK dele | n |
-| Terminal da origem que não existe mais (aba fechada) | O worktree abre e nada mais acontece, sem aviso | O pedido do dono (abrir o Orca) foi atendido; só o refinamento falhou | n |
-| Worktree arquivado no Orca | Conta como "não existe mais" | Arquivado sai da lista do Orca | n |
-| Origem gravada | O último evento manda: um evento em que o hook achou o claude e nenhuma marca do Orca existe apaga a origem anterior; um evento em que o claude não foi achado a mantém | Uma sessão retomada fora do Orca deixa de ser do Orca | n |
-| Onde a origem fica | Só na memória do daemon; fora de `GET /v1/sessions`, de `events.jsonl` e de `sentinel status` | O identificador do worktree inclui o caminho do dono | n |
-| Textos dos motivos | Os da lista em ABR-40 a ABR-45, em português, sem jargão | Precisam ser aprovados pelo dono ao ler | n |
+| Sessão antiga, aberta antes desta versão, que ainda não mandou outro evento | Segue a regra de hoje (AD-028) até o próximo evento do hook; depois ganha a origem | O hook só grava a origem quando roda; não há como saber antes | y - dono, 2026-12-21 |
+| Sessão de fora do Orca: o passo "casar o diretório com um worktree do Orca" da AD-028 | Continua valendo, como hoje | "Mantém a regra de hoje" lida literalmente; tirar o passo muda comportamento que ninguém pediu | y - dono, 2026-12-21 |
+| Sessão do Orca sem `ORCA_WORKTREE_ID` no ambiente (chats de bots, workers: só têm `ORCA_AGENT_SESSION_ID` ou `ORCA_TERMINAL_HANDLE`) | A origem vem com o tipo `orca` e sem `id`; o daemon acha o worktree pelo diretório no clique (o mais profundo que contém o diretório) | O ambiente dessas sessões não traz o worktree, e o CLI do Orca é lento demais para rodar no hook | y - dono, 2026-12-21 |
+| Terminal exato (ABR-20 a ABR-22) | Só entra se a T12 provar, no desktop do dono e com o OK dele, que `terminal switch` mostra o terminal certo com dois agentes no mesmo worktree; se não provar, a história cai e fica só o worktree | O CLI lista terminais com `tabId` e `leafId` iguais ao `ORCA_PANE_KEY`, mas ninguém trocou de aba para conferir o efeito; trocar a tela do dono exige o OK dele | y - dono, 2026-12-21 |
+| Terminal da origem que não existe mais (aba fechada) | O worktree abre e nada mais acontece, sem aviso | O pedido do dono (abrir o Orca) foi atendido; só o refinamento falhou | y - dono, 2026-12-21 |
+| Worktree arquivado no Orca | Conta como "não existe mais" | Arquivado sai da lista do Orca | y - dono, 2026-12-21 |
+| Origem gravada | O último evento manda: um evento em que o hook achou o claude e nenhuma marca do Orca existe apaga a origem anterior; um evento em que o claude não foi achado a mantém | Uma sessão retomada fora do Orca deixa de ser do Orca | y - dono, 2026-12-21 |
+| Onde a origem fica | Só na memória do daemon; fora de `GET /v1/sessions`, de `events.jsonl` e de `sentinel status` | O identificador do worktree inclui o caminho do dono | y - dono, 2026-12-21 |
+| Textos dos motivos | Os da lista em ABR-40 a ABR-45, em português, sem jargão | Precisam ser aprovados pelo dono ao ler | y - dono, 2026-12-21 |
 
 **Open questions:** none - all resolved or logged above (required before the spec is confirmed).
 
