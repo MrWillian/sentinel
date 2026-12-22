@@ -39,7 +39,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 ## Execution Plan
 
-Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. A implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `ebe9101` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`). A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão fica em `0.4.1` e a 0.5.0 é da release.
+Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. A implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `f5a276e` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`), com a exceção estreita da T2 para os cinco testes de `tests/install.rs` que igualam a referência `ebe9101`. A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão fica em `0.4.1` e a 0.5.0 é da release.
 
 
 ### Phase 1: Spike da etapa 0 (para e espera a decisão)
@@ -108,9 +108,9 @@ T29 → T30 → T31
 
 ---
 
-### T2: Congelar a suíte de `ebe9101`
+### T2: Congelar a suíte de `f5a276e`
 
-**What**: Criar `dev/frozen-suite.sh`, que compara por nome o corpo de cada teste e helper de teste de `ebe9101` (main no início da fase 2, com o PR 91 do ícone) com o de `HEAD` em `tests/`, `src/**` e `widget/src/**`, e só aceita a edição que acrescenta um campo novo a um literal de struct. O ajuste do abrir-origem fica na implementação do abrir-origem.
+**What**: Criar `dev/frozen-suite.sh`, que compara por nome o corpo de cada teste e helper de teste de `f5a276e` com o de `HEAD` em `tests/`, `src/**` e `widget/src/**`, e aceita só duas edições: acrescentar um campo novo a um literal de struct e a exceção estreita caminho:fn da lista fechada dos cinco testes de `tests/install.rs` (o PR 91 da main os alterou), aceita somente quando o corpo no HEAD for igual ao corpo de referência em `ebe9101` (main no início da fase 2). O mesmo mecanismo será reaproveitado pelo abrir-origem (AD-067); o ajuste do abrir-origem fica na implementação do abrir-origem.
 **Where**: `dev/frozen-suite.sh`
 **Depends on**: T1
 **Reuses**: `tests/package_sh.rs` (teste de script em repositório temporário); `dev/accept.sh` (estilo de script)
@@ -120,16 +120,17 @@ T29 → T30 → T31
 **Done when**:
 
 - [x] Depende de `spike.md` terminar em `Decisão: seguir`; senão esta task não começa
-- [x] `.specs/features/multiagente/baseline-tests.txt` gerado de `git worktree` em `ebe9101` com `dev/cargo test --workspace --all-targets -- --list`, ordenado, uma linha por teste
-- [x] Região de teste de cada arquivo: `tests/**` inteiro, arquivos `*_tests.rs` inteiros e, nos outros de `src/**` e `widget/src/**`, do primeiro `#[cfg(test)]` até o fim; dentro dela o script compara o corpo de cada `fn` por nome com o de `ebe9101`
+- [x] `.specs/features/multiagente/baseline-tests.txt` gerado de `git worktree` em `f5a276e` com `dev/cargo test --workspace --all-targets -- --list`, ordenado, uma linha por teste
+- [x] Região de teste de cada arquivo: `tests/**` inteiro, arquivos `*_tests.rs` inteiros e, nos outros de `src/**` e `widget/src/**`, do primeiro `#[cfg(test)]` até o fim; dentro dela o script compara o corpo de cada `fn` por nome com o de `f5a276e`
 - [x] Aceita linhas acrescentadas só quando cada uma é `<campo>: <valor>,` com `<campo>` na lista fechada `agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason` (e `Target.agent`); aceita testes e helpers novos; rejeita linha apagada ou alterada, `assert` afrouxado e nome que sumiu
-- [x] Testes `frozen_suite_accepts_an_added_struct_field_and_new_tests`, `frozen_suite_rejects_a_loosened_assert`, `frozen_suite_rejects_a_removed_test` e `frozen_suite_rejects_an_edited_test_in_tests_dir` em `tests/frozen_suite_sh.rs`, cada um num repositório git temporário
-- [x] Baseline atualizado para `ebe9101` depois do merge da main no PR 93; `sh dev/frozen-suite.sh` sem argumento sai 0 no `HEAD`
-- [x] Gate full passa; 4 testes novos, nenhum removido
+- [x] Exceção explícita e estreita: lista fechada `caminho:fn` em `tests/install.rs` (`new`, `install_writes_icon_and_desktop_icon_line`, `install_without_widget_removes_the_icons`, `unloadable_widget_is_skipped_and_install_succeeds`, `uninstall_removes_both_binaries_and_restores_settings`) aceita somente quando o corpo no HEAD for igual ao corpo de referência em `ebe9101`; nenhum outro corpo nem outro `fn` é aceito
+- [x] Testes `frozen_suite_accepts_an_added_struct_field_and_new_tests`, `frozen_suite_rejects_a_loosened_assert`, `frozen_suite_rejects_a_removed_test`, `frozen_suite_rejects_an_edited_test_in_tests_dir`, `frozen_suite_exception_accepts_a_listed_body_equal_to_reference` e `frozen_suite_exception_rejects_a_listed_body_different_from_reference` em `tests/frozen_suite_sh.rs`, cada um num repositório git temporário
+- [x] `sh dev/frozen-suite.sh` sem argumento (baseline `f5a276e`, exceção em `ebe9101`) sai 0 no `HEAD` depois do merge da main
+- [x] Gate full passa; 6 testes novos, nenhum removido
 
 **Tests**: integration
 **Gate**: full
-**Commit**: `test(core): freeze the test suite of ebe9101`
+**Commit**: `test(core): freeze the test suite of f5a276e`
 
 ---
 
@@ -786,7 +787,7 @@ Proof: walk - `spike.md` diz que usou só `127.0.0.1` e o contêiner, ou cita o 
 **C8** - `spike.md` e `spike/` não trazem o valor de senha, chave ou token (AGE-16, AGENF-01, Spike AC 8)
 Proof: `! grep -rEiq '(password|api_?key|token|secret)"? *[:=] *"?[A-Za-z0-9+/_-]{12,}' .specs/features/multiagente/spike.md .specs/features/multiagente/spike`
 
-**C9** - A suíte de `ebe9101` passa, e o corpo de cada teste e helper de teste só difere por campo novo acrescentado a um literal (AGE-17, Núcleo AC 1)
+**C9** - A suíte de `f5a276e` passa, e o corpo de cada teste e helper de teste só difere por campo novo acrescentado a um literal ou pela exceção estreita caminho:fn que iguala `ebe9101` (AGE-17, Núcleo AC 1)
 Proof: sh dev/frozen-suite.sh
 
 **C10** - O `frozen-suite` aceita o campo acrescentado e os testes novos (AGE-17, Núcleo AC 1)
@@ -921,7 +922,7 @@ Proof: run unit | test invalid_agent_config_is_not_written_and_others_proceed ..
 **C53** - Agente não detectado e não pedido não tem arquivo criado nem alterado (AGE-10, Instalação AC 13)
 Proof: run unit | test undetected_agent_is_not_touched ... ok
 
-**C54** - Os testes de `tests/install.rs` e `tests/update_cli.rs` de `ebe9101` passam sem alteração (AGE-17, Instalação AC 14)
+**C54** - Os testes de `tests/install.rs` e `tests/update_cli.rs` de `f5a276e` passam sem alteração, salvo os cinco casos da lista fechada da T2 que igualam `ebe9101` (AGE-17, Instalação AC 14)
 Proof: sh dev/frozen-suite.sh
 
 **C55** - `session.execution.started` lista uma sessão `Rodando` do agente `opencode` (AGE-01, AGE-05, opencode AC 1)

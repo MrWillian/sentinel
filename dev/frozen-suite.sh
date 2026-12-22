@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks that the test suite of the base commit (default ebe9101, main at the start of phase 2) is unchanged in HEAD (AGE-17).
+# Checks that the test suite of the base commit (default f5a276e) is unchanged in HEAD (AGE-17).
 # Usage: sh dev/frozen-suite.sh [base]; run it from anywhere inside the repository.
 #
 # Test region of a file: all of tests/** and of *_test.rs / *_tests.rs; in the other sources of
@@ -10,7 +10,17 @@
 # helpers and new files are accepted.
 set -eu
 
-BASE=${1:-ebe9101}
+BASE=${1:-f5a276e}
+# Closed path:fn list whose tests may follow this reference commit instead of BASE,
+# only when the HEAD body is exactly the reference body (AGE-17).
+EXCEPTION_REF=ebe9101
+EXCEPTIONS="
+tests/install.rs:new
+tests/install.rs:install_writes_icon_and_desktop_icon_line
+tests/install.rs:install_without_widget_removes_the_icons
+tests/install.rs:unloadable_widget_is_skipped_and_install_succeeds
+tests/install.rs:uninstall_removes_both_binaries_and_restores_settings
+"
 cd "$(git rev-parse --show-toplevel)"
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || {
   echo "frozen-suite: commit base $BASE não encontrado" >&2
@@ -59,6 +69,12 @@ function split_region(line, n, name, body, outside,    i, j, k, first, ind, bloc
 function added_field(s) {
   return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason): [^;{}]*,$/
 }
+function is_exception(fn,    n, parts, i) {
+  if (exceptions == "") return 0
+  n = split(exceptions, parts, " ")
+  for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
+  return 0
+}
 # 1 when `head` is `base` plus, at most, added struct fields.
 function same(base, head,    b, h, nb, nh, i, j) {
   nb = split(base, b, "\n")
@@ -70,11 +86,13 @@ function same(base, head,    b, h, nb, nh, i, j) {
   }
   return j > nb
 }
-FNR == NR { base_line[++nbase] = $0; next }
-{ head_line[++nhead] = $0 }
+FILENAME == ARGV[1] { base_line[++nbase] = $0; next }
+FILENAME == ARGV[2] { head_line[++nhead] = $0; next }
+{ ref_line[++nref] = $0 }
 END {
   nb = split_region(base_line, nbase, bname, bbody, bout)
   nh = split_region(head_line, nhead, hname, hbody, hout)
+  nr = split_region(ref_line, nref, rname, rbody, rout)
   bad = 0
   # Exact matches first, so an added field never steals the block of another fn of the same name.
   for (i = 1; i <= nb; i++)
@@ -89,6 +107,16 @@ END {
       if (j in taken || bname[i] != hname[j]) continue
       named = 1
       if (same(bbody[i], hbody[j])) { taken[j] = 1; done[i] = 1; break }
+    }
+    if (!(i in done) && is_exception(bname[i])) {
+      for (j = 1; j <= nh; j++) {
+        if (j in taken || bname[i] != hname[j]) continue
+        for (k = 1; k <= nr; k++)
+          if (rname[k] == bname[i] && rbody[k] == hbody[j]) {
+            taken[j] = 1; done[i] = 1; break
+          }
+        if (i in done) break
+      }
     }
     if (!(i in done)) {
       print "  fn " bname[i] (named ? ": corpo alterado" : ": sumiu")
@@ -132,9 +160,25 @@ while IFS= read -r file; do
   fi
   git show "HEAD:$file" | region "$file" >"$TMP/head"
   cmp -s "$TMP/base" "$TMP/head" && continue
+  allowed=""
+  for entry in $EXCEPTIONS; do
+    efile=${entry%%:*}
+    efn=${entry#*:}
+    if [ "$efile" = "$file" ]; then
+      allowed="$allowed $efn"
+    fi
+  done
+  : >"$TMP/ref"
+  if [ -n "$allowed" ]; then
+    git rev-parse --verify -q "$EXCEPTION_REF^{commit}" >/dev/null || {
+      echo "frozen-suite: commit de referência $EXCEPTION_REF não encontrado" >&2
+      exit 2
+    }
+    git show "$EXCEPTION_REF:$file" | region "$file" >"$TMP/ref"
+  fi
   case $file in
     *.rs)
-      if ! awk -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" >"$TMP/out"; then
+      if ! awk -v file="$file" -v exceptions="$allowed" -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" "$TMP/ref" >"$TMP/out"; then
         echo "$file:"
         cat "$TMP/out"
         failed=1

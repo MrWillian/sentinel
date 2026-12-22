@@ -84,16 +84,31 @@ impl ProcRoot {
         let Some(cmdline) = self.cmdline(pid) else {
             return false;
         };
-        cmdline.split(|byte| *byte == 0).any(|argument| {
+        let arguments: Vec<&[u8]> = cmdline
+            .split(|byte| *byte == 0)
+            .filter(|argument| !argument.is_empty())
+            .collect();
+        for (i, argument) in arguments.iter().enumerate() {
             let Ok(argument) = std::str::from_utf8(argument) else {
-                return false;
+                continue;
             };
             let Some(at) = argument.find(prefix) else {
-                return false;
+                continue;
             };
             let tail = &argument[at + prefix.len()..];
-            tail.len() > suffix.len() && tail.ends_with(suffix)
-        })
+            if tail.len() <= suffix.len() || !tail.ends_with(suffix) {
+                continue;
+            }
+            // `index.js worker-server` is the second process of the install,
+            // not the agent's session process (spike.md, AD-065).
+            let worker_server = arguments[i + 1..]
+                .iter()
+                .any(|argument| *argument == b"worker-server");
+            if !worker_server {
+                return true;
+            }
+        }
+        false
     }
 
     fn cmdline(&self, pid: u32) -> Option<Vec<u8>> {
@@ -503,6 +518,44 @@ mod tests {
             ProcId {
                 pid: 50,
                 starttime: 500
+            },
+            Agent::Cursor
+        ));
+        drop_tree(&root);
+    }
+
+    #[test]
+    fn cursor_worker_server_is_not_the_cursor_agent() {
+        let root = proc_tree(
+            "cursor-worker",
+            &[(60, "MainThread", 1, 600), (61, "MainThread", 1, 610)],
+        );
+        write_entry(
+            &root,
+            60,
+            "cmdline",
+            b"/usr/bin/node\0/home/u/.local/share/cursor-agent/versions/1.0.0/index.js\0",
+        );
+        // This used to match too: the index.js argument alone was enough. The
+        // worker-server must not keep a session alive with the wrong process.
+        write_entry(
+            &root,
+            61,
+            "cmdline",
+            b"/usr/bin/node\0/home/u/.local/share/cursor-agent/versions/1.0.0/index.js\0worker-server\0",
+        );
+        assert_eq!(
+            root.find_agent(60, Agent::Cursor),
+            Some(ProcId {
+                pid: 60,
+                starttime: 600
+            })
+        );
+        assert_eq!(root.find_agent(61, Agent::Cursor), None);
+        assert!(!root.is_live_agent(
+            ProcId {
+                pid: 61,
+                starttime: 610
             },
             Agent::Cursor
         ));

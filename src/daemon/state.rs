@@ -211,12 +211,19 @@ impl State {
     }
 
     /// The map key of the session: the bare id for Claude, `<agent>:<id>` for
-    /// the others so two agents with the same id never collide.
+    /// the others so two agents with the same id never collide. A Claude id
+    /// that starts with another agent's prefix gets `claude:` in front, which
+    /// keeps old ids intact and reserves the prefixes for the other agents.
     pub fn session_key(agent: Agent, session_id: &str) -> String {
-        if agent == Agent::Claude {
-            session_id.to_string()
-        } else {
-            format!("{}:{}", agent.wire(), session_id)
+        match agent {
+            Agent::Claude => {
+                if session_id.starts_with("opencode:") || session_id.starts_with("cursor:") {
+                    format!("claude:{session_id}")
+                } else {
+                    session_id.to_string()
+                }
+            }
+            other => format!("{}:{}", other.wire(), session_id),
         }
     }
 

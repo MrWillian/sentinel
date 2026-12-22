@@ -170,3 +170,40 @@ fn frozen_suite_rejects_an_edited_test_in_tests_dir() {
     repo.commit();
     assert_eq!(repo.check().status.code(), Some(1));
 }
+
+const INSTALL_BASE: &str = "#[test]\nfn new() {\n    assert_eq!(1, 1);\n}\n\n#[test]\nfn install_writes_icon_and_desktop_icon_line() {\n    assert_eq!(2, 2);\n}\n";
+const INSTALL_REFERENCE: &str = "#[test]\nfn new() {\n    assert_eq!(1, 1);\n}\n\n#[test]\nfn install_writes_icon_and_desktop_icon_line() {\n    assert_eq!(2 + 0, 2);\n}\n";
+const INSTALL_EDITED: &str = "#[test]\nfn new() {\n    assert_eq!(1, 1);\n}\n\n#[test]\nfn install_writes_icon_and_desktop_icon_line() {\n    assert_eq!(2 + 0, 1 + 1);\n}\n";
+
+/// A repository whose base has the old install tests and whose `ebe9101` tag
+/// has the reference body of the listed exception.
+fn exception_repo(tag: &str) -> Repo {
+    let repo = Repo::new(tag);
+    repo.write("tests/install.rs", INSTALL_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("tests/install.rs", INSTALL_REFERENCE);
+    repo.commit();
+    repo.git(&["tag", "ebe9101"]);
+    repo
+}
+
+#[test]
+fn frozen_suite_exception_accepts_a_listed_body_equal_to_reference() {
+    let repo = exception_repo("exception-ok");
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn frozen_suite_exception_rejects_a_listed_body_different_from_reference() {
+    let repo = exception_repo("exception-bad");
+    repo.write("tests/install.rs", INSTALL_EDITED);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn install_writes_icon_and_desktop_icon_line: corpo alterado"),
+        "{out:?}"
+    );
+}

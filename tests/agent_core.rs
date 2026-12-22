@@ -266,3 +266,48 @@ async fn agent_routes_require_the_token() {
     assert!(sessions(&d).await.is_empty());
     d.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_id_with_reserved_prefix_does_not_collide_with_agent_key() {
+    for (prefix, agent) in [("opencode", "opencode"), ("cursor", "cursor")] {
+        let d = Daemon::start(&format!("agent-prefix-{prefix}"), config(30)).await;
+        let claude = json!({
+            "session_id": format!("{prefix}:shared"),
+            "cwd": "/p/a",
+            "hook_event": "Stop",
+            "last_assistant_message": "fim",
+        })
+        .to_string();
+        let other = json!({
+            "session_id": "shared",
+            "cwd": "/p/b",
+            "hook_event": "Stop",
+            "last_assistant_message": "fim",
+            "agent": agent,
+        })
+        .to_string();
+        assert_eq!(d.call("POST", "/v1/event", Some(&claude)).await.0, 202);
+        assert_eq!(d.call("POST", "/v1/event", Some(&other)).await.0, 202);
+        let list = sessions(&d).await;
+        assert_eq!(list.len(), 2, "{prefix}");
+        let claude_key = format!("claude:{prefix}:shared");
+        assert!(
+            list.iter()
+                .any(|s| s["id"] == claude_key.as_str() && s["agent"] == "claude"),
+            "{prefix}: {list:?}"
+        );
+        assert!(
+            list.iter()
+                .any(|s| s["id"] == format!("{prefix}:shared").as_str() && s["agent"] == agent),
+            "{prefix}: {list:?}"
+        );
+        // The raw Claude id stays intact for resume.
+        let st = d.state.lock().await;
+        assert_eq!(
+            st.session(&claude_key).unwrap().id,
+            format!("{prefix}:shared")
+        );
+        drop(st);
+        d.stop().await;
+    }
+}

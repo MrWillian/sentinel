@@ -55,7 +55,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 | `--agent` de agente não detectado | Integra mesmo assim, sem erro: o dono pediu | O PRD diz que o `install` não toca no agente não instalado só no caminho padrão | y - dono, 2026-12-20 (AD-063b) |
 | `--skip-agent claude` | Rejeitado com erro de uso: o Claude é o produto base | O PRD só fala dos agentes novos | y - dono, 2026-12-20 (AD-063c) |
 | Aviso de integração quebrada (AGE-13) | Uma linha no cabeçalho do widget expandido (`Integração <agente>: eventos não reconhecidos`) e o ícone da pílula inalterado | O PRD deixa "cabeçalho ou pílula"; o cabeçalho não mexe nos contadores nem na pílula (AD-051) | y - dono, 2026-12-20 (AD-063d) |
-| Edição de testes existentes | Permitida só para acrescentar o campo novo a um literal de struct que o teste monta (`PermissionBody`, `EventBody`, `SessionInfo`, `PendingInfo`, `Target`); `dev/frozen-suite.sh` compara o corpo de cada teste e helper de teste por nome e só aceita linhas acrescentadas dessa forma | O acréscimo de um campo quebra a compilação dos literais de teste que listam todos os campos; a revisão do Dev Sênior pediu a regra escrita e checável | y - revisão do Dev Sênior, 2026-12-20 |
+| Edição de testes existentes | Permitida só para acrescentar o campo novo a um literal de struct que o teste monta (`PermissionBody`, `EventBody`, `SessionInfo`, `PendingInfo`, `Target`) e, como exceção estreita da T2, os cinco testes de `tests/install.rs` da lista fechada caminho:fn aceitos somente quando o corpo é igual ao de referência em `ebe9101`; `dev/frozen-suite.sh` compara o corpo de cada teste e helper de teste por nome e só aceita essas duas formas | O acréscimo de um campo quebra a compilação dos literais de teste que listam todos os campos; a revisão do Dev Sênior pediu a regra escrita e checável; o PR 91 da main alterou cinco testes de `tests/install.rs` antes da fase 2 | y - revisão do Dev Sênior, 2026-12-20; ajuste do baseline em 2026-12-22 |
 | Aprovação do opencode, quem responde ao servidor | O plugin responde pelo `ctx.permission.reply` dele (caminho A); o Sentinel nunca lê a senha do servidor | Resultado do T1 (AD-060, AD-065) | y - T1 |
 | Opencode sem servidor acessível para responder | Se o T1 mostrar que não há caminho de resposta, o opencode entra só observando e o T1 termina em `Decisão: voltar ao dono` | Não prometer o que não dá para garantir | y - dono, 2026-12-20 (AD-063e) |
 | Hook do Claude dentro do Cursor | O hook do Claude ignora o payload que traz `cursor_version` (o `session_id` também vem, então não serve de sinal) | T1; PRD, risco; AGE-19 | y - T1 |
@@ -102,7 +102,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 
 **Acceptance Criteria**:
 
-1. The system SHALL passar a suíte de testes que existe em `ebe9101` ao fim da fase do núcleo e ao fim de cada fase depois dela, sem remover nem renomear nenhum teste e sem alterar o corpo de nenhum teste ou helper de teste em `tests/`, `src/**` e `widget/src/**`, com uma única exceção: uma linha acrescentada que só dá valor a um campo novo de um literal de struct (`agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason`) (AGE-17).
+1. The system SHALL passar a suíte de testes que existe em `f5a276e` ao fim da fase do núcleo e ao fim de cada fase depois dela, sem remover nem renomear nenhum teste e sem alterar o corpo de nenhum teste ou helper de teste em `tests/`, `src/**` e `widget/src/**`, com duas únicas exceções: uma linha acrescentada que só dá valor a um campo novo de um literal de struct (`agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason`) e a exceção estreita caminho:fn da lista fechada da T2 (os cinco testes de `tests/install.rs`), aceita somente quando o corpo no HEAD for igual ao corpo de referência em `ebe9101` (AGE-17).
 2. WHEN o corpo de `POST /v1/permission` ou de `POST /v1/event` chega sem o campo `agent` THEN o daemon SHALL tratar a sessão como do agente `claude` (AGE-02).
 3. WHEN o corpo traz `agent` com um agente conhecido THEN `GET /v1/sessions` SHALL listar esse valor em `agent` na sessão (AGE-01).
 4. IF o corpo traz um `agent` desconhecido THEN o daemon SHALL responder `400`, não criar sessão e registrar o evento como não reconhecido sob o nome fixo `desconhecido`, sem gravar o texto que veio no corpo em `/v1/integrations`, no `status` nem no widget (AGE-13).
@@ -153,7 +153,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 11. WHEN o `install` roda duas vezes seguidas THEN o segundo SHALL NOT duplicar nenhuma entrada nem plugin e SHALL terminar com os arquivos iguais aos da primeira (AGE-10).
 12. IF o arquivo de configuração de um agente não é JSON válido THEN o instalador SHALL NOT escrever nesse arquivo, SHALL dizer qual e por quê, e SHALL integrar os outros agentes (AGENF-04).
 13. IF o agente não está instalado e não foi pedido com `--agent` THEN o instalador SHALL NOT criar nem alterar arquivo nenhum dele (AGE-10).
-14. The instalador SHALL manter o comportamento atual para o Claude: os testes de `tests/install.rs` e `tests/update_cli.rs` de `ebe9101` passam sem alteração (AGE-17).
+14. The instalador SHALL manter o comportamento atual para o Claude: os testes de `tests/install.rs` e `tests/update_cli.rs` de `f5a276e` passam sem alteração, exceto os cinco testes da lista fechada da T2 em `tests/install.rs` que seguem a referência `ebe9101` (AGE-17).
 
 **Independent Test**: Num HOME de teste com `~/.cursor/hooks.json` do Orca e do rtk, rodar `sentinel install` duas vezes, depois `uninstall`: os arquivos voltam ao conteúdo e à ordem de antes, e o resumo diz o que foi feito.
 
@@ -290,7 +290,7 @@ IDs `AGE-01` a `AGE-14` são os do PRD; `AGE-15` a `AGE-19` são novos desta spe
 ## Success Criteria
 
 - [ ] Os três resultados do spike estão escritos e o dono decidiu o que fazer com o Cursor.
-- [ ] A suíte de `ebe9101` passa sem nenhum teste alterado ao fim de cada fase.
+- [ ] A suíte de `f5a276e` passa sem nenhum teste alterado ao fim de cada fase, com a exceção estreita da T2 (cinco testes de `tests/install.rs` que igualam a referência `ebe9101`).
 - [ ] O dono usa Claude e opencode por uma semana e aprova os pedidos do opencode pelo widget sem voltar ao terminal.
 - [ ] O dono usa o Cursor CLI junto e o cartão mostra início e fim corretos, sem botão que não funciona.
 - [ ] `install` e `uninstall` numa máquina com Orca e rtk deixam as entradas deles com o mesmo conteúdo e na mesma ordem.

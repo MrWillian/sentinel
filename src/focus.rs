@@ -180,6 +180,7 @@ pub async fn open_session(
     }
     if opencode {
         // No terminal and no pid: show the directory and the resume command.
+        // The spec asks for this notice, not a clipboard copy (AGE-09).
         let command = target.agent.resume_command(&target.id).join(" ");
         let body = format!("Sessão em {}: {command}", target.cwd);
         let _ = notifier
