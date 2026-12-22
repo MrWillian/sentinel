@@ -23,6 +23,9 @@ pub fn permission_body(
         permission_suggestions: input.permission_suggestions.clone(),
         claude_pid,
         claude_starttime,
+        agent: None,
+        agent_pid: None,
+        agent_starttime: None,
     }
 }
 
@@ -41,6 +44,9 @@ pub fn event_body(
         transcript_path: input.transcript_path.clone(),
         claude_pid,
         claude_starttime,
+        agent: None,
+        agent_pid: None,
+        agent_starttime: None,
     }
 }
 

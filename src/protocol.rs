@@ -1,5 +1,6 @@
 //! Types shared by the hook, the daemon and `status` (design: protocol).
 
+use crate::agent::Agent;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -44,6 +45,14 @@ pub struct PermissionBody {
     /// Field 22 of `/proc/<pid>/stat` at the hook; the daemon re-reads it (AD-028).
     #[serde(default)]
     pub claude_starttime: Option<u64>,
+    /// Wire name of the agent; absent means `claude`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// The agent's process, for any agent; wins over `claude_pid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_starttime: Option<u64>,
 }
 
 /// Body of `POST /v1/event`.
@@ -65,7 +74,41 @@ pub struct EventBody {
     /// Field 22 of `/proc/<pid>/stat` at the hook; the daemon re-reads it (AD-028).
     #[serde(default)]
     pub claude_starttime: Option<u64>,
+    /// Wire name of the agent; absent means `claude`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// The agent's process, for any agent; wins over `claude_pid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_starttime: Option<u64>,
 }
+
+macro_rules! agent_accessors {
+    ($body:ty) => {
+        impl $body {
+            /// The agent of the body; `None` for a name the daemon does not know.
+            pub fn agent(&self) -> Option<Agent> {
+                match self.agent.as_deref() {
+                    None => Some(Agent::Claude),
+                    Some(name) => Agent::from_wire(name),
+                }
+            }
+
+            /// Pid and start time of the agent's process. The two come from the
+            /// same pair of fields: `agent_*` when `agent_pid` is there.
+            pub fn process(&self) -> (Option<u32>, Option<u64>) {
+                match self.agent_pid {
+                    Some(pid) => (Some(pid), self.agent_starttime),
+                    None => (self.claude_pid, self.claude_starttime),
+                }
+            }
+        }
+    };
+}
+
+agent_accessors!(PermissionBody);
+agent_accessors!(EventBody);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -87,7 +130,7 @@ pub struct DecisionResponse {
 }
 
 /// One pending permission request as listed by `GET /v1/sessions`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PendingInfo {
     pub tool: String,
     pub subject: String,
@@ -101,10 +144,36 @@ pub struct PendingInfo {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// Whether a decision here reaches the agent.
+    #[serde(default = "yes")]
+    pub can_decide: bool,
+}
+
+impl Default for PendingInfo {
+    fn default() -> PendingInfo {
+        PendingInfo {
+            tool: String::new(),
+            subject: String::new(),
+            id: String::new(),
+            created_at: String::new(),
+            can_always: false,
+            title: String::new(),
+            body: String::new(),
+            can_decide: true,
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn claude() -> String {
+    Agent::Claude.wire().to_string()
 }
 
 /// One session as listed by `GET /v1/sessions`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionInfo {
     pub id: String,
     pub name: String,
@@ -117,6 +186,41 @@ pub struct SessionInfo {
     pub state_since: String,
     #[serde(default)]
     pub snippet: Option<String>,
+    /// Wire name of the agent.
+    #[serde(default = "claude")]
+    pub agent: String,
+    /// The agent takes no decision from outside its terminal.
+    #[serde(default)]
+    pub observe_only: bool,
+    #[serde(default)]
+    pub observe_reason: Option<String>,
+}
+
+impl Default for SessionInfo {
+    fn default() -> SessionInfo {
+        SessionInfo {
+            id: String::new(),
+            name: String::new(),
+            cwd: String::new(),
+            last_event: String::new(),
+            pending: Vec::new(),
+            state: String::new(),
+            state_since: String::new(),
+            snippet: None,
+            agent: claude(),
+            observe_only: false,
+            observe_reason: None,
+        }
+    }
+}
+
+/// An agent whose events the daemon did not recognize, as listed by
+/// `GET /v1/integrations`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct IntegrationInfo {
+    pub agent: String,
+    /// RFC 3339, the first unrecognized event.
+    pub since: String,
 }
 
 /// SSE payload for one permission request (PRD example plus rendered text).
@@ -185,6 +289,63 @@ pub struct NotificationSpec {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn body_without_agent_is_claude() {
+        let old = r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","claude_pid":7,"claude_starttime":70}"#;
+        let body: EventBody = serde_json::from_str(old).unwrap();
+        assert_eq!(body.agent(), Some(Agent::Claude));
+        assert_eq!(body.process(), (Some(7), Some(70)));
+        // And the hook's body does not grow.
+        assert!(!serde_json::to_string(&body).unwrap().contains("agent"));
+
+        let ask = r#"{"session_id":"s","cwd":"/p","hook_event":"PermissionRequest","tool":"Bash","input":{}}"#;
+        let ask: PermissionBody = serde_json::from_str(ask).unwrap();
+        assert_eq!(ask.agent(), Some(Agent::Claude));
+
+        let other: EventBody = serde_json::from_str(
+            r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","agent":"grok"}"#,
+        )
+        .unwrap();
+        assert_eq!(other.agent(), None);
+    }
+
+    #[test]
+    fn agent_pid_wins_over_claude_pid() {
+        let both = r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","agent":"opencode",
+            "claude_pid":7,"claude_starttime":70,"agent_pid":8,"agent_starttime":80}"#;
+        let body: EventBody = serde_json::from_str(both).unwrap();
+        assert_eq!(body.agent(), Some(Agent::Opencode));
+        assert_eq!(body.process(), (Some(8), Some(80)));
+        // A start time of one process is never paired with the pid of another.
+        let lone = r#"{"session_id":"s","cwd":"/p","hook_event":"Stop",
+            "claude_starttime":70,"agent_pid":8}"#;
+        let body: EventBody = serde_json::from_str(lone).unwrap();
+        assert_eq!(body.process(), (Some(8), None));
+    }
+
+    #[test]
+    fn old_sessions_json_still_parses() {
+        let old = r#"{"sessions":[{"id":"s","name":"n","cwd":"/p","last_event":"Stop",
+            "pending":[{"tool":"Bash","subject":"ls","id":"r-1"}]}]}"#;
+        let parsed: SessionsResponse = serde_json::from_str(old).unwrap();
+        let session = &parsed.sessions[0];
+        assert_eq!(session.agent, "claude");
+        assert!(!session.observe_only);
+        assert_eq!(session.observe_reason, None);
+        assert!(session.pending[0].can_decide);
+
+        let observed = SessionInfo {
+            agent: "cursor".into(),
+            observe_only: true,
+            observe_reason: Some("motivo".into()),
+            ..SessionInfo::default()
+        };
+        let value = serde_json::to_value(&observed).unwrap();
+        assert_eq!(value["agent"], "cursor");
+        assert_eq!(value["observe_only"], true);
+        assert_eq!(value["observe_reason"], "motivo");
+    }
 
     const PERMISSION: &str = include_str!("../tests/fixtures/permission_request.json");
     const STOP: &str = include_str!("../tests/fixtures/stop.json");

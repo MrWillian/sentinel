@@ -16,6 +16,8 @@ pub const SILENCE: Duration = Duration::from_secs(45);
 /// Pause before the next attempt when the daemon is down, rejects the token, or the port is not ours.
 pub const RETRY: Duration = Duration::from_secs(2);
 
+// StreamEvent grows with the protocol fields; the variant is still one value per event.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum Update {
     Event(StreamEvent),

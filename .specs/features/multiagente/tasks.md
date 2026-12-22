@@ -163,15 +163,16 @@ T29 → T30 → T31
 **Depends on**: T3
 **Reuses**: `sessions_json_accepts_the_old_body_and_the_new_one` em `src/protocol.rs`
 **Requirement**: AGE-01, AGE-02, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Corpo antigo (sem `agent`, só `claude_pid`) desserializa e o `agent` efetivo é `claude`
-- [ ] `agent_pid` tem preferência sobre `claude_pid` quando os dois vêm
-- [ ] `SessionInfo` serializa `agent`, `observe_only` e `observe_reason`; um JSON antigo sem eles desserializa
-- [ ] Os literais de teste que listam todos os campos (`PermissionBody` em `src/render.rs:383` e `src/eventlog.rs:121`, `EventBody` em `src/render.rs:1191`, `SessionInfo` em `src/daemon/stream.rs:218` e `widget/src/model.rs:938`, `PendingInfo` em `src/daemon/stream.rs:231` e `widget/src/model.rs:951`) ganham só a linha do campo novo, a única edição de teste permitida (AGE-17); `sh dev/frozen-suite.sh` confirma
-- [ ] Testes `protocol::tests::body_without_agent_is_claude`, `protocol::tests::agent_pid_wins_over_claude_pid` e `protocol::tests::old_sessions_json_still_parses`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Corpo antigo (sem `agent`, só `claude_pid`) desserializa e o `agent` efetivo é `claude`
+- [x] `agent_pid` tem preferência sobre `claude_pid` quando os dois vêm
+- [x] `SessionInfo` serializa `agent`, `observe_only` e `observe_reason`; um JSON antigo sem eles desserializa
+- [x] Os literais de teste que listam todos os campos (`PermissionBody` em `src/render.rs:383` e `src/eventlog.rs:121`, `EventBody` em `src/render.rs:1191`, `SessionInfo` em `src/daemon/stream.rs:218` e `widget/src/model.rs:938`, `PendingInfo` em `src/daemon/stream.rs:231` e `widget/src/model.rs:951`) ganham só a linha do campo novo, a única edição de teste permitida (AGE-17); `sh dev/frozen-suite.sh` confirma
+- [x] Testes `protocol::tests::body_without_agent_is_claude`, `protocol::tests::agent_pid_wins_over_claude_pid` e `protocol::tests::old_sessions_json_still_parses`
+- [x] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick

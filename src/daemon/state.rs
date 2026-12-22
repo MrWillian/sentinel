@@ -456,11 +456,15 @@ impl State {
                         can_always: p.can_always,
                         title: p.title.clone(),
                         body: p.body.clone(),
+                        can_decide: true,
                     })
                     .collect(),
                 state: State::state_of(s).to_string(),
                 state_since: rfc3339_utc(s.phase_since_wall),
                 snippet: s.snippet.clone(),
+                agent: crate::agent::Agent::Claude.wire().to_string(),
+                observe_only: false,
+                observe_reason: None,
             })
             .collect();
         SessionsResponse { sessions }

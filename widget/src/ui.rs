@@ -1247,12 +1247,16 @@ mod tests {
                 subject: "ls".into(),
                 title: "Bash".into(),
                 body: "ls".into(),
+                can_decide: true,
                 can_always: false,
                 created_at: "2026-11-29T12:00:00.000Z".into(),
             }],
             state: "rodando".into(),
             state_since: "2026-11-29T12:00:00.000Z".into(),
             snippet: None,
+            agent: "claude".into(),
+            observe_only: false,
+            observe_reason: None,
         };
         let model = Rc::new(RefCell::new(Model::new()));
         model.borrow_mut().apply(StreamEvent::Session(info));

@@ -224,6 +224,9 @@ mod tests {
             state: state.into(),
             state_since: "2026-11-29T00:00:00.000Z".into(),
             snippet: None,
+            agent: "claude".into(),
+            observe_only: false,
+            observe_reason: None,
         }
     }
 
@@ -236,6 +239,7 @@ mod tests {
             can_always: true,
             title: format!("title-{id}"),
             body: format!("body-{id}"),
+            can_decide: true,
         }
     }
 

@@ -161,6 +161,7 @@ impl Model {
             can_always: req.can_always,
             title: req.title,
             body: req.body,
+            can_decide: true,
         };
         if let Some(slot) = session.pending.iter_mut().find(|p| p.id == pending.id) {
             *slot = pending;
@@ -944,6 +945,9 @@ mod tests {
             state: state.into(),
             state_since: since.into(),
             snippet: None,
+            agent: "claude".into(),
+            observe_only: false,
+            observe_reason: None,
         }
     }
 
@@ -954,6 +958,7 @@ mod tests {
             subject: "ls".into(),
             title: "Bash".into(),
             body: "ls".into(),
+            can_decide: true,
             can_always,
             created_at: "2026-11-29T12:00:00.000Z".into(),
         }

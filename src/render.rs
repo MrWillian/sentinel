@@ -390,6 +390,9 @@ mod tests {
             permission_suggestions: suggestions,
             claude_pid: None,
             claude_starttime: None,
+            agent: None,
+            agent_pid: None,
+            agent_starttime: None,
         }
     }
 
@@ -1198,6 +1201,9 @@ mod tests {
             transcript_path: None,
             claude_pid: None,
             claude_starttime: None,
+            agent: None,
+            agent_pid: None,
+            agent_starttime: None,
         }
     }
 
