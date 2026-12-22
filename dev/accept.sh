@@ -123,6 +123,17 @@ install_release() {
   echo "tempo do comando: ${took}s"
 }
 
+# The icons under hicolor, and a theme directory newer than the mark left before the install
+# (`touch -d @0`), which is what makes a running desktop read them again.
+icons_installed() {
+  theme=$HOME/.local/share/icons/hicolor
+  for f in scalable/apps/sentinel.svg 128x128/apps/sentinel.png 16x16/apps/sentinel.svg \
+    24x24/apps/sentinel.svg 32x32/apps/sentinel.svg symbolic/apps/sentinel-symbolic.svg; do
+    [ -s "$theme/$f" ] || die "sem o ícone $f"
+  done
+  [ "$(stat -c %Y "$theme")" -gt 0 ] || die "o tema de ícones não foi tocado"
+}
+
 # await_widget [OLD]: waits up to 10 s for a widget whose pids differ from OLD, prints them.
 await_widget() {
   waited=0
@@ -170,6 +181,7 @@ install_release
 grep -qF "$BIN/sentinel\\\" hook" "$HOME/.claude/settings.json" || die "sem hooks"
 grep -qF "ExecStart=$BIN/sentinel daemon" "$HOME/.config/systemd/user/sentinel.service" || die "sem unit"
 grep -qF "Exec=$BIN/sentinel-widget" "$HOME/.config/autostart/sentinel-widget.desktop" || die "sem autostart"
+icons_installed
 grep -qxF -- "--user restart sentinel.service" /tmp/systemctl.log || die "sem restart do serviço"
 "$BIN/sentinel" daemon >/tmp/daemon.log 2>&1 &
 daemon=$!
@@ -200,8 +212,16 @@ while [ ! -e /tmp/next-is-out ]; do
   [ "$waited" -le 120 ] || die "a versão nova não foi publicada em 120 s"
   sleep 1
 done
+# An icon cache from before the new icons: the update rebuilds it.
+command -v gtk-update-icon-cache >/dev/null 2>&1 || die "o caso precisa de gtk-update-icon-cache"
+cache=$HOME/.local/share/icons/hicolor/icon-theme.cache
+: >"$cache"
+touch -d @0 "$HOME/.local/share/icons/hicolor"
 install_release
+grep -qaF sentinel-symbolic "$cache" || die "o cache de ícones não foi refeito"
+rm "$cache"
 grep -qF "Versão: v$NEXT" /tmp/install.log || die "não instalou a versão nova"
+icons_installed
 [ "$(stat -c %i "$BIN/sentinel")" != "$old_inode" ] || die "o binário não foi substituído"
 grep -qF '"Bash(npm test:*)"' "$HOME/.claude/settings.json" || die "perdeu a regra Sempre permitir"
 cmp -s /tmp/config.json "$HOME/.config/sentinel/config.json" || die "config.json mudou"

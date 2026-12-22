@@ -27,6 +27,14 @@ pub fn app_icon() -> gtk4::gdk::Texture {
     .expect("ícone do app")
 }
 
+/// The drawing for 32 px or less (AD-066), for the collapsed pill.
+fn app_icon_small() -> gtk4::gdk::Texture {
+    gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_static(include_bytes!(
+        "../assets/sentinel-small-64.png"
+    )))
+    .expect("ícone pequeno do app")
+}
+
 pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
     let icon = app_icon();
     let apply = {
@@ -97,7 +105,7 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     if let Some(ms) = vm.pill.pulse_ms {
         arriving(&pill, ms);
     }
-    let icon = gtk4::Image::from_paintable(Some(&app_icon()));
+    let icon = gtk4::Image::from_paintable(Some(&app_icon_small()));
     icon.set_pixel_size(32);
     icon.add_css_class("pill-icon");
     icon.set_valign(gtk4::Align::Center);
@@ -201,7 +209,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     // this is a plain box instead, which keeps the window where it is.
     let drag = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     drag.set_hexpand(true);
-    // Same texture as the window icon and the empty page (AD-026), at 34 px.
+    // Same texture as the window icon and the empty page (AD-066), at 34 px.
     let icon = gtk4::Image::from_paintable(Some(&app_icon()));
     icon.set_pixel_size(34);
     icon.set_valign(gtk4::Align::Center);

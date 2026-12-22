@@ -28,8 +28,8 @@ the settings back and removes what install added.
   beside the `sentinel` being installed.
 - `install-reject` refuses an invalid `settings.json` without writing anything.
 - `uninstall-restore` restores the pre-install settings (except allow rules the
-  user accumulated), removes the unit, the autostart entry with its two hicolor
-  icons (`scalable/apps/sentinel.svg` and `128x128/apps/sentinel.png`), and both
+  user accumulated), removes the unit, the autostart entry with its hicolor
+  icons (`scalable`, `128x128`, `16x16`, `24x24`, `32x32` and `symbolic`), and both
   binaries at `~/.local/bin/sentinel` and `~/.local/bin/sentinel-widget`.
 
 ## How to get to it (user POV)
