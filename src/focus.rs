@@ -437,7 +437,9 @@ fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option
         // detached on purpose: the process leaves with the daemon.
         drop(reader);
     }
-    status.success().then_some(stdout)
+    // The Orca CLI exits 1 and still prints its JSON error on stdout; keep it
+    // so the caller can tell selector_not_found and ok:false apart from no answer.
+    (status.success() || !stdout.is_empty()).then_some(stdout)
 }
 
 /// Session ids safe to place on a shell command line: letters, digits, `.`, `_`,

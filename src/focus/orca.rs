@@ -433,7 +433,7 @@ esac"#
             (
                 "missing",
                 r#"{"ok":false,"error":{"code":"selector_not_found"}}"#,
-                0,
+                1,
                 Probe::Gone,
             ),
             (
@@ -456,7 +456,7 @@ esac"#
     #[test]
     fn an_activation_that_answers_ok_false_is_refused() {
         let dir = bin_dir("activate-refused");
-        let cli = cli_that_prints(&dir, r#"{"ok":false,"error":{"code":"denied"}}"#, 0);
+        let cli = cli_that_prints(&dir, r#"{"ok":false,"error":{"code":"denied"}}"#, 1);
         assert_eq!(activate_worktree(&cli, "repo::/p"), Activation::Refused);
         let _ = std::fs::remove_dir_all(&dir);
 
@@ -600,7 +600,7 @@ esac"#,
         let cli = fake_orca(
             &bin,
             r#"case "$1 $2" in
- 'worktree show') printf '%s' '{"ok":false,"error":{"code":"selector_not_found"}}' ;;
+ 'worktree show') printf '%s' '{"ok":false,"error":{"code":"selector_not_found"}}'; exit 1 ;;
  'worktree activate') echo activated >> "$(dirname "$0")/calls.log"; printf '%s' '{"ok":true,"result":{"activated":true}}' ;;
  *) exit 1 ;;
 esac"#,
@@ -681,7 +681,7 @@ esac"#,
             &bin,
             r#"case "$1 $2" in
  'worktree show') printf '%s' '{"ok":true,"result":{"worktree":{"isArchived":false}}}' ;;
- 'worktree activate') printf '%s' '{"ok":false,"error":{"code":"denied"}}' ;;
+ 'worktree activate') printf '%s' '{"ok":false,"error":{"code":"denied"}}'; exit 1 ;;
  *) exit 1 ;;
 esac"#,
         );
@@ -741,7 +741,7 @@ esac"#,
         let cli = fake_orca(
             &bin,
             r#"case "$1 $2" in
- 'worktree show') printf '%s' '{"ok":false,"error":{"code":"selector_not_found"}}' ;;
+ 'worktree show') printf '%s' '{"ok":false,"error":{"code":"selector_not_found"}}'; exit 1 ;;
  *) exit 1 ;;
 esac"#,
         );
