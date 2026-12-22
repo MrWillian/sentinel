@@ -98,8 +98,8 @@ T14
 
 **Done when**:
 
-- [ ] Teste: `bodies_carry_the_origin` (os dois corpos, com e sem origem)
-- [ ] Gate quick passa
+- [x] Teste: `bodies_carry_the_origin` (os dois corpos, com e sem origem)
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
