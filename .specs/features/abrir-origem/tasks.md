@@ -156,8 +156,8 @@ T14
 
 **Done when**:
 
-- [ ] Testes de integração em `tests/event_flow.rs`: `an_event_replaces_the_session_origin`; `an_event_with_an_invalid_origin_is_answered_as_without_one`; `origin_is_not_logged_or_listed` (nem `events.jsonl`, nem `GET /v1/sessions`)
-- [ ] Gate full passa
+- [x] Testes de integração em `tests/event_flow.rs`: `an_event_replaces_the_session_origin`; `an_event_with_an_invalid_origin_is_answered_as_without_one`; `origin_is_not_logged_or_listed` (nem `events.jsonl`, nem `GET /v1/sessions`)
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full

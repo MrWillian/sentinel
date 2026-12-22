@@ -35,6 +35,7 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
             now,
             body.notification_type.as_deref(),
         );
+        st.set_origin(&key, body.origin.clone(), pid.is_some());
         match body.hook_event.as_str() {
             "UserPromptSubmit" => st.set_snippet(&key, None),
             // `None` clears it: a `NO_REPLY` reply leaves no snippet (AD-047).
