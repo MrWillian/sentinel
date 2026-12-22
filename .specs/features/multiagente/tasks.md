@@ -112,7 +112,7 @@ T29 → T30 → T31
 
 **What**: Criar `dev/frozen-suite.sh`, que compara por nome o corpo de cada teste e helper de teste de `f5a276e` com o de `HEAD` em `tests/`, `src/**` e `widget/src/**`, e só aceita a edição que acrescenta um campo novo a um literal de struct.
 **Where**: `dev/frozen-suite.sh`
-**Depends on**: T1
+**Depends on**: T1, e a feature `abrir-origem` mergeada na `main` (ela edita o texto do aviso nos testes de `focus` e acrescenta `origin` aos corpos; a suíte congelada deve nascer depois, AD-048)
 **Reuses**: `tests/package_sh.rs` (teste de script em repositório temporário); `dev/accept.sh` (estilo de script)
 **Requirement**: AGE-17
 
@@ -554,7 +554,7 @@ T29 → T30 → T31
 - [ ] Sem daemon, o evento é descartado sem erro
 - [ ] Ao reconectar, relista as permissões pendentes e envia só as que o daemon não tem
 - [ ] Testes `plugin_drops_the_event_silently_without_daemon` e `plugin_relists_pending_permissions_on_reconnect_without_duplicates` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
-- [ ] Gate full passa; 2 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -635,6 +635,7 @@ T29 → T30 → T31
 
 **Done when**:
 
+- [ ] O hook lê a origem da cadeia do processo do Cursor com `origin_from_chain` e a envia no corpo (ABR-07, `abrir-origem`); teste `cursor_hook_sends_the_orca_origin` em `tests/agent_cursor.rs`
 - [ ] Saída 0 e stdout vazio para evento reconhecido, ignorado, não reconhecido e daemon fora do ar
 - [ ] Evento não reconhecido avisa o daemon (`unrecognized`) sem sessão criada
 - [ ] Testes `cursor_hook_exits_zero_with_empty_stdout` e `unrecognized_cursor_payload_exits_zero_and_flags_the_agent` em `tests/agent_cursor.rs`; `hook_exits_zero_and_silent_without_daemon_for_every_agent` ganha o caso `--agent cursor`

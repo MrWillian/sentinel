@@ -62,6 +62,7 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 4. WHEN the daemon receives an event or a permission request THEN the daemon SHALL replace the session's stored origin with the one received; WHEN the body has no `origin` but has `claude_pid` (claude found, no Orca marker in the chain) THEN the daemon SHALL clear the stored origin; WHEN the body has neither (the hook did not find claude) THEN the daemon SHALL keep the stored origin. <!-- ABR-04 -->
 5. IF the origin received has an unknown `kind`, an `id` longer than 512 bytes or with a control character, or a `target` that is longer than 128 bytes or has a character outside `0-9`, `a-f`, `-` and `:` THEN the daemon SHALL store no origin for that event and answer the event as it would without one. <!-- ABR-05 -->
 6. The daemon SHALL NOT include the origin in `GET /v1/sessions`, in the stream, in `events.jsonl` or in `sentinel status`. <!-- ABR-06 -->
+7. WHEN the hook runs for the Cursor (`--agent cursor`) THEN it SHALL read the origin from the chain of the Cursor process, with the same rules as ABR-01 to ABR-03, and the daemon SHALL apply ABR-04 using the agent pid in place of `claude_pid`; a Cursor session in an Orca worktree SHALL NOT resume in a loose terminal. <!-- ABR-07 -->
 
 **Independent Test**: um evento com e outro sem `ORCA_PANE_KEY` no ambiente do `claude` falso, e a sessão do daemon troca de origem entre os dois.
 
@@ -99,7 +100,7 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 3. IF the Orca CLI does not answer in 5 seconds or answers something that is not JSON THEN the notice SHALL say `O Orca não respondeu.` followed by the session directory. <!-- ABR-42 -->
 4. IF `worktree activate` answers `ok: false` THEN the notice SHALL say `O Orca recusou abrir o worktree.` followed by the session directory. <!-- ABR-43 -->
 5. IF no worktree contains the session directory, or the origin `id` is invalid for the CLI THEN the notice SHALL say `Não achei o worktree desta sessão no Orca.` followed by the session directory. <!-- ABR-44 -->
-6. WHEN a session without origin does not open THEN the notice SHALL say why, in one of these ways: `O Claude ainda está rodando fora do Orca e o Sentinel não consegue focar essa janela.`; `Não sei se o Claude ainda está rodando, então não retomo a sessão.`; `Não achei o gnome-terminal para retomar a sessão.`; `O terminal para retomar a sessão não abriu.` <!-- ABR-45 -->
+6. WHEN a session of the Claude or the Cursor without origin does not open THEN the notice SHALL say why, in one of these ways: `O Claude ainda está rodando fora do Orca e o Sentinel não consegue focar essa janela.`; `Não sei se o Claude ainda está rodando, então não retomo a sessão.`; `Não achei o gnome-terminal para retomar a sessão.`; `O terminal para retomar a sessão não abriu.` <!-- ABR-45 -->
 7. The notice SHALL keep copying the directory to the clipboard when a clipboard tool exists, as today. <!-- ABR-46 -->
 
 **Independent Test**: cada falha do CLI falso produz o texto da lista, e nenhum caminho de falha termina num aviso sem motivo.
@@ -114,10 +115,12 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 
 **Acceptance Criteria**:
 
-1. WHEN the owner uses `Abrir` on a session with no stored origin THEN the daemon SHALL follow the order of the AD-028: X11 window, Orca worktree by `ORCA_WORKTREE_ID` or by directory, `claude --resume` only when the `claude` process is known and dead, notice. <!-- ABR-30 -->
+1. WHEN the owner uses `Abrir` on a session of the Claude or the Cursor with no stored origin THEN the daemon SHALL follow the order of the AD-028: X11 window, Orca worktree by `ORCA_WORKTREE_ID` or by directory, `claude --resume` only when the `claude` process is known and dead, notice. <!-- ABR-30 -->
 2. WHEN a session that has no stored origin sends its next event with Orca markers THEN the daemon SHALL store the origin, and the next `Abrir` SHALL follow the Orca rule. <!-- ABR-31 -->
 
-**Independent Test**: os testes de `focus` de hoje passam sem mudança para uma sessão sem origem.
+Uma sessão do opencode não segue ABR-30 nem ABR-45: o `Abrir` dela é o da AD-065 (b), pelo diretório e sem terminal, na feature multiagente.
+
+**Independent Test**: os testes de `focus` de hoje passam para uma sessão sem origem; a única edição permitida neles é o texto esperado do aviso (ABR-45), nas asserções que comparam o texto exato (`src/focus.rs`, testes de `Shown` e `Copied`).
 
 ---
 
@@ -155,6 +158,7 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 | ABR-04 | P1: O hook grava a origem | Tasks | Pending |
 | ABR-05 | P1: O hook grava a origem | Tasks | Pending |
 | ABR-06 | P1: O hook grava a origem | Tasks | Pending |
+| ABR-07 | P1: O hook grava a origem | Tasks (multiagente T26) | Pending |
 | ABR-10 | P1: Sessão do Orca abre no Orca | Tasks | Pending |
 | ABR-11 | P1: Sessão do Orca abre no Orca | Tasks | Pending |
 | ABR-12 | P1: Sessão do Orca abre no Orca | Tasks | Pending |
@@ -191,4 +195,4 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 
 - [ ] Nenhuma sessão do Orca abre `gnome-terminal` nem `claude --resume`.
 - [ ] Nenhum caminho de falha do `Abrir` termina num aviso sem motivo.
-- [ ] Os testes de `focus` das sessões sem origem passam sem mudança.
+- [ ] Os testes de `focus` das sessões sem origem passam; só o texto esperado do aviso muda (ABR-45), e nenhuma outra linha de teste.

@@ -38,7 +38,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 ## Execution Plan
 
-Um PR por fase, empilhados: cada fase parte da anterior. A fase 3 para na T12 e espera o OK do dono para usar a tela dele.
+A feature entra na `main` antes da T2 da multiagente (que cria `dev/frozen-suite.sh`): a suíte congelada nasce já com o `origin` e o texto novo do aviso. Um PR por fase, empilhados: cada fase parte da anterior. A fase 3 para na T12 e espera o OK do dono para usar a tela dele.
 
 ### Phase 1: A origem viaja e fica guardada
 
@@ -116,6 +116,7 @@ T14
 **Done when**:
 
 - [ ] Testes: `the_chain_environment_gives_an_orca_origin`; `the_origin_leaves_out_a_variable_that_is_not_set`; `a_chain_without_orca_markers_sends_no_origin`; `an_unreadable_environment_is_skipped`
+- [ ] `origin_from_chain` recebe o `ProcId` do processo do agente (hoje o `claude`), para o hook do Cursor reaproveitá-la (ABR-07, multiagente T26)
 - [ ] Os testes antigos de `claude_pid` do hook passam sem mudança
 - [ ] Gate quick passa
 
@@ -229,7 +230,7 @@ T14
 **Done when**:
 
 - [ ] Testes: `an_orca_session_never_focuses_x11_or_opens_a_terminal` (Claude vivo e morto); `a_session_without_origin_follows_the_ad_028_order`
-- [ ] Os testes de `focus` de hoje passam sem mudança
+- [ ] Os testes de `focus` de hoje passam sem mudança (o texto do aviso só muda na T10)
 - [ ] Gate quick passa
 
 **Tests**: unit
@@ -248,6 +249,7 @@ T14
 **Done when**:
 
 - [ ] Testes: `a_session_without_origin_that_does_not_open_says_why` (os quatro motivos); `the_notice_still_copies_the_directory`
+- [ ] Os testes de `focus` de hoje que comparam o texto exato do aviso ganham o texto novo de ABR-45; é a única edição permitida neles, e nenhuma outra linha de teste muda
 - [ ] Gate quick passa
 
 **Tests**: unit
@@ -422,7 +424,10 @@ Proof: run unit | test focus::orca::tests::a_missing_terminal_does_nothing_more 
 **C30** - Com o Claude morto, o daemon não roda `terminal switch` (ABR-22, AC 3; só se a T12 provar)
 Proof: run unit | test focus::orca::tests::a_dead_claude_never_switches_a_terminal ... ok
 
-**C31** - `Abrir` numa sessão real do Orca, com o Claude vivo, mostra o worktree dela no Orca sem abrir terminal avulso (ABR-10, AC 1; ABR-11, AC 2)
+**C31** - O hook do Cursor manda a origem lida da cadeia do processo do Cursor (ABR-07, AC 7)
+Proof: run unit | test cursor_hook_sends_the_orca_origin ... ok
+
+**C32** - `Abrir` numa sessão real do Orca, com o Claude vivo, mostra o worktree dela no Orca sem abrir terminal avulso (ABR-10, AC 1; ABR-11, AC 2)
 Proof: walk - clicar em `Abrir` no cartão de uma sessão aberta no Orca mostra o worktree no Orca e não abre `gnome-terminal`
 
 ---
