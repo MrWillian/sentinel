@@ -195,9 +195,9 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `reason_texts_are_the_approved_ones`; `a_worktree_id_with_a_control_character_is_not_valid`; `show_tells_exists_gone_and_unavailable_apart` (existe, `selector_not_found`, arquivado, sem resposta, JSON inválido); `an_activation_that_answers_ok_false_is_refused`
-- [ ] `src/focus.rs` só ganha `mod orca;`
-- [ ] Gate quick passa
+- [x] Testes: `reason_texts_are_the_approved_ones`; `a_worktree_id_with_a_control_character_is_not_valid`; `show_tells_exists_gone_and_unavailable_apart` (existe, `selector_not_found`, arquivado, sem resposta, JSON inválido); `an_activation_that_answers_ok_false_is_refused`
+- [x] `src/focus.rs` só ganha `mod orca;`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick

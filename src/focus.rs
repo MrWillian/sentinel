@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+mod orca;
+
 /// How long the Orca CLI may take to list or activate a worktree.
 const ORCA_TIMEOUT: Duration = Duration::from_secs(5);
 
