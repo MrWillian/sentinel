@@ -1,0 +1,176 @@
+//! Núcleo agnóstico: agente na sessão, chave por agente e retomada (P1 Núcleo).
+
+mod common;
+
+use common::*;
+use sentinel::procinfo::ProcId;
+use serde_json::{json, Value};
+use std::process::{Child, Command, Stdio};
+
+fn fake_process(tag: &str, name: &str) -> (std::path::PathBuf, Child, u32, u64) {
+    let dir = std::env::temp_dir().join(format!(
+        "sentinel-agent-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = dir.join(name);
+    std::os::unix::fs::symlink("/bin/sh", &bin).unwrap();
+    let child = Command::new(&bin)
+        .arg("-c")
+        .arg("sleep 30")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let rest = &stat[stat.rfind(')').unwrap() + 1..];
+    let starttime = rest.split_whitespace().nth(19).unwrap().parse().unwrap();
+    (dir, child, pid, starttime)
+}
+
+async fn sessions(d: &Daemon) -> Vec<Value> {
+    let (status, raw) = d.call("GET", "/v1/sessions", None).await;
+    assert_eq!(status, 200);
+    let v: Value = serde_json::from_str(&raw).unwrap();
+    v["sessions"].as_array().unwrap().clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn old_bodies_without_agent_list_the_session_as_claude() {
+    let d = Daemon::start("agent-old", config(30)).await;
+    let (status, _) = d
+        .call(
+            "POST",
+            "/v1/event",
+            Some(&stop_event_json("s1", "/p/a", "fim")),
+        )
+        .await;
+    assert_eq!(status, 202);
+    let list = sessions(&d).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["id"], "s1");
+    assert_eq!(list[0]["agent"], "claude");
+    assert_eq!(list[0]["observe_only"], false);
+    assert!(list[0]["observe_reason"].is_null());
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_field_is_listed_in_sessions() {
+    let d = Daemon::start("agent-listed", config(30)).await;
+    let body = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "Stop",
+        "last_assistant_message": "fim",
+        "agent": "opencode",
+    })
+    .to_string();
+    let (status, _) = d.call("POST", "/v1/event", Some(&body)).await;
+    assert_eq!(status, 202);
+    let list = sessions(&d).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["id"], "opencode:s1");
+    assert_eq!(list[0]["agent"], "opencode");
+    assert_eq!(list[0]["observe_only"], false);
+    assert!(list[0]["observe_reason"].is_null());
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_pid_is_preferred_over_claude_pid() {
+    let d = Daemon::start("agent-pid", config(30)).await;
+    let (claude_dir, mut claude, claude_pid, claude_start) = fake_process("pid-claude", "claude");
+    let (opencode_dir, mut opencode, opencode_pid, opencode_start) =
+        fake_process("pid-opencode", "opencode");
+    let body = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "Stop",
+        "agent": "opencode",
+        "claude_pid": claude_pid,
+        "claude_starttime": claude_start,
+        "agent_pid": opencode_pid,
+        "agent_starttime": opencode_start,
+    })
+    .to_string();
+    let (status, _) = d.call("POST", "/v1/event", Some(&body)).await;
+    assert_eq!(status, 202);
+    {
+        let st = d.state.lock().await;
+        let session = st.session("opencode:s1").unwrap();
+        assert_eq!(
+            session.claude,
+            Some(ProcId {
+                pid: opencode_pid,
+                starttime: opencode_start,
+            })
+        );
+    }
+    let _ = claude.kill();
+    let _ = opencode.kill();
+    let _ = claude.wait();
+    let _ = opencode.wait();
+    let _ = std::fs::remove_dir_all(claude_dir);
+    let _ = std::fs::remove_dir_all(opencode_dir);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn same_session_id_in_two_agents_is_two_sessions() {
+    let d = Daemon::start("agent-two", config(30)).await;
+    let claude = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "Stop",
+        "last_assistant_message": "fim",
+    })
+    .to_string();
+    let opencode = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "Stop",
+        "last_assistant_message": "fim",
+        "agent": "opencode",
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&claude)).await.0, 202);
+    assert_eq!(d.call("POST", "/v1/event", Some(&opencode)).await.0, 202);
+    let mut list = sessions(&d).await;
+    list.sort_by_key(|s| s["id"].as_str().unwrap().to_string());
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0]["id"], "opencode:s1");
+    assert_eq!(list[0]["agent"], "opencode");
+    assert_eq!(list[1]["id"], "s1");
+    assert_eq!(list[1]["agent"], "claude");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn observe_only_session_lists_flag_and_reason() {
+    let d = Daemon::start("agent-observe", config(30)).await;
+    let body = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "UserPromptSubmit",
+        "agent": "cursor",
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&body)).await.0, 202);
+    let list = sessions(&d).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["id"], "cursor:s1");
+    assert_eq!(list[0]["agent"], "cursor");
+    assert_eq!(list[0]["observe_only"], true);
+    assert_eq!(
+        list[0]["observe_reason"],
+        "o Cursor não avisa o Sentinel quando pede permissão"
+    );
+    d.stop().await;
+}

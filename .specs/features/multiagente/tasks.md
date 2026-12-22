@@ -209,14 +209,15 @@ T29 → T30 → T31
 **Depends on**: T5
 **Reuses**: `Sessions::touch_session` em `src/daemon/state.rs:236-279`
 **Requirement**: AGE-01, AGE-02, AGE-03, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Corpo sem `agent` cria sessão `claude` com a chave de hoje; com `agent: opencode` a chave é `opencode:<id>`, e o mesmo id em dois agentes dá duas sessões
-- [ ] Qualquer literal de teste de `Session` que liste todos os campos ganha só a linha do campo novo (AGE-17)
-- [ ] `Session.claude` ganha o comentário de que guarda o processo de qualquer agente (AD-058)
-- [ ] Testes de integração em `tests/agent_core.rs`: `old_bodies_without_agent_list_the_session_as_claude`, `agent_field_is_listed_in_sessions`, `agent_pid_is_preferred_over_claude_pid`, `same_session_id_in_two_agents_is_two_sessions` e `observe_only_session_lists_flag_and_reason`
-- [ ] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Corpo sem `agent` cria sessão `claude` com a chave de hoje; com `agent: opencode` a chave é `opencode:<id>`, e o mesmo id em dois agentes dá duas sessões
+- [x] Qualquer literal de teste de `Session` que liste todos os campos ganha só a linha do campo novo (AGE-17)
+- [x] `Session.claude` ganha o comentário de que guarda o processo de qualquer agente (AD-058)
+- [x] Testes de integração em `tests/agent_core.rs`: `old_bodies_without_agent_list_the_session_as_claude`, `agent_field_is_listed_in_sessions`, `agent_pid_is_preferred_over_claude_pid`, `same_session_id_in_two_agents_is_two_sessions` e `observe_only_session_lists_flag_and_reason`
+- [x] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full

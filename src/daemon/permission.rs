@@ -1,7 +1,8 @@
 //! `POST /v1/permission`: one notification per request, first resolution wins (design: daemon::server).
 
+use crate::agent::Agent;
 use crate::daemon::server::App;
-use crate::daemon::state::{Origin, PendingRender, RequestId, Resolution};
+use crate::daemon::state::{Origin, PendingRender, RequestId, Resolution, State};
 use crate::eventlog::LogEntry;
 use crate::hook::translate::DENY_MESSAGE;
 use crate::notifier::{Notifier, NotifierEvent, NotifyError, CLOSED_BY_CALL};
@@ -25,22 +26,27 @@ pub(crate) async fn handle(
     Json(body): Json<PermissionBody>,
 ) -> Json<DecisionResponse> {
     let started = Instant::now();
+    let agent = body.agent().unwrap_or(Agent::Claude);
+    let (pid, starttime) = body.process();
+    let key = State::session_key(agent, &body.session_id);
     let (id, mut rx, spec) = {
         let mut st = app.ctx.state.lock().await;
         st.expire(started);
-        st.touch_session(
+        st.touch_session_with_agent(
+            agent,
             &body.session_id,
             &body.cwd,
             &body.hook_event,
-            body.claude_pid,
-            body.claude_starttime,
+            pid,
+            starttime,
             started,
+            None,
         );
-        let name = st.display_name(&body.session_id);
+        let name = st.display_name(&key);
         let spec = render::permission(&body, &name);
         let subject = render::subject(&body.tool, &body.input);
         let (id, rx) = st.add_pending_rendered(
-            &body.session_id,
+            &key,
             &body.tool,
             &subject,
             started,
