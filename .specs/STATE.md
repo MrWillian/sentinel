@@ -230,7 +230,7 @@
 - **Trade-off**: Uma sessão viva fora do Orca não abre por clique; ela cai no aviso. O caminho do terminal precisa do `gnome-terminal`.
 - **Scope**: widget-interface — UIW-42; estende AD-003 (RF-17).
 - **Date**: 2026-12-06
-- **Status**: active (AD-028); aprovada pelo Tech Lead em 2026-12-06
+- **Status**: active (AD-028); aprovada pelo Tech Lead em 2026-12-06; refinada pela AD-048 para sessões do Orca
 
 ### AD-029
 - **Decision**: Com o alfinete ligado, o widget também trava a posição da janela: a região arrastável do cabeçalho e a pílula recolhida não têm `GtkWindowHandle` e não respondem ao arraste. O sempre no topo de AD-021 continua.
@@ -398,6 +398,14 @@
 - **Date**: 2026-12-17
 - **Status**: active (AD-047)
 
+### AD-048
+- **Decision**: O hook grava a origem da sessão a cada evento e o daemon a guarda na sessão como `{kind, id, target}`; só `kind = "orca"` existe hoje, com `id` igual a `ORCA_WORKTREE_ID` e `target` igual a `ORCA_PANE_KEY`. Sessão com origem Orca abre sempre no Orca: sem foco de janela X11, sem `gnome-terminal` e sem `claude --resume`, com o processo do Claude vivo ou morto. O daemon confere que o worktree existe (`worktree show`), ativa-o (`worktree activate`) e, com o Claude vivo e o `target` conhecido, mostra o terminal exato (`terminal switch`, só se a T12 de `abrir-origem` provar que funciona). Com o Claude morto abre só o worktree. Worktree que não existe mais ou arquivado: aviso com o motivo, sem terminal. Um evento em que o hook não achou o claude não apaga a origem guardada (só apaga quando o claude foi achado e nenhuma marca do Orca existe). Sessão sem origem (de fora do Orca, ou aberta antes desta versão e que ainda não mandou outro evento) segue a AD-028. O aviso só com o caminho é o último recurso e sempre diz o motivo. O id do worktree vai ao CLI do Orca só como argumento depois de `id:`, nunca dentro de script.
+- **Reason**: Decisão do dono em 2026-12-18, pedida pelo PM. A AD-028 lia `ORCA_WORKTREE_ID` em `/proc/<pid>/environ` no clique; com o Claude morto a leitura falha e o `Abrir` caía num terminal avulso com `claude --resume`, que o dono não quer para sessão do Orca.
+- **Trade-off**: A origem só existe depois do primeiro evento do hook depois da atualização; até lá a sessão segue a AD-028. Chats de bots do Orca não trazem `ORCA_WORKTREE_ID`, então o worktree sai do diretório no clique (o mais profundo que o contém). Retomar com `claude --resume` deixa de existir para sessão do Orca e fica como ação separada, sem botão agora. O terminal exato só entra se o CLI do Orca fizer o que a documentação diz.
+- **Scope**: abrir-origem (`.specs/features/abrir-origem/`) — refina a AD-028 (passos 1 a 3 não valem para sessão do Orca); estende AD-003 (RF-17).
+- **Date**: 2026-12-18
+- **Status**: active (AD-048); aprovada pelo dono em 2026-12-21; mudanças confirmadas pelo dono em 22/12 (AD-067)
+
 ### AD-049
 - **Decision**: O widget usa uma paleta própria, derivada do ícone (violeta escuro, ciano e âmbar), em tema claro e escuro, escolhidos pelo tema do sistema. Os valores são os do mockup `docs/assets/redesign-widget-v3.html`: fundo escuro `#1b1035` → `#241653` → `#2e0f3f`, fundo claro `#f6f4ff` → `#ebe7ff`, âmbar `#ffb648`, ciano `#5ad1ff` (escuro) e `#0b6690` (claro), verde-água `#2fd7c4` (escuro) e `#0c6f63` (claro). A fonte continua a do sistema e o ícone do app não muda (AD-026). [O trecho sobre o ícone foi substituído pela AD-066; a paleta continua valendo.]
 - **Reason**: PRD "Redesign do widget (v3)", V3-01, aprovado pelo dono em 2026-12-17 e repassado pelo PD. O PRD diz que vale sobre o UI-05 do PRD Interface do widget ("segue o tema do sistema, sem cores fixas") e sobre a parte de cores da AD-040 ("cores e fonte seguem o tema do sistema"), que o PRD v3 troca por paleta própria.
@@ -541,6 +549,14 @@
 - **Scope**: ícone do app (widget, `.desktop`, `hicolor`); o resto do redesign v4 fica de fora.
 - **Date**: 2026-12-20
 - **Status**: active (AD-066); decisão do dono
+
+### AD-067
+- **Decision**: A feature `abrir-origem` entra na `main` depois da fase 2 da multiagente (T2 a T9) e antes da T26 dela, implementada pelo Dev Pleno. Como exceção explícita e única à suíte congelada (AD-058, AGE-17), a implementação dela atualiza `dev/frozen-suite.sh` (e o `baseline-tests.txt`, se preciso) só para aceitar o campo `origin` nos literais de `EventBody`, `PermissionBody` e `Target` e o texto novo do aviso (ABR-45) nos testes de `focus` que o comparam. O `Abrir` sem origem (ABR-30, ABR-45) vale para Claude e Cursor; o opencode segue a AD-065 (b) e nunca manda `origin`; o hook do Cursor manda a origem (ABR-07).
+- **Reason**: Decisão do dono em 2026-12-22 (mudanças confirmadas). A fase 2 da multiagente já estava quase pronta, e esperar o `abrir-origem` a atrasaria.
+- **Trade-off**: A suíte congelada deixa de ser idêntica à de `f5a276e` nesses dois pontos, e o `frozen-suite.sh` muda depois de criado.
+- **Scope**: abrir-origem e multiagente — refina a AD-048 e a AD-058; complementa a AD-065.
+- **Date**: 2026-12-22
+- **Status**: active (AD-067); decisão do dono
 
 ## Handoff
 
