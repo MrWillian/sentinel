@@ -87,9 +87,9 @@ flowchart TD
 
 - **Purpose**: montar a origem a partir do ambiente dos processos da cadeia.
 - **Location**: `src/hook.rs` (`origin_from_chain`) e `src/hook/translate.rs` (os dois corpos recebem a origem).
-- **Interfaces**: `origin_from_chain(proc_root: &ProcRoot, claude: ProcId) -> Option<SessionOrigin>`: percorre `claude` e até 16 ancestrais, lê `<root>/<pid>/environ`, pula o que não abre; o primeiro valor não vazio de cada variável vale (`ORCA_WORKTREE_ID` → `id`, `ORCA_PANE_KEY` → `target`). Devolve `orca` quando alguma das quatro variáveis (`ORCA_WORKTREE_ID`, `ORCA_PANE_KEY`, `ORCA_TERMINAL_HANDLE`, `ORCA_AGENT_SESSION_ID`) existe.
+- **Interfaces**: `origin_from_chain(proc_root: &ProcRoot, claude: ProcId) -> Option<SessionOrigin>`: percorre `claude` e até 15 ancestrais (16 processos no total), lê `<root>/<pid>/environ`, pula o que não abre; o primeiro valor não vazio de cada variável vale (`ORCA_WORKTREE_ID` → `id`, `ORCA_PANE_KEY` → `target`). Devolve `orca` quando alguma das quatro variáveis (`ORCA_WORKTREE_ID`, `ORCA_PANE_KEY`, `ORCA_TERMINAL_HANDLE`, `ORCA_AGENT_SESSION_ID`) existe.
 - **Dependencies**: `ProcRoot`.
-- **Reuses**: `ProcRoot::chain` (limite de 16 níveis da AD-028).
+- **Reuses**: `ProcRoot::chain` (limite de 16 processos no total da AD-028: o processo e até 15 ancestrais).
 
 ### Origem guardada na sessão
 

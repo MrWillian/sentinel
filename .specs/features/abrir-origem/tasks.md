@@ -111,7 +111,7 @@ T14
 
 ### T3: O hook lê a origem
 
-**What**: `origin_from_chain` lê o `environ` do `claude` e dos até 16 ancestrais e `forward` passa o resultado aos corpos.
+**What**: `origin_from_chain` lê o `environ` do `claude` e dos até 15 ancestrais (16 processos no total) e `forward` passa o resultado aos corpos.
 **Where**: `src/hook.rs`
 **Depends on**: T2
 **Reuses**: `ProcRoot::chain` e o `/proc` falso (`proc_tree`, `write_entry`)
