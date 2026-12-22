@@ -2,7 +2,7 @@
 
 use crate::agent::Agent;
 use crate::procinfo::{ProcId, ProcRoot};
-use crate::protocol::{PendingInfo, SessionInfo, SessionsResponse};
+use crate::protocol::{PendingInfo, SessionInfo, SessionOrigin, SessionsResponse};
 use crate::render::WAITING_TYPES;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
@@ -96,6 +96,8 @@ pub struct Session {
     /// Wall clock of `phase_since`, for `state_since` in the snapshot.
     pub phase_since_wall: SystemTime,
     pub snippet: Option<String>,
+    /// Last origin received from the hook; kept out of the snapshot (AD-048).
+    pub origin: Option<SessionOrigin>,
 }
 
 #[derive(Debug)]
@@ -294,6 +296,7 @@ impl State {
             phase_since: now,
             phase_since_wall: SystemTime::now(),
             snippet: None,
+            origin: None,
         });
         s.agent = agent;
         s.cwd = cwd.to_string();
@@ -496,6 +499,28 @@ impl State {
         };
         session.snippet = snippet;
         self.bump();
+    }
+
+    /// Replaces the stored origin with a valid one; clears it when there is no
+    /// origin but the agent was found; keeps it when the agent was not found.
+    pub fn set_origin(
+        &mut self,
+        session_id: &str,
+        origin: Option<SessionOrigin>,
+        claude_found: bool,
+    ) {
+        let Some(session) = self.sessions.get_mut(session_id) else {
+            return;
+        };
+        match origin.and_then(SessionOrigin::validated) {
+            Some(origin) => session.origin = Some(origin),
+            None if claude_found => session.origin = None,
+            None => {}
+        }
+    }
+
+    pub fn origin_of(&self, session_id: &str) -> Option<&SessionOrigin> {
+        self.sessions.get(session_id)?.origin.as_ref()
     }
 
     pub fn snapshot(&self) -> SessionsResponse {
@@ -1237,5 +1262,91 @@ mod tests {
             version,
             "a rejected resolution is not a change"
         );
+    }
+
+    #[test]
+    fn set_origin_replaces_the_stored_origin() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "Stop", None, None, t0);
+        let first = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/one".into()),
+            target: Some("1:2".into()),
+        };
+        let second = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/two".into()),
+            target: None,
+        };
+        st.set_origin("s1", Some(first.clone()), false);
+        assert_eq!(st.origin_of("s1"), Some(&first));
+        st.set_origin("s1", Some(second.clone()), false);
+        assert_eq!(st.origin_of("s1"), Some(&second));
+
+        st.set_origin("s1", None, false);
+        assert_eq!(st.origin_of("s1"), Some(&second));
+        st.set_origin("s1", None, true);
+        assert_eq!(st.origin_of("s1"), None);
+    }
+
+    #[test]
+    fn set_origin_drops_an_invalid_origin() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "Stop", None, None, t0);
+        st.set_origin(
+            "s1",
+            Some(SessionOrigin {
+                kind: "vscode".into(),
+                id: Some("repo::/p".into()),
+                target: None,
+            }),
+            false,
+        );
+        assert_eq!(st.origin_of("s1"), None);
+
+        let valid = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p".into()),
+            target: Some("ab:cd".into()),
+        };
+        st.set_origin("s1", Some(valid.clone()), false);
+        assert_eq!(st.origin_of("s1"), Some(&valid));
+        st.set_origin(
+            "s1",
+            Some(SessionOrigin {
+                kind: "orca".into(),
+                id: Some("a\nb".into()),
+                target: None,
+            }),
+            true,
+        );
+        assert_eq!(st.origin_of("s1"), None);
+    }
+
+    #[test]
+    fn origin_never_reaches_the_snapshot() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "Stop", None, None, t0);
+        let before = st.snapshot();
+        st.set_origin(
+            "s1",
+            Some(SessionOrigin {
+                kind: "orca".into(),
+                id: Some("secret-repo::/home/owner/path".into()),
+                target: Some("ab:cd".into()),
+            }),
+            false,
+        );
+        assert!(st.origin_of("s1").is_some());
+        let snapshot = st.snapshot();
+        assert_eq!(snapshot, before);
+        let text = serde_json::to_string(&snapshot).unwrap();
+        assert!(!text.contains("origin"), "{text}");
+        assert!(!text.contains("secret-repo"), "{text}");
+        assert!(!text.contains("/home/owner/path"), "{text}");
+        assert!(!text.contains("ab:cd"), "{text}");
     }
 }

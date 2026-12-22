@@ -138,8 +138,8 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `set_origin_replaces_the_stored_origin` (troca; apaga com `claude_pid` e sem origem; mantém sem os dois); `set_origin_drops_an_invalid_origin`; `origin_never_reaches_the_snapshot`
-- [ ] Gate quick passa
+- [x] Testes: `set_origin_replaces_the_stored_origin` (troca; apaga com `claude_pid` e sem origem; mantém sem os dois); `set_origin_drops_an_invalid_origin`; `origin_never_reaches_the_snapshot`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
