@@ -529,7 +529,7 @@
 ### AD-066
 - **Decision**: O ícone do Sentinel passa a ser a opção B, "Central": sessões em volta de um centro, uma em âmbar pedindo atenção. Três desenhos em `docs/assets/`: `icone-sentinel.svg` (48 px ou mais), `icone-sentinel-pequeno.svg` (32 px ou menos) e `icone-sentinel-mono.svg` (uma cor). Substitui a AD-026 e o trecho da AD-049 que diz que o ícone não muda; a paleta da AD-049 não muda. Continua sem ícone de bandeja.
 - **Reason**: Escolhido e aceito pelo dono em 2026-12-20.
-- **Trade-off**: As capturas já registradas do widget mostram o ícone antigo e não são refeitas. O `sentinel-symbolic.svg` instalado é o mono com os três arcos convertidos em formas preenchidas, porque o GTK preenche todo caminho de um ícone simbólico.
+- **Trade-off**: A pílula recolhida (32 px) usa o desenho pequeno, pela regra "32 px ou menos" do designer; o mockup v4 usa o principal em 30 px. O cabeçalho (34 px), a janela e a página vazia usam o principal. Se o design preferir o mockup, é trocar uma linha em `view.rs` (decisão a confirmar com o design). `dev/icons.sh --check` roda no CI e falha se os PNGs ou as cópias em `widget/assets/` não vierem dos SVGs, ou se o símbolo não desenhar o mesmo que o mono. O GTK 4.14 achou `sentinel` nos tamanhos certos (16/24/32 pequeno, 48 principal, 128 PNG) e `sentinel-symbolic` no `hicolor` do usuário. As capturas já registradas do widget mostram o ícone antigo e não são refeitas. O `sentinel-symbolic.svg` instalado é o mono com os três arcos convertidos em formas preenchidas, porque o GTK preenche todo caminho de um ícone simbólico.
 - **Scope**: ícone do app (widget, `.desktop`, `hicolor`); o resto do redesign v4 fica de fora.
 - **Date**: 2026-12-20
 - **Status**: active (AD-066); decisão do dono

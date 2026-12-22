@@ -1802,3 +1802,28 @@ fn a_graphical_session_is_display_or_wayland_display_not_empty() {
     ])));
     assert!(!installer::display_in(env(&[("OTHER", ":0")])));
 }
+
+#[test]
+fn embedded_icons_are_the_designed_files() {
+    // The copies the binaries embed are the files in docs/assets; dev/icons.sh --check covers the PNGs.
+    let embedded: [(&[u8], &[u8]); 3] = [
+        (
+            include_bytes!("../widget/assets/sentinel.svg"),
+            include_bytes!("../docs/assets/icone-sentinel.svg"),
+        ),
+        (
+            include_bytes!("../widget/assets/sentinel-small.svg"),
+            include_bytes!("../docs/assets/icone-sentinel-pequeno.svg"),
+        ),
+        (
+            include_bytes!("../widget/assets/sentinel-128.png"),
+            include_bytes!("../docs/assets/icone-sentinel-128.png"),
+        ),
+    ];
+    for (copy, source) in embedded {
+        assert_eq!(copy, source);
+    }
+    // GTK paints every path of a symbolic icon, so it can have no stroke to lose.
+    let symbolic = include_str!("../widget/assets/sentinel-symbolic.svg");
+    assert!(!symbolic.contains("stroke"));
+}
