@@ -23,6 +23,9 @@ jobs:
         run: |
           dev/cargo clippy --workspace --all-targets --locked -- -D warnings
           dev/cargo fmt --all --check
+      # The PNGs and embedded copies of the icon must match their SVGs (AD-066).
+      - name: Icons
+        run: dev/icons.sh --check
       - name: Test
         run: dev/cargo test --workspace --all-targets --locked
       - name: Package

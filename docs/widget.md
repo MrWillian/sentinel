@@ -30,7 +30,7 @@ O alfinete faz três coisas: trava a posição da janela, a mantém por cima das
 
 `sentinel-widget --capture <estado> <arquivo.png>` grava um PNG em escala 2, com dados fixos e sem daemon, com o pulso sempre parado. Os estados são `v3-expandido-claro`, `v3-expandido-escuro`, `v3-pilula-pendente-claro`, `v3-pilula-pendente-escuro`, `v3-pilula-tranquila-claro` e `v3-pilula-tranquila-escuro`. A janela expandida vira um canvas de 776×1230 e as pílulas de 477×132 (pendente) e 308×132 (tranquila), cada um com margem branca de 20 px (AD-025). Os estados anteriores à v3 (`expandido-claro`, `recolhido-pendente` etc.) continuam aceitos.
 
-O ícone do app é o desenho do dono, sem alteração: `docs/assets/icone-sentinel.svg` e `docs/assets/icone-sentinel-128.png` (AD-026). A mesma arte está em `widget/assets/`. A janela vazia e o alternador usam esse ícone.
+O ícone do app é o desenho "Central" (AD-066): `docs/assets/icone-sentinel.svg` para 48 px ou mais, `icone-sentinel-pequeno.svg` para 32 px ou menos e `icone-sentinel-mono.svg` em uma cor. `dev/icons.sh` gera o PNG de 128 px e as cópias de `widget/assets/`. O cabeçalho, a janela e a página vazia usam o desenho principal; a pílula recolhida usa o pequeno.
 
 ![Widget expandido, tema escuro](../.specs/features/widget-redesign-v3/captures/expandido-escuro.png)
 
@@ -40,9 +40,9 @@ O ícone do app é o desenho do dono, sem alteração: `docs/assets/icone-sentin
 
 O jeito normal é o comando do [README](../README.md#install), que baixa o release e roda `sentinel install`. O release traz `sentinel` e `sentinel-widget`; o install copia os dois para `~/.local/bin`.
 
-Quando `sentinel-widget` está ao lado do binário `sentinel`, `sentinel install` o copia, cria `~/.config/autostart/sentinel-widget.desktop` com `Icon=sentinel` e copia o ícone para o hicolor (`scalable/apps/sentinel.svg` e `128x128/apps/sentinel.png`, sob `$XDG_DATA_HOME` ou `~/.local/share`). Com sessão gráfica (`DISPLAY` ou `WAYLAND_DISPLAY`), abre o widget na hora; ao colocar um widget novo, encerra antes qualquer `sentinel-widget` do usuário, porque o widget é de instância única. Sem sessão gráfica, ele abre no próximo login. O widget precisa de GTK 4.8 e libadwaita 1.2: se o host não o carrega, o install segue sem ele e diz o que falta.
+Quando `sentinel-widget` está ao lado do binário `sentinel`, `sentinel install` o copia, cria `~/.config/autostart/sentinel-widget.desktop` com `Icon=sentinel` e copia os ícones para o hicolor, sob `$XDG_DATA_HOME` ou `~/.local/share` (tabela abaixo). Depois de gravar ou remover ícones, atualiza o horário do diretório `hicolor` e, se já houver um `icon-theme.cache` ali, roda `gtk-update-icon-cache` quando ele existe; o Sentinel não cria cache onde não há. O GNOME Shell pode precisar de um novo login para trocar o ícone que já tinha carregado. Com sessão gráfica (`DISPLAY` ou `WAYLAND_DISPLAY`), abre o widget na hora; ao colocar um widget novo, encerra antes qualquer `sentinel-widget` do usuário, porque o widget é de instância única. Sem sessão gráfica, ele abre no próximo login. O widget precisa de GTK 4.8 e libadwaita 1.2: se o host não o carrega, o install segue sem ele e diz o que falta.
 
-`sentinel uninstall` encerra o widget instalado e remove o binário, o atalho e os dois ícones. Sem o binário do widget ao lado, o install mantém o que já estava instalado e avisa que ele não foi atualizado; se não há widget algum, avisa e não cria o atalho.
+`sentinel uninstall` encerra o widget instalado e remove o binário, o atalho e os ícones. Sem o binário do widget ao lado, o install mantém o que já estava instalado e avisa que ele não foi atualizado; se não há widget algum, avisa e não cria o atalho.
 
 O daemon segue o serviço de usuário (`sentinel daemon` em `127.0.0.1:7777`). O widget lê o mesmo token e conecta sozinho.
 
@@ -179,6 +179,8 @@ O `sentinel` de release não liga `libgtk-4` nem `libadwaita`. O `sentinel-widge
 | `~/.local/state/sentinel/widget.log` | Falhas do X11 e cada pedido de `_NET_WM_STATE_ABOVE`; rotaciona em 256 KiB para `widget.log.1` (AD-037) |
 | `$XDG_DATA_HOME/icons/hicolor/scalable/apps/sentinel.svg` | Ícone do app, nome `sentinel` no `.desktop` |
 | `$XDG_DATA_HOME/icons/hicolor/128x128/apps/sentinel.png` | O mesmo ícone em 128 px |
+| `$XDG_DATA_HOME/icons/hicolor/{16x16,24x24,32x32}/apps/sentinel.svg` | Desenho pequeno |
+| `$XDG_DATA_HOME/icons/hicolor/symbolic/apps/sentinel-symbolic.svg` | Uma cor, recolorido pelo tema |
 
 O widget não grava trecho de mensagem.
 
