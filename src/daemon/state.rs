@@ -334,6 +334,19 @@ impl State {
         self.sessions.get(session_id)
     }
 
+    /// How many distinct agents have a listed session. The widget and the
+    /// notifications show the agent label only from two on (AGE-01).
+    pub fn agents_in_use(&self) -> usize {
+        let mut wires: Vec<&'static str> = Vec::new();
+        for session in self.sessions.values() {
+            let wire = session.agent.wire();
+            if !wires.contains(&wire) {
+                wires.push(wire);
+            }
+        }
+        wires.len()
+    }
+
     /// Registers a pending request; the receiver gets its single resolution.
     pub fn add_pending(
         &mut self,

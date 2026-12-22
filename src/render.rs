@@ -1,5 +1,6 @@
 //! Pure functions that decide what the user sees (design: render).
 
+use crate::agent::Agent;
 use crate::protocol::{first_allow_rule, EventBody, NotificationSpec, PermissionBody, Urgency};
 use serde_json::Value;
 
@@ -204,9 +205,24 @@ fn take_end_chars(units: &[String], max: usize) -> String {
 /// "Sempre permitir" line and button only when the first allow rule fits
 /// in 120 visible characters (SEC-15, SEC-17, SEC-18).
 pub fn permission(body: &PermissionBody, display_name: &str) -> NotificationSpec {
+    permission_with_label(body, display_name, None)
+}
+
+/// Same as `permission`, naming the agent in the title and the body when the
+/// daemon sees two or more agents in use (`agent_label` is `Some` then).
+pub fn permission_with_label(
+    body: &PermissionBody,
+    display_name: &str,
+    agent_label: Option<&str>,
+) -> NotificationSpec {
     let text = permission_text(body);
+    let name = visible(display_name).concat();
+    let (title, text) = match agent_label {
+        Some(label) => (format!("{label} · {name}"), format!("{label}: {text}")),
+        None => (name, text),
+    };
     NotificationSpec {
-        title: visible(display_name).concat(),
+        title,
         // Only the notification is markup; `plain_body` is what the widget and
         // the stream show, so an `&amp;` never reaches the screen.
         body: escape(&text),
@@ -329,12 +345,20 @@ fn excerpt(
         "Stop" => match stop_text(event, transcript_fallback) {
             Some(text) if text.trim() == NO_REPLY => None,
             Some(text) => Some(tail(&prepare(text), LIMIT)),
-            None => Some("Turno encerrado.".to_string()),
+            // Claude keeps its legacy line; the new agents send no summary
+            // when they have no text (AGE-12).
+            None if event.agent() == Some(Agent::Claude) => Some("Turno encerrado.".to_string()),
+            None => None,
         },
         "Notification"
             if WAITING_TYPES.contains(&event.notification_type.as_deref().unwrap_or("")) =>
         {
-            Some(prepare(event.message.as_deref().unwrap_or_default()))
+            let message = event.message.as_deref().unwrap_or_default();
+            if message.trim().is_empty() && event.agent() != Some(Agent::Claude) {
+                None
+            } else {
+                Some(prepare(message))
+            }
         }
         _ => None,
     }
@@ -357,10 +381,28 @@ pub fn status(
     display_name: &str,
     transcript_fallback: Option<&str>,
 ) -> Option<NotificationSpec> {
-    let body = escape(&excerpt(event, transcript_fallback, str::to_string)?);
+    status_with_label(event, display_name, transcript_fallback, None)
+}
+
+/// Same as `status`, naming the agent in the title and the body when the
+/// daemon sees two or more agents in use (`agent_label` is `Some` then).
+pub fn status_with_label(
+    event: &EventBody,
+    display_name: &str,
+    transcript_fallback: Option<&str>,
+    agent_label: Option<&str>,
+) -> Option<NotificationSpec> {
+    let excerpt = excerpt(event, transcript_fallback, str::to_string)?;
+    let (title, body) = match agent_label {
+        Some(label) => (
+            format!("{label} · {display_name}"),
+            format!("{label}: {excerpt}"),
+        ),
+        None => (display_name.to_string(), excerpt),
+    };
     Some(NotificationSpec {
-        title: display_name.to_string(),
-        body,
+        title,
+        body: escape(&body),
         actions: vec![
             action("open", "Abrir sessão"),
             action("dismiss", "Dispensar"),
@@ -1520,5 +1562,95 @@ mod tests {
         let other = json!({ "url": "https://x", "q": "hidden" });
         assert_eq!(subject("WebSearch", &other), other.to_string());
         assert!(subject("WebSearch", &other).contains("hidden"));
+    }
+
+    #[test]
+    fn notification_names_the_agent_with_two_agents() {
+        let t0 = std::time::Instant::now();
+        let mut st = crate::daemon::state::State::new(std::time::Duration::from_secs(3600));
+        st.touch_session_with_agent(Agent::Claude, "c1", "/p/a", "Stop", None, None, t0, None);
+        assert_eq!(st.agents_in_use(), 1);
+        st.touch_session_with_agent(Agent::Opencode, "s1", "/p/b", "Stop", None, None, t0, None);
+        assert_eq!(st.agents_in_use(), 2);
+
+        let label = Agent::Opencode.label();
+        let p = permission_with_label(
+            &perm("Bash", json!({ "command": "ls" }), vec![]),
+            "demo",
+            Some(label),
+        );
+        assert!(p.title.contains("opencode"), "{}", p.title);
+        assert!(p.body.contains("opencode"), "{}", p.body);
+        assert!(p.body.contains("Bash: ls"), "{}", p.body);
+
+        let s = status_with_label(
+            &event("Stop", None, None, Some("fim")),
+            "demo",
+            None,
+            Some(label),
+        )
+        .unwrap();
+        assert!(s.title.contains("opencode"), "{}", s.title);
+        assert!(s.body.contains("opencode"), "{}", s.body);
+        assert!(s.body.contains("fim"), "{}", s.body);
+    }
+
+    #[test]
+    fn notification_has_no_label_with_one_agent() {
+        let t0 = std::time::Instant::now();
+        let mut st = crate::daemon::state::State::new(std::time::Duration::from_secs(3600));
+        st.touch_session_with_agent(Agent::Claude, "c1", "/p/a", "Stop", None, None, t0, None);
+        assert_eq!(st.agents_in_use(), 1);
+
+        let p = permission_with_label(
+            &perm("Bash", json!({ "command": "ls" }), vec![]),
+            "demo",
+            None,
+        );
+        assert_eq!(p.title, "demo");
+        assert!(!p.title.contains("Claude"), "{}", p.title);
+        assert!(!p.body.contains("Claude"), "{}", p.body);
+
+        let s =
+            status_with_label(&event("Stop", None, None, Some("fim")), "demo", None, None).unwrap();
+        assert_eq!(s.title, "demo");
+        assert!(!s.title.contains("Claude"), "{}", s.title);
+        assert!(!s.body.contains("Claude"), "{}", s.body);
+    }
+
+    #[test]
+    fn snippet_is_clean_for_every_agent() {
+        for agent in Agent::ALL {
+            let with_agent =
+                |hook: &str, ntype: Option<&str>, message: Option<&str>, last: Option<&str>| {
+                    let mut e = event(hook, ntype, message, last);
+                    e.agent = Some(agent.wire().to_string());
+                    e
+                };
+            let stop = with_agent("Stop", None, None, Some("linha 1\n\nlinha 2\r\n\t fim"));
+            let got = snippet(&stop, None).unwrap();
+            assert_eq!(got, "linha 1 linha 2 fim", "{agent:?}");
+            assert!(!got.contains(['\n', '\r', '\t']), "{agent:?}: {got:?}");
+
+            let silent = with_agent("Stop", None, None, Some("NO_REPLY"));
+            assert_eq!(snippet(&silent, None), None, "{agent:?}");
+            assert!(status(&silent, "demo", None).is_none(), "{agent:?}");
+
+            let empty = with_agent("Stop", None, None, None);
+            if agent == Agent::Claude {
+                assert_eq!(snippet(&empty, None).as_deref(), Some("Turno encerrado."));
+            } else {
+                assert_eq!(snippet(&empty, None), None, "{agent:?}");
+                assert!(status(&empty, "demo", None).is_none(), "{agent:?}");
+            }
+
+            let waiting = with_agent(
+                "Notification",
+                Some("elicitation_dialog"),
+                Some("a\nb"),
+                None,
+            );
+            assert_eq!(snippet(&waiting, None).as_deref(), Some("a b"), "{agent:?}");
+        }
     }
 }

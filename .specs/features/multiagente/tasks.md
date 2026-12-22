@@ -277,13 +277,14 @@ T29 → T30 → T31
 **Depends on**: T8
 **Reuses**: `render.rs:112-240` e `:288-352` (`snippet`)
 **Requirement**: AGE-01, AGE-12
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `Sessions::agents_in_use()` calculado no daemon; o rótulo entra no título e no corpo só com dois ou mais agentes
-- [ ] O resumo sem `NO_REPLY` e sem quebras cruas, e vazio quando o agente não manda texto
-- [ ] Testes `render::tests::notification_names_the_agent_with_two_agents`, `render::tests::notification_has_no_label_with_one_agent` e `render::tests::snippet_is_clean_for_every_agent`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `Sessions::agents_in_use()` calculado no daemon; o rótulo entra no título e no corpo só com dois ou mais agentes
+- [x] O resumo sem `NO_REPLY` e sem quebras cruas, e vazio quando o agente não manda texto
+- [x] Testes `render::tests::notification_names_the_agent_with_two_agents`, `render::tests::notification_has_no_label_with_one_agent` e `render::tests::snippet_is_clean_for_every_agent`
+- [x] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick

@@ -1,5 +1,6 @@
 //! `POST /v1/event`: `202` at once, then one status notification per session (design: daemon::server).
 
+use crate::agent::Agent;
 use crate::daemon::server::App;
 use crate::daemon::session_actions;
 use crate::daemon::state::State;
@@ -93,15 +94,18 @@ async fn notify(
         }
         return;
     }
-    let (name, replaces, gen) = {
+    let agent = body.agent().unwrap_or(Agent::Claude);
+    let (name, label, replaces, gen) = {
         let st = app.ctx.state.lock().await;
+        let label = (st.agents_in_use() >= 2).then(|| agent.label());
         (
             st.display_name(&key),
+            label,
             st.status_notif(&key),
             st.notif_generation(),
         )
     };
-    let Some(mut spec) = render::status(&body, &name, fallback.as_deref()) else {
+    let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label) else {
         return;
     };
     spec.replaces_id = replaces;

@@ -48,7 +48,8 @@ pub(crate) async fn handle(
             None
         } else {
             let name = st.display_name(&key);
-            let spec = render::permission(&body, &name);
+            let label = (st.agents_in_use() >= 2).then(|| agent.label());
+            let spec = render::permission_with_label(&body, &name, label);
             let subject = render::subject(&body.tool, &body.input);
             let (id, rx) = st.add_pending_rendered(
                 &key,
