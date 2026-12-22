@@ -187,13 +187,14 @@ T29 → T30 → T31
 **Depends on**: T4
 **Reuses**: `procinfo::fake` e `comm_is_claude` em `src/procinfo.rs:73-125`
 **Requirement**: AGE-18, AGE-02
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `find_agent(start, agent)`, `is_live_agent(id, agent)` e `verified_agent(pid, starttime, agent)` acrescentados; `comm_is_claude`, `find_claude`, `is_live_claude` e `verified` intactos e chamando as novas com `Agent::Claude`
-- [ ] Para o Cursor o processo casa só pela `cmdline` (argumento `…/cursor-agent/versions/<v>/index.js`) com o `starttime`; não lê `environ` nem `exe`; um processo de outro programa, com o mesmo `comm`, não casa (AD-065)
-- [ ] Testes `procinfo::tests::session_of_a_dead_or_reused_pid_expires_for_every_agent`, `procinfo::tests::finds_the_opencode_process_by_any_of_its_comm_names` e `procinfo::tests::finds_the_cursor_agent_process` e `procinfo::tests::another_program_is_not_taken_for_the_cursor_agent`
-- [ ] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `find_agent(start, agent)`, `is_live_agent(id, agent)` e `verified_agent(pid, starttime, agent)` acrescentados; `comm_is_claude`, `find_claude`, `is_live_claude` e `verified` intactos e chamando as novas com `Agent::Claude`
+- [x] Para o Cursor o processo casa só pela `cmdline` (argumento `…/cursor-agent/versions/<v>/index.js`) com o `starttime`; não lê `environ` nem `exe`; um processo de outro programa, com o mesmo `comm`, não casa (AD-065)
+- [x] Testes `procinfo::tests::session_of_a_dead_or_reused_pid_expires_for_every_agent`, `procinfo::tests::finds_the_opencode_process_by_any_of_its_comm_names` e `procinfo::tests::finds_the_cursor_agent_process` e `procinfo::tests::another_program_is_not_taken_for_the_cursor_agent`
+- [x] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick

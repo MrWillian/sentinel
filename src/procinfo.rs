@@ -5,6 +5,7 @@
 //! same file on arrival, and `focus` re-reads it on the click. The root is a
 //! parameter so tests run against a fabricated tree instead of the live one.
 
+use crate::agent::Agent;
 use std::path::{Path, PathBuf};
 
 /// How many ancestors the hook follows before giving up.
@@ -67,11 +68,43 @@ impl ProcRoot {
         })
     }
 
+    /// `true` when the process is one of the agent's: one of its `comm` names,
+    /// or, for an agent whose `comm` cannot identify it, an argument of its
+    /// command line with the agent's marker (AD-065). Never reads `environ` or
+    /// `exe`.
+    fn matches_agent(&self, pid: u32, agent: Agent) -> bool {
+        if !agent.comms().is_empty() {
+            return self
+                .stat(pid)
+                .is_some_and(|stat| agent.comms().contains(&stat.comm.as_str()));
+        }
+        let Some((prefix, suffix)) = agent.cmdline_marker() else {
+            return false;
+        };
+        let Some(cmdline) = self.cmdline(pid) else {
+            return false;
+        };
+        cmdline.split(|byte| *byte == 0).any(|argument| {
+            let Ok(argument) = std::str::from_utf8(argument) else {
+                return false;
+            };
+            let Some(at) = argument.find(prefix) else {
+                return false;
+            };
+            let tail = &argument[at + prefix.len()..];
+            tail.len() > suffix.len() && tail.ends_with(suffix)
+        })
+    }
+
+    fn cmdline(&self, pid: u32) -> Option<Vec<u8>> {
+        std::fs::read(self.root.join(pid.to_string()).join("cmdline")).ok()
+    }
+
     /// `comm == "claude"`: the positive criterion. `env`, `timeout` and `mise`
     /// are not shells either, so "the first process that is not a shell" would
     /// land on them.
     pub fn comm_is_claude(&self, pid: u32) -> bool {
-        self.stat(pid).is_some_and(|stat| stat.comm == "claude")
+        self.matches_agent(pid, Agent::Claude)
     }
 
     /// The `claude` process of a chain: the first with `comm == "claude"`,
@@ -81,10 +114,16 @@ impl ProcRoot {
     /// (basename of `/proc/<pid>/exe` or `argv[0]`) is documented there as
     /// entering the code only with an amendment to that AD, so it is not here.
     pub fn find_claude(&self, start: u32) -> Option<ProcId> {
+        self.find_agent(start, Agent::Claude)
+    }
+
+    /// The agent's process of a chain: the first matching process, never deeper
+    /// than [`MAX_DEPTH`].
+    pub fn find_agent(&self, start: u32, agent: Agent) -> Option<ProcId> {
         let chain = self.chain(start);
         chain
             .iter()
-            .find(|pid| self.comm_is_claude(**pid))
+            .find(|pid| self.matches_agent(**pid, agent))
             .and_then(|pid| self.id(*pid))
     }
 
@@ -108,21 +147,36 @@ impl ProcRoot {
     /// `true` only when the pid still exists, still is `claude` and its
     /// `starttime` is the one given: a reused pid is not this session.
     pub fn is_live_claude(&self, id: ProcId) -> bool {
+        self.is_live_agent(id, Agent::Claude)
+    }
+
+    /// `true` only when the pid still exists, still is the agent's process and
+    /// its `starttime` is the one given: a reused pid is not this session.
+    pub fn is_live_agent(&self, id: ProcId, agent: Agent) -> bool {
         let Some(stat) = self.stat(id.pid) else {
             return false;
         };
-        // AD-028: `comm == "claude"` and the stored `starttime`, nothing else.
-        stat.starttime == id.starttime && stat.comm == "claude"
+        stat.starttime == id.starttime && self.matches_agent(id.pid, agent)
     }
 
     /// The pid and start time to store for a session, or `None` when the pair
     /// the hook sent does not match what `/proc` says now.
     pub fn verified(&self, pid: Option<u32>, starttime: Option<u64>) -> Option<ProcId> {
+        self.verified_agent(pid, starttime, Agent::Claude)
+    }
+
+    /// Same as `verified`, for the session's agent.
+    pub fn verified_agent(
+        &self,
+        pid: Option<u32>,
+        starttime: Option<u64>,
+        agent: Agent,
+    ) -> Option<ProcId> {
         let id = ProcId {
             pid: pid?,
             starttime: starttime?,
         };
-        self.is_live_claude(id).then_some(id)
+        self.is_live_agent(id, agent).then_some(id)
     }
 }
 
@@ -310,6 +364,148 @@ mod tests {
         assert_eq!(root.verified(None, Some(700)), None);
         assert_eq!(root.verified(Some(70), Some(701)), None);
         assert_eq!(root.verified(Some(71), Some(700)), None);
+        drop_tree(&root);
+    }
+
+    #[test]
+    fn session_of_a_dead_or_reused_pid_expires_for_every_agent() {
+        for agent in Agent::ALL {
+            let tag = format!("expire-{}", agent.wire());
+            let root = match agent {
+                Agent::Claude => proc_tree(&tag, &[(80, "claude", 1, 800)]),
+                Agent::Opencode => proc_tree(&tag, &[(80, "opencode2", 1, 800)]),
+                Agent::Cursor => {
+                    let root = proc_tree(&tag, &[(80, "MainThread", 1, 800)]);
+                    write_entry(
+                        &root,
+                        80,
+                        "cmdline",
+                        b"/usr/bin/node\0/opt/cursor-agent/versions/1.0.0/index.js\0",
+                    );
+                    root
+                }
+            };
+            let id = ProcId {
+                pid: 80,
+                starttime: 800,
+            };
+            assert!(root.is_live_agent(id, agent), "{agent:?}");
+            assert_eq!(root.verified_agent(Some(80), Some(800), agent), Some(id));
+            // Another start time: a reused pid.
+            assert!(!root.is_live_agent(
+                ProcId {
+                    pid: 80,
+                    starttime: 801
+                },
+                agent
+            ));
+            // Same pid and start time, but now another program answers.
+            match agent {
+                Agent::Cursor => {
+                    write_entry(&root, 80, "cmdline", b"/usr/bin/node\0app.js\0");
+                }
+                _ => {
+                    std::fs::write(root.path().join("80/stat"), stat_line(80, "sh", 1, 800))
+                        .unwrap();
+                }
+            }
+            assert!(!root.is_live_agent(id, agent));
+            // Gone from /proc.
+            std::fs::remove_dir_all(root.path().join("80")).unwrap();
+            assert!(!root.is_live_agent(id, agent));
+            drop_tree(&root);
+        }
+    }
+
+    #[test]
+    fn finds_the_opencode_process_by_any_of_its_comm_names() {
+        for comm in Agent::Opencode.comms() {
+            let tag = format!("opencode-{}", comm.replace('.', "_"));
+            let root = proc_tree(
+                &tag,
+                &[
+                    (32, "bash", 30, 320),
+                    (31, "env", 30, 310),
+                    (30, comm, 1, 300),
+                ],
+            );
+            assert!(!root.comm_is_claude(30));
+            let found = root.find_agent(32, Agent::Opencode);
+            assert_eq!(
+                found,
+                Some(ProcId {
+                    pid: 30,
+                    starttime: 300
+                }),
+                "{comm}"
+            );
+            assert!(root.is_live_agent(found.unwrap(), Agent::Opencode));
+            assert_eq!(root.find_claude(32), None);
+            drop_tree(&root);
+        }
+    }
+
+    #[test]
+    fn finds_the_cursor_agent_process() {
+        let root = proc_tree(
+            "cursor",
+            &[
+                (42, "bash", 41, 420),
+                (41, "MainThread", 40, 410),
+                (40, "MainThread", 1, 400),
+            ],
+        );
+        write_entry(&root, 42, "cmdline", b"/bin/bash\0--login\0");
+        write_entry(
+            &root,
+            41,
+            "cmdline",
+            b"/bin/bash\0/home/u/.local/share/cursor-agent/versions/2026.12.1/index.js\0",
+        );
+        write_entry(
+            &root,
+            40,
+            "cmdline",
+            b"/usr/bin/node\0/home/u/.local/share/cursor-agent/versions/2026.12.1/index.js\0--flag\0",
+        );
+        let expected = ProcId {
+            pid: 41,
+            starttime: 410,
+        };
+        assert_eq!(root.find_agent(42, Agent::Cursor), Some(expected));
+        assert!(root.is_live_agent(expected, Agent::Cursor));
+        assert_eq!(
+            root.verified_agent(Some(41), Some(410), Agent::Cursor),
+            Some(expected)
+        );
+        // The same process is not Claude nor opencode.
+        assert_eq!(root.find_agent(42, Agent::Claude), None);
+        assert_eq!(root.find_agent(42, Agent::Opencode), None);
+        drop_tree(&root);
+    }
+
+    #[test]
+    fn another_program_is_not_taken_for_the_cursor_agent() {
+        let root = proc_tree(
+            "cursor-other",
+            &[(50, "MainThread", 1, 500), (51, "MainThread", 1, 510)],
+        );
+        write_entry(&root, 50, "cmdline", b"/usr/bin/node\0app.js\0");
+        write_entry(
+            &root,
+            51,
+            "cmdline",
+            b"/usr/bin/node\0/home/u/.local/share/cursor-agent/versions/1.0.0/other.js\0",
+        );
+        assert_eq!(root.find_agent(50, Agent::Cursor), None);
+        assert_eq!(root.find_agent(51, Agent::Cursor), None);
+        assert!(!root.is_live_agent(
+            ProcId {
+                pid: 50,
+                starttime: 500
+            },
+            Agent::Cursor
+        ));
         drop_tree(&root);
     }
 }
