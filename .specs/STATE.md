@@ -208,7 +208,7 @@
 - **Trade-off**: Ícone colorido, não simbólico.
 - **Scope**: widget-interface — UIW-27 a UIW-29.
 - **Date**: 2026-12-02
-- **Status**: active (AD-026)
+- **Status**: superseded by AD-066
 
 ### AD-027
 - **Decision**: O "Sempre permitir" (linha na notificação, botão e `can_always` do daemon) usa uma única regra, `render::always_rule`, que exige a primeira sugestão `addRules`/`allow` e no máximo 120 caracteres visíveis. O daemon não aceita `always` para uma regra que a notificação não mostrou inteira.
@@ -399,12 +399,12 @@
 - **Status**: active (AD-047)
 
 ### AD-049
-- **Decision**: O widget usa uma paleta própria, derivada do ícone (violeta escuro, ciano e âmbar), em tema claro e escuro, escolhidos pelo tema do sistema. Os valores são os do mockup `docs/assets/redesign-widget-v3.html`: fundo escuro `#1b1035` → `#241653` → `#2e0f3f`, fundo claro `#f6f4ff` → `#ebe7ff`, âmbar `#ffb648`, ciano `#5ad1ff` (escuro) e `#0b6690` (claro), verde-água `#2fd7c4` (escuro) e `#0c6f63` (claro). A fonte continua a do sistema e o ícone do app não muda (AD-026).
+- **Decision**: O widget usa uma paleta própria, derivada do ícone (violeta escuro, ciano e âmbar), em tema claro e escuro, escolhidos pelo tema do sistema. Os valores são os do mockup `docs/assets/redesign-widget-v3.html`: fundo escuro `#1b1035` → `#241653` → `#2e0f3f`, fundo claro `#f6f4ff` → `#ebe7ff`, âmbar `#ffb648`, ciano `#5ad1ff` (escuro) e `#0b6690` (claro), verde-água `#2fd7c4` (escuro) e `#0c6f63` (claro). A fonte continua a do sistema e o ícone do app não muda (AD-026). [O trecho sobre o ícone foi substituído pela AD-066; a paleta continua valendo.]
 - **Reason**: PRD "Redesign do widget (v3)", V3-01, aprovado pelo dono em 2026-12-17 e repassado pelo PD. O PRD diz que vale sobre o UI-05 do PRD Interface do widget ("segue o tema do sistema, sem cores fixas") e sobre a parte de cores da AD-040 ("cores e fonte seguem o tema do sistema"), que o PRD v3 troca por paleta própria.
 - **Trade-off**: As cores deixam de vir do tema Adwaita, então o contraste AA passa a ser responsabilidade do widget e é conferido no spike (V3NF-02). Um tema do sistema com acento diferente não muda mais as cores do widget.
 - **Scope**: widget-redesign-v3 — V3-01; substitui UI-05 (UIW-17 de widget-interface) e a parte de cores da AD-040.
 - **Date**: 2026-12-18
-- **Status**: active (AD-049); do PRD aprovado pelo dono em 2026-12-17; spec aprovada em 2026-12-18
+- **Status**: partially superseded by AD-066 (o ícone do app muda; a paleta continua); do PRD aprovado pelo dono em 2026-12-17; spec aprovada em 2026-12-18
 
 ### AD-050
 - **Decision**: O cartão de uma sessão em `Terminou` ocupa uma linha só: estado, nome, `Abrir` e `×`, sem o trecho da saída. `Esperando você` não muda: `Abrir` embaixo, sem `×`, com a saída em duas linhas.
@@ -533,6 +533,14 @@
 - **Scope**: multiagente — AGE-05, AGE-09, AGE-18, AGENF-01; `src/procinfo.rs`, `src/focus.rs`, fases do opencode e do Cursor. Complementa a AD-048 (origem do `Abrir`) e a AD-060.
 - **Date**: 2026-12-20
 - **Status**: active (AD-065); decisão do dono
+
+### AD-066
+- **Decision**: O ícone do Sentinel passa a ser a opção B, "Central": sessões em volta de um centro, uma em âmbar pedindo atenção. Três desenhos em `docs/assets/`: `icone-sentinel.svg` (48 px ou mais), `icone-sentinel-pequeno.svg` (32 px ou menos) e `icone-sentinel-mono.svg` (uma cor). Substitui a AD-026 e o trecho da AD-049 que diz que o ícone não muda; a paleta da AD-049 não muda. Continua sem ícone de bandeja.
+- **Reason**: Escolhido e aceito pelo dono em 2026-12-20.
+- **Trade-off**: A pílula recolhida (32 px) usa o desenho pequeno, pela regra "32 px ou menos" do designer; o mockup v4 usa o principal em 30 px. O cabeçalho (34 px), a janela e a página vazia usam o principal. Se o design preferir o mockup, é trocar uma linha em `view.rs` (decisão a confirmar com o design). `dev/icons.sh --check` roda no CI e falha se os PNGs ou as cópias em `widget/assets/` não vierem dos SVGs, ou se o símbolo não desenhar o mesmo que o mono. O GTK 4.14 achou `sentinel` nos tamanhos certos (16/24/32 pequeno, 48 principal, 128 PNG) e `sentinel-symbolic` no `hicolor` do usuário. As capturas já registradas do widget mostram o ícone antigo e não são refeitas. O `sentinel-symbolic.svg` instalado é o mono com os três arcos convertidos em formas preenchidas, porque o GTK preenche todo caminho de um ícone simbólico.
+- **Scope**: ícone do app (widget, `.desktop`, `hicolor`); o resto do redesign v4 fica de fora.
+- **Date**: 2026-12-20
+- **Status**: active (AD-066); decisão do dono
 
 ## Handoff
 

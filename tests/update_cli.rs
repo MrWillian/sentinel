@@ -185,6 +185,9 @@ impl System for FakeSystem {
     fn daemon_enabled(&self) -> bool {
         self.enabled
     }
+    fn update_icon_cache(&self, _theme_dir: &Path) -> Result<(), String> {
+        Ok(())
+    }
     fn path_var(&self) -> Option<OsString> {
         None
     }

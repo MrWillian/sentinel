@@ -3,12 +3,15 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use super::Paths;
+use super::{Paths, System};
 
 const NAME: &str = "sentinel-widget.desktop";
 const ICON_SVG: &[u8] = include_bytes!("../../widget/assets/sentinel.svg");
 const ICON_PNG: &[u8] = include_bytes!("../../widget/assets/sentinel-128.png");
+const ICON_SMALL: &[u8] = include_bytes!("../../widget/assets/sentinel-small.svg");
+const ICON_SYMBOLIC: &[u8] = include_bytes!("../../widget/assets/sentinel-symbolic.svg");
 
 pub fn desktop_file(paths: &Paths) -> PathBuf {
     paths
@@ -19,21 +22,31 @@ pub fn desktop_file(paths: &Paths) -> PathBuf {
         .join(NAME)
 }
 
-pub fn icon_svg(paths: &Paths) -> PathBuf {
-    paths
-        .data_home
-        .join("icons/hicolor/scalable/apps/sentinel.svg")
+fn hicolor(paths: &Paths) -> PathBuf {
+    paths.data_home.join("icons/hicolor")
 }
 
-pub fn icon_png(paths: &Paths) -> PathBuf {
-    paths
-        .data_home
-        .join("icons/hicolor/128x128/apps/sentinel.png")
+/// Every icon the install writes, under the user's `hicolor` theme, with its content (AD-066).
+pub fn icons(paths: &Paths) -> [(PathBuf, &'static [u8]); 6] {
+    let theme = hicolor(paths);
+    [
+        ("scalable/apps/sentinel.svg", ICON_SVG),
+        ("128x128/apps/sentinel.png", ICON_PNG),
+        ("16x16/apps/sentinel.svg", ICON_SMALL),
+        ("24x24/apps/sentinel.svg", ICON_SMALL),
+        ("32x32/apps/sentinel.svg", ICON_SMALL),
+        ("symbolic/apps/sentinel-symbolic.svg", ICON_SYMBOLIC),
+    ]
+    .map(|(name, bytes)| (theme.join(name), bytes))
 }
 
 /// Installs the autostart entry when `sentinel-widget` sits beside `sentinel`.
 /// A missing widget is a warning, not a failure: the daemon install still stands.
-pub fn install(paths: &Paths, sentinel_exe: &Path) -> Result<Vec<String>, String> {
+pub fn install(
+    paths: &Paths,
+    sentinel_exe: &Path,
+    sys: &dyn System,
+) -> Result<Vec<String>, String> {
     let Some(widget) = widget_exe(sentinel_exe) else {
         let file = desktop_file(paths);
         let mut warnings = Vec::new();
@@ -47,24 +60,25 @@ pub fn install(paths: &Paths, sentinel_exe: &Path) -> Result<Vec<String>, String
         if warnings.is_empty() {
             warnings.push("widget não encontrado, autostart não criado".to_string());
         }
-        warnings.extend(remove_icons(paths));
+        warnings.extend(remove_icons(paths, sys));
         return Ok(warnings);
     };
     let file = desktop_file(paths);
-    write_bytes(&icon_svg(paths), ICON_SVG)?;
-    write_bytes(&icon_png(paths), ICON_PNG)?;
+    for (path, bytes) in icons(paths) {
+        write_bytes(&path, bytes)?;
+    }
     write_bytes(&file, desktop_text(&widget).as_bytes())?;
-    Ok(Vec::new())
+    Ok(refresh_icons(paths, sys))
 }
 
-pub fn uninstall(paths: &Paths) -> Vec<String> {
+pub fn uninstall(paths: &Paths, sys: &dyn System) -> Vec<String> {
     let mut warnings = Vec::new();
     match fs::remove_file(desktop_file(paths)) {
         Ok(()) => {}
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
         Err(err) => warnings.push(format!("autostart: {err}")),
     }
-    warnings.extend(remove_icons(paths));
+    warnings.extend(remove_icons(paths, sys));
     warnings
 }
 
@@ -84,13 +98,35 @@ fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|err| format!("não foi possível gravar {}: {err}", path.display()))
 }
 
-fn remove_icons(paths: &Paths) -> Vec<String> {
+fn remove_icons(paths: &Paths, sys: &dyn System) -> Vec<String> {
     let mut warnings = Vec::new();
-    for path in [icon_svg(paths), icon_png(paths)] {
+    let mut removed = false;
+    for (path, _) in icons(paths) {
         match fs::remove_file(&path) {
-            Ok(()) => {}
+            Ok(()) => removed = true,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Err(err) => warnings.push(format!("ícone: {err}")),
+        }
+    }
+    if removed {
+        warnings.extend(refresh_icons(paths, sys));
+    }
+    warnings
+}
+
+/// Makes a running desktop see the icons that just changed. The theme directory's mtime is
+/// what GTK and the shell watch, and a cache older than it is ignored. A cache is only rebuilt
+/// where one already exists: creating one would hide icons that other programs add later.
+fn refresh_icons(paths: &Paths, sys: &dyn System) -> Vec<String> {
+    let theme = hicolor(paths);
+    let mut warnings = Vec::new();
+    // Before the rebuild, so that the new cache is not older than the directory.
+    if let Err(err) = fs::File::open(&theme).and_then(|dir| dir.set_modified(SystemTime::now())) {
+        warnings.push(format!("ícone: {}: {err}", theme.display()));
+    }
+    if theme.join("icon-theme.cache").is_file() {
+        if let Err(err) = sys.update_icon_cache(&theme) {
+            warnings.push(format!("cache de ícones não atualizado ({err})"));
         }
     }
     warnings

@@ -41,6 +41,9 @@ struct FakeSystem {
     daemon_enabled: bool,
     /// `"stop"` or `"start"`: that operation fails.
     widget_fails: Option<&'static str>,
+    /// Theme directories whose icon cache was asked to be rebuilt.
+    icon_cache_updates: Mutex<Vec<PathBuf>>,
+    icon_cache_fails: bool,
 }
 
 impl FakeSystem {
@@ -61,11 +64,17 @@ impl FakeSystem {
             daemon_active: false,
             daemon_enabled: false,
             widget_fails: None,
+            icon_cache_updates: Mutex::new(Vec::new()),
+            icon_cache_fails: false,
         }
     }
 
     fn calls(&self) -> Vec<(Vec<String>, bool)> {
         self.calls.lock().unwrap().clone()
+    }
+
+    fn cache_updates(&self) -> Vec<PathBuf> {
+        self.icon_cache_updates.lock().unwrap().clone()
     }
 
     fn bin_at_calls(&self) -> Vec<bool> {
@@ -100,6 +109,18 @@ impl System for FakeSystem {
 
     fn daemon_enabled(&self) -> bool {
         self.daemon_enabled
+    }
+
+    fn update_icon_cache(&self, theme_dir: &Path) -> Result<(), String> {
+        self.icon_cache_updates
+            .lock()
+            .unwrap()
+            .push(theme_dir.to_path_buf());
+        if self.icon_cache_fails {
+            Err("gtk-update-icon-cache falhou".into())
+        } else {
+            Ok(())
+        }
     }
 
     fn path_var(&self) -> Option<OsString> {
@@ -730,6 +751,13 @@ fn install_creates_and_uninstall_removes_autostart() {
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
+fn icon_paths(paths: &Paths) -> Vec<PathBuf> {
+    installer::autostart::icons(paths)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect()
+}
+
 #[test]
 fn install_writes_icon_and_desktop_icon_line() {
     let paths = home_with("app-icon", Some(EXISTING));
@@ -744,23 +772,85 @@ fn install_writes_icon_and_desktop_icon_line() {
     install(&paths, &sys);
     install(&paths, &sys);
 
-    let svg = installer::autostart::icon_svg(&paths);
-    let png = installer::autostart::icon_png(&paths);
-    assert_eq!(
-        std::fs::read(&svg).unwrap(),
-        include_bytes!("../widget/assets/sentinel.svg")
-    );
-    assert_eq!(
-        std::fs::read(&png).unwrap(),
-        include_bytes!("../widget/assets/sentinel-128.png")
-    );
+    let theme = paths.data_home.join("icons/hicolor");
+    let small: &[u8] = include_bytes!("../docs/assets/icone-sentinel-pequeno.svg");
+    let expected: [(&str, &[u8]); 6] = [
+        (
+            "scalable/apps/sentinel.svg",
+            include_bytes!("../docs/assets/icone-sentinel.svg"),
+        ),
+        (
+            "128x128/apps/sentinel.png",
+            include_bytes!("../docs/assets/icone-sentinel-128.png"),
+        ),
+        ("16x16/apps/sentinel.svg", small),
+        ("24x24/apps/sentinel.svg", small),
+        ("32x32/apps/sentinel.svg", small),
+        (
+            "symbolic/apps/sentinel-symbolic.svg",
+            include_bytes!("../widget/assets/sentinel-symbolic.svg"),
+        ),
+    ];
+    for (name, bytes) in expected {
+        assert_eq!(std::fs::read(theme.join(name)).unwrap(), bytes, "{name}");
+    }
+    assert_eq!(icon_paths(&paths).len(), expected.len());
     let desktop = std::fs::read_to_string(installer::autostart::desktop_file(&paths)).unwrap();
     assert_eq!(desktop.matches("Icon=sentinel").count(), 1);
 
     installer::uninstall(&paths, &sys).unwrap();
-    assert!(!svg.exists());
-    assert!(!png.exists());
+    assert!(icon_paths(&paths).iter().all(|path| !path.exists()));
     assert!(!installer::autostart::desktop_file(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_refreshes_the_icon_theme() {
+    let paths = home_with("icon-cache", Some(EXISTING));
+    let bin = paths.bin_file().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("sentinel-widget"), b"widget").unwrap();
+    let theme = paths.data_home.join("icons/hicolor");
+    std::fs::create_dir_all(&theme).unwrap();
+    let old = std::time::SystemTime::UNIX_EPOCH;
+    let age = || {
+        std::fs::File::open(&theme)
+            .unwrap()
+            .set_modified(old)
+            .unwrap()
+    };
+    let mtime = || std::fs::metadata(&theme).unwrap().modified().unwrap();
+
+    // No cache: the directory is touched and none is created.
+    age();
+    let sys = ok_system();
+    install(&paths, &sys);
+    assert!(mtime() > old);
+    assert!(sys.cache_updates().is_empty());
+
+    // An existing cache is rebuilt, on a reinstall and on uninstall.
+    std::fs::write(theme.join("icon-theme.cache"), b"old").unwrap();
+    age();
+    let sys = ok_system();
+    install(&paths, &sys);
+    assert!(mtime() > old);
+    assert_eq!(sys.cache_updates(), std::slice::from_ref(&theme));
+    installer::uninstall(&paths, &sys).unwrap();
+    assert_eq!(sys.cache_updates(), [theme.clone(), theme.clone()]);
+
+    // A failing rebuild is a warning, not a failed install.
+    let mut sys = ok_system();
+    sys.icon_cache_fails = true;
+    std::fs::write(bin.join("sentinel-widget"), b"widget").unwrap();
+    let report = install(&paths, &sys);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("cache de ícones não atualizado")),
+        "{:?}",
+        report.warnings
+    );
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
@@ -772,10 +862,7 @@ fn install_without_widget_removes_the_icons() {
     std::fs::write(bin.join("sentinel-widget"), b"widget").unwrap();
     let sys = ok_system();
     install(&paths, &sys);
-    let svg = installer::autostart::icon_svg(&paths);
-    let png = installer::autostart::icon_png(&paths);
-    assert!(svg.is_file());
-    assert!(png.is_file());
+    assert!(icon_paths(&paths).iter().all(|path| path.is_file()));
 
     std::fs::remove_file(bin.join("sentinel-widget")).unwrap();
     let again = installer::install(&paths, &Config::default(), &source_bin(&paths), &sys).unwrap();
@@ -787,8 +874,7 @@ fn install_without_widget_removes_the_icons() {
         "{:?}",
         again.warnings
     );
-    assert!(!svg.exists());
-    assert!(!png.exists());
+    assert!(icon_paths(&paths).iter().all(|path| !path.exists()));
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
@@ -1322,7 +1408,7 @@ fn unloadable_widget_is_skipped_and_install_succeeds() {
     install_from(&paths, &exe, &sys);
     assert!(!widget_bin(&paths).exists());
     assert!(!installer::autostart::desktop_file(&paths).exists());
-    assert!(!installer::autostart::icon_svg(&paths).exists());
+    assert!(icon_paths(&paths).iter().all(|path| !path.exists()));
     // The rest of the install is complete.
     assert!(paths.bin_file().is_file());
     assert!(unit_path(&paths).is_file());
@@ -1401,8 +1487,7 @@ fn uninstall_removes_both_binaries_and_restores_settings() {
     assert!(!widget_bin(&paths).exists());
     assert!(!unit_path(&paths).exists());
     assert!(!installer::autostart::desktop_file(&paths).exists());
-    assert!(!installer::autostart::icon_svg(&paths).exists());
-    assert!(!installer::autostart::icon_png(&paths).exists());
+    assert!(icon_paths(&paths).iter().all(|path| !path.exists()));
     assert_eq!(
         read_json(&settings_path(&paths)),
         serde_json::from_str::<Value>(EXISTING).unwrap()
@@ -1716,4 +1801,29 @@ fn a_graphical_session_is_display_or_wayland_display_not_empty() {
         ("WAYLAND_DISPLAY", "")
     ])));
     assert!(!installer::display_in(env(&[("OTHER", ":0")])));
+}
+
+#[test]
+fn embedded_icons_are_the_designed_files() {
+    // The copies the binaries embed are the files in docs/assets; dev/icons.sh --check covers the PNGs.
+    let embedded: [(&[u8], &[u8]); 3] = [
+        (
+            include_bytes!("../widget/assets/sentinel.svg"),
+            include_bytes!("../docs/assets/icone-sentinel.svg"),
+        ),
+        (
+            include_bytes!("../widget/assets/sentinel-small.svg"),
+            include_bytes!("../docs/assets/icone-sentinel-pequeno.svg"),
+        ),
+        (
+            include_bytes!("../widget/assets/sentinel-128.png"),
+            include_bytes!("../docs/assets/icone-sentinel-128.png"),
+        ),
+    ];
+    for (copy, source) in embedded {
+        assert_eq!(copy, source);
+    }
+    // GTK paints every path of a symbolic icon, so it can have no stroke to lose.
+    let symbolic = include_str!("../widget/assets/sentinel-symbolic.svg");
+    assert!(!symbolic.contains("stroke"));
 }
