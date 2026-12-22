@@ -6,7 +6,7 @@
 use crate::agent::Agent;
 use crate::notifier::Notifier;
 use crate::procinfo::{self, ProcId, ProcRoot};
-use crate::protocol::{NotificationSpec, Urgency};
+use crate::protocol::{NotificationSpec, SessionOrigin, Urgency};
 use crate::render::escape;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -131,6 +131,8 @@ pub struct Target {
     /// The agent's process verified by the daemon on arrival (AD-028, AD-058).
     pub claude: Option<ProcId>,
     pub agent: Agent,
+    /// The stored origin of the session (AD-048).
+    pub origin: Option<SessionOrigin>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +153,11 @@ pub async fn open_session(
     env: &FocusEnv,
     notifier: &dyn Notifier,
 ) -> FocusOutcome {
+    if let Some(origin) = target.origin.as_ref() {
+        if origin.kind == "orca" {
+            return orca::open_orca(origin, target, env, notifier).await;
+        }
+    }
     let proc_root = env.proc_root.clone();
     let opencode = target.agent == Agent::Opencode;
     // opencode's pid is the shared server, not this session: never focus by it.
@@ -681,6 +688,7 @@ mod tests {
                 starttime: 0,
             }),
             agent: Agent::Claude,
+            origin: None,
         }
     }
 
@@ -1478,6 +1486,122 @@ mod tests {
             argv.trim_end()
                 .ends_with("1f7801f3-701b-4bec-8e3c-f6da045d2370"),
             "{argv}"
+        );
+        assert!(fake.shown().is_empty());
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+        crate::procinfo::fake::drop_tree(&proc_root);
+    }
+
+    fn fake_orca_that_shows(dir: &Path, worktree_id: &str) -> PathBuf {
+        write_tool(
+            dir,
+            "orca",
+            &format!(
+                "#!/bin/sh\n\
+                 printf 'arg:%s\\n' \"$@\" >> \"$(dirname \"$0\")/calls.log\"\n\
+                 case \"$1 $2\" in\n\
+                 'worktree show') printf '%s' '{{\"ok\":true,\"result\":{{\"worktree\":{{\"worktreeId\":\"{worktree_id}\",\"isArchived\":false}}}}}}' ;;\n\
+                 'worktree activate') printf '%s' \"$4\" > \"$(dirname \"$0\")/activated\"; printf '%s' '{{\"ok\":true,\"result\":{{\"activated\":true}}}}' ;;\n\
+                 'worktree ps') printf '%s' '{{\"ok\":true,\"result\":{{\"worktrees\":[]}}}}' ;;\n\
+                 *) exit 1 ;;\n\
+                 esac\n"
+            ),
+        );
+        dir.join("orca")
+    }
+
+    #[tokio::test]
+    async fn an_orca_session_never_focuses_x11_or_opens_a_terminal() {
+        for (case, live) in [("live", true), ("dead", false)] {
+            let bin = bin_with(&format!("orca-origin-{case}"), None);
+            fake_terminal(&bin);
+            let cli = fake_orca_that_shows(&bin, "repo::/origin");
+            let session = session_dir(&format!("orca-origin-{case}"));
+            let proc_root = if live {
+                crate::procinfo::fake::proc_tree(
+                    &format!("orca-origin-{case}"),
+                    &[(4_000_030, "claude", 1, 333)],
+                )
+            } else {
+                crate::procinfo::fake::proc_tree(&format!("orca-origin-{case}"), &[])
+            };
+            let claude = if live {
+                Some(ProcId {
+                    pid: 4_000_030,
+                    starttime: 333,
+                })
+            } else {
+                Some(ProcId {
+                    pid: 4_000_031,
+                    starttime: 444,
+                })
+            };
+            let mut env = env_with_cli(&bin, Some(cli));
+            env.proc_root = proc_root.clone();
+            env.display = Some(":97".into());
+            env.session_type = Some("x11".into());
+            let target = Target {
+                origin: Some(SessionOrigin {
+                    kind: "orca".into(),
+                    id: Some("repo::/origin".into()),
+                    target: Some("1:2".into()),
+                }),
+                claude,
+                ..target_in(&session)
+            };
+            let fake = FakeNotifier::new();
+            let out = open_session(&target, &env, &fake).await;
+            assert_eq!(out, FocusOutcome::Focused, "{case}: {}", cli_trace(&bin));
+            assert!(fake.shown().is_empty(), "{case}: must not notify");
+            assert!(
+                !bin.join("terminal-argv").exists(),
+                "{case}: opened a terminal"
+            );
+            assert_eq!(
+                wait_for_file(&bin.join("activated")).unwrap_or_default(),
+                "id:repo::/origin",
+                "{case}"
+            );
+            assert!(
+                !cli_calls(&bin).lines().any(|l| l == "arg:ps"),
+                "{case}: {}",
+                cli_trace(&bin)
+            );
+            let _ = std::fs::remove_dir_all(&bin);
+            let _ = std::fs::remove_dir_all(&session);
+            crate::procinfo::fake::drop_tree(&proc_root);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_without_origin_follows_the_ad_028_order() {
+        let bin = bin_with("orca-no-origin", None);
+        let session = session_dir("orca-no-origin");
+        fake_terminal(&bin);
+        let cli = fake_orca(&bin, &session.to_string_lossy(), "repo::/old");
+        let proc_root = crate::procinfo::fake::proc_tree("orca-no-origin-order", &[]);
+        let (target, mut env) = target_with(
+            &session,
+            Some(ProcId {
+                pid: 4_000_032,
+                starttime: 555,
+            }),
+            &bin,
+            &proc_root,
+        );
+        env.orca_cli = Some(cli);
+        assert!(target.origin.is_none());
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Focused, "{}", cli_trace(&bin));
+        assert_eq!(
+            wait_for_file(&bin.join("activated")).unwrap_or_default(),
+            "id:repo::/old"
+        );
+        assert!(
+            !bin.join("terminal-argv").exists(),
+            "a terminal opened before the worktree"
         );
         assert!(fake.shown().is_empty());
         let _ = std::fs::remove_dir_all(&bin);

@@ -233,9 +233,9 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `an_orca_session_never_focuses_x11_or_opens_a_terminal` (Claude vivo e morto); `a_session_without_origin_follows_the_ad_028_order`
-- [ ] Os testes de `focus` de hoje passam sem mudança (o texto do aviso só muda na T10)
-- [ ] Gate quick passa
+- [x] Testes: `an_orca_session_never_focuses_x11_or_opens_a_terminal` (Claude vivo e morto); `a_session_without_origin_follows_the_ad_028_order`
+- [x] Os testes de `focus` de hoje passam sem mudança (o texto do aviso só muda na T10)
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick

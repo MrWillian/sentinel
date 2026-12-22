@@ -335,6 +335,7 @@ esac"#
             cwd: cwd.into(),
             claude: None,
             agent: Agent::Claude,
+            origin: None,
         }
     }
 
