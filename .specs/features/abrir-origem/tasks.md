@@ -117,10 +117,10 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `the_chain_environment_gives_an_orca_origin`; `the_origin_leaves_out_a_variable_that_is_not_set`; `a_chain_without_orca_markers_sends_no_origin`; `an_unreadable_environment_is_skipped`
-- [ ] `origin_from_chain` recebe o `ProcId` do processo do agente (hoje o `claude`), para o hook do Cursor reaproveitá-la (ABR-07, multiagente T26)
-- [ ] Os testes antigos de `claude_pid` do hook passam sem mudança
-- [ ] Gate quick passa
+- [x] Testes: `the_chain_environment_gives_an_orca_origin`; `the_origin_leaves_out_a_variable_that_is_not_set`; `a_chain_without_orca_markers_sends_no_origin`; `an_unreadable_environment_is_skipped`
+- [x] `origin_from_chain` recebe o `ProcId` do processo do agente (hoje o `claude`), para o hook do Cursor reaproveitá-la (ABR-07, multiagente T26)
+- [x] Os testes antigos de `claude_pid` do hook passam sem mudança
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick

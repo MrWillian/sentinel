@@ -8,7 +8,7 @@ pub mod translate;
 use crate::config::{Config, Paths};
 use crate::portcheck::{self, Ownership};
 use crate::procinfo::{ProcId, ProcRoot};
-use crate::protocol::{DecisionResponse, HookInput};
+use crate::protocol::{DecisionResponse, HookInput, SessionOrigin};
 use crate::token;
 use std::io::{self, Read, Write};
 use std::time::Duration;
@@ -50,6 +50,47 @@ pub fn own_claude(proc_root: &ProcRoot, self_pid: u32) -> Option<ProcId> {
     proc_root.find_claude(self_pid)
 }
 
+/// The Orca origin of the agent process, read from its environment and its
+/// ancestors' (AD-048). A process whose environment cannot be read is skipped.
+pub fn origin_from_chain(proc_root: &ProcRoot, agent: ProcId) -> Option<SessionOrigin> {
+    let mut id: Option<String> = None;
+    let mut target: Option<String> = None;
+    let mut orca = false;
+    for pid in proc_root.chain(agent.pid) {
+        let path = proc_root.path().join(pid.to_string()).join("environ");
+        let Ok(environ) = std::fs::read(path) else {
+            continue;
+        };
+        for entry in environ.split(|b| *b == 0) {
+            let Some(eq) = entry.iter().position(|b| *b == b'=') else {
+                continue;
+            };
+            let (key, value) = (&entry[..eq], &entry[eq + 1..]);
+            match key {
+                b"ORCA_WORKTREE_ID" => {
+                    orca = true;
+                    if id.is_none() && !value.is_empty() {
+                        id = Some(String::from_utf8_lossy(value).into_owned());
+                    }
+                }
+                b"ORCA_PANE_KEY" => {
+                    orca = true;
+                    if target.is_none() && !value.is_empty() {
+                        target = Some(String::from_utf8_lossy(value).into_owned());
+                    }
+                }
+                b"ORCA_TERMINAL_HANDLE" | b"ORCA_AGENT_SESSION_ID" => orca = true,
+                _ => {}
+            }
+        }
+    }
+    orca.then(|| SessionOrigin {
+        kind: "orca".to_string(),
+        id,
+        target,
+    })
+}
+
 fn forward(
     mut stdin: impl Read,
     mut stdout: impl Write,
@@ -73,6 +114,7 @@ fn forward(
     let claude = own_claude(&proc_root, self_pid);
     let claude_pid = claude.map(|id| id.pid);
     let claude_starttime = claude.map(|id| id.starttime);
+    let origin = claude.and_then(|id| origin_from_chain(&proc_root, id));
     match input.hook_event_name.as_str() {
         "PermissionRequest" => {
             ureq::AgentBuilder::new()
@@ -82,10 +124,11 @@ fn forward(
                 .set("Authorization", &auth)
                 .call()
                 .ok()?;
-            let body = serde_json::to_string(&translate::permission_body(
+            let body = serde_json::to_string(&translate::permission_body_with_origin(
                 &input,
                 claude_pid,
                 claude_starttime,
+                origin,
             ))
             .ok()?;
             let resp = ureq::AgentBuilder::new()
@@ -104,9 +147,13 @@ fn forward(
             stdout.flush().ok()
         }
         "Stop" | "Notification" | "UserPromptSubmit" => {
-            let body =
-                serde_json::to_string(&translate::event_body(&input, claude_pid, claude_starttime))
-                    .ok()?;
+            let body = serde_json::to_string(&translate::event_body_with_origin(
+                &input,
+                claude_pid,
+                claude_starttime,
+                origin,
+            ))
+            .ok()?;
             ureq::AgentBuilder::new()
                 .timeout(EVENT_TIMEOUT)
                 .build()
@@ -318,5 +365,147 @@ mod tests {
         assert_eq!(code, 0);
         assert_eq!(stdout, "");
         assert_eq!(hits, 0);
+    }
+
+    #[test]
+    fn the_chain_environment_gives_an_orca_origin() {
+        let root = proc_tree(
+            "origin-chain",
+            &[
+                (900, "sh", 901, 11),
+                (901, "mise", 902, 12),
+                (902, "env", 903, 13),
+                (903, "claude", 904, 4444),
+                (904, "bash", 1, 14),
+            ],
+        );
+        crate::procinfo::fake::write_entry(
+            &root,
+            903,
+            "environ",
+            b"ORCA_WORKTREE_ID=repo::/p/alpha\0",
+        );
+        crate::procinfo::fake::write_entry(&root, 904, "environ", b"ORCA_PANE_KEY=ab-1:2f\0");
+        let body: serde_json::Value =
+            serde_json::from_str(&forward_with_proc("origin-chain", &root, 900)).unwrap();
+        assert_eq!(body["claude_pid"], 903);
+        assert_eq!(
+            body["origin"],
+            serde_json::json!({"kind": "orca", "id": "repo::/p/alpha", "target": "ab-1:2f"})
+        );
+        drop_tree(&root);
+    }
+
+    #[test]
+    fn the_origin_leaves_out_a_variable_that_is_not_set() {
+        let root = proc_tree(
+            "origin-id-only",
+            &[(900, "sh", 901, 11), (901, "claude", 1, 4444)],
+        );
+        crate::procinfo::fake::write_entry(&root, 901, "environ", b"ORCA_WORKTREE_ID=repo::/p\0");
+        let body: serde_json::Value =
+            serde_json::from_str(&forward_with_proc("origin-id-only", &root, 900)).unwrap();
+        assert_eq!(
+            body["origin"],
+            serde_json::json!({"kind": "orca", "id": "repo::/p"})
+        );
+        assert!(body["origin"].get("target").is_none());
+        drop_tree(&root);
+
+        let root = proc_tree(
+            "origin-target-only",
+            &[(900, "sh", 901, 11), (901, "claude", 1, 4444)],
+        );
+        crate::procinfo::fake::write_entry(&root, 901, "environ", b"ORCA_PANE_KEY=1:2\0");
+        let body: serde_json::Value =
+            serde_json::from_str(&forward_with_proc("origin-target-only", &root, 900)).unwrap();
+        assert_eq!(
+            body["origin"],
+            serde_json::json!({"kind": "orca", "target": "1:2"})
+        );
+        assert!(body["origin"].get("id").is_none());
+        drop_tree(&root);
+
+        for (tag, env) in [
+            (
+                "origin-agent-id-only",
+                b"ORCA_AGENT_SESSION_ID=abc\0".as_slice(),
+            ),
+            (
+                "origin-terminal-only",
+                b"ORCA_TERMINAL_HANDLE=handle\0".as_slice(),
+            ),
+        ] {
+            let root = proc_tree(tag, &[(900, "sh", 901, 11), (901, "claude", 1, 4444)]);
+            crate::procinfo::fake::write_entry(&root, 901, "environ", env);
+            let body: serde_json::Value =
+                serde_json::from_str(&forward_with_proc(tag, &root, 900)).unwrap();
+            assert_eq!(body["origin"], serde_json::json!({"kind": "orca"}), "{tag}");
+            drop_tree(&root);
+        }
+    }
+
+    #[test]
+    fn a_chain_without_orca_markers_sends_no_origin() {
+        let root = proc_tree(
+            "origin-none",
+            &[(900, "sh", 901, 11), (901, "claude", 1, 4444)],
+        );
+        crate::procinfo::fake::write_entry(
+            &root,
+            901,
+            "environ",
+            b"PATH=/usr/bin\0ORCA_SOMETHING=1\0",
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(&forward_with_proc("origin-none", &root, 900)).unwrap();
+        assert_eq!(body["claude_pid"], 901);
+        assert!(body.get("origin").is_none());
+        drop_tree(&root);
+
+        let root = proc_tree(
+            "origin-no-claude",
+            &[(910, "sh", 911, 21), (911, "bash", 1, 22)],
+        );
+        crate::procinfo::fake::write_entry(&root, 910, "environ", b"ORCA_WORKTREE_ID=repo::/p\0");
+        let body: serde_json::Value =
+            serde_json::from_str(&forward_with_proc("origin-no-claude", &root, 910)).unwrap();
+        assert!(body.get("origin").is_none());
+        assert!(body.get("claude_pid").map(|v| v.is_null()).unwrap_or(true));
+        drop_tree(&root);
+    }
+
+    #[test]
+    fn an_unreadable_environment_is_skipped() {
+        let root = proc_tree(
+            "origin-unreadable",
+            &[
+                (920, "sh", 921, 31),
+                (921, "claude", 922, 32),
+                (922, "bash", 1, 33),
+            ],
+        );
+        std::fs::create_dir_all(root.path().join("921").join("environ")).unwrap();
+        crate::procinfo::fake::write_entry(&root, 922, "environ", b"ORCA_WORKTREE_ID=repo::/p\0");
+        let body: serde_json::Value =
+            serde_json::from_str(&forward_with_proc("origin-unreadable", &root, 920)).unwrap();
+        assert_eq!(body["claude_pid"], 921);
+        assert_eq!(
+            body["origin"],
+            serde_json::json!({"kind": "orca", "id": "repo::/p"})
+        );
+        drop_tree(&root);
+
+        let root = proc_tree(
+            "origin-unreadable-alone",
+            &[(930, "sh", 931, 41), (931, "claude", 1, 42)],
+        );
+        std::fs::create_dir_all(root.path().join("931").join("environ")).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(&forward_with_proc("origin-unreadable-alone", &root, 930))
+                .unwrap();
+        assert_eq!(body["claude_pid"], 931);
+        assert!(body.get("origin").is_none());
+        drop_tree(&root);
     }
 }
