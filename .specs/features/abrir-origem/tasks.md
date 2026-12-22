@@ -49,6 +49,8 @@ T1 → T2 → T3 → T4 → T5 → T6
 
 ### Phase 2: O Abrir do Orca
 
+> Risco conhecido da Fase 1 (decisão do dono pendente): se o `environ` do claude não puder ser lido, o hook manda `claude_pid` sem `origin` e o daemon apaga a origem guardada (coerente com ABR-03/04, mas perde a origem). A Fase 2 não muda esse comportamento; fica para o dono decidir se o hook diferencia "não consegui ler" de "li e não tem marcador".
+
 ```
 T7 → T8 → T9 → T10 → T11
 ```

@@ -53,6 +53,8 @@ pub fn own_claude(proc_root: &ProcRoot, self_pid: u32) -> Option<ProcId> {
 /// The Orca origin of the agent process, read from its environment and its
 /// ancestors' (AD-048). A process whose environment cannot be read is skipped.
 pub fn origin_from_chain(proc_root: &ProcRoot, agent: ProcId) -> Option<SessionOrigin> {
+    // Each value takes the first non-empty one in the chain, so id and target
+    // may come from different processes.
     let mut id: Option<String> = None;
     let mut target: Option<String> = None;
     let mut orca = false;

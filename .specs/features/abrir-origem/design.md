@@ -161,6 +161,7 @@ pub struct SessionOrigin {
 | `src/focus.rs` tem 1317 linhas, a maior parte teste | `src/focus.rs` | Mais um ramo inflaria o arquivo | O ramo novo vai para `src/focus/orca.rs`; `focus.rs` só chama |
 | O hook roda a cada evento e agora lê até 17 arquivos de `/proc` | `src/hook.rs` | Latência no hook | Leitura de `/proc` é de microssegundos; qualquer erro vira "sem origem" e o hook nunca falha por isso |
 | O id do worktree contém o caminho e o nome do dono | `src/daemon/events.rs` | Vazamento em log ou API | A origem fica fora de `GET /v1/sessions`, do stream, de `events.jsonl` e de `status` (ABR-06), com teste |
+| `environ` ilegível no hook (risco conhecido da Fase 1; decisão do dono pendente) | `src/hook.rs`, `src/daemon/state.rs` | O hook manda `claude_pid` sem `origin` e o daemon apaga a origem guardada; é coerente com ABR-03/04, mas perde a origem até o próximo evento com marcadores | A Fase 2 não muda o comportamento; fica para o dono decidir se o hook diferencia "não consegui ler" de "li e não tem marcador" |
 
 ---
 

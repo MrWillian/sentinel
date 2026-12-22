@@ -1317,6 +1317,16 @@ mod tests {
             "s1",
             Some(SessionOrigin {
                 kind: "orca".into(),
+                id: None,
+                target: Some("Z".into()),
+            }),
+            false,
+        );
+        assert_eq!(st.origin_of("s1"), Some(&valid));
+        st.set_origin(
+            "s1",
+            Some(SessionOrigin {
+                kind: "orca".into(),
                 id: Some("a\nb".into()),
                 target: None,
             }),
