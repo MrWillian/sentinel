@@ -232,14 +232,15 @@ T29 → T30 → T31
 **Depends on**: T6
 **Reuses**: `permission::handle`, o teste de token de `tests/server_api.rs`
 **Requirement**: AGE-04, AGE-13, AGENF-02
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Pedido de permissão de agente que não pode decidir: resposta `{decision: null}`, nenhum `PendingRequest`, a fase da sessão não vira `pede_permissao`
-- [ ] `agent` desconhecido: `400`, nenhuma sessão criada, e o registro de integração usa o nome `desconhecido` (T10 prova o texto)
-- [ ] Rotas de agente sem token: `401`
-- [ ] Testes `observe_only_permission_request_creates_no_pending`, `unknown_agent_is_a_400_and_creates_no_session` e `agent_routes_require_the_token` em `tests/agent_core.rs`
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Pedido de permissão de agente que não pode decidir: resposta `{decision: null}`, nenhum `PendingRequest`, a fase da sessão não vira `pede_permissao`
+- [x] `agent` desconhecido: `400`, nenhuma sessão criada, e o registro de integração usa o nome `desconhecido` (T10 prova o texto)
+- [x] Rotas de agente sem token: `401`
+- [x] Testes `observe_only_permission_request_creates_no_pending`, `unknown_agent_is_a_400_and_creates_no_session` e `agent_routes_require_the_token` em `tests/agent_core.rs`
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full

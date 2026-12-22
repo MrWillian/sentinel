@@ -174,3 +174,95 @@ async fn observe_only_session_lists_flag_and_reason() {
     );
     d.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn observe_only_permission_request_creates_no_pending() {
+    let d = Daemon::start("agent-observe-perm", config(30)).await;
+    let prompt = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "UserPromptSubmit",
+        "agent": "cursor",
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&prompt)).await.0, 202);
+    let perm = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "PermissionRequest",
+        "tool": "Bash",
+        "input": { "command": "ls" },
+        "permission_suggestions": [],
+        "agent": "cursor",
+    })
+    .to_string();
+    let (status, raw) = d.call("POST", "/v1/permission", Some(&perm)).await;
+    assert_eq!(status, 200);
+    let v: Value = serde_json::from_str(&raw).unwrap();
+    assert!(v["decision"].is_null());
+    let list = sessions(&d).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["id"], "cursor:s1");
+    assert_eq!(list[0]["observe_only"], true);
+    assert_eq!(list[0]["state"], "rodando");
+    assert!(list[0]["pending"].as_array().unwrap().is_empty());
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_agent_is_a_400_and_creates_no_session() {
+    let d = Daemon::start("agent-unknown", config(30)).await;
+    let event = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "Stop",
+        "agent": "grok",
+    })
+    .to_string();
+    let perm = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "PermissionRequest",
+        "tool": "Bash",
+        "input": { "command": "ls" },
+        "agent": "grok",
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&event)).await.0, 400);
+    assert_eq!(d.call("POST", "/v1/permission", Some(&perm)).await.0, 400);
+    assert!(sessions(&d).await.is_empty());
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_routes_require_the_token() {
+    let d = Daemon::start("agent-token", config(30)).await;
+    let event = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "Stop",
+        "agent": "opencode",
+    })
+    .to_string();
+    let perm = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "PermissionRequest",
+        "tool": "Bash",
+        "input": { "command": "ls" },
+        "agent": "opencode",
+    })
+    .to_string();
+    let wrong = format!("Bearer {}", "f".repeat(64));
+    for (path, body) in [
+        ("/v1/event", event.as_str()),
+        ("/v1/permission", perm.as_str()),
+    ] {
+        let (status, _) = http(d.addr, "POST", path, None, Some(body)).await;
+        assert_eq!(status, 401, "{path} without token");
+        let (status, _) = http(d.addr, "POST", path, Some(&wrong), Some(body)).await;
+        assert_eq!(status, 401, "{path} with wrong token");
+    }
+    assert!(sessions(&d).await.is_empty());
+    d.stop().await;
+}

@@ -1,6 +1,5 @@
 //! `POST /v1/event`: `202` at once, then one status notification per session (design: daemon::server).
 
-use crate::agent::Agent;
 use crate::daemon::server::App;
 use crate::daemon::session_actions;
 use crate::daemon::state::State;
@@ -15,9 +14,11 @@ use std::path::Path;
 use std::time::Instant;
 
 pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBody>) -> StatusCode {
+    let Some(agent) = body.agent() else {
+        return StatusCode::BAD_REQUEST;
+    };
     let now = Instant::now();
     let deferred = deferred_transcript(&body);
-    let agent = body.agent().unwrap_or(Agent::Claude);
     let (pid, starttime) = body.process();
     let key = State::session_key(agent, &body.session_id);
     {

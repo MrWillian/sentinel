@@ -1,6 +1,5 @@
 //! `POST /v1/permission`: one notification per request, first resolution wins (design: daemon::server).
 
-use crate::agent::Agent;
 use crate::daemon::server::App;
 use crate::daemon::state::{Origin, PendingRender, RequestId, Resolution, State};
 use crate::eventlog::LogEntry;
@@ -11,6 +10,7 @@ use crate::protocol::{
 };
 use crate::render;
 use axum::extract::State as AxState;
+use axum::http::StatusCode;
 use axum::Json;
 use serde_json::Value;
 use std::sync::Arc;
@@ -24,12 +24,14 @@ const ACK_WINDOW: Duration = Duration::from_secs(3);
 pub(crate) async fn handle(
     AxState(app): AxState<App>,
     Json(body): Json<PermissionBody>,
-) -> Json<DecisionResponse> {
+) -> Result<Json<DecisionResponse>, StatusCode> {
+    let Some(agent) = body.agent() else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
     let started = Instant::now();
-    let agent = body.agent().unwrap_or(Agent::Claude);
     let (pid, starttime) = body.process();
     let key = State::session_key(agent, &body.session_id);
-    let (id, mut rx, spec) = {
+    let pending = {
         let mut st = app.ctx.state.lock().await;
         st.expire(started);
         st.touch_session_with_agent(
@@ -42,24 +44,31 @@ pub(crate) async fn handle(
             started,
             None,
         );
-        let name = st.display_name(&key);
-        let spec = render::permission(&body, &name);
-        let subject = render::subject(&body.tool, &body.input);
-        let (id, rx) = st.add_pending_rendered(
-            &key,
-            &body.tool,
-            &subject,
-            started,
-            PendingRender {
-                title: spec.title.clone(),
-                // The stream and the widget render no markup, so they get the
-                // unescaped body; `spec.body` stays escaped for the notification.
-                body: render::permission_plain(&body),
-                can_always: render::can_always(&body),
-                created_at: std::time::SystemTime::now(),
-            },
-        );
-        (id, rx, spec)
+        if !agent.can_decide() {
+            None
+        } else {
+            let name = st.display_name(&key);
+            let spec = render::permission(&body, &name);
+            let subject = render::subject(&body.tool, &body.input);
+            let (id, rx) = st.add_pending_rendered(
+                &key,
+                &body.tool,
+                &subject,
+                started,
+                PendingRender {
+                    title: spec.title.clone(),
+                    // The stream and the widget render no markup, so they get the
+                    // unescaped body; `spec.body` stays escaped for the notification.
+                    body: render::permission_plain(&body),
+                    can_always: render::can_always(&body),
+                    created_at: std::time::SystemTime::now(),
+                },
+            );
+            Some((id, rx, spec))
+        }
+    };
+    let Some((id, mut rx, spec)) = pending else {
+        return Ok(Json(DecisionResponse::default()));
     };
     let body = Arc::new(body);
     let notif_gen = app.ctx.state.lock().await.notif_generation();
@@ -98,7 +107,7 @@ pub(crate) async fn handle(
         started.elapsed(),
     ))
     .await;
-    Json(response(&body, resolution))
+    Ok(Json(response(&body, resolution)))
 }
 
 fn clients_connected(app: &App) -> bool {
