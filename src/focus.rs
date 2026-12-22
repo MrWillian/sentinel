@@ -3,6 +3,7 @@
 //! otherwise open a terminal running `claude --resume`; else hand over the
 //! session directory.
 
+use crate::agent::Agent;
 use crate::notifier::Notifier;
 use crate::procinfo::{self, ProcId, ProcRoot};
 use crate::protocol::{NotificationSpec, Urgency};
@@ -121,12 +122,13 @@ fn is_executable(p: &Path) -> bool {
 /// The session to open.
 #[derive(Debug, Clone)]
 pub struct Target {
-    /// Session id as the daemon knows it; `claude --resume` takes the same one.
+    /// The raw session id; `Agent::resume_command` takes the same one.
     pub id: String,
     pub name: String,
     pub cwd: String,
-    /// The `claude` process verified by the daemon on arrival (AD-028).
+    /// The agent's process verified by the daemon on arrival (AD-028, AD-058).
     pub claude: Option<ProcId>,
+    pub agent: Agent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +150,9 @@ pub async fn open_session(
     notifier: &dyn Notifier,
 ) -> FocusOutcome {
     let proc_root = env.proc_root.clone();
-    if env.x11() {
+    let opencode = target.agent == Agent::Opencode;
+    // opencode's pid is the shared server, not this session: never focus by it.
+    if !opencode && env.x11() {
         if let (Some(display), Some(id)) = (env.display.clone(), target.claude) {
             let pid = id.pid;
             let focused = tokio::task::spawn_blocking(move || x11_focus(&display, pid).is_some())
@@ -174,13 +178,28 @@ pub async fn open_session(
             }
         }
     }
-    // Resuming starts a second `claude` on the same conversation, so only do it
+    if opencode {
+        // No terminal and no pid: show the directory and the resume command.
+        let command = target.agent.resume_command(&target.id).join(" ");
+        let body = format!("Sessão em {}: {command}", target.cwd);
+        let _ = notifier
+            .show(NotificationSpec {
+                title: escape(&target.name),
+                body: escape(&body),
+                actions: Vec::new(),
+                urgency: Urgency::Normal,
+                replaces_id: None,
+            })
+            .await;
+        return FocusOutcome::Shown;
+    }
+    // Resuming starts a second agent on the same conversation, so only do it
     // when the original process is known and gone: the same pid with the same
-    // `starttime` still is `claude`. Without a known process there is nothing to
-    // prove it gone, so it falls through to the notice (AD-028).
+    // `starttime` still is the agent. Without a known process there is nothing
+    // to prove it gone, so it falls through to the notice (AD-028).
     if target
         .claude
-        .is_some_and(|id| !proc_root.is_live_claude(id))
+        .is_some_and(|id| !proc_root.is_live_agent(id, target.agent))
     {
         if let Some(terminal) = env.terminal() {
             let target = target.clone();
@@ -225,11 +244,15 @@ pub async fn open_session(
     outcome
 }
 
-/// The worktree the session runs in, blocking.
+/// The worktree the session runs in, blocking. opencode's process is the
+/// shared server, so only the directory decides; Claude and Cursor keep the
+/// environment rule first (AD-065).
 pub fn worktree_for(target: &Target, cli: &Path) -> Option<String> {
-    if let Some(id) = target.claude {
-        if let Some(worktree) = worktree_from_env(id.pid) {
-            return Some(worktree);
+    if target.agent != Agent::Opencode {
+        if let Some(id) = target.claude {
+            if let Some(worktree) = worktree_from_env(id.pid) {
+                return Some(worktree);
+            }
         }
     }
     worktree_by_path(cli, &target.cwd)
@@ -438,7 +461,7 @@ pub fn resumable_id(id: &str) -> Option<&str> {
     .then_some(id)
 }
 
-/// Opens a terminal in the session directory running `claude --resume <id>`.
+/// Opens a terminal in the session directory running the agent's resume command.
 fn resume_in_terminal(terminal: &Path, target: &Target) -> bool {
     let Some(id) = resumable_id(&target.id) else {
         return false;
@@ -446,10 +469,11 @@ fn resume_in_terminal(terminal: &Path, target: &Target) -> bool {
     if !Path::new(&target.cwd).is_dir() {
         return false;
     }
-    // `claude` is a mise shim, so the terminal needs a login shell to find it.
-    // `$1`/`$2` arrive as separate argv entries, so neither value is parsed by
-    // the shell: the id can never break out of its quoting.
-    let script = "cd \"$1\" && claude --resume \"$2\"";
+    let resume = target.agent.resume_command(id);
+    // The agents are mise shims, so the terminal needs a login shell to find
+    // them. `$1`/`$2` arrive as separate argv entries, so neither value is
+    // parsed by the shell: the id can never break out of its quoting.
+    let script = format!("cd \"$1\" && {} {} \"$2\"", resume[0], resume[1]);
     let mut command = Command::new(terminal);
     command
         .arg(format!("--working-directory={}", target.cwd))
@@ -459,7 +483,7 @@ fn resume_in_terminal(terminal: &Path, target: &Target) -> bool {
         .arg(script)
         .arg("sentinel-resume")
         .arg(&target.cwd)
-        .arg(id)
+        .arg(&resume[2])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -653,6 +677,7 @@ mod tests {
                 pid: std::process::id(),
                 starttime: 0,
             }),
+            agent: Agent::Claude,
         }
     }
 
@@ -672,6 +697,7 @@ mod tests {
     fn target_in(dir: &Path) -> Target {
         Target {
             cwd: dir.to_string_lossy().into_owned(),
+            agent: Agent::Claude,
             claude: None,
             ..target()
         }
@@ -688,6 +714,7 @@ mod tests {
         let mut env = env_with_cli(bin, None);
         env.proc_root = proc_root.clone();
         let target = Target {
+            agent: Agent::Claude,
             claude,
             ..target_in(dir)
         };
@@ -1313,5 +1340,145 @@ mod tests {
             "#!/bin/sh\nsleep 60 &\necho $! > \"$1\"\nprintf '%s' '{\"ok\":true,\"result\":{\"worktrees\":[]}}'\n",
         );
         dir.join("orca")
+    }
+
+    #[tokio::test]
+    async fn resume_uses_the_command_of_the_agent() {
+        for (agent, expected) in [
+            (Agent::Claude, "claude --resume \"$2\""),
+            (Agent::Opencode, "opencode -s \"$2\""),
+            (Agent::Cursor, "agent --resume \"$2\""),
+        ] {
+            let tag = format!("resume-{}", agent.wire());
+            let bin = bin_with(&tag, None);
+            fake_terminal(&bin);
+            let session = session_dir(&tag);
+            let target = Target {
+                agent,
+                ..target_in(&session)
+            };
+            assert!(
+                resume_in_terminal(&bin.join("gnome-terminal"), &target),
+                "{agent:?}"
+            );
+            let argv = wait_for_file(&bin.join("terminal-argv")).expect("terminal argv");
+            assert!(argv.contains(expected), "{agent:?}: {argv}");
+            assert!(
+                argv.trim_end()
+                    .ends_with("1f7801f3-701b-4bec-8e3c-f6da045d2370"),
+                "{agent:?}: {argv}"
+            );
+            let _ = std::fs::remove_dir_all(&bin);
+            let _ = std::fs::remove_dir_all(&session);
+        }
+    }
+
+    #[tokio::test]
+    async fn opencode_opens_the_worktree_of_the_directory_never_by_env_or_pid() {
+        let bin = bin_with("opencode-wt", None);
+        let session = session_dir("opencode-wt");
+        let cli = fake_orca(&bin, &session.to_string_lossy(), "repo::/p/opencode");
+        // A process with ORCA_WORKTREE_ID in its environment, standing in for
+        // the shared opencode server: its env and pid must never decide.
+        let mut child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("sleep 30")
+            .env("ORCA_WORKTREE_ID", "env-should-not-win")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let rest = &stat[stat.rfind(')').unwrap() + 1..];
+        let starttime = rest.split_whitespace().nth(19).unwrap().parse().unwrap();
+        let target = Target {
+            agent: Agent::Opencode,
+            claude: Some(ProcId { pid, starttime }),
+            ..target_in(&session)
+        };
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env_with_cli(&bin, Some(cli)), &fake).await;
+        assert_eq!(out, FocusOutcome::Focused, "{}", cli_trace(&bin));
+        assert_eq!(
+            wait_for_file(&bin.join("activated")).unwrap_or_default(),
+            "id:repo::/p/opencode"
+        );
+        assert!(fake.shown().is_empty());
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+    }
+
+    #[tokio::test]
+    async fn opencode_outside_orca_shows_directory_and_command_without_a_terminal() {
+        let bin = bin_with("opencode-out", None);
+        let session = session_dir("opencode-out");
+        fake_terminal(&bin);
+        let cli = fake_orca(&bin, "/elsewhere", "repo::/elsewhere");
+        let proc_root = crate::procinfo::fake::proc_tree("opencode-out", &[]);
+        let target = Target {
+            agent: Agent::Opencode,
+            claude: Some(ProcId {
+                pid: 4_000_005,
+                starttime: 55,
+            }),
+            ..target_in(&session)
+        };
+        let fake = FakeNotifier::new();
+        let mut env = env_with_cli(&bin, Some(cli));
+        env.proc_root = proc_root.clone();
+        let out = open_session(&target, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert!(
+            !bin.join("terminal-argv").exists(),
+            "a terminal was opened; stderr: {}",
+            child_stderr(&bin)
+        );
+        let body = last_body(&fake).await;
+        let command = Agent::Opencode.resume_command(&target.id).join(" ");
+        assert!(body.contains(&session.display().to_string()), "{body}");
+        assert!(body.contains(&command), "{body}");
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+        crate::procinfo::fake::drop_tree(&proc_root);
+    }
+
+    #[tokio::test]
+    async fn cursor_resume_is_agent_dash_dash_resume_in_the_session_cwd() {
+        let bin = bin_with("cursor-resume", None);
+        let session = session_dir("cursor-resume");
+        fake_terminal(&bin);
+        let proc_root = crate::procinfo::fake::proc_tree("cursor-resume", &[]);
+        let mut env = env_with_cli(&bin, None);
+        env.proc_root = proc_root.clone();
+        let target = Target {
+            agent: Agent::Cursor,
+            claude: Some(ProcId {
+                pid: 4_000_006,
+                starttime: 66,
+            }),
+            ..target_in(&session)
+        };
+        let fake = FakeNotifier::new();
+        let out = open_session(&target, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Terminal);
+        let argv = wait_for_file(&bin.join("terminal-argv")).expect("terminal argv");
+        assert!(argv.contains("agent --resume \"$2\""), "{argv}");
+        assert!(
+            argv.contains(&format!("--working-directory={}", session.display())),
+            "{argv}"
+        );
+        assert!(
+            argv.trim_end()
+                .ends_with("1f7801f3-701b-4bec-8e3c-f6da045d2370"),
+            "{argv}"
+        );
+        assert!(fake.shown().is_empty());
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+        crate::procinfo::fake::drop_tree(&proc_root);
     }
 }

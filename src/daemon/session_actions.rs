@@ -25,6 +25,7 @@ pub(crate) async fn open_session(app: &App, session_id: &str) -> StatusCode {
             name: st.display_name(session_id),
             cwd: session.cwd.clone(),
             claude: session.claude,
+            agent: session.agent,
         }
     };
     let notifier = app.ctx.notifier.clone();

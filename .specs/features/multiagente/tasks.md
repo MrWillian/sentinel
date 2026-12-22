@@ -255,13 +255,14 @@ T29 → T30 → T31
 **Depends on**: T7
 **Reuses**: `Target.claude`, o fallback de `src/focus.rs:129-134`, `:452`
 **Requirement**: AGE-09
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `Target` ganha o agente; o comando vem de `Agent::resume_command` (`claude --resume`, `opencode -s`, `agent --resume`) com o id cru da sessão
-- [ ] A regra de origem do Claude e do Cursor (`src/focus.rs:162-176`, `:230-262`) não muda; o opencode não usa pid nem `ORCA_WORKTREE_ID`, e sem worktree mostra o diretório e `opencode -s <id>` sem abrir terminal (AD-065); os literais de `Target` dos testes (`src/focus.rs:648`, `:673`, `:690`) ganham só a linha `agent`, a única edição de teste permitida (AGE-17)
-- [ ] Testes `focus::tests::resume_uses_the_command_of_the_agent`, `focus::tests::opencode_opens_the_worktree_of_the_directory_never_by_env_or_pid`, `focus::tests::opencode_outside_orca_shows_directory_and_command_without_a_terminal` e `focus::tests::cursor_resume_is_agent_dash_dash_resume_in_the_session_cwd`
-- [ ] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `Target` ganha o agente; o comando vem de `Agent::resume_command` (`claude --resume`, `opencode -s`, `agent --resume`) com o id cru da sessão
+- [x] A regra de origem do Claude e do Cursor (`src/focus.rs:162-176`, `:230-262`) não muda; o opencode não usa pid nem `ORCA_WORKTREE_ID`, e sem worktree mostra o diretório e `opencode -s <id>` sem abrir terminal (AD-065); os literais de `Target` dos testes (`src/focus.rs:648`, `:673`, `:690`) ganham só a linha `agent`, a única edição de teste permitida (AGE-17)
+- [x] Testes `focus::tests::resume_uses_the_command_of_the_agent`, `focus::tests::opencode_opens_the_worktree_of_the_directory_never_by_env_or_pid`, `focus::tests::opencode_outside_orca_shows_directory_and_command_without_a_terminal` e `focus::tests::cursor_resume_is_agent_dash_dash_resume_in_the_session_cwd`
+- [x] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
