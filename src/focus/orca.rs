@@ -1,6 +1,9 @@
 //! The `Abrir` rule for a session whose origin is Orca (AD-048).
 
-use super::run_with_timeout;
+use super::{contains, copy, run_with_timeout, FocusEnv, FocusOutcome, Target};
+use crate::notifier::Notifier;
+use crate::protocol::{NotificationSpec, SessionOrigin, Urgency};
+use crate::render::escape;
 use std::path::Path;
 
 /// The fixed notice texts of ABR-40 to ABR-45.
@@ -118,9 +121,151 @@ pub(super) fn activate_worktree(cli: &Path, id: &str) -> Activation {
     }
 }
 
+enum Lookup {
+    Found(String),
+    Missing,
+    Unavailable,
+}
+
+/// `worktree ps --json`, telling "no worktree contains the directory" from a
+/// CLI that did not answer (ABR-12, ABR-44, edge ABR-42).
+fn lookup_worktree(cli: &Path, cwd: &str) -> Lookup {
+    let Some(output) = run_with_timeout(cli, &["worktree", "ps", "--json"]) else {
+        return Lookup::Unavailable;
+    };
+    let Ok(listing) = serde_json::from_slice::<serde_json::Value>(&output) else {
+        return Lookup::Unavailable;
+    };
+    if listing.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
+        return Lookup::Unavailable;
+    }
+    let Some(worktrees) = listing
+        .pointer("/result/worktrees")
+        .and_then(|w| w.as_array())
+    else {
+        return Lookup::Unavailable;
+    };
+    let cwd = Path::new(cwd);
+    let mut best: Option<(usize, String)> = None;
+    for worktree in worktrees {
+        let Some(path) = worktree.get("path").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if !contains(cwd, Path::new(path)) {
+            continue;
+        }
+        let Some(id) = worktree.get("worktreeId").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let depth = Path::new(path).components().count();
+        if best.as_ref().is_none_or(|(known, _)| depth > *known) {
+            best = Some((depth, id.to_string()));
+        }
+    }
+    match best {
+        Some((_, id)) => Lookup::Found(id),
+        None => Lookup::Missing,
+    }
+}
+
+pub(super) async fn open_orca(
+    origin: &SessionOrigin,
+    target: &Target,
+    env: &FocusEnv,
+    notifier: &dyn Notifier,
+) -> FocusOutcome {
+    let Some(cli) = env.orca_cli.clone() else {
+        return notify_failure(Reason::NoCli, target, env, notifier).await;
+    };
+    let worktree_id = match origin.id.as_deref() {
+        Some(id) if valid_worktree_id(id) => id.to_string(),
+        Some(_) => return notify_failure(Reason::NoWorktree, target, env, notifier).await,
+        None => {
+            let cli = cli.clone();
+            let cwd = target.cwd.clone();
+            let lookup = tokio::task::spawn_blocking(move || lookup_worktree(&cli, &cwd))
+                .await
+                .unwrap_or(Lookup::Unavailable);
+            match lookup {
+                Lookup::Found(id) => id,
+                Lookup::Missing => {
+                    return notify_failure(Reason::NoWorktree, target, env, notifier).await;
+                }
+                Lookup::Unavailable => {
+                    return notify_failure(Reason::Unresponsive, target, env, notifier).await;
+                }
+            }
+        }
+    };
+    let probe = {
+        let cli = cli.clone();
+        let id = worktree_id.clone();
+        tokio::task::spawn_blocking(move || probe_worktree(&cli, &id))
+            .await
+            .unwrap_or(Probe::Unavailable)
+    };
+    match probe {
+        Probe::Exists => {}
+        Probe::Gone => return notify_failure(Reason::Gone, target, env, notifier).await,
+        Probe::Unavailable => {
+            return notify_failure(Reason::Unresponsive, target, env, notifier).await;
+        }
+    }
+    let activation = {
+        let cli = cli.clone();
+        let id = worktree_id;
+        tokio::task::spawn_blocking(move || activate_worktree(&cli, &id))
+            .await
+            .unwrap_or(Activation::Unavailable)
+    };
+    match activation {
+        Activation::Ok => FocusOutcome::Focused,
+        Activation::Refused => notify_failure(Reason::Refused, target, env, notifier).await,
+        Activation::Unavailable => {
+            notify_failure(Reason::Unresponsive, target, env, notifier).await
+        }
+    }
+}
+
+/// Shows the reason plus the directory, keeping the clipboard copy (ABR-46).
+pub(super) async fn notify_failure(
+    reason: Reason,
+    target: &Target,
+    env: &FocusEnv,
+    notifier: &dyn Notifier,
+) -> FocusOutcome {
+    let copied = match env.clipboard() {
+        Some((tool, args)) => {
+            let dir = target.cwd.clone();
+            tokio::task::spawn_blocking(move || copy(&tool, args, &dir))
+                .await
+                .unwrap_or(false)
+        }
+        None => false,
+    };
+    let body = reason.notice(&target.cwd);
+    let _ = notifier
+        .show(NotificationSpec {
+            title: escape(&target.name),
+            body: escape(&body),
+            actions: Vec::new(),
+            urgency: Urgency::Normal,
+            replaces_id: None,
+        })
+        .await;
+    if copied {
+        FocusOutcome::Copied
+    } else {
+        FocusOutcome::Shown
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::Agent;
+    use crate::notifier::FakeNotifier;
+    use crate::procinfo::{ProcId, ProcRoot};
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
@@ -144,6 +289,73 @@ mod tests {
             "orca",
             &format!("#!/bin/sh\nprintf '%s' '{response}'\nexit {exit}\n"),
         )
+    }
+
+    fn fake_orca(dir: &std::path::Path, case_body: &str) -> PathBuf {
+        write_tool(
+            dir,
+            "orca",
+            &format!(
+                "#!/bin/sh\nprintf 'arg:%s\\n' \"$@\" >> \"$(dirname \"$0\")/calls.log\"\n{case_body}\n"
+            ),
+        )
+    }
+
+    fn success_cli_body() -> &'static str {
+        r#"case "$1 $2" in
+ 'worktree show') printf '%s' '{"ok":true,"result":{"worktree":{"worktreeId":"repo::/p","isArchived":false}}}' ;;
+ 'worktree activate') printf '%s' "$4" > "$(dirname "$0")/activated"; printf '%s' '{"ok":true,"result":{"activated":true}}' ;;
+ 'worktree ps') printf '%s' '{"ok":true,"result":{"worktrees":[]}}' ;;
+ *) exit 1 ;;
+esac"#
+    }
+
+    fn fake_terminal(dir: &std::path::Path) -> PathBuf {
+        write_tool(
+            dir,
+            "gnome-terminal",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/terminal-argv\"\ntrue\n",
+        )
+    }
+
+    fn env_for(bin: &std::path::Path, cli: Option<PathBuf>) -> FocusEnv {
+        FocusEnv {
+            display: None,
+            session_type: None,
+            path: Some(bin.as_os_str().to_owned()),
+            orca_cli: cli,
+            proc_root: ProcRoot::system(),
+        }
+    }
+
+    fn target(cwd: &str) -> Target {
+        Target {
+            id: "s1".into(),
+            name: "alpha".into(),
+            cwd: cwd.into(),
+            claude: None,
+            agent: Agent::Claude,
+        }
+    }
+
+    fn orca_origin(id: Option<&str>) -> SessionOrigin {
+        SessionOrigin {
+            kind: "orca".into(),
+            id: id.map(String::from),
+            target: None,
+        }
+    }
+
+    fn calls_of(dir: &std::path::Path) -> Vec<String> {
+        std::fs::read_to_string(dir.join("calls.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect()
+    }
+
+    async fn last_body(fake: &FakeNotifier) -> String {
+        fake.shown().last().unwrap().1.body.clone()
     }
 
     #[test]
@@ -180,14 +392,32 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_worktree_id_with_a_control_character_is_not_valid() {
+    #[tokio::test]
+    async fn a_worktree_id_with_a_control_character_is_not_valid() {
         assert!(valid_worktree_id("repo::/p/alpha"));
         assert!(valid_worktree_id("-starts-with-dash"));
         assert!(!valid_worktree_id(""));
         assert!(!valid_worktree_id("a\nb"));
         assert!(!valid_worktree_id("a\u{0}b"));
         assert!(!valid_worktree_id(&"a".repeat(513)));
+
+        let bin = bin_dir("bad-id");
+        let cli = fake_orca(&bin, success_cli_body());
+        let fake = FakeNotifier::new();
+        let out = open_orca(
+            &orca_origin(Some("bad\nid")),
+            &target("/p/alpha"),
+            &env_for(&bin, Some(cli)),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(
+            last_body(&fake).await,
+            "Não achei o worktree desta sessão no Orca. /p/alpha"
+        );
+        assert!(!bin.join("calls.log").exists());
+        let _ = std::fs::remove_dir_all(&bin);
     }
 
     #[test]
@@ -238,5 +468,302 @@ mod tests {
         let cli = cli_that_prints(&dir, "", 1);
         assert_eq!(activate_worktree(&cli, "repo::/p"), Activation::Unavailable);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_existing_worktree_is_activated_by_id_without_a_notice() {
+        let bin = bin_dir("open-existing");
+        let cli = fake_orca(&bin, success_cli_body());
+        let fake = FakeNotifier::new();
+        let origin = orca_origin(Some("repo::/p"));
+        let out = open_orca(
+            &origin,
+            &target("/p/alpha"),
+            &env_for(&bin, Some(cli)),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Focused);
+        assert!(fake.shown().is_empty(), "success must not notify");
+        assert_eq!(
+            std::fs::read_to_string(bin.join("activated")).unwrap(),
+            "id:repo::/p"
+        );
+        let calls = calls_of(&bin);
+        assert!(calls.iter().any(|l| l == "arg:show"), "{calls:?}");
+        assert!(calls.iter().any(|l| l == "arg:activate"), "{calls:?}");
+        assert!(!calls.iter().any(|l| l == "arg:ps"), "{calls:?}");
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn without_an_id_the_deepest_worktree_containing_the_directory_is_used() {
+        let bin = bin_dir("open-deep");
+        let outer = bin.join("outer");
+        let inner = outer.join("inner");
+        let cwd = inner.join("leaf");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let cli = fake_orca(
+            &bin,
+            &format!(
+                r#"case "$1 $2" in
+ 'worktree ps') printf '%s' '{{"ok":true,"result":{{"worktrees":[{{"worktreeId":"repo::/outer","path":"{}"}},{{"worktreeId":"repo::/inner","path":"{}"}}]}}}}' ;;
+ 'worktree show') printf '%s' '{{"ok":true,"result":{{"worktree":{{"isArchived":false}}}}}}' ;;
+ 'worktree activate') printf '%s' "$4" > "$(dirname "$0")/activated"; printf '%s' '{{"ok":true,"result":{{"activated":true}}}}' ;;
+ *) exit 1 ;;
+esac"#,
+                outer.display(),
+                inner.display()
+            ),
+        );
+        let fake = FakeNotifier::new();
+        let origin = orca_origin(None);
+        let out = open_orca(
+            &origin,
+            &target(&cwd.to_string_lossy()),
+            &env_for(&bin, Some(cli)),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Focused);
+        assert!(fake.shown().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(bin.join("activated")).unwrap(),
+            "id:repo::/inner"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn a_dead_claude_opens_only_the_worktree() {
+        let bin = bin_dir("open-dead");
+        fake_terminal(&bin);
+        let cli = fake_orca(&bin, success_cli_body());
+        let proc_root = crate::procinfo::fake::proc_tree("orca-open-dead", &[]);
+        let mut env = env_for(&bin, Some(cli));
+        env.proc_root = proc_root.clone();
+        let mut t = target("/p/alpha");
+        t.claude = Some(ProcId {
+            pid: 4_000_020,
+            starttime: 123,
+        });
+        let fake = FakeNotifier::new();
+        let out = open_orca(&orca_origin(Some("repo::/p")), &t, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Focused);
+        assert!(fake.shown().is_empty());
+        assert!(
+            !bin.join("terminal-argv").exists(),
+            "a terminal was opened for a dead claude"
+        );
+        assert_eq!(
+            std::fs::read_to_string(bin.join("activated")).unwrap(),
+            "id:repo::/p"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+        crate::procinfo::fake::drop_tree(&proc_root);
+    }
+
+    #[tokio::test]
+    async fn the_worktree_id_is_one_argument_after_the_id_prefix() {
+        let bin = bin_dir("open-dash");
+        let cli = fake_orca(&bin, success_cli_body());
+        let fake = FakeNotifier::new();
+        let origin = orca_origin(Some("-starts-with-dash"));
+        let out = open_orca(
+            &origin,
+            &target("/p/alpha"),
+            &env_for(&bin, Some(cli)),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Focused);
+        let calls = calls_of(&bin);
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|l| *l == "arg:id:-starts-with-dash")
+                .count(),
+            2,
+            "{calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|l| l == "arg:-starts-with-dash"),
+            "{calls:?}"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn a_gone_worktree_shows_its_notice_and_opens_nothing() {
+        let bin = bin_dir("open-gone");
+        let cli = fake_orca(
+            &bin,
+            r#"case "$1 $2" in
+ 'worktree show') printf '%s' '{"ok":false,"error":{"code":"selector_not_found"}}' ;;
+ 'worktree activate') echo activated >> "$(dirname "$0")/calls.log"; printf '%s' '{"ok":true,"result":{"activated":true}}' ;;
+ *) exit 1 ;;
+esac"#,
+        );
+        let fake = FakeNotifier::new();
+        let out = open_orca(
+            &orca_origin(Some("repo::/p")),
+            &target("/p/alpha"),
+            &env_for(&bin, Some(cli)),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(
+            last_body(&fake).await,
+            "O worktree desta sessão não existe mais no Orca. /p/alpha"
+        );
+        let calls = calls_of(&bin);
+        assert!(calls.iter().any(|l| l == "arg:show"), "{calls:?}");
+        assert!(!calls.iter().any(|l| l == "arg:activate"), "{calls:?}");
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn a_missing_cli_shows_its_notice() {
+        let bin = bin_dir("open-nocli");
+        let fake = FakeNotifier::new();
+        let out = open_orca(
+            &orca_origin(Some("repo::/p")),
+            &target("/p/alpha"),
+            &env_for(&bin, None),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(last_body(&fake).await, "Não achei o CLI do Orca. /p/alpha");
+        assert!(!bin.join("calls.log").exists());
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn a_cli_that_does_not_answer_shows_its_notice() {
+        let bin = bin_dir("open-noanswer");
+        let cli = fake_orca(&bin, "exit 1");
+        let fake = FakeNotifier::new();
+        let out = open_orca(
+            &orca_origin(Some("repo::/p")),
+            &target("/p/alpha"),
+            &env_for(&bin, Some(cli.clone())),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(last_body(&fake).await, "O Orca não respondeu. /p/alpha");
+        assert!(!calls_of(&bin).iter().any(|l| l == "arg:activate"));
+        let _ = std::fs::remove_dir_all(&bin);
+
+        let bin = bin_dir("open-noanswer-ps");
+        let cli = fake_orca(&bin, "exit 1");
+        let fake = FakeNotifier::new();
+        let out = open_orca(
+            &orca_origin(None),
+            &target("/p/alpha"),
+            &env_for(&bin, Some(cli)),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(last_body(&fake).await, "O Orca não respondeu. /p/alpha");
+        assert!(calls_of(&bin).iter().any(|l| l == "arg:ps"));
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn a_refused_activation_shows_its_notice() {
+        let bin = bin_dir("open-refused");
+        let cli = fake_orca(
+            &bin,
+            r#"case "$1 $2" in
+ 'worktree show') printf '%s' '{"ok":true,"result":{"worktree":{"isArchived":false}}}' ;;
+ 'worktree activate') printf '%s' '{"ok":false,"error":{"code":"denied"}}' ;;
+ *) exit 1 ;;
+esac"#,
+        );
+        let fake = FakeNotifier::new();
+        let out = open_orca(
+            &orca_origin(Some("repo::/p")),
+            &target("/p/alpha"),
+            &env_for(&bin, Some(cli)),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(
+            last_body(&fake).await,
+            "O Orca recusou abrir o worktree. /p/alpha"
+        );
+        let calls = calls_of(&bin);
+        assert!(calls.iter().any(|l| l == "arg:activate"), "{calls:?}");
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn no_worktree_for_the_directory_shows_its_notice() {
+        let bin = bin_dir("open-noworktree");
+        let cli = fake_orca(
+            &bin,
+            r#"case "$1 $2" in
+ 'worktree ps') printf '%s' '{"ok":true,"result":{"worktrees":[{"worktreeId":"repo::/elsewhere","path":"/elsewhere"}]}}' ;;
+ *) exit 1 ;;
+esac"#,
+        );
+        let fake = FakeNotifier::new();
+        let out = open_orca(
+            &orca_origin(None),
+            &target("/p/alpha"),
+            &env_for(&bin, Some(cli)),
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Shown);
+        assert_eq!(
+            last_body(&fake).await,
+            "Não achei o worktree desta sessão no Orca. /p/alpha"
+        );
+        assert!(!calls_of(&bin).iter().any(|l| l == "arg:show"));
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[tokio::test]
+    async fn the_orca_notice_still_copies_the_directory() {
+        let bin = bin_dir("open-copy");
+        write_tool(
+            &bin,
+            "wl-copy",
+            "#!/bin/sh\ncat > \"$(dirname \"$0\")/copied\"\n",
+        );
+        let cli = fake_orca(
+            &bin,
+            r#"case "$1 $2" in
+ 'worktree show') printf '%s' '{"ok":false,"error":{"code":"selector_not_found"}}' ;;
+ *) exit 1 ;;
+esac"#,
+        );
+        let mut env = env_for(&bin, Some(cli));
+        env.display = Some(":0".into());
+        env.session_type = Some("wayland".into());
+        let fake = FakeNotifier::new();
+        let out = open_orca(
+            &orca_origin(Some("repo::/p")),
+            &target("/p/alpha & co"),
+            &env,
+            &fake,
+        )
+        .await;
+        assert_eq!(out, FocusOutcome::Copied);
+        assert_eq!(
+            std::fs::read_to_string(bin.join("copied")).unwrap(),
+            "/p/alpha & co"
+        );
+        assert_eq!(
+            last_body(&fake).await,
+            "O worktree desta sessão não existe mais no Orca. /p/alpha &amp; co"
+        );
+        let _ = std::fs::remove_dir_all(&bin);
     }
 }

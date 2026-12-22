@@ -215,8 +215,8 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `an_existing_worktree_is_activated_by_id_without_a_notice`; `without_an_id_the_deepest_worktree_containing_the_directory_is_used`; `a_dead_claude_opens_only_the_worktree`; `the_worktree_id_is_one_argument_after_the_id_prefix` (id que começa com `-`); `a_gone_worktree_shows_its_notice_and_opens_nothing`; `a_missing_cli_shows_its_notice`; `a_cli_that_does_not_answer_shows_its_notice`; `a_refused_activation_shows_its_notice`; `no_worktree_for_the_directory_shows_its_notice`; `the_orca_notice_still_copies_the_directory`
-- [ ] Gate quick passa
+- [x] Testes: `an_existing_worktree_is_activated_by_id_without_a_notice`; `without_an_id_the_deepest_worktree_containing_the_directory_is_used`; `a_dead_claude_opens_only_the_worktree`; `the_worktree_id_is_one_argument_after_the_id_prefix` (id que começa com `-`); `a_gone_worktree_shows_its_notice_and_opens_nothing`; `a_missing_cli_shows_its_notice`; `a_cli_that_does_not_answer_shows_its_notice`; `a_refused_activation_shows_its_notice`; `no_worktree_for_the_directory_shows_its_notice`; `the_orca_notice_still_copies_the_directory`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
