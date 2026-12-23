@@ -454,12 +454,13 @@ T29 → T30 → T31
 **Depends on**: T16
 **Reuses**: Fixtures e `System` falso de `tests/update_cli.rs` e `tests/install.rs`
 **Requirement**: AGE-10, AGE-11, AGENF-04
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Testes `update_reapplies_the_recorded_choice`, `uninstall_removes_only_what_the_sentinel_added`, `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed`
-- [ ] Os testes de `tests/install.rs` e `tests/update_cli.rs` passam sem alteração (`sh dev/frozen-suite.sh`)
-- [ ] Gate full passa; 4 testes novos, nenhum removido
+- [x] Testes `update_reapplies_the_recorded_choice`, `uninstall_removes_only_what_the_sentinel_added`, `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed`
+- [x] Os testes de `tests/install.rs` e `tests/update_cli.rs` passam sem alteração (`sh dev/frozen-suite.sh`)
+- [x] Gate full passa; 4 testes novos, nenhum removido
 
 **Tests**: integration
 **Gate**: full
