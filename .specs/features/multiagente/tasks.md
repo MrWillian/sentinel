@@ -431,14 +431,15 @@ T29 → T30 → T31
 **Depends on**: T15
 **Reuses**: `install`, `Report`, `write_backup`, `write_atomic` em `src/installer/mod.rs`
 **Requirement**: AGE-10, AGENF-04, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Sem flags e sem terminal o `install` integra o Claude e os detectados, sem ler o stdin (agentes de teste fazem a integração; o Claude fica como hoje)
-- [ ] `--agent` integra mesmo sem detectar e grava; `--skip-agent` remove o que era nosso, grava e não toca nos outros; `--skip-agent claude` sai com erro de uso e não muda nada
-- [ ] O resumo lista por agente o que entrou e onde e o que o `uninstall` remove, e não cita agente não detectado nem pulado; um agente não detectado e não pedido não tem arquivo criado nem alterado
-- [ ] Testes `install_without_flags_integrates_detected_agents_and_never_reads_stdin`, `agent_flag_integrates_an_undetected_agent_and_records_it`, `skip_agent_removes_ours_and_records_the_skip`, `skip_agent_claude_is_a_usage_error`, `summary_lists_each_integrated_agent_and_omits_the_others` e `undetected_agent_is_not_touched` em `tests/agent_install.rs`
-- [ ] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Sem flags e sem terminal o `install` integra o Claude e os detectados, sem ler o stdin (agentes de teste fazem a integração; o Claude fica como hoje)
+- [x] `--agent` integra mesmo sem detectar e grava; `--skip-agent` remove o que era nosso, grava e não toca nos outros; `--skip-agent claude` sai com erro de uso e não muda nada
+- [x] O resumo lista por agente o que entrou e onde e o que o `uninstall` remove, e não cita agente não detectado nem pulado; um agente não detectado e não pedido não tem arquivo criado nem alterado
+- [x] Testes `install_without_flags_integrates_detected_agents_and_never_reads_stdin`, `agent_flag_integrates_an_undetected_agent_and_records_it`, `skip_agent_removes_ours_and_records_the_skip`, `skip_agent_claude_is_a_usage_error`, `summary_lists_each_integrated_agent_and_omits_the_others` e `undetected_agent_is_not_touched` em `tests/agent_install.rs`
+- [x] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full

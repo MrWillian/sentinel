@@ -1,5 +1,8 @@
 //! Per-agent installation: the choice, detection and the installation record.
 
+pub mod cursor;
+pub mod opencode;
+
 use crate::agent::Agent;
 use crate::config::Paths;
 use serde_json::{json, Value};
@@ -52,6 +55,31 @@ pub fn write_record(record: &mut Value, choice: &Choice, integrated: Value) {
             "integrated": integrated,
         }),
     );
+}
+
+/// Writes `bytes` through a temp file in the same folder and rename, keeping the
+/// existing file mode when there is one.
+pub(crate) fn write_bytes_atomic(file: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let err = |e: std::io::Error| format!("não foi possível gravar {}: {e}", file.display());
+    let dir = file.parent().expect("agent config has a parent");
+    std::fs::create_dir_all(dir).map_err(err)?;
+    let name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("config");
+    let tmp = dir.join(format!(".{name}.sentinel-tmp"));
+    std::fs::write(&tmp, bytes).map_err(err)?;
+    if let Ok(meta) = std::fs::metadata(file) {
+        std::fs::set_permissions(&tmp, meta.permissions()).map_err(err)?;
+    }
+    std::fs::rename(&tmp, file).map_err(err)
+}
+
+/// Pretty JSON with a trailing newline, written atomically.
+pub(crate) fn write_json_atomic(file: &std::path::Path, value: &Value) -> Result<(), String> {
+    let mut text = serde_json::to_string_pretty(value).expect("serializable");
+    text.push('\n');
+    write_bytes_atomic(file, text.as_bytes())
 }
 
 /// Applied set: `(detected ∪ include) − skip`, in the stable order of [`Agent::ALL`].
