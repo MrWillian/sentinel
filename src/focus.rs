@@ -317,9 +317,16 @@ async fn activate_worktree(cli: &Path, worktree: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// Runs `program args…` and returns stdout, or `None` on a failed or timed-out run.
+/// Runs `program args…` and returns stdout only when it exits 0; a non-zero
+/// exit is a failed run, as in AD-028 (the no-origin path).
 fn run_with_timeout(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
     run_with_timeout_in(program, args, ORCA_TIMEOUT)
+}
+
+/// Keeps the stdout of a failed exit too: the Orca CLI exits 1 and still prints
+/// its JSON error (ABR-40, ABR-43), and the with-origin path reads that JSON.
+fn run_with_timeout_any(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    run_with_timeout_in_status(program, args, ORCA_TIMEOUT).map(|(_, stdout)| stdout)
 }
 
 /// `execve` fails with `ETXTBSY` while the file is open for writing by some
@@ -349,6 +356,15 @@ fn spawn_retrying(command: &mut Command) -> std::io::Result<std::process::Child>
 /// child exits the daemon reads for 200 ms more and drops the reader thread: it
 /// kills nothing, so a lingering grandchild may outlive the call (AD-028).
 fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option<Vec<u8>> {
+    let (success, stdout) = run_with_timeout_in_status(program, args, limit)?;
+    success.then_some(stdout)
+}
+
+fn run_with_timeout_in_status(
+    program: &Path,
+    args: &[&str],
+    limit: Duration,
+) -> Option<(bool, Vec<u8>)> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -437,9 +453,7 @@ fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option
         // detached on purpose: the process leaves with the daemon.
         drop(reader);
     }
-    // The Orca CLI exits 1 and still prints its JSON error on stdout; keep it
-    // so the caller can tell selector_not_found and ok:false apart from no answer.
-    (status.success() || !stdout.is_empty()).then_some(stdout)
+    Some((status.success(), stdout))
 }
 
 /// Session ids safe to place on a shell command line: letters, digits, `.`, `_`,
@@ -1722,5 +1736,85 @@ mod tests {
         let _ = std::fs::remove_dir_all(&bin);
         let _ = std::fs::remove_dir_all(&session);
         crate::procinfo::fake::drop_tree(&proc_root);
+    }
+
+    #[tokio::test]
+    async fn without_origin_a_nonzero_orca_exit_shows_the_notice_and_copies() {
+        // `worktree ps` exits 1 even with a valid list: AD-028 treats it as a failure.
+        let bin = bin_with("no-origin-ps-exit1", Some("wl-copy"));
+        let session = session_dir("no-origin-ps-exit1");
+        let cli = bin.join("orca");
+        write_tool(
+            &bin,
+            "orca",
+            &format!(
+                "#!/bin/sh\n\
+                 printf 'arg:%s\\n' \"$@\" >> \"$(dirname \"$0\")/calls.log\"\n\
+                 case \"$1 $2\" in\n\
+                 'worktree ps') printf '%s' '{{\"ok\":true,\"result\":{{\"worktrees\":[{{\"worktreeId\":\"repo::/p\",\"path\":\"{}\"}}]}}}}'; exit 1 ;;\n\
+                 'worktree activate') printf '%s' \"$4\" > \"$(dirname \"$0\")/activated\"; printf '%s' '{{\"ok\":true,\"result\":{{\"activated\":true}}}}' ;;\n\
+                 *) exit 1 ;;\n\
+                 esac\n",
+                session.display()
+            ),
+        );
+        let fake = FakeNotifier::new();
+        let out = open_session(&target_in(&session), &env_with_cli(&bin, Some(cli)), &fake).await;
+        assert_eq!(out, FocusOutcome::Copied);
+        assert_eq!(
+            std::fs::read_to_string(bin.join("copied")).unwrap(),
+            session.display().to_string()
+        );
+        assert_eq!(
+            last_body(&fake).await,
+            format!(
+                "Não sei se o Claude ainda está rodando, então não retomo a sessão. {}",
+                session.display()
+            )
+        );
+        assert!(!bin.join("activated").exists());
+        assert!(!cli_calls(&bin).lines().any(|l| l == "arg:activate"));
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
+
+        // `worktree activate` exits 1 even with ok:true: AD-028 treats it as a failure.
+        let bin = bin_with("no-origin-activate-exit1", Some("wl-copy"));
+        let session = session_dir("no-origin-activate-exit1");
+        let cli = bin.join("orca");
+        write_tool(
+            &bin,
+            "orca",
+            &format!(
+                "#!/bin/sh\n\
+                 printf 'arg:%s\\n' \"$@\" >> \"$(dirname \"$0\")/calls.log\"\n\
+                 case \"$1 $2\" in\n\
+                 'worktree ps') printf '%s' '{{\"ok\":true,\"result\":{{\"worktrees\":[{{\"worktreeId\":\"repo::/p\",\"path\":\"{}\"}}]}}}}' ;;\n\
+                 'worktree activate') printf '%s' \"$4\" > \"$(dirname \"$0\")/activated\"; printf '%s' '{{\"ok\":true,\"result\":{{\"activated\":true}}}}'; exit 1 ;;\n\
+                 *) exit 1 ;;\n\
+                 esac\n",
+                session.display()
+            ),
+        );
+        let fake = FakeNotifier::new();
+        let out = open_session(&target_in(&session), &env_with_cli(&bin, Some(cli)), &fake).await;
+        assert_eq!(out, FocusOutcome::Copied);
+        assert_eq!(
+            std::fs::read_to_string(bin.join("copied")).unwrap(),
+            session.display().to_string()
+        );
+        assert_eq!(
+            last_body(&fake).await,
+            format!(
+                "Não sei se o Claude ainda está rodando, então não retomo a sessão. {}",
+                session.display()
+            )
+        );
+        assert_eq!(
+            std::fs::read_to_string(bin.join("activated")).unwrap(),
+            "id:repo::/p"
+        );
+        assert!(cli_calls(&bin).lines().any(|l| l == "arg:activate"));
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&session);
     }
 }

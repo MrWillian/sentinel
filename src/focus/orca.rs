@@ -1,6 +1,6 @@
 //! The `Abrir` rule for a session whose origin is Orca (AD-048).
 
-use super::{contains, copy, run_with_timeout, FocusEnv, FocusOutcome, Target};
+use super::{contains, copy, run_with_timeout_any, FocusEnv, FocusOutcome, Target};
 use crate::notifier::Notifier;
 use crate::protocol::{NotificationSpec, SessionOrigin, Urgency};
 use crate::render::escape;
@@ -60,7 +60,7 @@ pub(super) enum Probe {
 /// from a CLI that did not answer.
 pub(super) fn probe_worktree(cli: &Path, id: &str) -> Probe {
     let selector = format!("id:{id}");
-    let Some(output) = run_with_timeout(
+    let Some(output) = run_with_timeout_any(
         cli,
         &["worktree", "show", "--worktree", &selector, "--json"],
     ) else {
@@ -105,7 +105,7 @@ pub(super) enum Activation {
 /// `worktree activate` with the three outcomes the notice needs.
 pub(super) fn activate_worktree(cli: &Path, id: &str) -> Activation {
     let selector = format!("id:{id}");
-    let Some(output) = run_with_timeout(
+    let Some(output) = run_with_timeout_any(
         cli,
         &["worktree", "activate", "--worktree", &selector, "--json"],
     ) else {
@@ -130,7 +130,7 @@ enum Lookup {
 /// `worktree ps --json`, telling "no worktree contains the directory" from a
 /// CLI that did not answer (ABR-12, ABR-44, edge ABR-42).
 fn lookup_worktree(cli: &Path, cwd: &str) -> Lookup {
-    let Some(output) = run_with_timeout(cli, &["worktree", "ps", "--json"]) else {
+    let Some(output) = run_with_timeout_any(cli, &["worktree", "ps", "--json"]) else {
         return Lookup::Unavailable;
     };
     let Ok(listing) = serde_json::from_slice::<serde_json::Value>(&output) else {
