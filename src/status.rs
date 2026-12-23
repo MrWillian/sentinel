@@ -2,7 +2,7 @@
 
 use crate::config::{Config, Paths};
 use crate::portcheck::{self, Ownership};
-use crate::protocol::SessionsResponse;
+use crate::protocol::{IntegrationInfo, SessionsResponse};
 use crate::render::{truncate, LIMIT};
 use crate::token;
 use std::io::{self, Write};
@@ -31,26 +31,37 @@ fn run_with(
             return 1;
         }
     }
-    let Some(resp) = fetch(paths, cfg) else {
+    let Some((resp, integrations)) = fetch(paths, cfg) else {
         let _ = writeln!(out, "daemon parado");
         return 1;
     };
-    let _ = write!(out, "{}", format(&resp));
+    let _ = write!(out, "{}", format_with_integrations(&resp, &integrations));
     0
 }
 
-fn fetch(paths: &Paths, cfg: &Config) -> Option<SessionsResponse> {
+fn fetch(paths: &Paths, cfg: &Config) -> Option<(SessionsResponse, Vec<IntegrationInfo>)> {
     let token = token::read(paths).ok()?;
-    let body = ureq::AgentBuilder::new()
+    let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(2))
-        .build()
+        .build();
+    let auth = format!("Bearer {token}");
+    let body = agent
         .get(&format!("http://127.0.0.1:{}/v1/sessions", cfg.port))
-        .set("Authorization", &format!("Bearer {token}"))
+        .set("Authorization", &auth)
         .call()
         .ok()?
         .into_string()
         .ok()?;
-    serde_json::from_str(&body).ok()
+    let sessions = serde_json::from_str(&body).ok()?;
+    let body = agent
+        .get(&format!("http://127.0.0.1:{}/v1/integrations", cfg.port))
+        .set("Authorization", &auth)
+        .call()
+        .ok()?
+        .into_string()
+        .ok()?;
+    let integrations = serde_json::from_str(&body).ok()?;
+    Some((sessions, integrations))
 }
 
 fn format(resp: &SessionsResponse) -> String {
@@ -73,6 +84,17 @@ fn format(resp: &SessionsResponse) -> String {
                 truncate(&p.subject, LIMIT)
             ));
         }
+    }
+    s
+}
+
+fn format_with_integrations(resp: &SessionsResponse, integrations: &[IntegrationInfo]) -> String {
+    let mut s = format(resp);
+    for note in integrations {
+        s.push_str(&format!(
+            "integração {}: eventos não reconhecidos desde {}\n",
+            note.agent, note.since
+        ));
     }
     s
 }
@@ -184,5 +206,48 @@ mod tests {
             text,
             "alpha\n  diretório: /home/user/demo\n  último evento: Stop\n  pendentes: 1\n  - Bash: npm test\n"
         );
+    }
+
+    #[test]
+    fn status_prints_the_integration_line() {
+        let resp = SessionsResponse::default();
+        let notes = vec![
+            IntegrationInfo {
+                agent: "opencode".into(),
+                since: "2026-12-22T12:00:00.000Z".into(),
+            },
+            IntegrationInfo {
+                agent: "desconhecido".into(),
+                since: "2026-12-22T12:01:00.000Z".into(),
+            },
+        ];
+        assert_eq!(
+            format_with_integrations(&resp, &notes),
+            "Nenhuma sessão ativa.\n\
+             integração opencode: eventos não reconhecidos desde 2026-12-22T12:00:00.000Z\n\
+             integração desconhecido: eventos não reconhecidos desde 2026-12-22T12:01:00.000Z\n"
+        );
+        assert_eq!(
+            format_with_integrations(&resp, &notes[..1]),
+            "Nenhuma sessão ativa.\n\
+             integração opencode: eventos não reconhecidos desde 2026-12-22T12:00:00.000Z\n"
+        );
+    }
+
+    #[test]
+    fn status_is_unchanged_without_integration_notes() {
+        let json = r#"{
+            "sessions": [{
+                "id": "s1",
+                "name": "alpha",
+                "cwd": "/home/user/demo",
+                "last_event": "Stop",
+                "pending": []
+            }]
+        }"#;
+        let resp: SessionsResponse = serde_json::from_str(json).unwrap();
+        let text = "alpha\n  diretório: /home/user/demo\n  último evento: Stop\n  pendentes: 0\n";
+        assert_eq!(format(&resp), text);
+        assert_eq!(format_with_integrations(&resp, &[]), text);
     }
 }

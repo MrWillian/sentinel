@@ -323,12 +323,13 @@ T29 → T30 → T31
 **Depends on**: T10
 **Reuses**: `src/status.rs` (formato das linhas de hoje)
 **Requirement**: AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] A linha sai por agente afetado e não sai quando não há aviso
-- [ ] Testes `status::tests::status_prints_the_integration_line` e `status::tests::status_is_unchanged_without_integration_notes`
-- [ ] Gate quick passa; 2 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] A linha sai por agente afetado e não sai quando não há aviso
+- [x] Testes `status::tests::status_prints_the_integration_line` e `status::tests::status_is_unchanged_without_integration_notes`
+- [x] Gate quick passa; 2 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
