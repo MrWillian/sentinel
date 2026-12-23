@@ -365,14 +365,15 @@ T29 → T30 → T31
 **Depends on**: T12
 **Reuses**: `view.rs:368-462`, `widget/src/style.css` (classes do v3)
 **Requirement**: AGE-01, AGE-03, AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] O rótulo aparece junto ao nome do cartão e na linha de `Terminou`, só com dois agentes; o `style.css` continua sem hex e sem família de fonte (os testes de `style_tests` do v3 passam)
-- [ ] A linha `Só observação neste agente` ocupa o lugar dos botões; a dica do rótulo mostra o motivo
-- [ ] O aviso de integração é uma linha no cabeçalho do expandido; a pílula não muda
-- [ ] Estado `multiagente` acrescentado às capturas (`--capture`) com Claude, opencode e Cursor, e julgado no walk, sem tocar a tela do dono
-- [ ] Gate build passa
+- [x] O rótulo aparece junto ao nome do cartão e na linha de `Terminou`, só com dois agentes; o `style.css` continua sem hex e sem família de fonte (os testes de `style_tests` do v3 passam)
+- [x] A linha `Só observação neste agente` ocupa o lugar dos botões; a dica do rótulo mostra o motivo
+- [x] O aviso de integração é uma linha no cabeçalho do expandido; a pílula não muda
+- [x] Estado `multiagente` acrescentado às capturas (`--capture`) com Claude, opencode e Cursor, e julgado no walk, sem tocar a tela do dono
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build

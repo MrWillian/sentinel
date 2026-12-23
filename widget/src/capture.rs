@@ -42,6 +42,13 @@ pub enum Fixture {
         logical: Size,
         canvas: Size,
     },
+    Noticed {
+        model: ViewModel,
+        notices: Vec<String>,
+        theme: Theme,
+        logical: Size,
+        canvas: Size,
+    },
 }
 
 const EXPANDED: Size = Size {
@@ -290,6 +297,13 @@ pub fn fixture(name: &str) -> Option<Fixture> {
             canvas: EXPANDED_CANVAS,
             pill: false,
         }),
+        "multiagente" => Some(Fixture::Noticed {
+            model: multiagente_fixture(),
+            notices: vec!["Integração cursor: eventos não reconhecidos".to_string()],
+            theme: Theme::Dark,
+            logical: EXPANDED,
+            canvas: EXPANDED_CANVAS,
+        }),
         _ => None,
     }
 }
@@ -329,6 +343,61 @@ fn card_fixture() -> ViewModel {
         sessions: vec![waiting, finished],
         empty: None,
         pill: pending_parts(),
+    }
+}
+
+fn multiagente_fixture() -> ViewModel {
+    let mut claude = session(
+        "api-claude",
+        "Rodando · 2 min",
+        Tone::Neutral,
+        Vec::new(),
+        Vec::new(),
+    );
+    claude.agent = Some("Claude".to_string());
+    let mut opencode = session(
+        "site-opencode",
+        "Terminou · agora",
+        Tone::Success,
+        Vec::new(),
+        vec![open_button(), dismiss_button()],
+    );
+    opencode.agent = Some("opencode".to_string());
+    opencode.layout = CardLayout::Compact;
+    opencode.subtitle.clear();
+    let mut cursor = session(
+        "cli-cursor",
+        "Rodando · 30 s",
+        Tone::Neutral,
+        Vec::new(),
+        Vec::new(),
+    );
+    cursor.agent = Some("Cursor".to_string());
+    cursor.observe_only = true;
+    cursor.observe_reason = Some("o Cursor não avisa o Sentinel quando pede permissão".to_string());
+    ViewModel {
+        header: v3_header(0, 2, 1),
+        groups: vec![
+            GroupView {
+                title: "RODANDO",
+                tone: Tone::Neutral,
+                sessions: vec![claude.clone(), cursor.clone()],
+            },
+            GroupView {
+                title: "TERMINOU",
+                tone: Tone::Success,
+                sessions: vec![opencode.clone()],
+            },
+        ],
+        sessions: vec![claude, cursor, opencode],
+        empty: None,
+        pill: PillView {
+            text_parts: vec![("2 rodando".to_string(), false)],
+            tooltip: None,
+            tone: Tone::Neutral,
+            pulse_ms: None,
+            icon_only: false,
+        },
     }
 }
 
@@ -390,7 +459,9 @@ fn present(
         );
     }
     let theme = match scene {
-        Fixture::Window { theme, .. } | Fixture::Pills { theme, .. } => *theme,
+        Fixture::Window { theme, .. }
+        | Fixture::Pills { theme, .. }
+        | Fixture::Noticed { theme, .. } => *theme,
     };
     // The palette goes in a second provider above the stylesheet, as in `ui::run`.
     let palette_css = gtk4::CssProvider::new();
@@ -444,6 +515,27 @@ fn present(
             column.append(&loose_pill(&view::build_pill(top, &idle_handlers())));
             column.append(&loose_pill(&view::build_pill(bottom, &idle_handlers())));
             (*logical, *canvas, column.upcast())
+        }
+        Fixture::Noticed {
+            model,
+            notices,
+            logical,
+            canvas,
+            ..
+        } => {
+            let scroll = gtk4::ScrolledWindow::builder()
+                .child(&view::build_with_notices(
+                    model,
+                    &idle_handlers(),
+                    None,
+                    notices,
+                ))
+                .vexpand(true)
+                .hexpand(true)
+                .hscrollbar_policy(gtk4::PolicyType::Never)
+                .build();
+            scroll.add_css_class("sentinel-scroll");
+            (*logical, *canvas, scroll.upcast())
         }
     };
     let window = libadwaita::ApplicationWindow::builder()

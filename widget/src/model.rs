@@ -774,8 +774,7 @@ impl Model {
             running: state == "rodando",
             rank: state_rank(state),
             since,
-            agent: show_agent_label(&self.sessions)
-                .then(|| agent_display(&session.agent)),
+            agent: show_agent_label(&self.sessions).then(|| agent_display(&session.agent)),
             observe_only: session.observe_only,
             observe_reason: agent_tooltip(session).map(str::to_string),
         })
@@ -2424,7 +2423,10 @@ mod tests {
         let view = model.view(at("2026-11-29T12:00:30.000Z"));
         let row = &view.sessions[0];
         assert!(row.observe_only);
-        assert!(row.requests.iter().all(|request| request.buttons.is_empty()));
+        assert!(row
+            .requests
+            .iter()
+            .all(|request| request.buttons.is_empty()));
         assert!(row
             .actions
             .iter()
