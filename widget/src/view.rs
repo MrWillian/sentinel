@@ -532,10 +532,37 @@ fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> g
     state.update_property(&[Property::Label(&session.label)]);
     card.append(&state);
 
-    let name_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    name_box.set_hexpand(true);
-    let name_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-    name_row.set_hexpand(true);
+    let agent = agent_label_widget(session);
+    let observe = observe_line_widget(session);
+    if agent.is_none() && observe.is_none() {
+        // Single-agent finished card: keep the exact v3 one-line layout.
+        card.append(&done_name_label(session));
+    } else {
+        let name_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        name_box.set_hexpand(true);
+        let name_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        name_row.set_hexpand(true);
+        name_row.append(&done_name_label(session));
+        if let Some(agent) = agent {
+            name_row.append(&agent);
+        }
+        name_box.append(&name_row);
+        if let Some(line) = observe {
+            name_box.append(&line);
+        }
+        card.append(&name_box);
+    }
+
+    for action in &session.actions {
+        let button = card_action_button(session, action, handlers);
+        button.add_css_class("flat");
+        button.set_valign(gtk4::Align::Center);
+        card.append(&button);
+    }
+    card
+}
+
+fn done_name_label(session: &model::SessionView) -> gtk4::Label {
     let name = gtk4::Label::new(Some(&session.name));
     name.add_css_class("heading");
     name.set_halign(gtk4::Align::Start);
@@ -545,23 +572,7 @@ fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> g
     name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     // Cap the natural width so a long name cannot widen the window.
     name.set_max_width_chars(DONE_NAME_MAX_CHARS);
-    name_row.append(&name);
-    if let Some(agent) = agent_label_widget(session) {
-        name_row.append(&agent);
-    }
-    name_box.append(&name_row);
-    if let Some(line) = observe_line_widget(session) {
-        name_box.append(&line);
-    }
-    card.append(&name_box);
-
-    for action in &session.actions {
-        let button = card_action_button(session, action, handlers);
-        button.add_css_class("flat");
-        button.set_valign(gtk4::Align::Center);
-        card.append(&button);
-    }
-    card
+    name
 }
 
 fn tone_icon(tone: Tone) -> gtk4::Box {
