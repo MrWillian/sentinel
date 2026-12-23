@@ -1,6 +1,7 @@
 //! Session list the widget shows (WID-01, WID-06, WID-09, WID-11, WID-15, WID-49, WID-51, WID-52).
 
-use sentinel::protocol::{PendingInfo, RequestEvent, SessionInfo, StreamEvent};
+use sentinel::agent::Agent;
+use sentinel::protocol::{IntegrationInfo, PendingInfo, RequestEvent, SessionInfo, StreamEvent};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -19,6 +20,7 @@ pub const SHORT_ALWAYS: &str = "Sempre";
 pub const DISMISS_ICON: &str = "×";
 pub const EMPTY: &str = "Nenhuma sessão ativa";
 pub const RESOLVED: &str = "Já resolvido";
+pub const OBSERVE_LINE: &str = "Só observação neste agente";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
@@ -51,6 +53,8 @@ pub struct Model {
     /// Snapshot and reconnect register nothing, so they never pulse. The entry
     /// leaves when the request resolves.
     arrivals: HashMap<String, SystemTime>,
+    /// `GET /v1/integrations`, refreshed with the snapshot and every 30 s.
+    integrations: Vec<IntegrationInfo>,
 }
 
 #[derive(Debug)]
@@ -63,6 +67,14 @@ struct Held {
 impl Model {
     pub fn new() -> Model {
         Model::default()
+    }
+
+    pub fn set_integrations(&mut self, integrations: Vec<IntegrationInfo>) {
+        self.integrations = integrations;
+    }
+
+    pub fn integration_notice(&self) -> Vec<String> {
+        integration_notice(&self.integrations)
     }
 
     /// Counts expanded time for the sessions in `Terminou` (AJU-03, AJU-04).
@@ -213,7 +225,7 @@ impl Model {
         let running = rows.iter().filter(|row| row.running).count();
         let waiting = rows
             .iter()
-            .filter(|row| row.rank == state_rank("esperando"))
+            .filter(|row| !row.observe_only && row.rank == state_rank("esperando"))
             .count();
         let finished = rows
             .iter()
@@ -224,7 +236,9 @@ impl Model {
             attention: rows
                 .iter()
                 .filter(|row| {
-                    row.rank == state_rank("pede_permissao") || row.rank == state_rank("esperando")
+                    !row.observe_only
+                        && (row.rank == state_rank("pede_permissao")
+                            || row.rank == state_rank("esperando"))
                 })
                 .count() as u32,
             running: running as u32,
@@ -621,6 +635,10 @@ pub struct SessionView {
     pub(crate) running: bool,
     pub(crate) rank: u8,
     pub(crate) since: SystemTime,
+    /// Agent label shown only when two or more agents are listed.
+    pub agent: Option<String>,
+    pub observe_only: bool,
+    pub observe_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -680,7 +698,12 @@ impl Model {
         now: SystemTime,
         animations: bool,
     ) -> Option<SessionView> {
-        let state = if session.pending.is_empty() {
+        let pending: &[PendingInfo] = if session.observe_only {
+            &[]
+        } else {
+            &session.pending
+        };
+        let state = if pending.is_empty() {
             session.state.as_str()
         } else {
             "pede_permissao"
@@ -708,8 +731,7 @@ impl Model {
         } else {
             subtitle(state, &label, &elapsed, &session.snippet)
         };
-        let mut requests: Vec<RequestView> = session
-            .pending
+        let mut requests: Vec<RequestView> = pending
             .iter()
             .map(|pending| {
                 let mut view = RequestView::from_pending(pending, None, now);
@@ -752,6 +774,10 @@ impl Model {
             running: state == "rodando",
             rank: state_rank(state),
             since,
+            agent: show_agent_label(&self.sessions)
+                .then(|| agent_display(&session.agent)),
+            observe_only: session.observe_only,
+            observe_reason: agent_tooltip(session).map(str::to_string),
         })
     }
 }
@@ -798,7 +824,7 @@ fn code_lines(tool: &str, body: &str) -> Vec<CodeLine> {
 }
 
 fn request_buttons(pending: &PendingInfo, notice: Option<&'static str>) -> Vec<ActionButton> {
-    if notice.is_some() {
+    if notice.is_some() || !pending.can_decide {
         return Vec::new();
     }
     let mut buttons = vec![
@@ -865,6 +891,71 @@ fn excerpt(state: &str, snippet: &Option<String>) -> Option<String> {
         .as_deref()
         .filter(|text| !text.trim().is_empty())
         .map(str::to_string)
+}
+
+/// The card shows the observe-only line instead of decision buttons when the
+/// agent cannot take a decision from outside its terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardActions {
+    Buttons,
+    ObserveLine,
+}
+
+/// Whether the agent label is shown: only with two or more distinct agents.
+pub fn show_agent_label(sessions: &[SessionInfo]) -> bool {
+    let mut wires: Vec<&str> = Vec::new();
+    for session in sessions {
+        let wire = if session.agent.is_empty() {
+            "claude"
+        } else {
+            session.agent.as_str()
+        };
+        if !wires.contains(&wire) {
+            wires.push(wire);
+        }
+    }
+    wires.len() >= 2
+}
+
+fn agent_display(wire: &str) -> String {
+    Agent::from_wire(wire)
+        .map(|agent| agent.label().to_string())
+        .unwrap_or_else(|| wire.to_string())
+}
+
+/// `Buttons` for an agent that can decide, `ObserveLine` for an observe-only agent.
+pub fn card_actions(session: &SessionInfo, _has_pending: bool) -> CardActions {
+    if session.observe_only {
+        CardActions::ObserveLine
+    } else {
+        CardActions::Buttons
+    }
+}
+
+/// The label tooltip of an observe-only session is its `observe_reason`.
+pub fn agent_tooltip(session: &SessionInfo) -> Option<&str> {
+    if session.observe_only {
+        session.observe_reason.as_deref()
+    } else {
+        None
+    }
+}
+
+/// One line per affected agent for the expanded header; duplicates collapse.
+pub fn integration_notice(integrations: &[IntegrationInfo]) -> Vec<String> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut lines = Vec::new();
+    for entry in integrations {
+        if seen.contains(&entry.agent.as_str()) {
+            continue;
+        }
+        seen.push(entry.agent.as_str());
+        lines.push(format!(
+            "Integração {}: eventos não reconhecidos",
+            entry.agent
+        ));
+    }
+    lines
 }
 
 fn session_actions(state: &str) -> Vec<ActionButton> {
@@ -2270,5 +2361,191 @@ mod tests {
             can_always: false,
             status: "resolved".into(),
         })
+    }
+
+    #[test]
+    fn label_shows_with_two_agents() {
+        let t = "2026-11-29T12:00:00.000Z";
+        let mut claude = session("c", "alpha", "rodando", t);
+        claude.agent = "claude".into();
+        let mut opencode = session("o", "beta", "rodando", t);
+        opencode.agent = "opencode".into();
+        let mut cursor = session("u", "gamma", "terminou", t);
+        cursor.agent = "cursor".into();
+        let sessions = vec![claude, opencode, cursor];
+        assert!(show_agent_label(&sessions));
+
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: sessions.clone(),
+        }));
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        let label_of = |id: &str| {
+            view.sessions
+                .iter()
+                .find(|s| s.id == id)
+                .and_then(|s| s.agent.clone())
+        };
+        assert_eq!(label_of("c").as_deref(), Some("Claude"));
+        assert_eq!(label_of("o").as_deref(), Some("opencode"));
+        assert_eq!(label_of("u").as_deref(), Some("Cursor"));
+    }
+
+    #[test]
+    fn label_hidden_with_one_agent() {
+        let t = "2026-11-29T12:00:00.000Z";
+        let a = session("a", "alpha", "rodando", t);
+        let b = session("b", "beta", "terminou", t);
+        let sessions = vec![a, b];
+        assert!(!show_agent_label(&sessions));
+
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: sessions.clone(),
+        }));
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        assert!(view.sessions.iter().all(|s| s.agent.is_none()));
+    }
+
+    #[test]
+    fn observe_only_card_has_the_line_and_no_buttons() {
+        let mut info = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
+        info.observe_only = true;
+        info.observe_reason = Some("o Cursor não avisa o Sentinel quando pede permissão".into());
+        let mut req = pending("r1", true);
+        req.can_decide = false;
+        info.pending.push(req);
+        assert_eq!(card_actions(&info, true), CardActions::ObserveLine);
+        assert_eq!(card_actions(&info, false), CardActions::ObserveLine);
+        assert_eq!(OBSERVE_LINE, "Só observação neste agente");
+
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        let row = &view.sessions[0];
+        assert!(row.observe_only);
+        assert!(row.requests.iter().all(|request| request.buttons.is_empty()));
+        assert!(row
+            .actions
+            .iter()
+            .all(|action| action.label != SHORT_APPROVE && action.label != SHORT_DENY));
+        assert_eq!(view.header.summary.attention, 0);
+    }
+
+    #[test]
+    fn observe_reason_is_the_label_tooltip() {
+        let mut info = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
+        info.observe_only = true;
+        info.observe_reason = Some("o Cursor não avisa o Sentinel quando pede permissão".into());
+        assert_eq!(
+            agent_tooltip(&info),
+            Some("o Cursor não avisa o Sentinel quando pede permissão")
+        );
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info.clone()));
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        assert_eq!(
+            view.sessions[0].observe_reason.as_deref(),
+            Some("o Cursor não avisa o Sentinel quando pede permissão")
+        );
+
+        let ordinary = session("s2", "b", "rodando", "2026-11-29T12:00:00.000Z");
+        assert_eq!(agent_tooltip(&ordinary), None);
+    }
+
+    #[test]
+    fn observe_only_counts_in_running_and_done_never_amber() {
+        let t = "2026-11-29T12:00:00.000Z";
+        let mut running = session("r", "run", "rodando", t);
+        running.observe_only = true;
+        running.observe_reason = Some("motivo".into());
+        let mut done = session("d", "done", "terminou", t);
+        done.observe_only = true;
+        done.observe_reason = Some("motivo".into());
+        let mut asking = session("a", "ask", "rodando", t);
+        asking.observe_only = true;
+        asking.observe_reason = Some("motivo".into());
+        let mut req = pending("r1", true);
+        req.can_decide = false;
+        asking.pending.push(req);
+
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![running, done, asking],
+        }));
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        assert_eq!(
+            view.header.summary,
+            SummaryView {
+                attention: 0,
+                running: 2,
+                ready: 1,
+            }
+        );
+        assert_eq!(view.pill.tone, Tone::Neutral);
+        assert!(view
+            .pill
+            .text_parts
+            .iter()
+            .all(|(text, _)| !text.contains("pendente") && !text.contains("esperando")));
+    }
+
+    #[test]
+    fn card_returns_to_buttons_when_the_agent_can_decide() {
+        let t = "2026-11-29T12:00:00.000Z";
+        let mut info = session("s1", "a", "rodando", t);
+        info.observe_only = true;
+        info.observe_reason = Some("motivo".into());
+        info.pending.push(pending("r1", true));
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info.clone()));
+        let before = model.view(at("2026-11-29T12:00:30.000Z"));
+        assert!(before.sessions[0].observe_only);
+        assert_eq!(card_actions(&info, true), CardActions::ObserveLine);
+
+        info.observe_only = false;
+        info.observe_reason = None;
+        info.pending[0].can_decide = true;
+        model.apply(StreamEvent::Session(info.clone()));
+        let after = model.view(at("2026-11-29T12:00:30.000Z"));
+        let row = &after.sessions[0];
+        assert!(!row.observe_only);
+        assert_eq!(row.requests.len(), 1);
+        let labels: Vec<&str> = row.requests[0]
+            .buttons
+            .iter()
+            .map(|button| button.label)
+            .collect();
+        assert_eq!(labels, vec![SHORT_APPROVE, SHORT_DENY, SHORT_ALWAYS]);
+        assert_eq!(card_actions(&info, true), CardActions::Buttons);
+        assert_eq!(after.header.summary.attention, 1);
+    }
+
+    #[test]
+    fn integration_notice_has_one_line_per_agent() {
+        let list = vec![
+            IntegrationInfo {
+                agent: "opencode".into(),
+                since: "2026-12-22T12:00:00.000Z".into(),
+            },
+            IntegrationInfo {
+                agent: "cursor".into(),
+                since: "2026-12-22T12:01:00.000Z".into(),
+            },
+            IntegrationInfo {
+                agent: "opencode".into(),
+                since: "2026-12-22T12:02:00.000Z".into(),
+            },
+        ];
+        assert_eq!(
+            integration_notice(&list),
+            vec![
+                "Integração opencode: eventos não reconhecidos".to_string(),
+                "Integração cursor: eventos não reconhecidos".to_string(),
+            ]
+        );
+        let mut model = Model::new();
+        model.set_integrations(list[..2].to_vec());
+        assert_eq!(model.integration_notice().len(), 2);
     }
 }

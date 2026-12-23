@@ -757,6 +757,9 @@ mod tests {
             running: false,
             rank: 0,
             since: std::time::SystemTime::UNIX_EPOCH,
+            agent: None,
+            observe_only: false,
+            observe_reason: None,
         };
         if with_request {
             session.requests.push(model::RequestView {

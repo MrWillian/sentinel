@@ -728,6 +728,9 @@ fn session(
         running: tone == Tone::Success,
         rank: 0,
         since: SystemTime::UNIX_EPOCH,
+        agent: None,
+        observe_only: false,
+        observe_reason: None,
     }
 }
 

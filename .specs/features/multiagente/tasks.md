@@ -344,12 +344,13 @@ T29 → T30 → T31
 **Depends on**: T11
 **Reuses**: Regras e testes de contadores do v3 em `widget/src/model.rs`
 **Requirement**: AGE-01, AGE-03, AGE-04, AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `show_agent_label`, `card_actions`, `agent_tooltip` e `integration_notice` como funções puras; `observe_only` entra em rodando e terminou e nunca no âmbar
-- [ ] Testes `model::tests::label_shows_with_two_agents`, `model::tests::label_hidden_with_one_agent`, `model::tests::observe_only_card_has_the_line_and_no_buttons`, `model::tests::observe_reason_is_the_label_tooltip`, `model::tests::observe_only_counts_in_running_and_done_never_amber`, `model::tests::card_returns_to_buttons_when_the_agent_can_decide` e `model::tests::integration_notice_has_one_line_per_agent`
-- [ ] Gate quick passa; 7 testes novos, nenhum removido
+- [x] `show_agent_label`, `card_actions`, `agent_tooltip` e `integration_notice` como funções puras; `observe_only` entra em rodando e terminou e nunca no âmbar
+- [x] Testes `model::tests::label_shows_with_two_agents`, `model::tests::label_hidden_with_one_agent`, `model::tests::observe_only_card_has_the_line_and_no_buttons`, `model::tests::observe_reason_is_the_label_tooltip`, `model::tests::observe_only_counts_in_running_and_done_never_amber`, `model::tests::card_returns_to_buttons_when_the_agent_can_decide` e `model::tests::integration_notice_has_one_line_per_agent`
+- [x] Gate quick passa; 7 testes novos, nenhum removido
 
 **Tests**: unit
 **Gate**: quick
