@@ -104,6 +104,8 @@ Decisões do dono (18/12, via PM) não entram aqui: estão nos critérios. Aqui 
 6. WHEN a session of the Claude or the Cursor without origin does not open THEN the notice SHALL say why, in one of these ways: `O Claude ainda está rodando fora do Orca e o Sentinel não consegue focar essa janela.`; `Não sei se o Claude ainda está rodando, então não retomo a sessão.`; `Não achei o gnome-terminal para retomar a sessão.`; `O terminal para retomar a sessão não abriu.` <!-- ABR-45 -->
 7. The notice SHALL keep copying the directory to the clipboard when a clipboard tool exists, as today. <!-- ABR-46 -->
 
+**Regra do CLI do Orca (decisão do Tech Lead, fecha o QA):** com origem, o resultado do CLI do Orca vale pelo JSON: `ok: true` conta como sucesso mesmo com saída diferente de 0; `ok: false`, saída vazia ou não-JSON seguem ABR-42/43. Sem origem, vale a base (AD-028).
+
 **Independent Test**: cada falha do CLI falso produz o texto da lista, e nenhum caminho de falha termina num aviso sem motivo.
 
 ---

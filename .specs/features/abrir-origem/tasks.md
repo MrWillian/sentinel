@@ -290,9 +290,9 @@ T14
 
 **Done when**:
 
-- [ ] Pedir o OK do dono antes de trocar a tela dele (a task para e espera). O dono aprovou o teste na tela dele em 21/12; quem rodar a T12 confirma o momento antes de trocar a tela
-- [ ] `spike.md` registra o que `terminal list` devolveu, qual `terminal switch` rodou e o que a tela mostrou, com o veredito `funciona` ou `não funciona`
-- [ ] Gate build passa
+- [x] Pedir o OK do dono antes de trocar a tela dele (a task para e espera). O dono aprovou o teste na tela dele em 21/12; quem rodar a T12 confirma o momento antes de trocar a tela
+- [x] `spike.md` registra o que `terminal list` devolveu, qual `terminal switch` rodou e o que a tela mostrou, com o veredito `funciona` ou `não funciona`
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
