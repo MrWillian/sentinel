@@ -388,12 +388,13 @@ T29 → T30 → T31
 **Depends on**: T13
 **Reuses**: `src/hook.rs` (`run`)
 **Requirement**: AGE-14, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `--agent` aceita `claude` (padrão) e `cursor`; sem a flag o comportamento é o de hoje
-- [ ] Teste `hook_exits_zero_and_silent_without_daemon_for_every_agent` em `tests/agent_hook.rs`
-- [ ] Gate full passa; 1 teste novo, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `--agent` aceita `claude` (padrão) e `cursor`; sem a flag o comportamento é o de hoje
+- [x] Teste `hook_exits_zero_and_silent_without_daemon_for_every_agent` em `tests/agent_hook.rs`
+- [x] Gate full passa; 1 teste novo, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full

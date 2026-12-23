@@ -5,6 +5,7 @@
 
 pub mod translate;
 
+use crate::agent::Agent;
 use crate::config::{Config, Paths};
 use crate::portcheck::{self, Ownership};
 use crate::procinfo::{ProcId, ProcRoot};
@@ -22,6 +23,27 @@ const EVENT_TIMEOUT: Duration = Duration::from_millis(80);
 /// output to `stdout`. Always returns 0.
 pub fn run(stdin: impl Read, stdout: impl Write, paths: &Paths, cfg: &Config) -> i32 {
     run_with(stdin, stdout, paths, cfg, portcheck::check)
+}
+
+/// The hook of the agent named by `sentinel hook --agent <nome>`. Every agent
+/// fails open: it always returns 0 and never prints a decision when the daemon
+/// is down. The Cursor path is completed by the Cursor hook task; it already
+/// stays silent and exits 0.
+pub fn run_agent(
+    agent: Agent,
+    mut stdin: impl Read,
+    stdout: impl Write,
+    paths: &Paths,
+    cfg: &Config,
+) -> i32 {
+    match agent {
+        Agent::Claude => run(stdin, stdout, paths, cfg),
+        Agent::Cursor | Agent::Opencode => {
+            let mut raw = String::new();
+            let _ = stdin.read_to_string(&mut raw);
+            0
+        }
+    }
 }
 
 fn run_with(
