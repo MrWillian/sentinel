@@ -65,11 +65,9 @@ pub fn build_with_notices(
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     root.add_css_class("sentinel");
     root.set_hexpand(true);
-    root.append(&header_with_notices(
-        &vm.header,
-        handlers,
-        integration_notices,
-    ));
+    let header_block = header(&vm.header, handlers);
+    append_integration_notices(&header_block, integration_notices);
+    root.append(&header_block);
     root.append(&summary_row(&vm.header.summary));
     if let Some(title) = vm.empty {
         root.append(&empty_page(title));
@@ -212,16 +210,7 @@ pub fn drag_area(child: &gtk4::Widget, draggable: bool) -> gtk4::Widget {
     }
 }
 
-#[allow(dead_code)]
 fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
-    header_with_notices(header, handlers, &[])
-}
-
-fn header_with_notices(
-    header: &model::HeaderView,
-    handlers: &Handlers,
-    integration_notices: &[String],
-) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("sentinel-header");
 
@@ -299,6 +288,10 @@ fn header_with_notices(
         label.set_halign(gtk4::Align::Start);
         block.append(&label);
     }
+    block
+}
+
+fn append_integration_notices(block: &gtk4::Box, integration_notices: &[String]) {
     for notice in integration_notices {
         let label = gtk4::Label::new(Some(notice));
         label.add_css_class("integration-notice");
@@ -307,7 +300,6 @@ fn header_with_notices(
         label.set_xalign(0.0);
         block.append(&label);
     }
-    block
 }
 
 /// The agent label beside a card name, with the observe reason as tooltip when present.

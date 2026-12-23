@@ -635,6 +635,19 @@ fn invalid_agent_config_is_not_written_and_others_proceed() {
     assert!(rec["agents"]["integrated"].get("claude").is_some());
     let _ = std::fs::remove_dir_all(&paths.home);
 
+    // A failed update keeps the previous integration record so uninstall still knows what we created.
+    let paths = temp_paths("agent-invalid-cursor-keeps-record");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    install(&paths, &Choice::default());
+    let old_cursor = record(&paths)["agents"]["integrated"]["cursor"].clone();
+    assert_eq!(old_cursor["created_file"], true, "{old_cursor}");
+    std::fs::write(cursor_file(&paths), invalid).unwrap();
+    let report = install(&paths, &Choice::default());
+    assert!(report.warnings.join("\n").contains("hooks.json"));
+    assert_eq!(std::fs::read(cursor_file(&paths)).unwrap(), invalid);
+    assert_eq!(record(&paths)["agents"]["integrated"]["cursor"], old_cursor);
+    let _ = std::fs::remove_dir_all(&paths.home);
+
     // opencode plugins path is a file: plugin not written; Claude and Cursor integrated.
     let paths = temp_paths("agent-invalid-opencode");
     std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();

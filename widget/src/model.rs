@@ -698,11 +698,9 @@ impl Model {
         now: SystemTime,
         animations: bool,
     ) -> Option<SessionView> {
-        let pending: &[PendingInfo] = if session.observe_only {
-            &[]
-        } else {
-            &session.pending
-        };
+        let show_observe =
+            card_actions(session, !session.pending.is_empty()) == CardActions::ObserveLine;
+        let pending: &[PendingInfo] = if show_observe { &[] } else { &session.pending };
         let state = if pending.is_empty() {
             session.state.as_str()
         } else {
@@ -775,7 +773,7 @@ impl Model {
             rank: state_rank(state),
             since,
             agent: show_agent_label(&self.sessions).then(|| agent_display(&session.agent)),
-            observe_only: session.observe_only,
+            observe_only: show_observe,
             observe_reason: agent_tooltip(session).map(str::to_string),
         })
     }
@@ -949,10 +947,10 @@ pub fn integration_notice(integrations: &[IntegrationInfo]) -> Vec<String> {
             continue;
         }
         seen.push(entry.agent.as_str());
-        lines.push(format!(
-            "Integração {}: eventos não reconhecidos",
-            entry.agent
-        ));
+        let label = Agent::from_wire(&entry.agent)
+            .map(|agent| agent.label())
+            .unwrap_or(entry.agent.as_str());
+        lines.push(format!("Integração {label}: eventos não reconhecidos"));
     }
     lines
 }
@@ -2543,7 +2541,7 @@ mod tests {
             integration_notice(&list),
             vec![
                 "Integração opencode: eventos não reconhecidos".to_string(),
-                "Integração cursor: eventos não reconhecidos".to_string(),
+                "Integração Cursor: eventos não reconhecidos".to_string(),
             ]
         );
         let mut model = Model::new();

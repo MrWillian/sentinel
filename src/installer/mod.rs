@@ -336,7 +336,6 @@ fn integrate_agents(
                         ));
                     }
                     Err(e) => {
-                        integrated.remove(name);
                         report.warnings.push(format!("Cursor: {e}"));
                     }
                 },
@@ -349,7 +348,6 @@ fn integrate_agents(
                         ));
                     }
                     Err(e) => {
-                        integrated.remove(name);
                         report.warnings.push(format!("opencode: {e}"));
                     }
                 },

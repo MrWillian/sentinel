@@ -82,6 +82,15 @@ const V3_CALM_CANVAS: Size = Size {
     width: 308,
     height: 132,
 };
+/// The multi-agent state is taller: four cards, one observe-only request and one Cursor `Terminou`.
+const MULTIAGENTE_LOGICAL: Size = Size {
+    width: 340,
+    height: 760,
+};
+const MULTIAGENTE_CANVAS: Size = Size {
+    width: 776,
+    height: 1560,
+};
 
 fn v3_fixture(name: &str) -> Option<Fixture> {
     let (kind, theme) = match name {
@@ -299,10 +308,10 @@ pub fn fixture(name: &str) -> Option<Fixture> {
         }),
         "multiagente" => Some(Fixture::Noticed {
             model: multiagente_fixture(),
-            notices: vec!["Integração cursor: eventos não reconhecidos".to_string()],
+            notices: vec!["Integração opencode: eventos não reconhecidos".to_string()],
             theme: Theme::Dark,
-            logical: EXPANDED,
-            canvas: EXPANDED_CANVAS,
+            logical: MULTIAGENTE_LOGICAL,
+            canvas: MULTIAGENTE_CANVAS,
         }),
         _ => None,
     }
@@ -347,6 +356,7 @@ fn card_fixture() -> ViewModel {
 }
 
 fn multiagente_fixture() -> ViewModel {
+    let reason = "o Cursor não avisa o Sentinel quando pede permissão".to_string();
     let mut claude = session(
         "api-claude",
         "Rodando · 2 min",
@@ -355,6 +365,7 @@ fn multiagente_fixture() -> ViewModel {
         Vec::new(),
     );
     claude.agent = Some("Claude".to_string());
+
     let mut opencode = session(
         "site-opencode",
         "Terminou · agora",
@@ -365,31 +376,59 @@ fn multiagente_fixture() -> ViewModel {
     opencode.agent = Some("opencode".to_string());
     opencode.layout = CardLayout::Compact;
     opencode.subtitle.clear();
-    let mut cursor = session(
-        "cli-cursor",
-        "Rodando · 30 s",
+
+    // The daemon never creates a pending request for an observe-only agent, but
+    // the view must still draw the observation line and no decision buttons.
+    let mut cursor_request = session(
+        "req-cursor",
+        "Rodando · 1 min",
         Tone::Neutral,
         Vec::new(),
         Vec::new(),
     );
-    cursor.agent = Some("Cursor".to_string());
-    cursor.observe_only = true;
-    cursor.observe_reason = Some("o Cursor não avisa o Sentinel quando pede permissão".to_string());
+    cursor_request.agent = Some("Cursor".to_string());
+    cursor_request.observe_only = true;
+    cursor_request.observe_reason = Some(reason.clone());
+    let mut request = request_card();
+    request.id = "req-cursor-bash".to_string();
+    request.body = "Bash: ls".to_string();
+    request.lines = vec![CodeLine {
+        tool: Some("Bash".to_string()),
+        text: "ls".to_string(),
+        warning: false,
+    }];
+    request.buttons.clear();
+    request.request_time = "5 s".to_string();
+    cursor_request.requests.push(request);
+
+    let mut cursor_done = session(
+        "cli-cursor",
+        "Terminou · agora",
+        Tone::Success,
+        Vec::new(),
+        vec![open_button(), dismiss_button()],
+    );
+    cursor_done.agent = Some("Cursor".to_string());
+    cursor_done.observe_only = true;
+    cursor_done.observe_reason = Some(reason);
+    cursor_done.layout = CardLayout::Compact;
+    cursor_done.subtitle.clear();
+
     ViewModel {
-        header: v3_header(0, 2, 1),
+        header: v3_header(0, 2, 2),
         groups: vec![
             GroupView {
                 title: "RODANDO",
                 tone: Tone::Neutral,
-                sessions: vec![claude.clone(), cursor.clone()],
+                sessions: vec![claude.clone(), cursor_request.clone()],
             },
             GroupView {
                 title: "TERMINOU",
                 tone: Tone::Success,
-                sessions: vec![opencode.clone()],
+                sessions: vec![opencode.clone(), cursor_done.clone()],
             },
         ],
-        sessions: vec![claude, cursor, opencode],
+        sessions: vec![claude, cursor_request, opencode, cursor_done],
         empty: None,
         pill: PillView {
             text_parts: vec![("2 rodando".to_string(), false)],

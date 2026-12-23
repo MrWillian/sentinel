@@ -53,14 +53,15 @@ fn fetch(paths: &Paths, cfg: &Config) -> Option<(SessionsResponse, Vec<Integrati
         .into_string()
         .ok()?;
     let sessions = serde_json::from_str(&body).ok()?;
-    let body = agent
+    // An older daemon has no /v1/integrations; the sessions still answer.
+    let integrations = agent
         .get(&format!("http://127.0.0.1:{}/v1/integrations", cfg.port))
         .set("Authorization", &auth)
         .call()
-        .ok()?
-        .into_string()
-        .ok()?;
-    let integrations = serde_json::from_str(&body).ok()?;
+        .ok()
+        .and_then(|response| response.into_string().ok())
+        .and_then(|body| serde_json::from_str(&body).ok())
+        .unwrap_or_default();
     Some((sessions, integrations))
 }
 
@@ -249,5 +250,68 @@ mod tests {
         let text = "alpha\n  diretório: /home/user/demo\n  último evento: Stop\n  pendentes: 0\n";
         assert_eq!(format(&resp), text);
         assert_eq!(format_with_integrations(&resp, &[]), text);
+    }
+
+    #[test]
+    fn status_keeps_sessions_when_integrations_fails() {
+        use std::io::{Read, Write};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut sock, _) = listener.accept().unwrap();
+                sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut buf = Vec::new();
+                let mut tmp = [0u8; 1024];
+                loop {
+                    let n = sock.read(&mut tmp).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&tmp[..n]);
+                    if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let request = String::from_utf8_lossy(&buf);
+                let path = request
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("");
+                let (status, body) = if path == "/v1/sessions" {
+                    (
+                        "200 OK",
+                        r#"{"sessions":[{"id":"s1","name":"alpha","cwd":"/p/a","last_event":"Stop","pending":[]}]}"#,
+                    )
+                } else {
+                    ("404 Not Found", "")
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(response.as_bytes());
+            }
+        });
+        let paths = temp_paths("integrations-fail");
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(paths.token_file(), "test-token").unwrap();
+        let cfg = Config {
+            port,
+            timeout_secs: 1,
+            session_ttl_mins: 60,
+        };
+        let mut out = Vec::new();
+        let code = run_with(&paths, &cfg, &mut out, |_| Ok(Ownership::Mine));
+        assert_eq!(code, 0);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "alpha\n  diretório: /p/a\n  último evento: Stop\n  pendentes: 0\n"
+        );
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&paths.home);
     }
 }
