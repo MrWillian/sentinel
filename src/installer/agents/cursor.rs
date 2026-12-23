@@ -74,9 +74,10 @@ fn read_hooks(file: &Path) -> Result<Option<(Value, Vec<u8>)>, String> {
 /// relative order. JSON invalid: nothing is written.
 pub fn install(paths: &Paths, exe: &Path) -> Result<Value, String> {
     let file = hooks_file(paths);
-    // A dangling symlink is a file the owner created; never record it as ours.
-    let existed = std::fs::symlink_metadata(&file).is_ok();
     let existing = read_hooks(&file)?;
+    // The record means the target file itself was created by Sentinel, even if
+    // the path was a dangling symlink before.
+    let existed = existing.is_some();
     let raw = existing.as_ref().map(|(_, raw)| raw.clone());
     let original = existing.as_ref().map(|(value, _)| value.clone());
     let mut value = existing
@@ -140,7 +141,6 @@ pub fn install(paths: &Paths, exe: &Path) -> Result<Value, String> {
 /// Removes only our entries; third-party entries keep their content and order.
 pub fn uninstall(paths: &Paths, record: Option<&Value>) -> Result<(), String> {
     let file = hooks_file(paths);
-    let link = std::fs::symlink_metadata(&file).is_ok_and(|meta| meta.file_type().is_symlink());
     let target = super::resolve_target(&file)?;
     let raw = match std::fs::read(&target) {
         Ok(raw) => raw,
@@ -192,7 +192,9 @@ pub fn uninstall(paths: &Paths, record: Option<&Value>) -> Result<(), String> {
             root.remove("hooks");
         }
     }
-    if created_file && root.get("hooks").is_none() && !link {
+    let target_has_no_entries =
+        root.get("hooks").is_none() && root.keys().all(|key| key == "version");
+    if created_file && target_has_no_entries {
         match std::fs::remove_file(&target) {
             Ok(()) => return Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),

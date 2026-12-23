@@ -539,8 +539,10 @@ fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> g
     } else {
         let name_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         name_box.set_hexpand(true);
+        name_box.set_valign(gtk4::Align::Center);
         let name_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         name_row.set_hexpand(true);
+        name_row.set_valign(gtk4::Align::Center);
         name_row.append(&done_name_label(session));
         if let Some(agent) = agent {
             name_row.append(&agent);

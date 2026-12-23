@@ -155,11 +155,28 @@ fn cli_install(paths: &Paths, args: &[&str]) -> (i32, String, String) {
     }
 }
 
+/// The CLI copies its debug binary (and the widget) on install; link the temp
+/// destination to the artifacts already built so the stdin guard only waits for
+/// the install itself, not for hundreds of MB of disk copies.
+fn prelink_binaries(paths: &Paths) {
+    let exe = std::path::PathBuf::from(env!("CARGO_BIN_EXE_sentinel"));
+    let bin = paths.home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    if exe.is_file() {
+        std::os::unix::fs::symlink(&exe, paths.bin_file()).unwrap();
+    }
+    let widget = exe.with_file_name("sentinel-widget");
+    if widget.is_file() {
+        std::os::unix::fs::symlink(&widget, bin.join("sentinel-widget")).unwrap();
+    }
+}
+
 #[test]
 fn install_without_flags_integrates_detected_agents_and_never_reads_stdin() {
     let paths = temp_paths("agent-default");
     std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
     std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    prelink_binaries(&paths);
     // Keep stdin open: an install that reads it would hang here.
     let (code, stdout, stderr) = cli_install(&paths, &[]);
     assert_eq!(code, 0, "stdout: {stdout}\nstderr: {stderr}");
@@ -720,7 +737,7 @@ fn cursor_hooks_symlink_stays_a_link_and_target_receives_our_entries() {
 }
 
 #[test]
-fn cursor_hooks_symlink_to_missing_target_uninstall_keeps_link_and_removes_entries() {
+fn cursor_hooks_symlink_to_missing_target_removes_created_target_and_keeps_link() {
     for skip in [false, true] {
         let tag = if skip {
             "agent-cursor-dangling-skip"
@@ -776,15 +793,50 @@ fn cursor_hooks_symlink_to_missing_target_uninstall_keeps_link_and_removes_entri
             std::fs::read_link(&link).unwrap(),
             std::path::PathBuf::from("../dotfiles/cursor-hooks.json")
         );
-        assert!(target.is_file(), "the target stopped being a file");
-        let text = std::fs::read_to_string(&target).unwrap();
-        assert!(!text.contains("--agent cursor"), "{text}");
-        assert!(!text.contains("sentinel"), "{text}");
-        let after = read_json(&target);
         assert!(
-            after["hooks"]["beforeSubmitPrompt"].is_null() && after["hooks"]["stop"].is_null(),
-            "{after}"
+            !target.exists(),
+            "{} left the target created by Sentinel",
+            if skip { "skip" } else { "uninstall" }
         );
         let _ = std::fs::remove_dir_all(&paths.home);
     }
+}
+
+#[test]
+fn cursor_hooks_symlink_existing_target_without_third_party_is_kept() {
+    let paths = temp_paths("agent-cursor-dangling-existing");
+    std::fs::create_dir_all(paths.home.join("dotfiles")).unwrap();
+    let target = paths.home.join("dotfiles/cursor-hooks.json");
+    let original = json!({ "version": 1 });
+    std::fs::write(&target, serde_json::to_string_pretty(&original).unwrap()).unwrap();
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    let link = cursor_file(&paths);
+    std::os::unix::fs::symlink("../dotfiles/cursor-hooks.json", &link).unwrap();
+
+    install_default(&paths);
+    let installed = read_json(&target);
+    assert!(installed["hooks"]["beforeSubmitPrompt"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("--agent cursor"))));
+
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    let meta = std::fs::symlink_metadata(&link).unwrap();
+    assert!(
+        meta.file_type().is_symlink(),
+        "uninstall replaced the symlink"
+    );
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        std::path::PathBuf::from("../dotfiles/cursor-hooks.json")
+    );
+    assert!(target.is_file(), "uninstall removed an existing target");
+    assert_eq!(read_json(&target), original);
+    let _ = std::fs::remove_dir_all(&paths.home);
 }
