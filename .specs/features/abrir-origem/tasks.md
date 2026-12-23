@@ -327,9 +327,9 @@ T14
 
 **Done when**:
 
-- [ ] A seção cita a AD-048, a ordem das duas regras, a lista de motivos e a sessão antiga
-- [ ] Nenhum outro trecho do arquivo muda
-- [ ] Gate build passa
+- [x] A seção cita a AD-048, a ordem das duas regras, a lista de motivos e a sessão antiga
+- [x] Nenhum outro trecho do arquivo muda
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
