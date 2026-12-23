@@ -14,7 +14,7 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde_json::Value;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
@@ -26,8 +26,14 @@ pub(crate) async fn handle(
     Json(body): Json<PermissionBody>,
 ) -> Result<Json<DecisionResponse>, StatusCode> {
     let Some(agent) = body.agent() else {
+        app.ctx
+            .integrations
+            .lock()
+            .await
+            .note_unrecognized(None, SystemTime::now());
         return Err(StatusCode::BAD_REQUEST);
     };
+    app.ctx.integrations.lock().await.note_recognized(agent);
     let started = Instant::now();
     let (pid, starttime) = body.process();
     let key = State::session_key(agent, &body.session_id);

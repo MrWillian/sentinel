@@ -300,14 +300,15 @@ T29 → T30 → T31
 **Depends on**: T9
 **Reuses**: `eventlog`, o roteador de `src/daemon/server.rs:89-97`
 **Requirement**: AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `note_unrecognized(agent, now)` guarda só o primeiro instante; `GET /v1/integrations` lista `agent` e `since`; o nome é um `Agent` conhecido ou o literal `desconhecido`, nunca o texto do corpo
-- [ ] `note_recognized(agent)` apaga o aviso do agente quando um evento reconhecido dele chega depois; sem esse evento o aviso fica até o daemon reiniciar
-- [ ] Um evento não reconhecido com sessão identificável não muda o estado dela
-- [ ] Testes `unrecognized_event_is_listed_in_integrations`, `unrecognized_event_keeps_the_last_known_state`, `unknown_agent_name_is_recorded_as_desconhecido_never_the_body_text`, `warning_clears_after_a_recognized_event_of_the_same_agent` e `warning_stays_until_restart_without_a_recognized_event` em `tests/agent_core.rs`
-- [ ] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `note_unrecognized(agent, now)` guarda só o primeiro instante; `GET /v1/integrations` lista `agent` e `since`; o nome é um `Agent` conhecido ou o literal `desconhecido`, nunca o texto do corpo
+- [x] `note_recognized(agent)` apaga o aviso do agente quando um evento reconhecido dele chega depois; sem esse evento o aviso fica até o daemon reiniciar
+- [x] Um evento não reconhecido com sessão identificável não muda o estado dela
+- [x] Testes `unrecognized_event_is_listed_in_integrations`, `unrecognized_event_keeps_the_last_known_state`, `unknown_agent_name_is_recorded_as_desconhecido_never_the_body_text`, `warning_clears_after_a_recognized_event_of_the_same_agent` e `warning_stays_until_restart_without_a_recognized_event` em `tests/agent_core.rs`
+- [x] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full

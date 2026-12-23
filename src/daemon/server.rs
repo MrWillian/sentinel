@@ -1,8 +1,9 @@
 //! HTTP server of the daemon: router, token check, health and sessions (design: daemon::server).
 
 use crate::config::Config;
+use crate::daemon::integrations::Integrations;
 use crate::daemon::state::State;
-use crate::daemon::{decision, events, permission, seen, session_actions, stream};
+use crate::daemon::{decision, events, integrations, permission, seen, session_actions, stream};
 use crate::eventlog::EventLog;
 use crate::notifier::{Notifier, NotifierEvent};
 use crate::token;
@@ -24,6 +25,8 @@ use tokio::sync::{broadcast, watch, Mutex};
 #[derive(Clone)]
 pub struct Ctx {
     pub state: Arc<Mutex<State>>,
+    /// Agents whose events were not recognized; `GET /v1/integrations` and `status`.
+    pub integrations: Arc<Mutex<Integrations>>,
     pub notifier: Arc<dyn Notifier>,
     pub eventlog: Arc<EventLog>,
     pub config: Config,
@@ -42,6 +45,7 @@ impl Ctx {
         let ttl = Duration::from_secs(config.session_ttl_mins * 60);
         Ctx {
             state: Arc::new(Mutex::new(State::new(ttl))),
+            integrations: Arc::new(Mutex::new(Integrations::default())),
             notifier,
             eventlog: Arc::new(eventlog),
             config,
@@ -88,6 +92,7 @@ pub async fn serve(
     let router = Router::new()
         .route("/v1/health", get(health))
         .route("/v1/sessions", get(sessions))
+        .route("/v1/integrations", get(integrations::handle))
         .route("/v1/stream", get(stream::handle))
         .route("/v1/permission", post(permission::handle))
         .route("/v1/event", post(events::handle))
