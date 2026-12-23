@@ -309,8 +309,8 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `the_terminal_of_the_origin_is_switched_to` (dois terminais no mesmo worktree); `a_missing_terminal_does_nothing_more`; `a_dead_claude_never_switches_a_terminal`
-- [ ] Gate quick passa
+- [x] Testes: `the_terminal_of_the_origin_is_switched_to` (dois terminais no mesmo worktree); `a_missing_terminal_does_nothing_more`; `a_dead_claude_never_switches_a_terminal`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick

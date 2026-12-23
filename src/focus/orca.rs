@@ -121,6 +121,57 @@ pub(super) fn activate_worktree(cli: &Path, id: &str) -> Activation {
     }
 }
 
+/// Finds the terminal whose `tabId:leafId` is `target` and asks Orca to show it
+/// (ABR-20). A missing terminal does nothing more (ABR-21).
+fn switch_terminal(cli: &Path, id: &str, target: &str) -> bool {
+    let selector = format!("id:{id}");
+    let Some(output) = run_with_timeout_any(
+        cli,
+        &["terminal", "list", "--worktree", &selector, "--json"],
+    ) else {
+        return false;
+    };
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output) else {
+        return false;
+    };
+    if json.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
+        return false;
+    }
+    let Some(terminals) = json.pointer("/result/terminals").and_then(|t| t.as_array()) else {
+        return false;
+    };
+    let mut handle = None;
+    for terminal in terminals {
+        let Some(tab) = terminal.get("tabId").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(leaf) = terminal.get("leafId").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if format!("{tab}:{leaf}") != target {
+            continue;
+        }
+        let Some(found) = terminal.get("handle").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        handle = Some(found.to_string());
+        break;
+    }
+    let Some(handle) = handle else {
+        return false;
+    };
+    let Some(output) = run_with_timeout_any(
+        cli,
+        &["terminal", "switch", "--terminal", &handle, "--json"],
+    ) else {
+        return false;
+    };
+    serde_json::from_slice::<serde_json::Value>(&output)
+        .ok()
+        .and_then(|json| json.get("ok").and_then(|ok| ok.as_bool()))
+        == Some(true)
+}
+
 enum Lookup {
     Found(String),
     Missing,
@@ -213,13 +264,24 @@ pub(super) async fn open_orca(
     }
     let activation = {
         let cli = cli.clone();
-        let id = worktree_id;
+        let id = worktree_id.clone();
         tokio::task::spawn_blocking(move || activate_worktree(&cli, &id))
             .await
             .unwrap_or(Activation::Unavailable)
     };
     match activation {
-        Activation::Ok => FocusOutcome::Focused,
+        Activation::Ok => {
+            if let (Some(pane), Some(proc_id)) = (origin.target.as_deref(), target.claude) {
+                if env.proc_root.is_live_agent(proc_id, target.agent) {
+                    let cli = cli.clone();
+                    let id = worktree_id.clone();
+                    let pane = pane.to_string();
+                    let _ = tokio::task::spawn_blocking(move || switch_terminal(&cli, &id, &pane))
+                        .await;
+                }
+            }
+            FocusOutcome::Focused
+        }
         Activation::Refused => notify_failure(Reason::Refused, target, env, notifier).await,
         Activation::Unavailable => {
             notify_failure(Reason::Unresponsive, target, env, notifier).await
@@ -766,5 +828,133 @@ esac"#,
             "O worktree desta sessão não existe mais no Orca. /p/alpha &amp; co"
         );
         let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    fn terminal_cli_body() -> &'static str {
+        r#"case "$1 $2" in
+ 'worktree show') printf '%s' '{"ok":true,"result":{"worktree":{"isArchived":false}}}' ;;
+ 'worktree activate') printf '%s' "$4" > "$(dirname "$0")/activated"; printf '%s' '{"ok":true,"result":{"activated":true}}' ;;
+ 'terminal list') [ -f "$(dirname "$0")/activated" ] || exit 1; printf '%s' '{"ok":true,"result":{"terminals":[{"handle":"term_a","tabId":"11111111-1111-1111-1111-111111111111","leafId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"},{"handle":"term_b","tabId":"22222222-2222-2222-2222-222222222222","leafId":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"}]}}' ;;
+ 'terminal switch') printf '%s' "$4" > "$(dirname "$0")/switched"; printf '%s' '{"ok":true,"result":{"focus":{"navigated":true}}}' ;;
+ *) exit 1 ;;
+esac"#
+    }
+
+    const TARGET_B: &str =
+        "22222222-2222-2222-2222-222222222222:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+
+    #[tokio::test]
+    async fn the_terminal_of_the_origin_is_switched_to() {
+        let bin = bin_dir("open-switch");
+        let cli = fake_orca(&bin, terminal_cli_body());
+        let proc_root =
+            crate::procinfo::fake::proc_tree("orca-open-switch", &[(4_000_050, "claude", 1, 505)]);
+        let mut env = env_for(&bin, Some(cli));
+        env.proc_root = proc_root.clone();
+        let mut t = target("/p/alpha");
+        t.claude = Some(ProcId {
+            pid: 4_000_050,
+            starttime: 505,
+        });
+        let origin = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p".into()),
+            target: Some(TARGET_B.into()),
+        };
+        let fake = FakeNotifier::new();
+        let out = open_orca(&origin, &t, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Focused);
+        assert!(fake.shown().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(bin.join("activated")).unwrap(),
+            "id:repo::/p"
+        );
+        assert_eq!(
+            std::fs::read_to_string(bin.join("switched")).unwrap(),
+            "term_b"
+        );
+        let calls = calls_of(&bin);
+        let activate = calls.iter().position(|l| l == "arg:activate").unwrap();
+        let switch = calls.iter().position(|l| l == "arg:switch").unwrap();
+        assert!(activate < switch, "{calls:?}");
+        assert!(calls.iter().any(|l| l == "arg:term_b"), "{calls:?}");
+        let _ = std::fs::remove_dir_all(&bin);
+        crate::procinfo::fake::drop_tree(&proc_root);
+    }
+
+    #[tokio::test]
+    async fn a_missing_terminal_does_nothing_more() {
+        let bin = bin_dir("open-missing-terminal");
+        let cli = fake_orca(&bin, terminal_cli_body());
+        let proc_root = crate::procinfo::fake::proc_tree(
+            "orca-missing-terminal",
+            &[(4_000_051, "claude", 1, 506)],
+        );
+        let mut env = env_for(&bin, Some(cli));
+        env.proc_root = proc_root.clone();
+        let mut t = target("/p/alpha");
+        t.claude = Some(ProcId {
+            pid: 4_000_051,
+            starttime: 506,
+        });
+        let origin = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p".into()),
+            target: Some(
+                "dddddddd-dddd-dddd-dddd-dddddddddddd:eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee".into(),
+            ),
+        };
+        let fake = FakeNotifier::new();
+        let out = open_orca(&origin, &t, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Focused);
+        assert!(
+            fake.shown().is_empty(),
+            "a missing terminal must not notify"
+        );
+        assert_eq!(
+            std::fs::read_to_string(bin.join("activated")).unwrap(),
+            "id:repo::/p"
+        );
+        assert!(
+            !bin.join("switched").exists(),
+            "terminal switch ran without a matching terminal"
+        );
+        assert!(!calls_of(&bin).iter().any(|l| l == "arg:switch"));
+        let _ = std::fs::remove_dir_all(&bin);
+        crate::procinfo::fake::drop_tree(&proc_root);
+    }
+
+    #[tokio::test]
+    async fn a_dead_claude_never_switches_a_terminal() {
+        let bin = bin_dir("open-dead-switch");
+        let cli = fake_orca(&bin, terminal_cli_body());
+        let proc_root = crate::procinfo::fake::proc_tree("orca-dead-switch", &[]);
+        let mut env = env_for(&bin, Some(cli));
+        env.proc_root = proc_root.clone();
+        let mut t = target("/p/alpha");
+        t.claude = Some(ProcId {
+            pid: 4_000_052,
+            starttime: 507,
+        });
+        let origin = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p".into()),
+            target: Some(TARGET_B.into()),
+        };
+        let fake = FakeNotifier::new();
+        let out = open_orca(&origin, &t, &env, &fake).await;
+        assert_eq!(out, FocusOutcome::Focused);
+        assert!(fake.shown().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(bin.join("activated")).unwrap(),
+            "id:repo::/p"
+        );
+        assert!(
+            !bin.join("switched").exists(),
+            "a dead claude must not switch a terminal"
+        );
+        assert!(!calls_of(&bin).iter().any(|l| l == "arg:terminal"));
+        let _ = std::fs::remove_dir_all(&bin);
+        crate::procinfo::fake::drop_tree(&proc_root);
     }
 }
