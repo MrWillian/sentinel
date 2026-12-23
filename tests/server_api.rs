@@ -71,3 +71,87 @@ async fn health_returns_200_with_token() {
     assert_eq!(status, 200);
     d.stop().await;
 }
+
+struct CliEnv(Option<std::ffi::OsString>);
+
+impl Drop for CliEnv {
+    fn drop(&mut self) {
+        match self.0.take() {
+            Some(value) => unsafe { std::env::set_var("ORCA_CLI_COMMAND", value) },
+            None => unsafe { std::env::remove_var("ORCA_CLI_COMMAND") },
+        }
+    }
+}
+
+fn wait_for_file(path: &std::path::Path) -> Option<String> {
+    let started = std::time::Instant::now();
+    while started.elapsed() < std::time::Duration::from_secs(5) {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if !text.is_empty() {
+                return Some(text);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    None
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_event_with_origin_makes_open_follow_the_orca_rule() {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = std::env::temp_dir().join(format!("sentinel-server-origin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&bin);
+    std::fs::create_dir_all(&bin).unwrap();
+    let cli = bin.join("orca");
+    std::fs::write(
+        &cli,
+        "#!/bin/sh\n\
+         printf 'arg:%s\\n' \"$@\" >> \"$(dirname \"$0\")/calls.log\"\n\
+         case \"$1 $2\" in\n\
+         'worktree show') printf '%s' '{\"ok\":true,\"result\":{\"worktree\":{\"isArchived\":false}}}' ;;\n\
+         'worktree activate') printf '%s' \"$4\" > \"$(dirname \"$0\")/activated\"; printf '%s' '{\"ok\":true,\"result\":{\"activated\":true}}' ;;\n\
+         'worktree ps') printf '%s' '{\"ok\":true,\"result\":{\"worktrees\":[]}}' ;;\n\
+         *) exit 1 ;;\n\
+         esac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _env = CliEnv(std::env::var_os("ORCA_CLI_COMMAND"));
+    unsafe { std::env::set_var("ORCA_CLI_COMMAND", &cli) };
+
+    let d = Daemon::start("server-open-origin", config(30)).await;
+    let cwd = bin.join("worktree");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let first = serde_json::json!({
+        "session_id": "s1",
+        "cwd": cwd.to_string_lossy(),
+        "hook_event": "UserPromptSubmit",
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&first)).await.0, 202);
+    let later = serde_json::json!({
+        "session_id": "s1",
+        "cwd": cwd.to_string_lossy(),
+        "hook_event": "UserPromptSubmit",
+        "claude_pid": 123,
+        "origin": {"kind": "orca", "id": "repo::/later", "target": "1:2"},
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&later)).await.0, 202);
+    assert!(d.state.lock().await.origin_of("s1").is_some());
+
+    let (status, _) = d.call("POST", "/v1/sessions/s1/open", None).await;
+    assert_eq!(status, 202);
+    assert_eq!(
+        wait_for_file(&bin.join("activated")).as_deref(),
+        Some("id:repo::/later"),
+        "calls: {:?}",
+        std::fs::read_to_string(bin.join("calls.log")).unwrap_or_default()
+    );
+    let calls = std::fs::read_to_string(bin.join("calls.log")).unwrap_or_default();
+    assert!(calls.lines().any(|l| l == "arg:show"), "{calls}");
+    assert!(calls.lines().any(|l| l == "arg:activate"), "{calls}");
+    assert!(!calls.lines().any(|l| l == "arg:ps"), "{calls}");
+    d.stop().await;
+    let _ = std::fs::remove_dir_all(&bin);
+}

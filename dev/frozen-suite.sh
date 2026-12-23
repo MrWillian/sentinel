@@ -21,6 +21,13 @@ tests/install.rs:install_without_widget_removes_the_icons
 tests/install.rs:unloadable_widget_is_skipped_and_install_succeeds
 tests/install.rs:uninstall_removes_both_binaries_and_restores_settings
 "
+# Focus tests whose exact notice text may follow AD-067 (ABR-45): only the
+# listed old line -> new line changes are accepted, in these functions.
+NOTICE_EXCEPTIONS="
+src/focus.rs:missing_terminal_and_missing_cwd_fall_back_to_the_notice
+src/focus.rs:fallback_copies_dir_or_shows_session_path
+src/focus.rs:a_session_without_a_known_claude_only_shows_the_notice
+"
 cd "$(git rev-parse --show-toplevel)"
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || {
   echo "frozen-suite: commit base $BASE não encontrado" >&2
@@ -75,14 +82,52 @@ function is_exception(fn,    n, parts, i) {
   for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
   return 0
 }
-# 1 when `head` is `base` plus, at most, added struct fields.
-function same(base, head,    b, h, nb, nh, i, j) {
+function is_notice_exception(fn,    n, parts, i) {
+  if (notice_exceptions == "") return 0
+  n = split(notice_exceptions, parts, " ")
+  for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
+  return 0
+}
+# Number of head lines that replace base[j] at head[i] under AD-067 (ABR-45),
+# or 0 when the pair is not one of the approved notice swaps.
+function notice_match(base, head, j, i, nb, nh) {
+  if (base[j] == "            format!(\"Sessão em {}\", session.display())") {
+    if (head[i] == "            format!(\"Não sei se o Claude ainda está rodando, então não retomo a sessão. {}\", session.display())") return 1
+    if (i + 3 <= nh &&
+        head[i] == "            format!(" &&
+        head[i + 1] == "                \"Não sei se o Claude ainda está rodando, então não retomo a sessão. {}\"," &&
+        head[i + 2] == "                session.display()" &&
+        head[i + 3] == "            )") return 4
+  }
+  if (base[j] == "            \"Não foi possível abrir a sessão; diretório copiado: /p/alpha &amp; co\"" &&
+      head[i] == "            \"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\"") return 1
+  if (base[j] == "                \"Sessão em /p/alpha &amp; co\"," &&
+      head[i] == "                \"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\",") return 1
+  return 0
+}
+# 1 when `head` is `base` plus, at most, added struct fields and, in the
+# listed notice tests, the exact ABR-45 text swap.
+function same(base, head, allow_notice,    b, h, nb, nh, i, j, n) {
   nb = split(base, b, "\n")
   nh = split(head, h, "\n")
+  i = 1
   j = 1
-  for (i = 1; i <= nh; i++) {
-    if (j <= nb && h[i] == b[j]) j++
-    else if (!added_field(h[i])) return 0
+  while (i <= nh) {
+    if (j <= nb && h[i] == b[j]) {
+      j++
+      i++
+      continue
+    }
+    if (allow_notice && j <= nb) {
+      n = notice_match(b, h, j, i, nb, nh)
+      if (n > 0) {
+        j++
+        i += n
+        continue
+      }
+    }
+    if (!added_field(h[i])) return 0
+    i++
   }
   return j > nb
 }
@@ -106,7 +151,7 @@ END {
     for (j = 1; j <= nh; j++) {
       if (j in taken || bname[i] != hname[j]) continue
       named = 1
-      if (same(bbody[i], hbody[j])) { taken[j] = 1; done[i] = 1; break }
+      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]))) { taken[j] = 1; done[i] = 1; break }
     }
     if (!(i in done) && is_exception(bname[i])) {
       for (j = 1; j <= nh; j++) {
@@ -168,6 +213,14 @@ while IFS= read -r file; do
       allowed="$allowed $efn"
     fi
   done
+  notice_allowed=""
+  for entry in $NOTICE_EXCEPTIONS; do
+    efile=${entry%%:*}
+    efn=${entry#*:}
+    if [ "$efile" = "$file" ]; then
+      notice_allowed="$notice_allowed $efn"
+    fi
+  done
   : >"$TMP/ref"
   if [ -n "$allowed" ]; then
     git rev-parse --verify -q "$EXCEPTION_REF^{commit}" >/dev/null || {
@@ -178,7 +231,7 @@ while IFS= read -r file; do
   fi
   case $file in
     *.rs)
-      if ! awk -v file="$file" -v exceptions="$allowed" -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" "$TMP/ref" >"$TMP/out"; then
+      if ! awk -v file="$file" -v exceptions="$allowed" -v notice_exceptions="$notice_allowed" -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" "$TMP/ref" >"$TMP/out"; then
         echo "$file:"
         cat "$TMP/out"
         failed=1

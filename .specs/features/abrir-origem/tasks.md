@@ -195,9 +195,9 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `reason_texts_are_the_approved_ones`; `a_worktree_id_with_a_control_character_is_not_valid`; `show_tells_exists_gone_and_unavailable_apart` (existe, `selector_not_found`, arquivado, sem resposta, JSON inválido); `an_activation_that_answers_ok_false_is_refused`
-- [ ] `src/focus.rs` só ganha `mod orca;`
-- [ ] Gate quick passa
+- [x] Testes: `reason_texts_are_the_approved_ones`; `a_worktree_id_with_a_control_character_is_not_valid`; `show_tells_exists_gone_and_unavailable_apart` (existe, `selector_not_found`, arquivado, sem resposta, JSON inválido); `an_activation_that_answers_ok_false_is_refused`
+- [x] `src/focus.rs` só ganha `mod orca;`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -215,8 +215,8 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `an_existing_worktree_is_activated_by_id_without_a_notice`; `without_an_id_the_deepest_worktree_containing_the_directory_is_used`; `a_dead_claude_opens_only_the_worktree`; `the_worktree_id_is_one_argument_after_the_id_prefix` (id que começa com `-`); `a_gone_worktree_shows_its_notice_and_opens_nothing`; `a_missing_cli_shows_its_notice`; `a_cli_that_does_not_answer_shows_its_notice`; `a_refused_activation_shows_its_notice`; `no_worktree_for_the_directory_shows_its_notice`; `the_orca_notice_still_copies_the_directory`
-- [ ] Gate quick passa
+- [x] Testes: `an_existing_worktree_is_activated_by_id_without_a_notice`; `without_an_id_the_deepest_worktree_containing_the_directory_is_used`; `a_dead_claude_opens_only_the_worktree`; `the_worktree_id_is_one_argument_after_the_id_prefix` (id que começa com `-`); `a_gone_worktree_shows_its_notice_and_opens_nothing`; `a_missing_cli_shows_its_notice`; `a_cli_that_does_not_answer_shows_its_notice`; `a_refused_activation_shows_its_notice`; `no_worktree_for_the_directory_shows_its_notice`; `the_orca_notice_still_copies_the_directory`
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -233,9 +233,9 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `an_orca_session_never_focuses_x11_or_opens_a_terminal` (Claude vivo e morto); `a_session_without_origin_follows_the_ad_028_order`
-- [ ] Os testes de `focus` de hoje passam sem mudança (o texto do aviso só muda na T10)
-- [ ] Gate quick passa
+- [x] Testes: `an_orca_session_never_focuses_x11_or_opens_a_terminal` (Claude vivo e morto); `a_session_without_origin_follows_the_ad_028_order`
+- [x] Os testes de `focus` de hoje passam sem mudança (o texto do aviso só muda na T10)
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -252,10 +252,10 @@ T14
 
 **Done when**:
 
-- [ ] Testes: `a_session_without_origin_that_does_not_open_says_why` (os quatro motivos); `the_notice_still_copies_the_directory`
-- [ ] Os testes de `focus` de hoje que comparam o texto exato do aviso ganham o texto novo de ABR-45; é a única edição permitida neles, e nenhuma outra linha de teste muda
-- [ ] `dev/frozen-suite.sh` aceita só essa troca, nos testes `missing_terminal_and_missing_cwd_fall_back_to_the_notice`, `fallback_copies_dir_or_shows_session_path` e `a_session_without_a_known_claude_only_shows_the_notice` (AD-067), com teste novo em `tests/frozen_suite_sh.rs` que rejeita qualquer outra linha alterada; `sh dev/frozen-suite.sh` sai 0
-- [ ] Gate quick passa
+- [x] Testes: `a_session_without_origin_that_does_not_open_says_why` (os quatro motivos); `the_notice_still_copies_the_directory`
+- [x] Os testes de `focus` de hoje que comparam o texto exato do aviso ganham o texto novo de ABR-45; é a única edição permitida neles, e nenhuma outra linha de teste muda
+- [x] `dev/frozen-suite.sh` aceita só essa troca, nos testes `missing_terminal_and_missing_cwd_fall_back_to_the_notice`, `fallback_copies_dir_or_shows_session_path` e `a_session_without_a_known_claude_only_shows_the_notice` (AD-067), com teste novo em `tests/frozen_suite_sh.rs` que rejeita qualquer outra linha alterada; `sh dev/frozen-suite.sh` sai 0
+- [x] Gate quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -272,8 +272,8 @@ T14
 
 **Done when**:
 
-- [ ] Teste de integração em `tests/server_api.rs`: `a_later_event_with_origin_makes_open_follow_the_orca_rule` (CLI falso por `ORCA_CLI_COMMAND`)
-- [ ] Gate full passa
+- [x] Teste de integração em `tests/server_api.rs`: `a_later_event_with_origin_makes_open_follow_the_orca_rule` (CLI falso por `ORCA_CLI_COMMAND`)
+- [x] Gate full passa
 
 **Tests**: integration
 **Gate**: full
