@@ -718,3 +718,73 @@ fn cursor_hooks_symlink_stays_a_link_and_target_receives_our_entries() {
     assert_eq!(read_json(&target), third_party);
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+#[test]
+fn cursor_hooks_symlink_to_missing_target_uninstall_keeps_link_and_removes_entries() {
+    for skip in [false, true] {
+        let tag = if skip {
+            "agent-cursor-dangling-skip"
+        } else {
+            "agent-cursor-dangling-uninstall"
+        };
+        let paths = temp_paths(tag);
+        std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+        let link = cursor_file(&paths);
+        let target = paths.home.join("dotfiles/cursor-hooks.json");
+        assert!(!target.exists());
+        std::os::unix::fs::symlink("../dotfiles/cursor-hooks.json", &link).unwrap();
+
+        install_default(&paths);
+        let meta = std::fs::symlink_metadata(&link).unwrap();
+        assert!(meta.file_type().is_symlink(), "install replaced the link");
+        assert_eq!(
+            std::fs::read_link(&link).unwrap(),
+            std::path::PathBuf::from("../dotfiles/cursor-hooks.json")
+        );
+        let installed = read_json(&target);
+        assert_eq!(installed, read_json(&link));
+        assert!(installed["hooks"]["beforeSubmitPrompt"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["command"]
+                .as_str()
+                .is_some_and(|c| c.contains("--agent cursor"))));
+
+        if skip {
+            let report = install(
+                &paths,
+                &Choice {
+                    include: Vec::new(),
+                    skip: vec![Agent::Cursor],
+                },
+            );
+            assert!(!report.warnings.iter().any(|w| w.contains("Cursor")));
+        } else {
+            let sys = FakeSystem {
+                path: Some(empty_bin(&paths).into_os_string()),
+            };
+            installer::uninstall(&paths, &sys).unwrap();
+        }
+        let meta = std::fs::symlink_metadata(&link).unwrap();
+        assert!(
+            meta.file_type().is_symlink(),
+            "{} replaced the symlink",
+            if skip { "skip" } else { "uninstall" }
+        );
+        assert_eq!(
+            std::fs::read_link(&link).unwrap(),
+            std::path::PathBuf::from("../dotfiles/cursor-hooks.json")
+        );
+        assert!(target.is_file(), "the target stopped being a file");
+        let text = std::fs::read_to_string(&target).unwrap();
+        assert!(!text.contains("--agent cursor"), "{text}");
+        assert!(!text.contains("sentinel"), "{text}");
+        let after = read_json(&target);
+        assert!(
+            after["hooks"]["beforeSubmitPrompt"].is_null() && after["hooks"]["stop"].is_null(),
+            "{after}"
+        );
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}

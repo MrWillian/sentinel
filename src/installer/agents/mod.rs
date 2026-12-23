@@ -59,7 +59,7 @@ pub fn write_record(record: &mut Value, choice: &Choice, integrated: Value) {
 
 /// Follows a symlink chain (including a dangling last target) so an atomic
 /// write never replaces the link with a regular file.
-fn write_target(file: &std::path::Path) -> Result<std::path::PathBuf, String> {
+pub(crate) fn resolve_target(file: &std::path::Path) -> Result<std::path::PathBuf, String> {
     let mut target = file.to_path_buf();
     for _ in 0..40 {
         let meta = match std::fs::symlink_metadata(&target) {
@@ -91,7 +91,7 @@ fn write_target(file: &std::path::Path) -> Result<std::path::PathBuf, String> {
 /// existing file mode when there is one. A symlink stays a link: the target is
 /// rewritten atomically in its own folder.
 pub(crate) fn write_bytes_atomic(file: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    let target = write_target(file)?;
+    let target = resolve_target(file)?;
     let err = |e: std::io::Error| format!("não foi possível gravar {}: {e}", file.display());
     let dir = target.parent().expect("agent config has a parent");
     std::fs::create_dir_all(dir).map_err(err)?;
