@@ -57,22 +57,54 @@ pub fn write_record(record: &mut Value, choice: &Choice, integrated: Value) {
     );
 }
 
+/// Follows a symlink chain (including a dangling last target) so an atomic
+/// write never replaces the link with a regular file.
+fn write_target(file: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let mut target = file.to_path_buf();
+    for _ in 0..40 {
+        let meta = match std::fs::symlink_metadata(&target) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(target),
+            Err(e) => return Err(format!("não foi possível gravar {}: {e}", file.display())),
+        };
+        if !meta.file_type().is_symlink() {
+            return Ok(target);
+        }
+        let link = std::fs::read_link(&target)
+            .map_err(|e| format!("não foi possível gravar {}: {e}", file.display()))?;
+        target = if link.is_absolute() {
+            link
+        } else {
+            target
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join(link)
+        };
+    }
+    Err(format!(
+        "não foi possível gravar {}: muitos links simbólicos",
+        file.display()
+    ))
+}
+
 /// Writes `bytes` through a temp file in the same folder and rename, keeping the
-/// existing file mode when there is one.
+/// existing file mode when there is one. A symlink stays a link: the target is
+/// rewritten atomically in its own folder.
 pub(crate) fn write_bytes_atomic(file: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let target = write_target(file)?;
     let err = |e: std::io::Error| format!("não foi possível gravar {}: {e}", file.display());
-    let dir = file.parent().expect("agent config has a parent");
+    let dir = target.parent().expect("agent config has a parent");
     std::fs::create_dir_all(dir).map_err(err)?;
-    let name = file
+    let name = target
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("config");
     let tmp = dir.join(format!(".{name}.sentinel-tmp"));
     std::fs::write(&tmp, bytes).map_err(err)?;
-    if let Ok(meta) = std::fs::metadata(file) {
+    if let Ok(meta) = std::fs::metadata(&target) {
         std::fs::set_permissions(&tmp, meta.permissions()).map_err(err)?;
     }
-    std::fs::rename(&tmp, file).map_err(err)
+    std::fs::rename(&tmp, &target).map_err(err)
 }
 
 /// Pretty JSON with a trailing newline, written atomically.

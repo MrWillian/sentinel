@@ -2,9 +2,9 @@
 
 use crate::env;
 use crate::model::{
-    ActionButton, ButtonAction, ButtonStyle, CardLayout, CodeLine, GroupView, HeaderView, PillView,
-    RequestView, SessionView, Tone, ViewModel, APPROVE, DENY, DISMISS, DISMISS_ICON, OPEN_SESSION,
-    SHORT_ALWAYS, SHORT_APPROVE, SHORT_DENY, SHORT_OPEN,
+    ActionButton, ButtonAction, ButtonStyle, CardLayout, CodeLine, GroupView, HeaderView, Model,
+    PillView, RequestView, SessionView, Tone, ViewModel, APPROVE, DENY, DISMISS, DISMISS_ICON,
+    OPEN_SESSION, SHORT_ALWAYS, SHORT_APPROVE, SHORT_DENY, SHORT_OPEN,
 };
 use crate::view::{self, Handlers};
 use gtk4::prelude::*;
@@ -85,11 +85,11 @@ const V3_CALM_CANVAS: Size = Size {
 /// The multi-agent state is taller: four cards, one observe-only request and one Cursor `Terminou`.
 const MULTIAGENTE_LOGICAL: Size = Size {
     width: 340,
-    height: 760,
+    height: 480,
 };
 const MULTIAGENTE_CANVAS: Size = Size {
     width: 776,
-    height: 1560,
+    height: 1000,
 };
 
 fn v3_fixture(name: &str) -> Option<Fixture> {
@@ -306,13 +306,16 @@ pub fn fixture(name: &str) -> Option<Fixture> {
             canvas: EXPANDED_CANVAS,
             pill: false,
         }),
-        "multiagente" => Some(Fixture::Noticed {
-            model: multiagente_fixture(),
-            notices: vec!["Integração opencode: eventos não reconhecidos".to_string()],
-            theme: Theme::Dark,
-            logical: MULTIAGENTE_LOGICAL,
-            canvas: MULTIAGENTE_CANVAS,
-        }),
+        "multiagente" => {
+            let (model, notices) = multiagente_fixture();
+            Some(Fixture::Noticed {
+                model,
+                notices,
+                theme: Theme::Dark,
+                logical: MULTIAGENTE_LOGICAL,
+                canvas: MULTIAGENTE_CANVAS,
+            })
+        }
         _ => None,
     }
 }
@@ -355,89 +358,80 @@ fn card_fixture() -> ViewModel {
     }
 }
 
-fn multiagente_fixture() -> ViewModel {
-    let reason = "o Cursor não avisa o Sentinel quando pede permissão".to_string();
-    let mut claude = session(
-        "api-claude",
-        "Rodando · 2 min",
-        Tone::Neutral,
-        Vec::new(),
-        Vec::new(),
-    );
-    claude.agent = Some("Claude".to_string());
+/// Real daemon state built from the hook fixture: Claude running,
+/// opencode finished with its snippet and Cursor finished observe-only. The
+/// model derives the labels, counters and the integration notice from it.
+fn multiagente_fixture() -> (ViewModel, Vec<String>) {
+    use sentinel::agent::Agent;
+    use sentinel::daemon::integrations::Integrations;
+    use sentinel::daemon::state::State;
+    use sentinel::hook::translate;
+    use sentinel::protocol::{HookInput, StreamEvent};
+    use std::time::Duration as StdDuration;
 
-    let mut opencode = session(
-        "site-opencode",
-        "Terminou · agora",
-        Tone::Success,
-        Vec::new(),
-        vec![open_button(), dismiss_button()],
+    const STOP: &str = include_str!("../../tests/fixtures/stop.json");
+    let input: HookInput = serde_json::from_str(STOP).expect("stop fixture");
+    let now = std::time::Instant::now();
+    let mut state = State::new(StdDuration::from_secs(3600));
+
+    // Claude running, from the fixture prompt shape.
+    let mut claude = translate::event_body(&input, None, None);
+    claude.session_id = "claude-1".to_string();
+    claude.cwd = "/home/user/api-claude".to_string();
+    claude.hook_event = "UserPromptSubmit".to_string();
+    state.touch_session_with_agent(
+        Agent::Claude,
+        &claude.session_id,
+        &claude.cwd,
+        &claude.hook_event,
+        None,
+        None,
+        now,
+        None,
     );
+
+    // opencode finished with the Stop fixture text as its snippet.
+    let mut opencode = translate::event_body(&input, None, None);
+    opencode.session_id = "opencode-1".to_string();
+    opencode.cwd = "/home/user/site-opencode".to_string();
     opencode.agent = Some("opencode".to_string());
-    opencode.layout = CardLayout::Compact;
-    opencode.subtitle.clear();
-
-    // The daemon never creates a pending request for an observe-only agent, but
-    // the view must still draw the observation line and no decision buttons.
-    let mut cursor_request = session(
-        "req-cursor",
-        "Rodando · 1 min",
-        Tone::Neutral,
-        Vec::new(),
-        Vec::new(),
+    let opencode_key = State::session_key(Agent::Opencode, &opencode.session_id);
+    state.touch_session_with_agent(
+        Agent::Opencode,
+        &opencode.session_id,
+        &opencode.cwd,
+        &opencode.hook_event,
+        None,
+        None,
+        now,
+        None,
     );
-    cursor_request.agent = Some("Cursor".to_string());
-    cursor_request.observe_only = true;
-    cursor_request.observe_reason = Some(reason.clone());
-    let mut request = request_card();
-    request.id = "req-cursor-bash".to_string();
-    request.body = "Bash: ls".to_string();
-    request.lines = vec![CodeLine {
-        tool: Some("Bash".to_string()),
-        text: "ls".to_string(),
-        warning: false,
-    }];
-    request.buttons.clear();
-    request.request_time = "5 s".to_string();
-    cursor_request.requests.push(request);
+    state.set_snippet(&opencode_key, sentinel::render::snippet(&opencode, None));
 
-    let mut cursor_done = session(
-        "cli-cursor",
-        "Terminou · agora",
-        Tone::Success,
-        Vec::new(),
-        vec![open_button(), dismiss_button()],
+    // Cursor finished observe-only, exactly what the daemon records for a Stop.
+    let mut cursor = translate::event_body(&input, None, None);
+    cursor.session_id = "cursor-1".to_string();
+    cursor.cwd = "/home/user/cli-cursor".to_string();
+    cursor.agent = Some("cursor".to_string());
+    state.touch_session_with_agent(
+        Agent::Cursor,
+        &cursor.session_id,
+        &cursor.cwd,
+        &cursor.hook_event,
+        None,
+        None,
+        now,
+        None,
     );
-    cursor_done.agent = Some("Cursor".to_string());
-    cursor_done.observe_only = true;
-    cursor_done.observe_reason = Some(reason);
-    cursor_done.layout = CardLayout::Compact;
-    cursor_done.subtitle.clear();
 
-    ViewModel {
-        header: v3_header(0, 2, 2),
-        groups: vec![
-            GroupView {
-                title: "RODANDO",
-                tone: Tone::Neutral,
-                sessions: vec![claude.clone(), cursor_request.clone()],
-            },
-            GroupView {
-                title: "TERMINOU",
-                tone: Tone::Success,
-                sessions: vec![opencode.clone(), cursor_done.clone()],
-            },
-        ],
-        sessions: vec![claude, cursor_request, opencode, cursor_done],
-        empty: None,
-        pill: PillView {
-            text_parts: vec![("2 rodando".to_string(), false)],
-            tooltip: None,
-            tone: Tone::Neutral,
-            pulse_ms: None,
-            icon_only: false,
-        },
-    }
+    let mut model = Model::new();
+    model.apply(StreamEvent::Snapshot(state.snapshot()));
+    let mut integrations = Integrations::default();
+    integrations.note_unrecognized(Some(Agent::Opencode), std::time::SystemTime::now());
+    model.set_integrations(integrations.list());
+    let view = model.view(std::time::SystemTime::now());
+    let notices = model.integration_notice();
+    (view, notices)
 }
 
 fn card_session(

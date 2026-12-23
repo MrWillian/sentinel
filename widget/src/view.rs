@@ -322,7 +322,6 @@ fn observe_line_widget(session: &model::SessionView) -> Option<gtk4::Label> {
     }
     let label = gtk4::Label::new(Some(model::OBSERVE_LINE));
     label.add_css_class("observe-line");
-    label.add_css_class("dim-label");
     label.set_halign(gtk4::Align::Start);
     label.set_xalign(0.0);
     label.set_wrap(true);

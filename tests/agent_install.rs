@@ -667,3 +667,54 @@ fn invalid_agent_config_is_not_written_and_others_proceed() {
     assert!(rec["agents"]["integrated"].get("claude").is_some());
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+#[test]
+fn cursor_hooks_symlink_stays_a_link_and_target_receives_our_entries() {
+    let paths = temp_paths("agent-cursor-symlink");
+    let dotfiles = paths.home.join("dotfiles");
+    std::fs::create_dir_all(&dotfiles).unwrap();
+    let target = dotfiles.join("cursor-hooks.json");
+    let third_party = json!({
+        "version": 1,
+        "hooks": {
+            "beforeSubmitPrompt": [{ "command": "/opt/orca/prompt.sh" }],
+            "stop": [{ "command": "rtk hook stop" }]
+        }
+    });
+    std::fs::write(&target, serde_json::to_string_pretty(&third_party).unwrap()).unwrap();
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    let link = cursor_file(&paths);
+    std::os::unix::fs::symlink("../dotfiles/cursor-hooks.json", &link).unwrap();
+
+    install_default(&paths);
+    let meta = std::fs::symlink_metadata(&link).unwrap();
+    assert!(
+        meta.file_type().is_symlink(),
+        "install replaced the symlink"
+    );
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        std::path::PathBuf::from("../dotfiles/cursor-hooks.json")
+    );
+    let installed = read_json(&target);
+    assert_eq!(installed, read_json(&link));
+    assert!(installed["hooks"]["beforeSubmitPrompt"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("--agent cursor"))));
+
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    let meta = std::fs::symlink_metadata(&link).unwrap();
+    assert!(
+        meta.file_type().is_symlink(),
+        "uninstall replaced the symlink"
+    );
+    assert_eq!(read_json(&target), third_party);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
