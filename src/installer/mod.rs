@@ -1,5 +1,6 @@
 //! `sentinel install` / `uninstall` (design: installer).
 
+pub mod agents;
 pub mod autostart;
 pub mod binary;
 pub mod settings;

@@ -409,13 +409,14 @@ T29 → T30 → T31
 **Depends on**: T14
 **Reuses**: `install_record` em `src/installer/mod.rs:153`
 **Requirement**: AGE-10, AGENF-04
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `Choice { include, skip }`, `resolve(detected, choice)` e a leitura e a escrita de `agents` no registro, sem mudar o que o registro do Claude guarda hoje
-- [ ] `detect(paths, path_var)` conforme o design; um agente não detectado não aparece em `resolve` sem `include`
-- [ ] Testes `installer::agents::tests::resolve_is_detected_plus_include_minus_skip`, `installer::agents::tests::undetected_agent_is_left_out` e `installer::agents::tests::old_install_record_without_agents_still_reads`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `Choice { include, skip }`, `resolve(detected, choice)` e a leitura e a escrita de `agents` no registro, sem mudar o que o registro do Claude guarda hoje
+- [x] `detect(paths, path_var)` conforme o design; um agente não detectado não aparece em `resolve` sem `include`
+- [x] Testes `installer::agents::tests::resolve_is_detected_plus_include_minus_skip`, `installer::agents::tests::undetected_agent_is_left_out` e `installer::agents::tests::old_install_record_without_agents_still_reads`
+- [x] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick

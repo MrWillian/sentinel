@@ -1,0 +1,192 @@
+//! Per-agent installation: the choice, detection and the installation record.
+
+use crate::agent::Agent;
+use crate::config::Paths;
+use serde_json::{json, Value};
+use std::ffi::OsStr;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+/// What the owner asked for with `--agent` and `--skip-agent`, recorded across installs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Choice {
+    pub include: Vec<Agent>,
+    pub skip: Vec<Agent>,
+}
+
+impl Choice {
+    /// Reads `agents.include` and `agents.skip`; an old record without `agents` is empty.
+    pub fn from_record(record: &Value) -> Choice {
+        Choice {
+            include: read_agents(record, "include"),
+            skip: read_agents(record, "skip"),
+        }
+    }
+}
+
+fn read_agents(record: &Value, key: &str) -> Vec<Agent> {
+    record
+        .get("agents")
+        .and_then(|agents| agents.get(key))
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .filter_map(Agent::from_wire)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Writes the `agents` block without touching `created_settings` or `empty_keys`.
+pub fn write_record(record: &mut Value, choice: &Choice, integrated: Value) {
+    if !record.is_object() {
+        *record = json!({});
+    }
+    let names = |list: &[Agent]| -> Vec<&'static str> { list.iter().map(|a| a.wire()).collect() };
+    record.as_object_mut().expect("object").insert(
+        "agents".into(),
+        json!({
+            "include": names(&choice.include),
+            "skip": names(&choice.skip),
+            "integrated": integrated,
+        }),
+    );
+}
+
+/// Applied set: `(detected ∪ include) − skip`, in the stable order of [`Agent::ALL`].
+pub fn resolve(detected: &[Agent], choice: &Choice) -> Vec<Agent> {
+    Agent::ALL
+        .into_iter()
+        .filter(|agent| {
+            (detected.contains(agent) || choice.include.contains(agent))
+                && !choice.skip.contains(agent)
+        })
+        .collect()
+}
+
+/// Agents present on this machine besides the base Claude: opencode when its
+/// config folder or a binary is there, Cursor when `~/.cursor` or its CLI is there.
+pub fn detect(paths: &Paths, path_var: Option<&OsStr>) -> Vec<Agent> {
+    let mut detected = Vec::new();
+    let opencode = paths.home.join(".config/opencode").exists()
+        || on_path(path_var, &["opencode", "opencode2"]);
+    if opencode {
+        detected.push(Agent::Opencode);
+    }
+    let cursor =
+        paths.home.join(".cursor").exists() || on_path(path_var, &["cursor-agent", "agent"]);
+    if cursor {
+        detected.push(Agent::Cursor);
+    }
+    detected
+}
+
+fn on_path(path_var: Option<&OsStr>, names: &[&str]) -> bool {
+    let Some(path_var) = path_var else {
+        return false;
+    };
+    std::env::split_paths(path_var)
+        .any(|dir| names.iter().any(|name| is_executable(&dir.join(name))))
+}
+
+fn is_executable(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Paths;
+    use std::ffi::OsString;
+
+    fn temp_paths(tag: &str) -> Paths {
+        let root =
+            std::env::temp_dir().join(format!("sentinel-agents-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        Paths::from_vars(Some(root.to_str().unwrap()), None, None)
+    }
+
+    #[test]
+    fn resolve_is_detected_plus_include_minus_skip() {
+        let choice = Choice {
+            include: vec![Agent::Cursor],
+            skip: vec![Agent::Opencode],
+        };
+        assert_eq!(
+            resolve(&[Agent::Opencode], &choice),
+            vec![Agent::Cursor],
+            "detected opencode is skipped, included cursor stays even undetected"
+        );
+        assert_eq!(
+            resolve(&[Agent::Claude, Agent::Opencode], &Choice::default()),
+            vec![Agent::Claude, Agent::Opencode]
+        );
+        let skip_all_new = Choice {
+            include: vec![Agent::Cursor],
+            skip: vec![Agent::Cursor, Agent::Opencode],
+        };
+        assert_eq!(
+            resolve(&[Agent::Opencode, Agent::Cursor], &skip_all_new),
+            Vec::<Agent>::new()
+        );
+    }
+
+    #[test]
+    fn undetected_agent_is_left_out() {
+        let paths = temp_paths("detect");
+        let empty_bin = paths.home.join("empty-bin");
+        std::fs::create_dir_all(&empty_bin).unwrap();
+        let path_var: OsString = empty_bin.clone().into_os_string();
+        assert!(detect(&paths, Some(&path_var)).is_empty());
+        assert!(resolve(&detect(&paths, None), &Choice::default()).is_empty());
+
+        std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+        assert_eq!(detect(&paths, None), vec![Agent::Cursor]);
+        assert!(!detect(&paths, None).contains(&Agent::Opencode));
+
+        // A binary on PATH detects the agent even without its config folder.
+        let bin = paths.home.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let opencode = bin.join("opencode2");
+        std::fs::write(&opencode, b"#!/bin/sh\n").unwrap();
+        let mut perms = std::fs::metadata(&opencode).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&opencode, perms).unwrap();
+        let path_var: OsString = bin.into_os_string();
+        let detected = detect(&paths, Some(&path_var));
+        assert!(detected.contains(&Agent::Opencode), "{detected:?}");
+        assert!(detected.contains(&Agent::Cursor), "{detected:?}");
+        assert!(!resolve(&[], &Choice::default()).contains(&Agent::Opencode));
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn old_install_record_without_agents_still_reads() {
+        let old = json!({
+            "created_settings": true,
+            "empty_keys": ["/hooks"],
+        });
+        let choice = Choice::from_record(&old);
+        assert_eq!(choice, Choice::default());
+
+        let mut record = old.clone();
+        let saved = Choice {
+            include: vec![Agent::Cursor],
+            skip: vec![Agent::Opencode],
+        };
+        write_record(
+            &mut record,
+            &saved,
+            json!({ "cursor": { "file": "~/.cursor/hooks.json" } }),
+        );
+        assert_eq!(record["created_settings"], true);
+        assert_eq!(record["empty_keys"], json!(["/hooks"]));
+        assert_eq!(record["agents"]["include"], json!(["cursor"]));
+        assert_eq!(record["agents"]["skip"], json!(["opencode"]));
+        assert_eq!(Choice::from_record(&record), saved);
+        assert_eq!(Choice::from_record(&json!({})), Choice::default());
+    }
+}
