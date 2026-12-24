@@ -1,0 +1,20 @@
+---
+import product from '../data/product.json';
+import { t } from '../i18n/index.mjs';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+const [contactLabel] = t(lang, 'footer.contact').split(product.contact);
+---
+
+<footer class="foot">
+  <a href={product.links.repo}>{t(lang, 'footer.github')}</a>
+  <a href={product.links.license}>{t(lang, 'footer.license')}</a>
+  <a href={product.links.releases}>{t(lang, 'footer.releases')}</a>
+  <span>{contactLabel}<a href={`mailto:${product.contact}`}>{product.contact}</a></span>
+  <a href={product.links.issues}>{t(lang, 'footer.issues')}</a>
+  <p>{t(lang, 'footer.trademark')}</p>
+</footer>

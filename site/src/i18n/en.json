@@ -49,6 +49,8 @@
   "security.warning": "The checksum detects a corrupted file, but it does not prove who published it: there is no signature yet. That is why the code and the installer are open to read.",
   "download.title": "Download for Linux",
   "download.intro": "One command downloads, checks the hash, installs and opens the widget. Current version: {version}.",
+  "download.date": "Released on {date}.",
+  "download.package": "Download the {version} package",
   "download.step1": "1. Install",
   "download.step1Note": "No {cmd.wget}? Use {cmd.curlPipe} instead of {cmd.wgetPipe}. Fixed version: {cmd.pinned}.",
   "download.step2": "2. Check",

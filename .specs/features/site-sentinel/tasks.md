@@ -186,8 +186,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Seções com os ids `download` e `faq`; "Prefere ler antes de rodar?" com `<details open>`
-- [ ] Testes dos checks C1, C16, C17, C21 a C23, C27, C42 a C46 e C64
+- [x] Seções com os ids `download` e `faq`; "Prefere ler antes de rodar?" com `<details open>`
+- [x] Testes dos checks C1, C16, C17, C21 a C23, C27, C42 a C46 e C64
 
 **Tests**: unit
 **Gate**: quick

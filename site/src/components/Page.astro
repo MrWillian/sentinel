@@ -1,5 +1,8 @@
 ---
 import Base from '../layouts/Base.astro';
+import Download from './Download.astro';
+import Faq from './Faq.astro';
+import Footer from './Footer.astro';
 import Hero from './Hero.astro';
 import How from './How.astro';
 import Nav from './Nav.astro';
@@ -21,4 +24,7 @@ const { lang } = Astro.props;
   <How lang={lang} />
   <Sessions lang={lang} />
   <Security lang={lang} />
+  <Download lang={lang} />
+  <Faq lang={lang} />
+  <Footer slot="footer" lang={lang} />
 </Base>

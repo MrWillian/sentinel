@@ -49,6 +49,8 @@
   "security.warning": "O checksum detecta arquivo corrompido, mas não prova quem publicou: ainda não há assinatura. Por isso o código e o instalador estão abertos para leitura.",
   "download.title": "Download para Linux",
   "download.intro": "Um comando baixa, confere o hash, instala e abre o widget. Versão atual: {version}.",
+  "download.date": "Publicada em {date}.",
+  "download.package": "Baixar o pacote {version}",
   "download.step1": "1. Instale",
   "download.step1Note": "Sem {cmd.wget}? Use {cmd.curlPipe} no lugar de {cmd.wgetPipe}. Versão fixa: {cmd.pinned}.",
   "download.step2": "2. Confira",

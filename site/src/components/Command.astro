@@ -1,0 +1,12 @@
+---
+/** A command on its own block, to select or copy. */
+interface Props {
+  command: string;
+}
+
+const { command } = Astro.props;
+---
+
+<div class="command">
+  <code>{command}</code>
+</div>

@@ -18,7 +18,11 @@ const known = (name, source) => {
   return (group === 'cmd' || group === 'file') && !rest.length && Object.hasOwn(source[group], item);
 };
 
-/** `[{ question, answer: [paragraph] }]` of a Markdown block written as `## question` + text. */
+/**
+ * The entries of a Markdown block written as `## question` + paragraphs.
+ * @param {string} markdown
+ * @returns {{ question: string, answer: string[] }[]}
+ */
 export function questions(markdown) {
   return markdown
     .split(/^## /m)

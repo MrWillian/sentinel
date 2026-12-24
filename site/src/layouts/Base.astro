@@ -67,5 +67,6 @@ const jsonLd = JSON.stringify(application).replace(/</g, '\\u003c');
     <main id="content" tabindex="-1">
       <slot />
     </main>
+    <slot name="footer" />
   </body>
 </html>

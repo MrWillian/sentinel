@@ -64,7 +64,7 @@ test('texts contain no command or url', async () => {
   // Every command and file the texts name resolves from product.json.
   for (const lang of ['pt', 'en']) {
     for (const key of Object.keys(pt)) {
-      assert.doesNotMatch(text(lang, key, { version: 'v1.2.3' }), /\{[A-Za-z]/, `${lang} ${key}`);
+      assert.doesNotMatch(text(lang, key, { version: 'v1.2.3', date: 'x' }), /\{[A-Za-z]/, `${lang} ${key}`);
     }
     assert.ok(text(lang, 'footer.contact').endsWith(product.contact));
   }
