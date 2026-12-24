@@ -1,0 +1,574 @@
+# Site do Sentinel Tasks
+
+## Execution Protocol (MANDATORY -- do not skip)
+
+Implement these tasks with the `tlc-spec-driven` skill: **activate it by name and follow its Execute flow and Critical Rules.** Do not search for skill files by filesystem path. The skill is the source of truth for the full flow (per-task cycle, sub-agent delegation, the walk, check_proofs, the Verifier and the screens sub-agent).
+
+**If the skill cannot be activated, STOP and tell the user - do not proceed without it.**
+
+---
+
+**Design**: `.specs/features/site-sentinel/design.md`
+**Status**: Draft
+**Build**: `test ! -d site || (cd site && npm ci && npm run check && npm run build)`
+**Run unit**: `cd site && npm run test:unit`
+**Run e2e**: `cd site && npm run test:e2e -- --reporter=list`
+
+**Quem**: Dev Pleno, com review do Dev Sênior e QA. Nenhuma task publica o site; só a T15, com o OK do dono.
+
+O `test:unit` usa `node --test --test-reporter=spec` e constrói o site com `SITE_RELEASE_FIXTURE` antes de ler `dist/`. O `test:e2e` serve o mesmo `dist/`.
+
+---
+
+## Test Coverage Matrix
+
+> Generated from codebase, project guidelines, and spec. Guidelines found: none - strong defaults applied; o repositório não tem projeto web, e as convenções de workflow vêm de `tests/workflows.rs`.
+
+| Code Layer | Required Test Type | Coverage Expectation | Location Pattern | Run Command |
+| ---------- | ------------------ | -------------------- | ---------------- | ----------- |
+| Regras de build (paridade, release) | unit | Todos os ramos e erros | `site/tests/unit/*.test.mjs` | `npm run test:unit` |
+| HTML gerado e workflows | unit | 1:1 com os critérios | `site/tests/unit/*.test.mjs` | `npm run test:unit` |
+| Comportamento no navegador | e2e | Cada gesto, nos dois idiomas | `site/tests/e2e/*.spec.ts` | `npm run test:e2e` |
+| Imagens, documentos, passos do dono | none | build gate | - | - |
+
+## Gate Check Commands
+
+| Gate Level | When to Use | Command |
+| ---------- | ----------- | ------- |
+| Quick | Tasks com testes unit | `cd site && npm run test:unit` |
+| Full | Tasks com e2e | `cd site && npm run test:unit && npm run test:e2e` |
+| Build | Fim de fase, imagens e documentos | Full + `npm run check && npm run build && npm run test:budget` (este a partir da T11) |
+
+---
+
+## Execution Plan
+
+### Phase 1: Base e dados
+
+```
+T1 → T2 → T3
+```
+
+### Phase 2: Página
+
+```
+T4 → T5 → T6 → T7 → T8 → T9
+```
+
+### Phase 3: Gates e publicação
+
+```
+T10 → T11 → T12 → T13 → T14 → T15
+```
+
+---
+
+## Task Breakdown
+
+### T1: Projeto Astro
+
+**What**: Projeto Astro, como no design.md.
+**Where**: `site/astro.config.mjs`
+**Also touches**: `package.json`, lockfile, `tsconfig.json`, `.gitignore` da raiz (`site/node_modules`, `site/dist`, `site/.astro`)
+**Depends on**: None
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEB-03, WEBNF-01, WEBNF-02
+
+**Done when**:
+
+- [ ] i18n `pt`/`en`, `SITE_URL` e `SITE_BASE` com os padrões
+- [ ] Scripts `check`, `build`, `test:unit`; `/` e `/en/` mínimos
+- [ ] Testes dos checks C9, C10, C40 e C41
+
+**Tests**: unit
+**Gate**: quick
+**Commit**: `chore(site): scaffold the Astro project`
+
+---
+
+### T2: Textos, fonte única e paridade
+
+**What**: Textos, fonte única e paridade, como no design.md.
+**Where**: `site/src/i18n/index.mjs`
+**Also touches**: `pt.json`, `en.json`, `content/{pt,en}/faq.md`, `data/product.json`
+**Depends on**: T1
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEB-05, WEB-13, WEBNF-03
+
+**Done when**:
+
+- [ ] Textos da seção "Texto da página" da spec
+- [ ] O contato do WEB-13 entra em `product.json`, lido do PRD local
+- [ ] Testes dos checks C13 a C15
+
+**Tests**: unit
+**Gate**: quick
+**Commit**: `feat(site): texts in two languages with a parity check`
+
+---
+
+### T3: Leitura da release
+
+**What**: Leitura da release, como no design.md.
+**Where**: `site/src/data/release.mjs`
+**Also touches**: fixtures de teste
+**Depends on**: T2
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEB-08
+
+**Done when**:
+
+- [ ] Sem valor de reserva; fixture recusada em deploy
+- [ ] Testes dos checks C25, C26 e C28
+
+**Tests**: unit
+**Gate**: quick
+**Commit**: `feat(site): read the latest release at build time`
+
+---
+
+### T4: Layout, tema e SEO
+
+**What**: Layout, tema e SEO, como no design.md.
+**Where**: `site/src/layouts/Base.astro`
+**Also touches**: `styles/global.css`, `pages/robots.txt.ts`, sitemap, `favicon.svg`
+**Depends on**: None
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEBNF-05, WEBNF-08, WEBNF-09
+
+**Done when**:
+
+- [ ] Tokens dos dois temas, fonte do sistema, foco visível, skip link, `prefers-reduced-motion`
+- [ ] Testes dos checks C55 a C59 e C63
+
+**Tests**: unit
+**Gate**: quick
+**Commit**: `feat(site): layout, themes and search metadata`
+
+---
+
+### T5: Topo da página
+
+**What**: Topo da página, como no design.md.
+**Where**: `site/src/components/Hero.astro`
+**Also touches**: `Nav`, `Problem`, `How`, `Sessions`, `Security`
+**Depends on**: T4
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEB-01, WEB-02, WEB-05, WEB-11, WEB-16
+
+**Done when**:
+
+- [ ] Composição do protótipo v3, nos dois temas
+- [ ] Testes dos checks C5, C8, C11, C24 e C38
+
+**Tests**: unit
+**Gate**: quick
+**Commit**: `feat(site): navigation, hero and product sections`
+
+---
+
+### T6: Download, FAQ e rodapé
+
+**What**: Download, FAQ e rodapé, como no design.md.
+**Where**: `site/src/components/Download.astro`
+**Also touches**: `Faq`, `Footer`
+**Depends on**: T5
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEB-01, WEB-07, WEB-09, WEB-10, WEB-12, WEB-13, WEB-14, WEB-17, WEB-18
+
+**Done when**:
+
+- [ ] Testes dos checks C1, C16, C17, C21 a C23, C27, C42 a C46 e C64
+
+**Tests**: unit
+**Gate**: quick
+**Commit**: `feat(site): download, FAQ and footer`
+
+---
+
+### T7: Imagens do widget e cartões
+
+**What**: Imagens do widget e cartões, como no design.md.
+**Where**: `site/src/components/WidgetShot.astro`
+**Also touches**: `src/assets/widget-*.png`, `public/og-*.png`
+**Depends on**: T6
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEB-15, WEBNF-04, WEBNF-08
+
+**Done when**:
+
+- [ ] Capturas geradas com `--capture` a partir da tag da última release, sem tocar a tela do dono nem mudar o código
+- [ ] Testes dos checks C2 a C4, C53, C61 e C62
+
+**Tests**: unit
+**Gate**: quick
+**Commit**: `feat(site): widget screenshots and share images`
+
+---
+
+### T8: Aprimoramentos
+
+**What**: Aprimoramentos, como no design.md.
+**Where**: `site/src/scripts/enhance.ts`
+**Also touches**: `playwright.config.ts`, `test:e2e`
+**Depends on**: T7
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEB-02, WEB-04, WEB-06, WEBNF-05
+
+**Done when**:
+
+- [ ] Testes dos checks C6, C7, C12, C18 a C20 e C65
+
+**Tests**: e2e
+**Gate**: full
+**Commit**: `feat(site): copy button and language hint`
+
+---
+
+### T9: Acessibilidade, telas e privacidade
+
+**What**: Acessibilidade, telas e privacidade, como no design.md.
+**Where**: `site/tests/e2e/a11y.spec.ts`
+**Also touches**: `responsive.spec.ts`, `privacy.spec.ts`
+**Depends on**: T8
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEBNF-05, WEBNF-06, WEBNF-07
+
+**Done when**:
+
+- [ ] Testes dos checks C47 a C51 e C60
+- [ ] Walk a 1280 px e 360 px, dois temas, comparado ao protótipo
+
+**Tests**: e2e
+**Gate**: full
+**Commit**: `test(site): accessibility, narrow screens and privacy`
+
+---
+
+### T10: Orçamento de desempenho
+
+**What**: Orçamento de desempenho, como no design.md.
+**Where**: `site/lighthouserc.json`
+**Also touches**: `test:budget`, teste do JS
+**Depends on**: None
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEBNF-04
+
+**Done when**:
+
+- [ ] `/` e `/en/`, 3 execuções, 4 categorias em 0.95, total ≤ 102400 bytes
+- [ ] Teste do check C52 e prova do C54
+
+**Tests**: unit
+**Gate**: build
+**Commit**: `test(site): performance budget`
+
+---
+
+### T11: Workflow do site
+
+**What**: Workflow do site, como no design.md.
+**Where**: `.github/workflows/site.yml`
+**Also touches**: `site/tests/unit/workflows.test.mjs`
+**Depends on**: T10
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEBNF-01, WEBNF-02, WEBNF-04
+
+**Done when**:
+
+- [ ] Actions fixadas por SHA; permissões mínimas
+- [ ] Testes dos checks C29, C31, C33 a C37 e C39
+- [ ] `site.yml` verde no PR, sem publicar
+
+**Tests**: unit
+**Gate**: quick
+**Commit**: `ci: build, check and deploy the site`
+
+---
+
+### T12: Republicar na release
+
+**What**: Republicar na release, como no design.md.
+**Where**: `.github/workflows/release.yml`
+**Also touches**: teste em `workflows.test.mjs`
+**Depends on**: T11
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEB-08
+
+**Done when**:
+
+- [ ] Job novo depois do `publish`, só `actions: write`
+- [ ] `dev/cargo test` segue verde, com `tests/workflows.rs` sem mudança
+- [ ] Testes dos checks C30 e C32
+
+**Tests**: unit
+**Gate**: quick
+**Commit**: `ci: republish the site after a release`
+
+---
+
+### T13: Revisão de afirmações
+
+**What**: Revisão de afirmações, como no design.md.
+**Where**: `.specs/features/site-sentinel/claims.md`
+**Depends on**: T12
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEB-16
+
+**Done when**:
+
+- [ ] Cada frase sobre o produto, PT e EN, com o arquivo e a linha do código que a sustenta
+- [ ] Instalação, `status`, `update --check` e `uninstall` rodados em contêiner Ubuntu 24.04
+- [ ] OK do Tech Lead registrado; o dono revisa o inglês e a imagem
+
+**Tests**: none
+**Gate**: build
+**Commit**: `docs(site): review every claim against the code`
+
+---
+
+### T14: Documentação da publicação
+
+**What**: Documentação da publicação, como no design.md.
+**Where**: `README.md`
+**Depends on**: T13
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEBNF-01, WEBNF-02
+
+**Done when**:
+
+- [ ] Como rodar o site, como publicar e como desligar
+- [ ] Passo do dono: exigir o check `site-gate` na `main`
+- [ ] Gate build passa
+
+**Tests**: none
+**Gate**: build
+**Commit**: `docs: how the site is built and published`
+
+---
+
+### T15: GATE: primeiro deploy, só com o OK do dono
+
+**What**: GATE: primeiro deploy, só com o OK do dono, como no design.md.
+**Where**: `.specs/features/site-sentinel/deploy.md`
+**Depends on**: T14
+**Reuses**: ver Code Reuse Analysis do design.md
+**Requirement**: WEBNF-01
+
+**Done when**:
+
+- [ ] **Parar e pedir o OK do dono.** Sem a frase dele registrada em `deploy.md`, nada desta task é feito
+- [ ] Com o OK: ligar o Pages (GitHub Actions), criar `SITE_PUBLISH=true`, disparar `site.yml`
+- [ ] Conferir `/`, `/en/`, a versão e o cartão de compartilhamento; registrar a URL
+- [ ] Sem o OK, a feature termina com o Pages desligado e o PR de implementação mergeável
+
+**Tests**: none
+**Gate**: build
+**Commit**: `docs(site): record the first public deploy`
+
+---
+
+## Checks
+
+**C1** - Nove partes na ordem do WEB-01, iguais em PT e EN (WEB-01, Entender AC 1)
+Proof: run unit | ✔ nine parts in order in both languages
+
+**C2** - Hero com etiqueta, título, subtítulo, dois botões com destino, versão, licença e imagem (WEB-01, Entender AC 2)
+Proof: run unit | ✔ hero has its parts and button targets
+
+**C3** - Imagem real do widget com alternativo por idioma (WEB-15, Entender AC 3)
+Proof: run unit | ✔ widget image has a localized alt
+
+**C4** - Tema escuro mostra a captura escura e claro a clara (WEB-15, Entender AC 4)
+Proof: run unit | ✔ picture picks the capture by color scheme
+
+**C5** - Em `/en/` o estado vem com o original entre parênteses na primeira vez (WEB-05, Entender AC 5)
+Proof: run unit | ✔ english state names carry the portuguese original once
+
+**C6** - `/` é `pt-BR` e `/en/` é `en`, sob a base (WEB-03, Idiomas AC 1)
+Proof: run e2e | ✓ each language has its own url and lang
+
+**C7** - Sem redirecionamento pelo idioma do navegador (WEB-04, Idiomas AC 2)
+Proof: run e2e | ✓ no redirect for an english browser
+
+**C8** - Seletor em `nav` nomeado, com `hreflang`, `lang` e `aria-current` (WEB-02, Idiomas AC 3)
+Proof: run unit | ✔ language switch is a labelled nav of plain links
+
+**C9** - Base configurável em links, assets, canonical e sitemap (WEBNF-01, Publicação AC 8)
+Proof: run unit | ✔ site base is applied everywhere
+
+**C10** - `SITE_BASE=/` não gera barra dupla (WEBNF-01, Edge Cases)
+Proof: run unit | ✔ root base has no double slash
+
+**C11** - HTML num texto de idioma sai escapado (WEBNF-03, Edge Cases)
+Proof: run unit | ✔ markup in a text is escaped
+
+**C12** - A âncora atual segue para o outro idioma (WEB-02, Idiomas AC 4)
+Proof: run e2e | ✓ language switch keeps the anchor
+
+**C13** - Chave faltando ou sobrando falha o build citando a chave (WEBNF-03, Idiomas AC 8)
+Proof: run unit | ✔ parity fails on a missing or extra key
+
+**C14** - Valor vazio, marcador diferente ou Markdown de um idioma só falha (WEB-05, Idiomas AC 9)
+Proof: run unit | ✔ parity fails on empty values, placeholders and blocks
+
+**C15** - Comandos, arquivos e URLs só em `product.json` (WEBNF-03, Idiomas AC 10)
+Proof: run unit | ✔ texts contain no command or url
+
+**C16** - Comando principal é o `wget` do `install-release.sh` da `main`, igual nos idiomas (WEB-09, Instalar AC 1)
+Proof: run unit | ✔ main install command is exact in both languages
+
+**C17** - `curl -fsSL` e `SENTINEL_VERSION=<tag> sh` com a tag da release (WEB-09, Instalar AC 2)
+Proof: run unit | ✔ curl and pinned version notes use the release tag
+
+**C18** - `Copiar` grava o comando exato e anuncia "Copiado" (WEB-06, Instalar AC 3)
+Proof: run e2e | ✓ copy writes the command and announces it
+
+**C19** - Clipboard negado seleciona o texto e não anuncia (WEB-06, Instalar AC 4)
+Proof: run e2e | ✓ denied clipboard selects the command
+
+**C20** - Sem JavaScript: comandos visíveis, nenhum botão `Copiar` (WEBNF-05, Instalar AC 5)
+Proof: run e2e | ✓ without javascript commands show and copy is hidden
+
+**C21** - "Ler antes" aberto, três passos e `sha256sum -c --ignore-missing SHA256SUMS` (WEB-07, Instalar AC 6)
+Proof: run unit | ✔ read before running is open with manual check
+
+**C22** - Requisitos do WEB-10, com 2.1.326 (WEB-10, Instalar AC 7)
+Proof: run unit | ✔ requirements list the supported system
+
+**C23** - O que o instalador faz e os quatro comandos `sentinel` (WEB-01, Instalar AC 8)
+Proof: run unit | ✔ installer effects and sentinel commands are listed
+
+**C24** - Aviso de checksum sem assinatura (WEB-11, Instalar AC 9)
+Proof: run unit | ✔ checksum warning says there is no signature
+
+**C25** - Versão, data e link do tarball vêm da release (WEB-08, Versão AC 1)
+Proof: run unit | ✔ release gives tag date and tarball
+
+**C26** - Cada resposta inválida da API falha com a causa (WEB-08, Versão AC 2)
+Proof: run unit | ✔ bad release responses fail the build
+
+**C27** - A versão e o link aparecem nas duas páginas (WEB-08, Versão AC 1)
+Proof: run unit | ✔ both pages show the release version and link
+
+**C28** - Fixture em build de deploy falha (WEB-08, Versão AC 4)
+Proof: run unit | ✔ fixture is refused on a deploy build
+
+**C29** - PR roda build e testes e não publica (WEBNF-02, Publicação AC 1)
+Proof: run unit | ✔ pull requests build and never deploy
+
+**C30** - Release publicada pelo `release.yml` dispara o `site.yml` na `main` (WEB-08, Publicação AC 3)
+Proof: run unit | ✔ release workflow dispatches the site on main
+
+**C31** - Push na `main` em `site/**` e disparo manual constroem e publicam (WEBNF-02, Publicação AC 2)
+Proof: run unit | ✔ main push and manual run deploy when allowed
+
+**C32** - Release feita à mão redispara na `main` (WEB-08, Publicação AC 3)
+Proof: run unit | ✔ a published release redispatches on main
+
+**C33** - Sem `SITE_PUBLISH=true` o deploy é pulado (WEBNF-01, Publicação AC 4)
+Proof: run unit | ✔ deploy needs SITE_PUBLISH
+
+**C34** - Fora da `main` o deploy é pulado (WEBNF-02, Publicação AC 5)
+Proof: run unit | ✔ deploy only from main
+
+**C35** - Deploy depende do build: build vermelho não publica (WEB-08, Versão AC 3)
+Proof: run unit | ✔ deploy depends on a green build
+
+**C36** - `site-gate` responde em todo PR (WEBNF-04, Publicação AC 6)
+Proof: run unit | ✔ site gate always reports
+
+**C37** - Actions do `site.yml` fixadas por SHA e escrita só no deploy (WEBNF-02, Publicação AC 2)
+Proof: run unit | ✔ site actions are pinned and least privileged
+
+**C38** - As três frases confirmadas, palavra por palavra (WEB-16, Promessa AC 1)
+Proof: run unit | ✔ confirmed security sentences are verbatim
+
+**C39** - Rust e tarball não mudam com o site (WEBNF-02, Publicação AC 7)
+Proof: run unit | ✔ package script and cargo workspace ignore the site
+
+**C40** - `SITE_URL` padrão e base `/sentinel` (WEBNF-01, Publicação AC 8)
+Proof: run unit | ✔ default url and base
+
+**C41** - `pt` e `en` servidos de `site/dist` sem servidor de aplicação (WEBNF-02, Idiomas AC 1)
+Proof: run unit | ✔ build is static with both pages
+
+**C42** - Sem as frases proibidas (WEB-16, Promessa AC 2)
+Proof: run unit | ✔ forbidden sentences are absent
+
+**C43** - Sem promessa fora do produto (WEB-16, Promessa AC 3)
+Proof: run unit | ✔ no unsupported promises
+
+**C44** - Cursor e opencode só no FAQ, sem data (WEB-12, Promessa AC 4)
+Proof: run unit | ✔ other agents appear only in the faq
+
+**C45** - Nenhum logotipo de terceiro: as imagens são as da lista do site (WEB-17, Promessa AC 5)
+Proof: run unit | ✔ only own images are shipped
+
+**C46** - Rodapé com os links, contato e nota de marca (WEB-18, Promessa AC 6)
+Proof: run unit | ✔ footer has links contact and trademark note
+
+**C47** - Nenhum pedido a outra origem e nenhum cookie (WEBNF-07, Promessa AC 7)
+Proof: run e2e | ✓ no third party request and no cookie
+
+**C48** - axe sem violação nos dois idiomas e temas (WEBNF-05, Acessível AC 1)
+Proof: run e2e | ✓ axe finds no violation
+
+**C49** - O primeiro `Tab` é o skip link visível (WEBNF-05, Acessível AC 2)
+Proof: run e2e | ✓ first tab is the skip link
+
+**C50** - Foco visível em todo focável (WEBNF-05, Acessível AC 3)
+Proof: run e2e | ✓ every focusable shows focus
+
+**C51** - Movimento reduzido sem animação nem rolagem suave (WEBNF-05, Acessível AC 4)
+Proof: run e2e | ✓ reduced motion has no animation
+
+**C52** - JavaScript de cada página ≤ 5 KB (WEBNF-04, Leve AC 2)
+Proof: run unit | ✔ javascript stays within 5 kb
+
+**C53** - Imagens AVIF e WebP com `width` e `height` (WEBNF-04, Leve AC 4)
+Proof: run unit | ✔ images are avif and webp with dimensions
+
+**C54** - Lighthouse ≥ 95 nas 4 categorias e ≤ 100 KB, nas duas páginas (WEBNF-04, Leve AC 1 e AC 5)
+Proof: `cd site && npm run test:budget`
+
+**C55** - `title` e `description` por idioma, com o título do PRD (WEBNF-08, Achável AC 1)
+Proof: run unit | ✔ title and description per language
+
+**C56** - Canonical e os três `hreflang` (WEBNF-08, Achável AC 2)
+Proof: run unit | ✔ canonical and hreflang
+
+**C57** - Open Graph e Twitter por idioma (WEBNF-08, Achável AC 3)
+Proof: run unit | ✔ social card per language
+
+**C58** - Sitemap com alternates e `robots.txt` apontando para ele (WEBNF-08, Achável AC 4)
+Proof: run unit | ✔ sitemap and robots
+
+**C59** - JSON-LD com `inLanguage`, Linux, preço 0 e versão (WEBNF-08, Achável AC 5)
+Proof: run unit | ✔ software application data
+
+**C60** - Sem rolagem horizontal a 360 px (WEBNF-06, Acessível AC 5)
+Proof: run e2e | ✓ no horizontal scroll at 360 px
+
+**C61** - Sem demonstração, imagem estática na caixa fixa (WEBNF-04, GIF AC 1)
+Proof: run unit | ✔ static image fills the demo box
+
+**C62** - Há WebP de alternativa ao AVIF (WEBNF-04, Edge Cases)
+Proof: run unit | ✔ webp fallback follows avif
+
+**C63** - Nenhuma fonte web (WEBNF-04, Leve AC 3)
+Proof: run unit | ✔ no web font is loaded
+
+**C64** - O FAQ tem as cinco perguntas do PRD nos dois idiomas (WEB-05, Entender AC 1)
+Proof: run unit | ✔ faq has the five questions
+
+**C65** - A dica aparece só na primeira visita sem `pt*`, e nunca com `localStorage` bloqueado, escolha gravada ou navegador `pt` (WEB-04, Idiomas AC 5 a AC 7)
+Proof: run e2e | ✓ language hint only on a first non portuguese visit
+
+---
+
+## Handoff
+
+**Settled mid-build:** none
+**Dispatched:** none
+**Walked:** none

@@ -566,6 +566,14 @@
 - **Date**: 2026-12-23
 - **Status**: active (AD-068); posições no cartão a confirmar pelo dono no PR da spec
 
+### AD-069
+- **Decision**: A página pública do Sentinel é um site estático em Astro, em `site/` do próprio repositório, fora do build Rust e do tarball. Português (`pt-BR`) na raiz e inglês em `/en/`, sem redirecionar, com paridade de chaves que falha o build. Publica no GitHub Pages por Actions; a versão vem de `releases/latest` no build, sem valor de reserva. O `release.yml` dispara o `site.yml` na `main` depois de publicar, porque uma release criada com `GITHUB_TOKEN` não gera o evento `release`. O primeiro deploy público só acontece com o OK do dono: Pages desligado e job condicionado a `SITE_PUBLISH=true`. Sem cookies, sem scripts de terceiros e sem medição. A imagem do widget é captura real, e a página tem tema escuro (protótipo v3) e claro (paleta clara do widget), sem o selo de domínio do protótipo.
+- **Reason**: PRD "Pagina web do Sentinel" (24/12), protótipo v3 aprovado pelo dono e decisões técnicas do Tech Lead.
+- **Trade-off**: O repositório passa a ter um projeto Node. Sem medição, só se veem downloads da release. A copy não muda sozinha quando o produto muda.
+- **Scope**: site-sentinel; `site/`, `.github/workflows/site.yml` e um job em `release.yml`.
+- **Date**: 2026-12-24
+- **Status**: active (AD-069); domínio, medição, momento da publicação, GIF e as diferenças do protótipo a confirmar pelo dono no PR da spec
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)

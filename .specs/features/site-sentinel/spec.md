@@ -1,0 +1,366 @@
+# Site do Sentinel (página bilíngue) Specification
+
+**Status**: Draft - aguarda a aprovação do dono no PR desta spec
+**Entrega**: independente das releases do produto; o primeiro deploy público depende do OK do dono
+
+## Problem Statement
+
+O Sentinel só se descobre e se instala pelo README do GitHub, em inglês, com a instalação no meio de outras seções. Quem chega por indicação ou rede social não vê o que o produto faz, não sabe se é seguro rodar o instalador e não tem um caminho curto até o primeiro uso. O PRD "Pagina web do Sentinel" (24/12, protótipo v3 aprovado pelo dono) pede uma página pública, em português e inglês, que apresenta o produto, explica de forma verificável a segurança e leva ao download com um comando.
+
+## Goals
+
+- [ ] Em 10 segundos, quem abre o topo diz o que o Sentinel faz (teste com 5 pessoas).
+- [ ] O visitante chega ao comando de instalação em até 2 cliques ou 1 rolagem (teste com 3 pessoas).
+- [ ] O visitante vê o que o instalador faz antes de rodar.
+- [ ] Nenhuma frase da página promete o que o produto não cumpre hoje.
+- [ ] A versão mostrada é sempre a da release mais recente, sem edição manual.
+
+## Out of Scope
+
+| Feature | Reason |
+| ------- | ------ |
+| Conta, blog, documentação completa, área de usuário | PRD, escopo de uma página |
+| Qualquer mudança no build Rust ou no conteúdo do tarball | Decisão do Tech Lead; o site vive em `site/` |
+| Prometer opencode, Cursor, aarch64, pacotes de distro, assinatura ou atualização automática | Até a 0.5.0 o produto é só Claude Code |
+| Logotipos de terceiros | WEB-17 |
+| Seletor manual de tema claro/escuro | A página segue o tema do sistema |
+| Interface do produto em inglês | Outra feature |
+| Domínio próprio, medição de visitas, GIF de demonstração | Perguntas abertas com o dono; a página fica pronta sem elas |
+| Documento de negócio dentro de `site/` | Repositório público |
+
+---
+
+## Assumptions & Open Questions
+
+As linhas com `n` são defaults desta spec que o dono confirma ou troca ao aprovar o PR.
+
+| Assumption / decision | Chosen default | Rationale | Confirmed? |
+| --------------------- | -------------- | --------- | ---------- |
+| Domínio próprio (PRD, pergunta 1) | Sem domínio próprio: `mrwillian.github.io/sentinel/`, sem arquivo `CNAME`, sem divulgação em massa | Padrão seguro; base e URL do site são configuráveis | n - **a confirmar pelo dono** |
+| Medir visitas (PRD, pergunta 3) | Sem medição nenhuma | Coerente com a promessa de privacidade | n - **a confirmar pelo dono** |
+| Quando publicar (PRD, pergunta 4) | Só com o OK explícito do dono: Pages desligado e job de deploy condicionado | É uma mudança pública | n - **a confirmar pelo dono** |
+| GIF de demonstração (PRD, pergunta 5) | Não há GIF; o topo mostra a imagem estática num componente que aceita a troca | A página não espera o GIF | n - **a confirmar pelo dono** |
+| Idioma da raiz | Português (`pt-BR`) em `/`, inglês em `/en/`, sem redirecionar | Decisão do dono em 24/12 | y - dono, 2026-12-24 |
+| Stack, hospedagem, i18n, desempenho, acessibilidade, privacidade | Como nesta spec | Decisões do Tech Lead alinhadas no PRD | y - Tech Lead |
+| Tema claro | O protótipo só desenha o escuro; o claro usa a paleta clara do widget (AD-049) | AA nos dois temas é exigido, e a paleta já existe | n - a confirmar pelo dono no PR |
+| Imagem do widget no topo | Captura real do widget da última release (cena `v3-expandido`, escuro e claro), no lugar do widget desenhado em HTML no protótipo | WEB-15 | n - a confirmar pelo dono no PR |
+| Seletor `PT \| EN` e a seção atual | Os dois idiomas têm os mesmos ids de seção. Sem JS o link abre o topo do outro idioma; com JS ele leva a âncora junto | Um link estático não sabe onde o leitor está (WEB-02) | n - a confirmar pelo dono no PR |
+| Quando aparece "View in English" | Raiz, primeira visita, nenhum idioma do navegador começa com `pt` | Regra do Tech Lead; o PRD dizia "navegador em inglês", e esta também atende quem não lê português | n - a confirmar pelo dono no PR |
+| E-mail de contato | O endereço do WEB-13 não é copiado para os documentos; entra em `site/src/data/product.json` na implementação | Publicar o e-mail é o que o WEB-13 pede para a página, não para a spec | n - a confirmar pelo dono no PR |
+| Data da release | Mostrada na seção Download, em UTC, no formato do idioma | WEB-08 pede versão, data e link | n - a confirmar pelo dono no PR |
+| Imagens de compartilhamento | PNG 1200×630, uma por idioma | Os leitores de Open Graph não garantem AVIF ou WebP | n - a confirmar pelo dono no PR |
+| Republicar a cada release | O `release.yml` dispara o `site.yml` por `workflow_dispatch` na `main` | Release criada com `GITHUB_TOKEN` não gera o evento `release` em outro workflow | n - a confirmar pelo dono no PR |
+| Copy depois da 0.5.0 | A página continua dizendo só Claude Code até um PR mudar os textos; a versão atualiza sozinha | A copy não muda sem revisão de afirmações | n - a confirmar pelo dono no PR |
+| Texto em inglês | O do PRD, com revisão do dono antes do primeiro deploy | PRD NF-03 | y - PRD |
+
+**Open questions:** none - as linhas `n` têm default escrito e são confirmadas na aprovação.
+
+---
+
+## User Stories
+
+### P1: Entender o produto ⭐ MVP
+
+**User Story**: Como visitante, quero entender em segundos o que o Sentinel faz e para quem é.
+
+**Why P1**: É o primeiro problema do PRD.
+
+**Acceptance Criteria**:
+
+1. The página SHALL ter, nesta ordem e nos dois idiomas: navegação, hero, problema, como funciona, sessões, segurança, download, FAQ e rodapé (WEB-01).
+2. The hero SHALL mostrar etiqueta, título, subtítulo, os botões `Instalar no Linux` (leva a `#download`) e `Ver no GitHub` (leva ao repositório), a linha de versão e licença e a imagem do widget (WEB-01).
+3. The imagem do widget SHALL ser uma captura real do produto, com texto alternativo no idioma da página (WEB-15).
+4. WHILE o tema do sistema é escuro a página SHALL mostrar a captura escura, e WHILE é claro a clara (WEB-15).
+5. The página em `/en/` SHALL mostrar cada nome de estado em inglês seguido do original em português entre parênteses na primeira ocorrência (WEB-05).
+
+**Independent Test**: Abrir `/` e `/en/` a 1280 px e a 360 px e comparar a ordem das seções com o protótipo.
+
+---
+
+### P1: Dois idiomas ⭐ MVP
+
+**User Story**: Como visitante, quero ler no meu idioma e mandar o link nele.
+
+**Why P1**: WEB-02 a WEB-05.
+
+**Acceptance Criteria**:
+
+1. The site SHALL publicar português em `/` com `lang="pt-BR"` e inglês em `/en/` com `lang="en"`, relativos à base configurada (WEB-03).
+2. The site SHALL NOT redirecionar pelo idioma do navegador (WEB-04).
+3. The seletor SHALL ser um `nav` com nome acessível e links comuns, com `hreflang` e `lang` de destino e `aria-current` no idioma atual, que funciona sem JavaScript (WEB-02, WEBNF-05).
+4. WHEN o visitante usa o seletor com JavaScript e a URL tem âncora THEN o destino SHALL ter a mesma âncora (WEB-02).
+5. WHEN a raiz é aberta pela primeira vez e nenhum idioma do navegador começa com `pt` THEN a página SHALL mostrar o link "View in English" para `/en/`, sem redirecionar (WEB-04).
+6. IF a escolha ou a primeira visita já está no `localStorage`, ou o navegador tem um idioma `pt*`, THEN a página SHALL NOT mostrar a dica (WEB-04).
+7. IF o `localStorage` não está disponível THEN a página SHALL funcionar sem erro e sem a dica (WEB-04).
+8. IF uma chave existe em `pt.json` e não em `en.json`, ou o contrário, THEN o build SHALL falhar citando a chave (WEBNF-03).
+9. IF um valor de texto é vazio, ou os marcadores `{...}` de uma chave diferem entre os idiomas, ou um bloco Markdown existe em um idioma só THEN o build SHALL falhar citando o item (WEB-05, WEBNF-03).
+10. The comandos, nomes de arquivo e URLs SHALL vir de `site/src/data/product.json` e SHALL NOT estar escritos nos arquivos de texto (WEBNF-03).
+
+**Independent Test**: Com JavaScript desligado, ir de `/` a `/en/` e voltar; apagar uma chave de `en.json` e ver o build falhar.
+
+---
+
+### P1: Instalar com confiança ⭐ MVP
+
+**User Story**: Como visitante no Linux, quero copiar o comando sabendo o que ele faz.
+
+**Why P1**: WEB-06 a WEB-11.
+
+**Acceptance Criteria**:
+
+1. The seção Download SHALL mostrar como comando principal `wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh`, igual em PT e EN (WEB-09).
+2. The seção Download SHALL dizer como usar `curl -fsSL` e como fixar a versão com `SENTINEL_VERSION=<versão> sh`, com a versão da release mais recente (WEB-09).
+3. WHEN o visitante usa `Copiar` e o navegador permite THEN a área de transferência SHALL receber o comando exato e uma região `aria-live` SHALL anunciar "Copiado" ou "Copied", no idioma da página (WEB-06, WEBNF-05).
+4. IF a área de transferência é negada ou não existe THEN a página SHALL selecionar o texto do comando e SHALL NOT anunciar "Copiado" (WEB-06).
+5. WHILE não há JavaScript a página SHALL mostrar os comandos visíveis e selecionáveis e SHALL NOT mostrar botão `Copiar` (WEBNF-05).
+6. The bloco "Prefere ler antes de rodar?" SHALL vir aberto, com baixar, `less` e `sh`, e a conferência manual com `sha256sum -c --ignore-missing SHA256SUMS` (WEB-07).
+7. The seção Download SHALL listar os requisitos do WEB-10: sistema, ferramentas, widget, agente (Claude Code 2.1.326 ou mais novo) e distribuições testadas (WEB-10).
+8. The seção Download SHALL dizer o que o instalador faz e mostrar `sentinel status`, `sentinel update --check`, `sentinel update` e `sentinel uninstall` (WEB-01).
+9. The seção Segurança SHALL dizer que o checksum detecta arquivo corrompido e não prova quem publicou, porque não há assinatura (WEB-11).
+
+**Independent Test**: Copiar o comando, rodá-lo num contêiner Ubuntu 24.04 limpo e conferir o que a página descreve.
+
+---
+
+### P1: Versão da release, sem edição manual ⭐ MVP
+
+**User Story**: Como visitante, quero ver a versão atual e baixar o pacote dela.
+
+**Why P1**: WEB-08.
+
+**Acceptance Criteria**:
+
+1. WHEN o site é construído THEN o build SHALL ler `releases/latest` do repositório com `GITHUB_TOKEN` e mostrar o número, a data e o link do tarball versionado `sentinel-<tag>-x86_64-linux.tar.gz` (WEB-08).
+2. IF a API responde erro, passa de 10 s, devolve JSON inválido, tag fora de `vX.Y.Z`, sem data, ou sem o tarball ou o `SHA256SUMS` THEN o build SHALL falhar com a causa na mensagem (WEB-08).
+3. IF o build falha THEN o workflow SHALL NOT rodar o deploy, e o site publicado continua o anterior (WEB-08).
+4. IF um build de deploy recebe a variável de dado fictício de teste THEN o build SHALL falhar (WEB-08).
+
+**Independent Test**: Rodar o build com a API apontada para um 500 e ver a falha.
+
+---
+
+### P1: Publicação pelo GitHub Pages ⭐ MVP
+
+**User Story**: Como dono, quero que o site se publique sozinho, e só depois do meu primeiro OK.
+
+**Why P1**: WEBNF-01 e WEBNF-02.
+
+**Acceptance Criteria**:
+
+1. WHEN um PR contra `main` muda `site/**` ou o `site.yml` THEN o workflow SHALL rodar build e testes e SHALL NOT publicar (WEBNF-02).
+2. WHEN entra na `main` uma mudança em `site/**` ou no `site.yml`, ou há disparo manual na `main`, THEN o workflow SHALL construir e, com a publicação liberada, publicar com `deploy-pages` (WEBNF-02).
+3. WHEN uma release é publicada, pelo `release.yml` ou à mão, THEN o `site.yml` SHALL ser disparado na `main` (WEB-08, WEBNF-02).
+4. WHILE a variável `SITE_PUBLISH` do repositório não é `true` o job de deploy SHALL ser pulado e o resto do workflow SHALL passar (WEBNF-01).
+5. IF o workflow roda fora da `main` THEN o job de deploy SHALL ser pulado (WEBNF-02).
+6. The workflow SHALL reportar o check `site-gate` em todo PR, verde quando o PR não toca o site, para o dono poder exigi-lo no merge (WEBNF-04).
+7. The site SHALL NOT entrar no build Rust nem no tarball da release (WEBNF-02).
+8. WHERE `SITE_URL` e `SITE_BASE` são informados o build SHALL usá-los em todos os links, assets, canonical e sitemap, com `https://mrwillian.github.io` e `/sentinel` por padrão (WEBNF-01).
+
+**Independent Test**: Abrir um PR que muda um texto: build e testes rodam, nada é publicado.
+
+---
+
+### P1: Promessa honesta e privacidade ⭐ MVP
+
+**User Story**: Como dono, quero que a página só diga o que o produto faz e não vigie o visitante.
+
+**Why P1**: WEB-16 e WEBNF-07.
+
+**Acceptance Criteria**:
+
+1. The seção Segurança SHALL trazer, palavra por palavra, as três frases confirmadas do PRD, em cada idioma (WEB-16).
+2. The páginas SHALL NOT conter "nada sai da sua máquina", "nothing leaves your machine" nem "fail-open" (WEB-16).
+3. The páginas SHALL NOT prometer Mac, Windows, aarch64, pacotes de distribuição, assinatura, atualização automática, planos pagos, números de usuários ou apoio de empresa (WEB-16).
+4. The páginas SHALL citar Cursor e opencode só na pergunta do FAQ, como "em desenvolvimento, sem data fechada" (WEB-12).
+5. The páginas SHALL NOT ter logotipo de terceiro (WEB-17).
+6. The rodapé SHALL ter repositório, licença, versões, issues, o contato do WEB-13 e a nota de marca do WEB-14 no idioma da página (WEB-13, WEB-14, WEB-18).
+7. WHEN uma página é carregada THEN o navegador SHALL NOT fazer pedido a outra origem nem gravar cookie (WEBNF-07).
+
+**Independent Test**: Carregar as duas páginas com a aba de rede aberta: só a própria origem, nenhum cookie.
+
+---
+
+### P1: Acessível nos dois temas ⭐ MVP
+
+**User Story**: Como visitante que usa teclado, leitor de tela ou celular, quero usar a página inteira.
+
+**Why P1**: WEBNF-05 e WEBNF-06.
+
+**Acceptance Criteria**:
+
+1. WHEN o axe roda em `/` e `/en/`, nos temas claro e escuro, THEN ele SHALL reportar zero violação WCAG 2.2 A e AA (WEBNF-05).
+2. WHEN o visitante usa `Tab` no início da página THEN o primeiro foco SHALL ser o link de pular ao conteúdo, visível (WEBNF-05).
+3. The elementos focáveis SHALL ter foco visível nos dois temas (WEBNF-05).
+4. WHERE o sistema pede `prefers-reduced-motion` a página SHALL NOT animar nem rolar suavemente (WEBNF-05).
+5. The página SHALL NOT ter rolagem horizontal do documento a 360 px de largura; um comando longo rola dentro do próprio bloco (WEBNF-06).
+
+**Independent Test**: Percorrer a página só com o teclado nos dois temas e a 360 px.
+
+---
+
+### P1: Leve ⭐ MVP
+
+**User Story**: Como visitante no celular, quero a página carregando rápido.
+
+**Why P1**: WEBNF-04.
+
+**Acceptance Criteria**:
+
+1. The página inicial de cada idioma SHALL transferir no máximo 100 KB, sem contar imagens abaixo da dobra (WEBNF-04).
+2. The JavaScript de cada página, externo ou inline, sem o JSON-LD, SHALL somar no máximo 5 KB (WEBNF-04).
+3. The páginas SHALL NOT carregar fonte web (WEBNF-04, WEBNF-09).
+4. The imagens da página SHALL ser AVIF com alternativa WebP, com `width` e `height` (WEBNF-04).
+5. WHEN o Lighthouse roda na CI em `/` e `/en/` THEN Desempenho, Acessibilidade, Boas práticas e SEO SHALL ter 95 ou mais, e abaixo disso o `site-gate` SHALL falhar (WEBNF-04).
+
+**Independent Test**: Rodar `npm run test:budget` em `site/`.
+
+---
+
+### P1: Achável e compartilhável ⭐ MVP
+
+**User Story**: Como dono, quero que o link compartilhado mostre o idioma, o título e a imagem certos.
+
+**Why P1**: WEBNF-08.
+
+**Acceptance Criteria**:
+
+1. The cada página SHALL ter `title` e `description` próprios do idioma, com o título sugerido no PRD (WEBNF-08).
+2. The cada página SHALL ter canonical próprio e `hreflang` `pt-BR`, `en` e `x-default`, este apontando para a raiz (WEBNF-08).
+3. The cada página SHALL ter Open Graph e Twitter Card com título, descrição, URL absoluta e imagem do idioma (WEBNF-08).
+4. The site SHALL gerar sitemap com as duas URLs e seus alternates, e `robots.txt` que aponta para ele (WEBNF-08).
+5. The cada página SHALL ter JSON-LD `SoftwareApplication` com `inLanguage`, Linux, preço 0 e a versão da release (WEBNF-08).
+
+**Independent Test**: Colar as duas URLs num validador de cartão e de dados estruturados.
+
+---
+
+### P3: Espaço para o GIF
+
+**User Story**: Como dono, quero pôr o GIF no topo depois, sem refazer o layout.
+
+**Why P3**: Pergunta aberta.
+
+**Acceptance Criteria**:
+
+1. WHERE `product.json` não informa uma demonstração o topo SHALL mostrar a imagem estática, na mesma caixa de dimensões fixas que a demonstração usaria (WEBNF-04).
+
+**Independent Test**: O topo de hoje mostra a imagem estática.
+
+---
+
+## Edge Cases
+
+- IF o navegador não suporta AVIF THEN a página SHALL mostrar o WebP (WEBNF-04).
+- IF `SITE_BASE` é `/` THEN os links SHALL sair sem barra dupla (WEBNF-01).
+- IF um texto de idioma traz HTML THEN a página SHALL mostrá-lo como texto, sem interpretar (WEBNF-03).
+
+---
+
+## Requirement Traceability
+
+`WEB-01` a `WEB-18` são os do PRD. `WEBNF-01` a `WEBNF-09` são os `NF-01` a `NF-09` do PRD, com prefixo.
+
+| Requirement ID | Story | Phase | Status |
+| -------------- | ----- | ----- | ------ |
+| WEB-01 | Entender; Instalar | Tasks | Pending |
+| WEB-02 | Idiomas | Tasks | Pending |
+| WEB-03 | Idiomas | Tasks | Pending |
+| WEB-04 | Idiomas | Tasks | Pending |
+| WEB-05 | Entender; Idiomas | Tasks | Pending |
+| WEB-06 | Instalar | Tasks | Pending |
+| WEB-07 | Instalar | Tasks | Pending |
+| WEB-08 | Versão; Publicação | Tasks | Pending |
+| WEB-09 | Instalar | Tasks | Pending |
+| WEB-10 | Instalar | Tasks | Pending |
+| WEB-11 | Instalar | Tasks | Pending |
+| WEB-12 | Promessa | Tasks | Pending |
+| WEB-13 | Promessa | Tasks | Pending |
+| WEB-14 | Promessa | Tasks | Pending |
+| WEB-15 | Entender | Tasks | Pending |
+| WEB-16 | Promessa | Tasks | Pending |
+| WEB-17 | Promessa | Tasks | Pending |
+| WEB-18 | Promessa | Tasks | Pending |
+| WEBNF-01 | Publicação | Tasks | Pending |
+| WEBNF-02 | Publicação | Tasks | Pending |
+| WEBNF-03 | Idiomas | Tasks | Pending |
+| WEBNF-04 | Leve; Publicação; GIF | Tasks | Pending |
+| WEBNF-05 | Acessível; Idiomas; Instalar | Tasks | Pending |
+| WEBNF-06 | Acessível | Tasks | Pending |
+| WEBNF-07 | Promessa | Tasks | Pending |
+| WEBNF-08 | Achável | Tasks | Pending |
+| WEBNF-09 | Leve | Tasks | Pending |
+
+---
+
+## Differences from the source
+
+O protótipo v3 é a referência visual. A aprovação deste PR confirma as diferenças abaixo.
+
+| Source shows | Product shows | Confirmed |
+| ------------ | ------------- | --------- |
+| Widget desenhado em HTML no topo | Captura real do widget, com o ícone atual | n - AD-069 |
+| Só o tema escuro | Escuro e claro, conforme o sistema | n - AD-069 |
+| Seletor que troca o texto na mesma página | Links entre `/` e `/en/` | y - PRD WEB-02, WEB-03 |
+| Selo "domínio a definir" no rodapé | Sem selo | n - AD-069 |
+| Links `#` de GitHub, licença e versões | Links reais do repositório | y - PRD WEB-18 |
+
+## Sources
+
+- PRD local "PRD Pagina web do Sentinel.md" (fora do git) - requisitos WEB-01 a WEB-18, NF-01 a NF-09 e os textos
+- Protótipo `sentinel-pagina-prototipo-v3` (PD, aprovado em 24/12, fora do git) - composição, ordem e aparência no tema escuro
+- `README.md`, `install-release.sh`, `src/installer/mod.rs` - comandos, comportamento e versão mínima do Claude Code
+
+---
+
+## Success Criteria
+
+- [ ] `/` e `/en/` publicados depois do OK do dono, com a versão da última release.
+- [ ] Os testes com pessoas dos Goals passam.
+- [ ] Revisão de afirmações contra o código registrada em `claims.md`, com OK do Tech Lead e do dono.
+
+---
+
+## Texto da página (referência de conteúdo)
+
+Os textos abaixo são a referência para os dois idiomas. O **português é a fonte** e segue o protótipo aprovado. O **inglês é a tradução**, com revisão do dono antes de publicar; o PD ajusta o comprimento no layout.
+
+| Parte | Português | Inglês |
+| --- | --- | --- |
+| Etiqueta | Para Claude Code no Linux | For Claude Code on Linux |
+| Título | Seu agente de IA pede permissão. Você responde sem sair do que está fazendo. | Your AI agent asks for permission. You answer without leaving what you are doing. |
+| Subtítulo | Avisos na área de trabalho e um widget flutuante mostram o que cada sessão precisa. Você aprova ou nega com um clique. | Desktop notifications and a floating widget show what each session needs. You approve or deny with one click. |
+| Botões | Instalar no Linux · Ver no GitHub | Install on Linux · View on GitHub |
+| Linha de versão | `<versão>` · gratuito · código aberto (Apache-2.0) | `<version>` · free · open source (Apache-2.0) |
+| Problema (título) | Você volta depois de cinco minutos e o agente esperava um "Sim" desde o início. | You come back after five minutes and the agent had been waiting for a "Yes" all along. |
+| Problema (texto) | Quem deixa agentes rodando em segundo plano perde tempo olhando o terminal para saber quem terminou, quem fez uma pergunta e quem está bloqueado. O Sentinel junta tudo num lugar que fica visível. | If you leave agents running in the background, you waste time checking terminals to see who finished, who asked a question and who is blocked. Sentinel puts it all in one place that stays visible. |
+| Como funciona (título) | Como funciona | How it works |
+| Passo 1 | Instale com um comando. Sem sudo e sem conta. Tudo vai para a sua pasta pessoal. | Install with one command. No sudo, no account. Everything goes into your home folder. |
+| Passo 2 | O agente pede permissão. Chega uma notificação, e o widget destaca o pedido com o comando inteiro. | The agent asks for permission. A notification arrives, and the widget highlights the request with the full command. |
+| Passo 3 | Você decide. Aprove, negue ou abra a sessão no lugar onde ela está rodando. | You decide. Approve, deny, or open the session where it is running. |
+| Sessões (título e abertura) | O que você vê em cada sessão. Quatro estados, sempre na mesma ordem de urgência. | What you see in each session. Four states, always in the same order of urgency. |
+| Estados | Pede permissão · Esperando você · Rodando · Terminou | Asking permission · Waiting for you · Running · Finished |
+| Recursos | Aprovar ou negar pela notificação ou pelo widget · Abrir a sessão com um clique · Widget sempre visível, que recolhe numa pílula · Atalhos: Enter aprova, Esc nega · Atualização com um comando: `sentinel update` · Tema claro e escuro do sistema | Approve or deny from the notification or the widget · Open the session with one click · An always-visible widget that collapses into a pill · Shortcuts: Enter approves, Esc denies · Update with one command: `sentinel update` · System light and dark theme |
+| Segurança (título) | Feito para rodar só na sua máquina | Built to run only on your machine |
+| Segurança (itens) | Sem conta e sem nuvem · Só `sentinel version` e `sentinel update` usam a rede, e só quando você digita · Nunca atualiza sozinho · Instalação sem sudo: tudo na sua pasta pessoal · Checksum SHA-256 conferido antes de instalar · Código aberto (Apache-2.0), para você auditar · Desinstala removendo só o que instalou | No account, no cloud · Only `sentinel version` and `sentinel update` use the network, and only when you type them · It never updates itself · No sudo: everything in your home folder · SHA-256 checksum verified before installing · Open source (Apache-2.0), so you can audit it · Uninstall removes only what it installed |
+| Segurança (frases confirmadas no código, 24/12) | Sem telemetria. O Sentinel só acessa o GitHub quando você instala, consulta a versão ou atualiza. · O daemon só escuta em 127.0.0.1 (porta 7777, configurável) e exige um token local. · Se o Sentinel estiver parado, o Claude Code funciona como sempre: o pedido de permissão aparece no terminal e nada é aprovado sozinho. | No telemetry. Sentinel only reaches GitHub when you install, check the version or update. · The daemon listens only on 127.0.0.1 (port 7777, configurable) and requires a local token. · If Sentinel is stopped, Claude Code works as usual: the permission prompt shows in the terminal and nothing is approved on its own. |
+| Segurança (aviso) | O checksum detecta arquivo corrompido, mas não prova quem publicou: ainda não há assinatura. Por isso o código e o instalador estão abertos para leitura. | The checksum detects a corrupted file, but it does not prove who published it: there is no signature yet. That is why the code and the installer are open to read. |
+| Download (título e abertura) | Download para Linux. Um comando baixa, confere o hash, instala e abre o widget. Versão atual: `<versão>`. | Download for Linux. One command downloads, checks the hash, installs and opens the widget. Current version: `<version>`. |
+| Passo 1 | 1. Instale | 1. Install |
+| Nota do passo 1 | Sem `wget`? Use `curl -fsSL` no lugar de `wget -qO-`. Versão fixa: `SENTINEL_VERSION=<versão> sh`. | No `wget`? Use `curl -fsSL` instead of `wget -qO-`. Fixed version: `SENTINEL_VERSION=<version> sh`. |
+| Passo 2 | 2. Confira. Com sessão gráfica o widget abre na hora. Sem ela, abre no próximo login. | 2. Check. With a graphical session the widget opens right away. Without one, it opens at your next login. |
+| Ler antes | Prefere ler antes de rodar? Baixe o script, leia com `less` e rode com `sh`. Instalação manual: baixe o tarball e o `SHA256SUMS` na página da versão e rode `sha256sum -c --ignore-missing SHA256SUMS`. | Prefer to read it first? Download the script, read it with `less`, then run it with `sh`. Manual install: download the tarball and `SHA256SUMS` from the release page and run `sha256sum -c --ignore-missing SHA256SUMS`. |
+| Requisitos (título) | Requisitos | Requirements |
+| Requisitos (linhas) | Sistema · Ferramentas · Widget · Agente · Testado (conteúdo em WEB-10) | System · Tools · Widget · Agent · Tested (content in WEB-10) |
+| O que o instalador faz | Binários em `~/.local/bin`; hooks do Claude Code em `~/.claude/settings.json` (com backup); serviço de usuário habilitado; widget no autostart. | Binaries in `~/.local/bin`; Claude Code hooks in `~/.claude/settings.json` (with a backup); user service enabled; widget in autostart. |
+| Atualizar e desinstalar | Comandos `sentinel update --check`, `sentinel update` e `sentinel uninstall`. Desinstalar remove hooks, serviço, autostart, ícones e binários, e mantém suas configurações e os backups. | Commands `sentinel update --check`, `sentinel update` and `sentinel uninstall`. Uninstalling removes hooks, service, autostart, icons and binaries, and keeps your settings and backups. |
+| FAQ 1 | Funciona no Mac ou no Windows? Hoje só no Linux. | Does it work on Mac or Windows? Today, Linux only. |
+| FAQ 2 | Funciona com Cursor e opencode? Estão em desenvolvimento, sem data fechada. | Does it work with Cursor and opencode? They are in development, with no fixed date. |
+| FAQ 3 | Preciso de conta ou pago algo? Não. É gratuito e de código aberto. | Do I need an account or to pay? No. It is free and open source. |
+| FAQ 4 | Funciona na minha distribuição? Testamos Ubuntu 24.04 e Debian 12. Outras podem funcionar, mas ainda não foram testadas. | Does it work on my distribution? We tested Ubuntu 24.04 and Debian 12. Others may work, but have not been tested. |
+| FAQ 5 | Como desinstalo? Rode `sentinel uninstall`. Ele mantém as suas configurações e os backups. | How do I uninstall it? Run `sentinel uninstall`. It keeps your settings and backups. |
+| Rodapé | GitHub · Licença Apache-2.0 · Versões e changelog · Contato: <contato do WEB-13> · issues do GitHub | GitHub · Apache-2.0 license · Releases and changelog · Contact: <contato do WEB-13> · GitHub issues |
+| Nota de marca | Claude Code é marca da Anthropic. O Sentinel é um projeto independente. | Claude Code is a trademark of Anthropic. Sentinel is an independent project. |
+
+**Glossário (nomes dos estados).** No widget, os estados aparecem em português (`Pede permissão`, `Esperando você`, `Rodando`, `Terminou`). Na página em inglês (`/en/`), o nome em inglês acompanha o original entre parênteses na primeira vez, para quem comparar com a tela, até o produto ter interface em inglês.
+
+Copiado do PRD. O português é a fonte. Na implementação, `site/src/i18n/*.json` e os blocos Markdown passam a ser a fonte, e comandos e URLs saem de `product.json`.
