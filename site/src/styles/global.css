@@ -120,6 +120,7 @@ p {
   max-width: 980px;
   margin: 0 auto;
   padding: 16px 28px;
+  border-bottom: 1px solid var(--line);
 }
 
 .brand {
@@ -157,6 +158,10 @@ p {
   color: var(--fg);
   font-weight: 700;
   text-decoration: none;
+}
+
+.hero {
+  background: radial-gradient(circle at 80% 30%, #8f82ff26, transparent 60%);
 }
 
 .hero .wrap {

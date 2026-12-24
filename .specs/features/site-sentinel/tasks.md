@@ -248,9 +248,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] A comparação do walk usa `.specs/features/site-sentinel/prototipo.html`
-- [ ] Testes dos checks C47 a C51 e C60
-- [ ] Walk a 1280 px e 360 px, dois temas, comparado ao protótipo
+- [x] A comparação do walk usa `.specs/features/site-sentinel/prototipo.html`
+- [x] Testes dos checks C47 a C51 e C60
+- [x] Walk a 1280 px e 360 px, dois temas, comparado ao protótipo
 
 **Tests**: e2e
 **Gate**: full
@@ -601,6 +601,7 @@ Proof: run unit | ✔ a placeholder missing from product.json fails even in both
 - T11 (Dev Sênior, review do PR 104): o job de deploy define `SITE_DEPLOY=1`, com um teste que prove isso, porque a recusa da fixture depende dele.
 - T11 a T13 (Dev Sênior): os workflows que constroem o site usam `setup-node`; a imagem de dev tem Node 18 e o site pede 22.23.4 ou mais novo.
 - T11 (Dev Sênior): reavaliar o `npm audit` quando o `npm ci` rodar na CI; 5 alertas só de build (`svgo`, `css-what`, `domutils`, via Astro), `--omit=dev` limpo, aceitos na fase 1.
+- Ícone (aberto, levado ao PR da fase 2): a captura do widget é da v0.4.1, anterior à troca de ícone da AD-066, que não está em release nenhuma; o cabeçalho do widget mostra o escudo antigo ao lado da marca nova. A T7 pede a última release; a spec fala em ícone atual.
 - Para depois (Dev Sênior): `fill` recursa sem fim se um valor de `product.json` citar o próprio marcador; C26 sem caso de 403/429; `helpers.mjs` sem mensagem clara quando o `dist/` não é o da fixture.
 **Dispatched:** none
-**Walked:** none
+**Walked:** fase 2 (2026-12-24), build servido por `astro preview`, `/` e `/en/` a 1280 e 360 px, claro e escuro, comparado ao `prototipo.html`: nove partes na ordem, seletor e dica de idioma, comandos com `Copiar`, "ler antes" aberto, FAQ fechado e rodapé com o contato. Diferenças previstas: captura real no lugar do widget em HTML e a caixa das três frases confirmadas. Corrigidos no walk: espaço antes do link do pacote, linha sob a navegação e brilho do hero. Os testes com pessoas dos Goals não foram feitos.
