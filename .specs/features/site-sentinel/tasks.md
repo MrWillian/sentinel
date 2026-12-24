@@ -10,6 +10,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 **Design**: `.specs/features/site-sentinel/design.md`
 **Status**: Draft
+**Approved**: 2026-12-24 - user: "Aprovo a spec e o Gmail"
 **Build**: `test ! -d site || (cd site && npm ci && npm run check && npm run build)`
 **Run unit**: `cd site && npm run test:unit`
 **Run e2e**: `cd site && npm run test:e2e -- --reporter=list`

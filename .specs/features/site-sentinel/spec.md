@@ -1,6 +1,7 @@
 # Site do Sentinel (página bilíngue) Specification
 
 **Status**: Aprovada pelo dono em 2026-12-24
+**Approved**: 2026-12-24 - user: "Aprovo a spec e o Gmail"
 **Entrega**: independente das releases do produto; o primeiro deploy público depende do OK do dono
 
 ## Problem Statement
