@@ -6,20 +6,16 @@ Resultados: **ok** = o código sustenta; **ressalva** = sustenta com uma condiç
 
 Ficam fora os textos que só rotulam a interface da própria página (navegação, seletor de idioma, `Copiar`, skip link, títulos de seção).
 
-## Pendências para o Tech Lead e o dono
+## Textos trocados depois da revisão
 
-### 1. Falha: passo 2 do "Como funciona"
+O passo 2 e o passo 3 do "Como funciona" diziam mais que o produto. O Tech Lead decidiu a troca e o PM revisou o texto (2026-12-24); falta a revisão do dono antes do primeiro deploy.
 
-- PT: "Chega uma notificação, e o widget destaca o pedido com o comando inteiro."
-- EN: "A notification arrives, and the widget highlights the request with the full command."
-- Código: com um widget conectado que confirma o pedido em até 3 s, o daemon **não** mostra notificação (`src/daemon/permission.rs:113-121`, `:148-153`; decisão D-1, `.specs/features/widget-flutuante/spec.md:37`). A notificação aparece sem widget, se o widget não confirmar ou se ele fechar.
-- Proposta PT: "O widget destaca o pedido com o comando inteiro. Sem o widget aberto, chega uma notificação."
-- Proposta EN: "The widget highlights the request with the full command. With no widget open, you get a notification."
-- A frase está na tabela de textos aprovados da spec (Passo 2), então não foi alterada.
+- Antes: "Chega uma notificação, e o widget destaca o pedido com o comando inteiro." Com o widget aberto não há notificação.
+- Antes: "Aprove, negue ou abra a sessão no lugar onde ela está rodando." Nem sempre há como voltar ao lugar onde a sessão roda.
 
-### 2. Ressalva: "abra a sessão no lugar onde ela está rodando"
+### Ressalva no passo 3
 
-Quando não há como focar a janela (nem pelo X11, nem pelo Orca), o Sentinel abre um terminal novo com `claude --resume` ou entrega o diretório da sessão (`src/focus.rs:1-4`). Proposta: "abra a sessão" / "open the session", sem "no lugar onde ela está rodando".
+"Fora dele, abre um terminal com a sessão retomada" só vale quando o processo original já terminou (`src/focus.rs`, AD-028 em `open_session`). Com a sessão viva fora do Orca, o Sentinel foca a janela dela no X11 (ou o worktree do Orca que a contém) e, se não conseguir, mostra um aviso, sem abrir terminal. Proposta: "no Orca ou no X11, ele vai até a sessão; se ela já fechou, abre um terminal com ela retomada."
 
 ## Frases
 
@@ -35,8 +31,8 @@ Quando não há como focar a janela (nem pelo X11, nem pelo Orca), o Sentinel ab
 | Você volta depois de cinco minutos e o agente esperava um "Sim" desde o início. | You come back after five minutes and the agent had been waiting for a "Yes" all along. | cenário de uso, não é promessa do produto | ok |
 | Quem deixa agentes rodando em segundo plano perde tempo olhando o terminal para saber quem terminou, quem fez uma pergunta e quem está bloqueado. O Sentinel junta tudo num lugar que fica visível. | If you leave agents running in the background, you waste time checking terminals to see who finished, who asked a question and who is blocked. Sentinel puts it all in one place that stays visible. | `widget/src/model.rs:594-597`; fixado por padrão em `widget/src/persist.rs:30` | ok |
 | Instale com um comando. Sem sudo e sem conta. Tudo vai para a sua pasta pessoal. | Install with one command. No sudo, no account. Everything goes into your home folder. | `install-release.sh:3-5`, `src/installer/binary.rs:91-92` | ok |
-| Chega uma notificação, e o widget destaca o pedido com o comando inteiro. | A notification arrives, and the widget highlights the request with the full command. | `src/daemon/permission.rs:113-121`, `:148-153` | **falha** (pendência 1) |
-| Aprove, negue ou abra a sessão no lugar onde ela está rodando. | Approve, deny, or open the session where it is running. | `widget/src/ui.rs:340-341`, `src/daemon/session_actions.rs:17`, `src/focus.rs:1-4` | **ressalva** (pendência 2) |
+| O Sentinel avisa: no widget, ou por notificação quando o widget está fechado. | Sentinel alerts you: in the widget, or by notification when the widget is closed. | `src/daemon/permission.rs:113-121`, `:148-153`, `src/daemon/events.rs:57-60` | ok |
+| Aprove, negue ou abra a sessão: no Orca, ele vai direto ao workspace; fora dele, abre um terminal com a sessão retomada. | Approve, deny, or open the session: in Orca, it goes straight to the workspace; outside Orca, it opens a terminal with the session resumed. | `widget/src/ui.rs:340-341`, `src/daemon/session_actions.rs:17`, `src/focus.rs:150-215` | **ressalva** (acima) |
 | Quatro estados, sempre na mesma ordem de urgência: Pede permissão, Esperando você, Rodando, Terminou. | Four states, always in the same order of urgency: Asking permission, Waiting for you, Running, Finished. | `widget/src/model.rs:594-597`, `:980-983`, `:218` | ok |
 | Aprovar ou negar pela notificação ou pelo widget | Approve or deny from the notification or the widget | `src/notifier/dbus.rs:230-232`, `widget/src/ui.rs:340-341` | ok |
 | Abrir a sessão com um clique | Open the session with one click | `widget/src/model.rs:963`, `src/daemon/session_actions.rs:17` | ok |

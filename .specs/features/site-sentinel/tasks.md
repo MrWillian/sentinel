@@ -621,7 +621,6 @@ Proof: run unit | ✔ the published build refuses the test fixture
 - `Copiar` que falha seleciona o comando e anuncia a falha (Tech Lead, 2026-12-24). Substitui o silêncio registrado na fase 2.
 - `--ignore-lock` no `astro preview` do Playwright é necessário: rodado por um agente, o Astro 7 se desprende em segundo plano e o teste não sobe. Na CI a flag é inócua.
 - Para depois (Dev Sênior): `fill` recursa sem fim se um valor de `product.json` citar o próprio marcador; C26 sem caso de 403/429; `helpers.mjs` sem mensagem clara quando o `dist/` não é o da fixture.
-- T13: o passo 2 do "Como funciona" não se sustenta no código e "no lugar onde ela está rodando" tem ressalva (`claims.md`, pendências). A copy é a aprovada na spec e não foi alterada; decidir antes do primeiro deploy.
 **Walked:** fase 3 (2026-12-24), depois dos alvos de 24 px (`inline-flex` em nav, seletor, dica e rodapé), `/` e `/en/` a 1280 e 360 px, claro e escuro: nav, seletor, dica de idioma e rodapé alinhados, o e-mail na linha de "Contato:", sem rolagem horizontal.
 - T11 e C54 confirmados no runner (PR 107, run 51674414806): Chrome encontrado, orçamento aprovado nas duas páginas, deploy pulado e Pages desligado.
 **Dispatched:** none
