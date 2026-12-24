@@ -15,11 +15,14 @@ const { jobs } = workflow;
 const step = (job, name) => jobs[job].steps.find((s) => s.name === name || s.uses?.startsWith(`${name}@`));
 const onMain = "github.ref == 'refs/heads/main'";
 
-/** Whether an `if:` of this workflow holds; only `==`, `!=` and `&&` are used in them. */
+/**
+ * Whether an `if:` of this workflow holds; only `==`, `!=` and `&&` are used in them.
+ * Actions compares strings ignoring case, so both sides are lowercased here.
+ */
 function holds(condition, { event, ref = 'refs/heads/main', publish = '' }) {
-  return new Function('github', 'vars', `return ${condition};`)(
-    { event_name: event, ref },
-    { SITE_PUBLISH: publish },
+  return new Function('github', 'vars', `return ${condition.replace(/'[^']*'/g, (text) => text.toLowerCase())};`)(
+    { event_name: event.toLowerCase(), ref: ref.toLowerCase() },
+    { SITE_PUBLISH: publish.toLowerCase() },
   );
 }
 
@@ -108,7 +111,9 @@ test('deploy needs SITE_PUBLISH', () => {
   for (const publish of ['', 'false', 'TRUE ', '1']) {
     assert.equal(holds(jobs.deploy.if, { event: 'push', publish }), false, JSON.stringify(publish));
   }
-  assert.equal(holds(jobs.deploy.if, { event: 'push', publish: 'true' }), true);
+  for (const publish of ['true', 'TRUE']) {
+    assert.equal(holds(jobs.deploy.if, { event: 'push', publish }), true, publish);
+  }
   // Only the deploy reads it: the rest of the workflow passes without it.
   assert.equal(source.split('vars.SITE_PUBLISH').length - 1, 1);
 });
