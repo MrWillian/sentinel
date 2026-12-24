@@ -79,10 +79,10 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] `site/package.json` e `site/package-lock.json`; nenhum `package.json` na raiz nem membro novo no Cargo
-- [ ] i18n `pt`/`en`, `SITE_URL` e `SITE_BASE` com os padrões
-- [ ] Scripts `check`, `build`, `test:unit`; `/` e `/en/` mínimos
-- [ ] Testes dos checks C9, C10, C40 e C41
+- [x] `site/package.json` e `site/package-lock.json`; nenhum `package.json` na raiz nem membro novo no Cargo
+- [x] i18n `pt`/`en`, `SITE_URL` e `SITE_BASE` com os padrões
+- [x] Scripts `check`, `build`, `test:unit`; `/` e `/en/` mínimos
+- [x] Testes dos checks C9, C10, C40 e C41
 
 **Tests**: unit
 **Gate**: quick
