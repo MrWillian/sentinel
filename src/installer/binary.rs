@@ -31,12 +31,21 @@ pub struct Placed {
     dest: PathBuf,
     /// Copy of the previous `dest`, when there was one.
     previous: Option<PathBuf>,
+    /// `src` and `dest` were already the same file: there is nothing to restore.
+    unchanged: bool,
 }
 
 impl Placed {
     /// `place`s `src` on `dest`, saving the old `dest` as `previous_name` beside it.
     /// On error `dest` is as it was and nothing extra is left.
     pub fn new(src: &Path, dest: &Path, previous_name: &str) -> Result<Placed, String> {
+        if same_file(src, dest) {
+            return Ok(Placed {
+                dest: dest.to_path_buf(),
+                previous: None,
+                unchanged: true,
+            });
+        }
         let previous = dest.exists().then(|| dest.with_file_name(previous_name));
         if let Some(p) = &previous {
             fs::copy(dest, p)
@@ -51,11 +60,15 @@ impl Placed {
         Ok(Placed {
             dest: dest.to_path_buf(),
             previous,
+            unchanged: false,
         })
     }
 
     /// Puts back what was there before.
     pub fn restore(&self) {
+        if self.unchanged {
+            return;
+        }
         match &self.previous {
             Some(p) => {
                 let _ = fs::rename(p, &self.dest);
@@ -247,6 +260,20 @@ mod tests {
         );
         perms.set_mode(0o755);
         fs::set_permissions(&dir, perms).unwrap();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn placed_same_file_leaves_no_previous_copy_and_keeps_dest_on_restore() {
+        let root = temp_root("placed-same");
+        let path = root.join("sentinel");
+        fs::write(&path, b"same").unwrap();
+        let placed = Placed::new(&path, &path, ".prev").unwrap();
+        assert!(!root.join(".prev").exists());
+        placed.restore();
+        assert_eq!(fs::read(&path).unwrap(), b"same");
+        placed.keep();
+        assert_eq!(fs::read(&path).unwrap(), b"same");
         let _ = fs::remove_dir_all(&root);
     }
 }

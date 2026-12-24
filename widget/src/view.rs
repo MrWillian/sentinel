@@ -52,10 +52,22 @@ pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
 }
 
 pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
+    build_with_notices(vm, handlers, selected, &[])
+}
+
+/// [`Self::build`] with the integration notice lines of the expanded header.
+pub fn build_with_notices(
+    vm: &ViewModel,
+    handlers: &Handlers,
+    selected: Option<&str>,
+    integration_notices: &[String],
+) -> gtk4::Widget {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     root.add_css_class("sentinel");
     root.set_hexpand(true);
-    root.append(&header(&vm.header, handlers));
+    let header_block = header(&vm.header, handlers);
+    append_integration_notices(&header_block, integration_notices);
+    root.append(&header_block);
     root.append(&summary_row(&vm.header.summary));
     if let Some(title) = vm.empty {
         root.append(&empty_page(title));
@@ -279,6 +291,46 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
     block
 }
 
+fn append_integration_notices(block: &gtk4::Box, integration_notices: &[String]) {
+    for notice in integration_notices {
+        let label = gtk4::Label::new(Some(notice));
+        label.add_css_class("integration-notice");
+        label.set_halign(gtk4::Align::Start);
+        label.set_wrap(true);
+        label.set_xalign(0.0);
+        block.append(&label);
+    }
+}
+
+/// The agent label beside a card name, with the observe reason as tooltip when present.
+fn agent_label_widget(session: &model::SessionView) -> Option<gtk4::Label> {
+    let text = session.agent.as_deref()?;
+    let label = gtk4::Label::new(Some(text));
+    label.add_css_class("agent-label");
+    label.set_valign(gtk4::Align::Center);
+    label.set_single_line_mode(true);
+    if let Some(reason) = &session.observe_reason {
+        label.set_tooltip_text(Some(reason));
+    }
+    Some(label)
+}
+
+/// `Só observação neste agente` in the place of the decision buttons, with the reason as tooltip.
+fn observe_line_widget(session: &model::SessionView) -> Option<gtk4::Label> {
+    if !session.observe_only {
+        return None;
+    }
+    let label = gtk4::Label::new(Some(model::OBSERVE_LINE));
+    label.add_css_class("observe-line");
+    label.set_halign(gtk4::Align::Start);
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    if let Some(reason) = &session.observe_reason {
+        label.set_tooltip_text(Some(reason));
+    }
+    Some(label)
+}
+
 /// The three counters under the header (V3-03). Amber only while someone waits.
 fn summary_row(summary: &model::SummaryView) -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -372,6 +424,9 @@ fn session_card(
         // `esperando` and `terminou` have them) and its subtitle is the band.
         debug_assert!(session.actions.is_empty());
         let stack = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+        if let Some(line) = observe_line_widget(session) {
+            stack.append(&line);
+        }
         for request in &session.requests {
             stack.append(&request_card(request, &session.name, handlers, selected));
         }
@@ -386,12 +441,18 @@ fn session_card(
 
     let text = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     text.set_hexpand(true);
+    let name_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    name_row.set_hexpand(true);
     let name = gtk4::Label::new(Some(&session.name));
     name.add_css_class("heading");
     name.set_halign(gtk4::Align::Start);
     name.set_hexpand(true);
     name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    text.append(&name);
+    name_row.append(&name);
+    if let Some(agent) = agent_label_widget(session) {
+        name_row.append(&agent);
+    }
+    text.append(&name_row);
     // The excerpt always takes two lines on the card width (AD-045); with no
     // output at all the state line shows instead, as before.
     match &session.excerpt {
@@ -436,6 +497,9 @@ fn session_card(
         }
     }
     card.append(&row);
+    if let Some(line) = observe_line_widget(session) {
+        card.append(&line);
+    }
 
     for action in below {
         let button = card_action_button(session, action, handlers);
@@ -467,6 +531,39 @@ fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> g
     state.update_property(&[Property::Label(&session.label)]);
     card.append(&state);
 
+    let agent = agent_label_widget(session);
+    let observe = observe_line_widget(session);
+    if agent.is_none() && observe.is_none() {
+        // Single-agent finished card: keep the exact v3 one-line layout.
+        card.append(&done_name_label(session));
+    } else {
+        let name_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        name_box.set_hexpand(true);
+        name_box.set_valign(gtk4::Align::Center);
+        let name_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        name_row.set_hexpand(true);
+        name_row.set_valign(gtk4::Align::Center);
+        name_row.append(&done_name_label(session));
+        if let Some(agent) = agent {
+            name_row.append(&agent);
+        }
+        name_box.append(&name_row);
+        if let Some(line) = observe {
+            name_box.append(&line);
+        }
+        card.append(&name_box);
+    }
+
+    for action in &session.actions {
+        let button = card_action_button(session, action, handlers);
+        button.add_css_class("flat");
+        button.set_valign(gtk4::Align::Center);
+        card.append(&button);
+    }
+    card
+}
+
+fn done_name_label(session: &model::SessionView) -> gtk4::Label {
     let name = gtk4::Label::new(Some(&session.name));
     name.add_css_class("heading");
     name.set_halign(gtk4::Align::Start);
@@ -476,15 +573,7 @@ fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> g
     name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     // Cap the natural width so a long name cannot widen the window.
     name.set_max_width_chars(DONE_NAME_MAX_CHARS);
-    card.append(&name);
-
-    for action in &session.actions {
-        let button = card_action_button(session, action, handlers);
-        button.add_css_class("flat");
-        button.set_valign(gtk4::Align::Center);
-        card.append(&button);
-    }
-    card
+    name
 }
 
 fn tone_icon(tone: Tone) -> gtk4::Box {
@@ -757,6 +846,9 @@ mod tests {
             running: false,
             rank: 0,
             since: std::time::SystemTime::UNIX_EPOCH,
+            agent: None,
+            observe_only: false,
+            observe_reason: None,
         };
         if with_request {
             session.requests.push(model::RequestView {

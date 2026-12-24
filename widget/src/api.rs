@@ -2,6 +2,7 @@
 
 use sentinel::config::{Config, Paths};
 use sentinel::portcheck::{self, Ownership};
+use sentinel::protocol::IntegrationInfo;
 use sentinel::token;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +43,26 @@ pub fn seen(paths: &Paths, cfg: &Config, id: &str) -> Outcome {
         None,
         owner_of_port,
     )
+}
+
+/// `GET /v1/integrations`, or `None` when the daemon is down or refuses the token.
+pub fn integrations(paths: &Paths, cfg: &Config) -> Option<Vec<IntegrationInfo>> {
+    if owner_of_port(cfg.port) != Ownership::Mine {
+        return None;
+    }
+    let bearer = token::read(paths).ok()?;
+    let url = format!("http://127.0.0.1:{}/v1/integrations", cfg.port);
+    let body = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(2))
+        .timeout_read(std::time::Duration::from_secs(2))
+        .build()
+        .get(&url)
+        .set("Authorization", &format!("Bearer {bearer}"))
+        .call()
+        .ok()?
+        .into_string()
+        .ok()?;
+    serde_json::from_str(&body).ok()
 }
 
 pub fn dismiss(paths: &Paths, cfg: &Config, session: &str) -> Outcome {

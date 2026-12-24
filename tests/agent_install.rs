@@ -1,0 +1,842 @@
+//! Per-agent install choice, flags, summary and untouched undetected agents (P1 Instalação).
+
+mod common;
+
+use common::temp_paths;
+use sentinel::agent::Agent;
+use sentinel::config::{Config, Paths};
+use sentinel::installer::agents::{self, Choice};
+use sentinel::installer::{self, Stop, System};
+use sentinel::update::fetch::Timeouts;
+use sentinel::update::release::Version;
+use sentinel::update::{self, Env, Options};
+use serde_json::{json, Value};
+use sha2::Digest;
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
+struct FakeSystem {
+    path: Option<OsString>,
+}
+
+impl System for FakeSystem {
+    fn claude_version(&self) -> Option<String> {
+        Some("2.1.326 (Claude Code)".into())
+    }
+    fn systemctl(&self, _args: &[&str]) -> Result<(), String> {
+        Ok(())
+    }
+    fn daemon_active(&self) -> bool {
+        false
+    }
+    fn daemon_enabled(&self) -> bool {
+        false
+    }
+    fn update_icon_cache(&self, _theme_dir: &Path) -> Result<(), String> {
+        Ok(())
+    }
+    fn path_var(&self) -> Option<OsString> {
+        self.path.clone()
+    }
+    fn widget_load_errors(&self, _path: &Path) -> Vec<String> {
+        Vec::new()
+    }
+    fn has_display(&self) -> bool {
+        false
+    }
+    fn widget_running(&self) -> bool {
+        false
+    }
+    fn stop_widget(&self, _path: &Path, _which: Stop) -> Result<(), String> {
+        Ok(())
+    }
+    fn start_widget(&self, _path: &Path) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn empty_bin(paths: &Paths) -> PathBuf {
+    let dir = paths.home.join("empty-bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn source_bin(paths: &Paths) -> PathBuf {
+    let src = paths.home.join("build/sentinel");
+    if !src.exists() {
+        std::fs::create_dir_all(src.parent().unwrap()).unwrap();
+        std::fs::write(&src, b"sentinel-src-bin").unwrap();
+    }
+    src
+}
+
+fn install(paths: &Paths, choice: &Choice) -> installer::Report {
+    let sys = FakeSystem {
+        path: Some(empty_bin(paths).into_os_string()),
+    };
+    installer::install_with_choice(paths, &Config::default(), &source_bin(paths), &sys, choice)
+        .unwrap()
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn record(paths: &Paths) -> Value {
+    read_json(&paths.state_dir.join("install.json"))
+}
+
+fn cursor_file(paths: &Paths) -> PathBuf {
+    paths.home.join(".cursor/hooks.json")
+}
+
+fn opencode_file(paths: &Paths) -> PathBuf {
+    paths.home.join(".config/opencode/plugins/sentinel.js")
+}
+
+fn wait_with_open_stdin(mut child: Child, limit: Duration) -> (i32, String, String) {
+    let _open_stdin = child.stdin.take();
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if started.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("sentinel install waited for stdin for more than {limit:?}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut stdout)
+        .unwrap();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut stderr)
+        .unwrap();
+    (status.code().unwrap_or(1), stdout, stderr)
+}
+
+fn cli_install(paths: &Paths, args: &[&str]) -> (i32, String, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sentinel"))
+        .arg("install")
+        .args(args)
+        .env_clear()
+        .env("HOME", &paths.home)
+        .env("PATH", empty_bin(paths))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if args.is_empty() {
+        wait_with_open_stdin(child, Duration::from_secs(10))
+    } else {
+        let _ = child.stdin.take();
+        let out = child.wait_with_output().unwrap();
+        (
+            out.status.code().unwrap_or(1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    }
+}
+
+/// The CLI copies its debug binary (and the widget) on install; link the temp
+/// destination to the artifacts already built so the stdin guard only waits for
+/// the install itself, not for hundreds of MB of disk copies.
+fn prelink_binaries(paths: &Paths) {
+    let exe = std::path::PathBuf::from(env!("CARGO_BIN_EXE_sentinel"));
+    let bin = paths.home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    if exe.is_file() {
+        std::os::unix::fs::symlink(&exe, paths.bin_file()).unwrap();
+    }
+    let widget = exe.with_file_name("sentinel-widget");
+    if widget.is_file() {
+        std::os::unix::fs::symlink(&widget, bin.join("sentinel-widget")).unwrap();
+    }
+}
+
+#[test]
+fn install_without_flags_integrates_detected_agents_and_never_reads_stdin() {
+    let paths = temp_paths("agent-default");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    prelink_binaries(&paths);
+    // Keep stdin open: an install that reads it would hang here.
+    let (code, stdout, stderr) = cli_install(&paths, &[]);
+    assert_eq!(code, 0, "stdout: {stdout}\nstderr: {stderr}");
+    let rec = record(&paths);
+    for agent in ["claude", "cursor", "opencode"] {
+        assert!(
+            rec["agents"]["integrated"].get(agent).is_some(),
+            "{agent}: {rec}"
+        );
+    }
+    let hooks = read_json(&cursor_file(&paths));
+    assert_eq!(
+        hooks["hooks"]["beforeSubmitPrompt"][0]["command"],
+        format!("\"{}\" hook --agent cursor", paths.bin_file().display())
+    );
+    assert!(opencode_file(&paths).is_file());
+    assert!(!std::fs::read_to_string(opencode_file(&paths))
+        .unwrap()
+        .is_empty());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn agent_flag_integrates_an_undetected_agent_and_records_it() {
+    for agent in [Agent::Cursor, Agent::Opencode] {
+        let paths = temp_paths(&format!("agent-flag-{}", agent.wire()));
+        let choice = Choice {
+            include: vec![agent],
+            skip: Vec::new(),
+        };
+        assert!(agents::detect(
+            &paths,
+            Some(empty_bin(&paths).as_os_str().to_owned().as_ref())
+        )
+        .is_empty());
+        let report = install(&paths, &choice);
+        let rec = record(&paths);
+        assert_eq!(rec["agents"]["include"], json!([agent.wire()]));
+        assert!(
+            rec["agents"]["integrated"].get(agent.wire()).is_some(),
+            "{rec}"
+        );
+        match agent {
+            Agent::Cursor => {
+                assert!(cursor_file(&paths).is_file());
+                assert!(!opencode_file(&paths).exists());
+            }
+            Agent::Opencode => {
+                assert!(opencode_file(&paths).is_file());
+                assert!(!cursor_file(&paths).exists());
+            }
+            Agent::Claude => unreachable!(),
+        }
+        let summary = report.summary.join("\n");
+        assert!(summary.contains(agent.label()), "{summary}");
+        assert!(summary.contains("uninstall"), "{summary}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
+fn skip_agent_removes_ours_and_records_the_skip() {
+    let paths = temp_paths("agent-skip");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    let third_party = json!({
+        "version": 1,
+        "hooks": {
+            "beforeSubmitPrompt": [{ "command": "/opt/orca/hook.sh" }],
+            "stop": [{ "command": "rtk hook stop" }],
+            "preToolUse": [{ "command": "rtk hook preToolUse" }]
+        }
+    });
+    std::fs::write(
+        cursor_file(&paths),
+        serde_json::to_string_pretty(&third_party).unwrap(),
+    )
+    .unwrap();
+    install(&paths, &Choice::default());
+    assert!(read_json(&cursor_file(&paths))["hooks"]["stop"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("--agent cursor"))));
+    let plugin_before = std::fs::read(opencode_file(&paths)).unwrap();
+
+    let skip = Choice {
+        include: Vec::new(),
+        skip: vec![Agent::Cursor],
+    };
+    let report = install(&paths, &skip);
+    assert_eq!(read_json(&cursor_file(&paths)), third_party);
+    assert_eq!(std::fs::read(opencode_file(&paths)).unwrap(), plugin_before);
+    let rec = record(&paths);
+    assert_eq!(rec["agents"]["skip"], json!(["cursor"]));
+    assert!(rec["agents"]["integrated"].get("cursor").is_none());
+    assert!(rec["agents"]["integrated"].get("opencode").is_some());
+    assert!(rec["agents"]["integrated"].get("claude").is_some(), "{rec}");
+    let summary = report.summary.join("\n");
+    assert!(!summary.contains("Cursor"), "{summary}");
+    assert!(summary.contains("opencode"), "{summary}");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn skip_agent_claude_is_a_usage_error() {
+    let paths = temp_paths("agent-skip-claude");
+    std::fs::create_dir_all(paths.home.join(".claude")).unwrap();
+    let settings = paths.home.join(".claude/settings.json");
+    let original = br#"{"model":"opus"}"#;
+    std::fs::write(&settings, original).unwrap();
+    let (code, _stdout, stderr) = cli_install(&paths, &["--skip-agent", "claude"]);
+    assert_ne!(code, 0);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("claude"), "{stderr}");
+    assert_eq!(std::fs::read(&settings).unwrap(), original);
+    assert!(!paths.state_dir.join("install.json").exists());
+    assert!(!paths.bin_file().exists());
+    assert!(!cursor_file(&paths).exists());
+    assert!(!opencode_file(&paths).exists());
+
+    // The direct installer entry point refuses the same choice without touching anything.
+    let choice = Choice {
+        include: Vec::new(),
+        skip: vec![Agent::Claude],
+    };
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    assert!(installer::install_with_choice(
+        &paths,
+        &Config::default(),
+        &source_bin(&paths),
+        &sys,
+        &choice
+    )
+    .is_err());
+    assert_eq!(std::fs::read(&settings).unwrap(), original);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn summary_lists_each_integrated_agent_and_omits_the_others() {
+    let paths = temp_paths("agent-summary");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    let (code, stdout, stderr) = cli_install(&paths, &["--skip-agent", "cursor"]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    let claude_line = format!(
+        "Claude: hooks em {}; o uninstall remove os hooks do Sentinel",
+        paths.home.join(".claude/settings.json").display()
+    );
+    assert!(stdout.contains(&claude_line), "{stdout}");
+    assert!(!stdout.contains("Cursor"), "{stdout}");
+    assert!(!stdout.contains("cursor"), "{stdout}");
+    assert!(!stdout.contains("opencode"), "{stdout}");
+    assert!(!cursor_file(&paths).exists());
+    assert!(!opencode_file(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn undetected_agent_is_not_touched() {
+    let paths = temp_paths("agent-untouched");
+    install(&paths, &Choice::default());
+    assert!(!paths.home.join(".cursor").exists());
+    assert!(!paths.home.join(".config/opencode").exists());
+    assert!(!cursor_file(&paths).exists());
+    assert!(!opencode_file(&paths).exists());
+    let rec = record(&paths);
+    assert!(rec["agents"]["integrated"].get("claude").is_some());
+    assert!(rec["agents"]["integrated"].get("cursor").is_none());
+    assert!(rec["agents"]["integrated"].get("opencode").is_none());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+fn install_default(paths: &Paths) -> installer::Report {
+    install(paths, &Choice::default())
+}
+
+fn tree_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn update_reapplies_the_recorded_choice() {
+    let paths = temp_paths("agent-update");
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    // Record include cursor (undetected) and skip opencode (detected).
+    let first = Choice {
+        include: vec![Agent::Cursor],
+        skip: vec![Agent::Opencode],
+    };
+    install(&paths, &first);
+    assert!(cursor_file(&paths).is_file());
+    assert!(!opencode_file(&paths).exists());
+    // Cursor is no longer detected; the recorded include must still apply on update.
+    std::fs::remove_dir_all(paths.home.join(".cursor")).unwrap();
+    assert!(!cursor_file(&paths).exists());
+    assert!(paths.home.join(".config/opencode").is_dir());
+
+    let stub = paths.home.join("stub-bin");
+    std::fs::create_dir_all(&stub).unwrap();
+    for (name, body) in [
+        ("systemctl", "#!/bin/sh\nexit 0\n"),
+        ("claude", "#!/bin/sh\necho '2.1.326 (Claude Code)'\n"),
+        ("gtk-update-icon-cache", "#!/bin/sh\nexit 0\n"),
+    ] {
+        let file = stub.join(name);
+        std::fs::write(&file, body).unwrap();
+        let mut perms = std::fs::metadata(&file).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o755);
+        std::fs::set_permissions(&file, perms).unwrap();
+    }
+    let version = env!("CARGO_PKG_VERSION");
+    let tag = format!("v{version}");
+    let tarball = format!("sentinel-{tag}-x86_64-linux.tar.gz");
+    let real = env!("CARGO_BIN_EXE_sentinel");
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel {version}\" ;;\ninstall)\n  export HOME='{}'\n  export XDG_CONFIG_HOME=\"$HOME/.config\"\n  export XDG_STATE_HOME=\"$HOME/.local/state\"\n  export XDG_DATA_HOME=\"$HOME/.local/share\"\n  export PATH='{}'\n  unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS\n  exec '{}' install\n  ;;\nesac\n",
+        paths.home.display(),
+        stub.display(),
+        real
+    );
+    let widget = "#!/bin/sh\n";
+    let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    for (name, body) in [("sentinel", script.as_str()), ("sentinel-widget", widget)] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(body.len() as u64);
+        header.set_mode(0o755);
+        builder
+            .append_data(&mut header, name, body.as_bytes())
+            .unwrap();
+    }
+    let bytes = builder.into_inner().unwrap().finish().unwrap();
+    let sha = hex::encode(sha2::Sha256::digest(&bytes));
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let routes = [
+        (
+            "/latest/download/SHA256SUMS".to_string(),
+            format!("{sha}  {tarball}\n").into_bytes(),
+        ),
+        (
+            format!("/download/{tag}/SHA256SUMS"),
+            format!("{sha}  {tarball}\n").into_bytes(),
+        ),
+        (format!("/download/{tag}/{tarball}"), bytes.clone()),
+    ];
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..n]);
+            let path = request.split_whitespace().nth(1).unwrap_or_default();
+            let body = routes
+                .iter()
+                .find(|(route, _)| route == path)
+                .map(|(_, body)| body.clone())
+                .unwrap_or_default();
+            let status = if body.is_empty() { 404 } else { 200 };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(&body);
+        }
+    });
+
+    let tmp = paths.home.join("update-tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let env = Env {
+        base,
+        insecure_http: true,
+        installed: Version(0, 3, 0),
+        platform: ("linux".into(), "x86_64".into()),
+        timeouts: Timeouts {
+            connect: Duration::from_millis(500),
+            read: Duration::from_millis(300),
+        },
+        tmp_dir: tmp,
+    };
+    let sys = FakeSystem {
+        path: Some(stub.clone().into_os_string()),
+    };
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = update::run(
+        &Options::default(),
+        &env,
+        &paths,
+        &sys,
+        &AtomicBool::new(false),
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(
+        code,
+        0,
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out),
+        String::from_utf8_lossy(&err)
+    );
+    assert!(
+        cursor_file(&paths).is_file(),
+        "the recorded include was not reapplied: {}",
+        String::from_utf8_lossy(&err)
+    );
+    assert!(
+        !opencode_file(&paths).exists(),
+        "the recorded skip was not reapplied"
+    );
+    let rec = record(&paths);
+    assert_eq!(rec["agents"]["include"], json!(["cursor"]));
+    assert_eq!(rec["agents"]["skip"], json!(["opencode"]));
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_removes_only_what_the_sentinel_added() {
+    let paths = temp_paths("agent-uninstall");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    let plugins = paths.home.join(".config/opencode/plugins");
+    std::fs::create_dir_all(plugins.join("orca-opencode-status-tui")).unwrap();
+    std::fs::write(
+        plugins.join("orca-opencode-status-tui/tui.js"),
+        b"// third-party\n",
+    )
+    .unwrap();
+    std::fs::write(plugins.join("rtk.js"), b"// rtk\n").unwrap();
+    let third_party = json!({
+        "version": 1,
+        "hooks": {
+            "preToolUse": [{ "command": "/opt/orca/pre-tool.sh" }],
+            "beforeSubmitPrompt": [{ "command": "/opt/orca/prompt.sh" }],
+            "stop": [{ "command": "rtk hook stop" }],
+            "postToolUse": [{ "command": "rtk hook post" }],
+            "beforeShellExecution": [{ "command": "rtk hook shell" }]
+        }
+    });
+    std::fs::write(
+        cursor_file(&paths),
+        serde_json::to_string_pretty(&third_party).unwrap(),
+    )
+    .unwrap();
+    let plugins_before = tree_names(&plugins);
+
+    install_default(&paths);
+    assert!(opencode_file(&paths).is_file());
+    assert_ne!(read_json(&cursor_file(&paths)), third_party);
+    assert_eq!(
+        tree_names(&plugins)
+            .into_iter()
+            .filter(|n| n != "sentinel.js")
+            .collect::<Vec<_>>(),
+        plugins_before
+    );
+
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    assert_eq!(read_json(&cursor_file(&paths)), third_party);
+    assert!(!opencode_file(&paths).exists());
+    assert_eq!(tree_names(&plugins), plugins_before);
+    assert!(!paths.bin_file().exists());
+    assert!(!paths.state_dir.join("install.json").exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn install_twice_is_idempotent_for_every_agent() {
+    let paths = temp_paths("agent-twice");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::create_dir_all(paths.home.join(".config/opencode/plugins")).unwrap();
+    let third_party = json!({
+        "version": 1,
+        "hooks": {
+            "beforeSubmitPrompt": [{ "command": "/opt/orca/prompt.sh" }],
+            "stop": [{ "command": "rtk hook stop" }]
+        }
+    });
+    std::fs::write(
+        cursor_file(&paths),
+        serde_json::to_string_pretty(&third_party).unwrap(),
+    )
+    .unwrap();
+    let plugin_dir = paths.home.join(".config/opencode/plugins");
+    std::fs::write(plugin_dir.join("third-party.js"), b"// keep\n").unwrap();
+
+    install_default(&paths);
+    let settings_first = std::fs::read(paths.home.join(".claude/settings.json")).unwrap();
+    let hooks_first = std::fs::read(cursor_file(&paths)).unwrap();
+    let plugin_first = std::fs::read(opencode_file(&paths)).unwrap();
+    let record_first = record(&paths);
+    let names_first = tree_names(&plugin_dir);
+
+    install_default(&paths);
+    assert_eq!(
+        std::fs::read(paths.home.join(".claude/settings.json")).unwrap(),
+        settings_first
+    );
+    assert_eq!(std::fs::read(cursor_file(&paths)).unwrap(), hooks_first);
+    assert_eq!(std::fs::read(opencode_file(&paths)).unwrap(), plugin_first);
+    assert_eq!(record(&paths), record_first);
+    assert_eq!(tree_names(&plugin_dir), names_first);
+
+    for (event, path) in [
+        (
+            "PermissionRequest",
+            paths.home.join(".claude/settings.json"),
+        ),
+        ("beforeSubmitPrompt", cursor_file(&paths)),
+        ("stop", cursor_file(&paths)),
+    ] {
+        let value = read_json(&path);
+        let entries = value["hooks"][event].as_array().unwrap();
+        let ours = entries
+            .iter()
+            .filter(|entry| {
+                entry["command"]
+                    .as_str()
+                    .is_some_and(|c| c.contains("sentinel"))
+                    || entry["hooks"].as_array().is_some_and(|handlers| {
+                        handlers.iter().any(|h| {
+                            h["command"]
+                                .as_str()
+                                .is_some_and(|c| c.contains("sentinel"))
+                        })
+                    })
+            })
+            .count();
+        assert_eq!(ours, 1, "{event}: {value}");
+    }
+    let rec = record(&paths);
+    for agent in ["claude", "cursor", "opencode"] {
+        assert!(rec["agents"]["integrated"].get(agent).is_some(), "{rec}");
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn invalid_agent_config_is_not_written_and_others_proceed() {
+    // Cursor hooks.json invalid: untouched; Claude and opencode integrated.
+    let paths = temp_paths("agent-invalid-cursor");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    let invalid = b"{ \"version\": 1, \"hooks\": { ";
+    std::fs::write(cursor_file(&paths), invalid).unwrap();
+    let report = install_default(&paths);
+    assert_eq!(std::fs::read(cursor_file(&paths)).unwrap(), invalid);
+    assert!(opencode_file(&paths).is_file());
+    let settings = read_json(&paths.home.join(".claude/settings.json"));
+    assert!(settings["hooks"]["Stop"].is_array());
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains("hooks.json"), "{warning}");
+    assert!(warning.contains("JSON"), "{warning}");
+    let rec = record(&paths);
+    assert!(rec["agents"]["integrated"].get("cursor").is_none());
+    assert!(rec["agents"]["integrated"].get("opencode").is_some());
+    assert!(rec["agents"]["integrated"].get("claude").is_some());
+    let _ = std::fs::remove_dir_all(&paths.home);
+
+    // A failed update keeps the previous integration record so uninstall still knows what we created.
+    let paths = temp_paths("agent-invalid-cursor-keeps-record");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    install(&paths, &Choice::default());
+    let old_cursor = record(&paths)["agents"]["integrated"]["cursor"].clone();
+    assert_eq!(old_cursor["created_file"], true, "{old_cursor}");
+    std::fs::write(cursor_file(&paths), invalid).unwrap();
+    let report = install(&paths, &Choice::default());
+    assert!(report.warnings.join("\n").contains("hooks.json"));
+    assert_eq!(std::fs::read(cursor_file(&paths)).unwrap(), invalid);
+    assert_eq!(record(&paths)["agents"]["integrated"]["cursor"], old_cursor);
+    let _ = std::fs::remove_dir_all(&paths.home);
+
+    // opencode plugins path is a file: plugin not written; Claude and Cursor integrated.
+    let paths = temp_paths("agent-invalid-opencode");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    std::fs::write(paths.home.join(".config/opencode/plugins"), b"not a dir").unwrap();
+    let report = install_default(&paths);
+    assert_eq!(
+        std::fs::read(paths.home.join(".config/opencode/plugins")).unwrap(),
+        b"not a dir"
+    );
+    assert!(cursor_file(&paths).is_file());
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains("plugins"), "{warning}");
+    let rec = record(&paths);
+    assert!(rec["agents"]["integrated"].get("opencode").is_none());
+    assert!(rec["agents"]["integrated"].get("cursor").is_some());
+    assert!(rec["agents"]["integrated"].get("claude").is_some());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn cursor_hooks_symlink_stays_a_link_and_target_receives_our_entries() {
+    let paths = temp_paths("agent-cursor-symlink");
+    let dotfiles = paths.home.join("dotfiles");
+    std::fs::create_dir_all(&dotfiles).unwrap();
+    let target = dotfiles.join("cursor-hooks.json");
+    let third_party = json!({
+        "version": 1,
+        "hooks": {
+            "beforeSubmitPrompt": [{ "command": "/opt/orca/prompt.sh" }],
+            "stop": [{ "command": "rtk hook stop" }]
+        }
+    });
+    std::fs::write(&target, serde_json::to_string_pretty(&third_party).unwrap()).unwrap();
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    let link = cursor_file(&paths);
+    std::os::unix::fs::symlink("../dotfiles/cursor-hooks.json", &link).unwrap();
+
+    install_default(&paths);
+    let meta = std::fs::symlink_metadata(&link).unwrap();
+    assert!(
+        meta.file_type().is_symlink(),
+        "install replaced the symlink"
+    );
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        std::path::PathBuf::from("../dotfiles/cursor-hooks.json")
+    );
+    let installed = read_json(&target);
+    assert_eq!(installed, read_json(&link));
+    assert!(installed["hooks"]["beforeSubmitPrompt"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("--agent cursor"))));
+
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    let meta = std::fs::symlink_metadata(&link).unwrap();
+    assert!(
+        meta.file_type().is_symlink(),
+        "uninstall replaced the symlink"
+    );
+    assert_eq!(read_json(&target), third_party);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn cursor_hooks_symlink_to_missing_target_removes_created_target_and_keeps_link() {
+    for skip in [false, true] {
+        let tag = if skip {
+            "agent-cursor-dangling-skip"
+        } else {
+            "agent-cursor-dangling-uninstall"
+        };
+        let paths = temp_paths(tag);
+        std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+        let link = cursor_file(&paths);
+        let target = paths.home.join("dotfiles/cursor-hooks.json");
+        assert!(!target.exists());
+        std::os::unix::fs::symlink("../dotfiles/cursor-hooks.json", &link).unwrap();
+
+        install_default(&paths);
+        let meta = std::fs::symlink_metadata(&link).unwrap();
+        assert!(meta.file_type().is_symlink(), "install replaced the link");
+        assert_eq!(
+            std::fs::read_link(&link).unwrap(),
+            std::path::PathBuf::from("../dotfiles/cursor-hooks.json")
+        );
+        let installed = read_json(&target);
+        assert_eq!(installed, read_json(&link));
+        assert!(installed["hooks"]["beforeSubmitPrompt"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["command"]
+                .as_str()
+                .is_some_and(|c| c.contains("--agent cursor"))));
+
+        if skip {
+            let report = install(
+                &paths,
+                &Choice {
+                    include: Vec::new(),
+                    skip: vec![Agent::Cursor],
+                },
+            );
+            assert!(!report.warnings.iter().any(|w| w.contains("Cursor")));
+        } else {
+            let sys = FakeSystem {
+                path: Some(empty_bin(&paths).into_os_string()),
+            };
+            installer::uninstall(&paths, &sys).unwrap();
+        }
+        let meta = std::fs::symlink_metadata(&link).unwrap();
+        assert!(
+            meta.file_type().is_symlink(),
+            "{} replaced the symlink",
+            if skip { "skip" } else { "uninstall" }
+        );
+        assert_eq!(
+            std::fs::read_link(&link).unwrap(),
+            std::path::PathBuf::from("../dotfiles/cursor-hooks.json")
+        );
+        assert!(
+            !target.exists(),
+            "{} left the target created by Sentinel",
+            if skip { "skip" } else { "uninstall" }
+        );
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
+fn cursor_hooks_symlink_existing_target_without_third_party_is_kept() {
+    let paths = temp_paths("agent-cursor-dangling-existing");
+    std::fs::create_dir_all(paths.home.join("dotfiles")).unwrap();
+    let target = paths.home.join("dotfiles/cursor-hooks.json");
+    let original = json!({ "version": 1 });
+    std::fs::write(&target, serde_json::to_string_pretty(&original).unwrap()).unwrap();
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    let link = cursor_file(&paths);
+    std::os::unix::fs::symlink("../dotfiles/cursor-hooks.json", &link).unwrap();
+
+    install_default(&paths);
+    let installed = read_json(&target);
+    assert!(installed["hooks"]["beforeSubmitPrompt"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("--agent cursor"))));
+
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    let meta = std::fs::symlink_metadata(&link).unwrap();
+    assert!(
+        meta.file_type().is_symlink(),
+        "uninstall replaced the symlink"
+    );
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        std::path::PathBuf::from("../dotfiles/cursor-hooks.json")
+    );
+    assert!(target.is_file(), "uninstall removed an existing target");
+    assert_eq!(read_json(&target), original);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}

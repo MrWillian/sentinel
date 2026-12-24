@@ -300,14 +300,15 @@ T29 → T30 → T31
 **Depends on**: T9
 **Reuses**: `eventlog`, o roteador de `src/daemon/server.rs:89-97`
 **Requirement**: AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `note_unrecognized(agent, now)` guarda só o primeiro instante; `GET /v1/integrations` lista `agent` e `since`; o nome é um `Agent` conhecido ou o literal `desconhecido`, nunca o texto do corpo
-- [ ] `note_recognized(agent)` apaga o aviso do agente quando um evento reconhecido dele chega depois; sem esse evento o aviso fica até o daemon reiniciar
-- [ ] Um evento não reconhecido com sessão identificável não muda o estado dela
-- [ ] Testes `unrecognized_event_is_listed_in_integrations`, `unrecognized_event_keeps_the_last_known_state`, `unknown_agent_name_is_recorded_as_desconhecido_never_the_body_text`, `warning_clears_after_a_recognized_event_of_the_same_agent` e `warning_stays_until_restart_without_a_recognized_event` em `tests/agent_core.rs`
-- [ ] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `note_unrecognized(agent, now)` guarda só o primeiro instante; `GET /v1/integrations` lista `agent` e `since`; o nome é um `Agent` conhecido ou o literal `desconhecido`, nunca o texto do corpo
+- [x] `note_recognized(agent)` apaga o aviso do agente quando um evento reconhecido dele chega depois; sem esse evento o aviso fica até o daemon reiniciar
+- [x] Um evento não reconhecido com sessão identificável não muda o estado dela
+- [x] Testes `unrecognized_event_is_listed_in_integrations`, `unrecognized_event_keeps_the_last_known_state`, `unknown_agent_name_is_recorded_as_desconhecido_never_the_body_text`, `warning_clears_after_a_recognized_event_of_the_same_agent` e `warning_stays_until_restart_without_a_recognized_event` em `tests/agent_core.rs`
+- [x] Gate full passa; 5 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -322,12 +323,13 @@ T29 → T30 → T31
 **Depends on**: T10
 **Reuses**: `src/status.rs` (formato das linhas de hoje)
 **Requirement**: AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] A linha sai por agente afetado e não sai quando não há aviso
-- [ ] Testes `status::tests::status_prints_the_integration_line` e `status::tests::status_is_unchanged_without_integration_notes`
-- [ ] Gate quick passa; 2 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] A linha sai por agente afetado e não sai quando não há aviso
+- [x] Testes `status::tests::status_prints_the_integration_line` e `status::tests::status_is_unchanged_without_integration_notes`
+- [x] Gate quick passa; 2 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -342,12 +344,13 @@ T29 → T30 → T31
 **Depends on**: T11
 **Reuses**: Regras e testes de contadores do v3 em `widget/src/model.rs`
 **Requirement**: AGE-01, AGE-03, AGE-04, AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `show_agent_label`, `card_actions`, `agent_tooltip` e `integration_notice` como funções puras; `observe_only` entra em rodando e terminou e nunca no âmbar
-- [ ] Testes `model::tests::label_shows_with_two_agents`, `model::tests::label_hidden_with_one_agent`, `model::tests::observe_only_card_has_the_line_and_no_buttons`, `model::tests::observe_reason_is_the_label_tooltip`, `model::tests::observe_only_counts_in_running_and_done_never_amber`, `model::tests::card_returns_to_buttons_when_the_agent_can_decide` e `model::tests::integration_notice_has_one_line_per_agent`
-- [ ] Gate quick passa; 7 testes novos, nenhum removido
+- [x] `show_agent_label`, `card_actions`, `agent_tooltip` e `integration_notice` como funções puras; `observe_only` entra em rodando e terminou e nunca no âmbar
+- [x] Testes `model::tests::label_shows_with_two_agents`, `model::tests::label_hidden_with_one_agent`, `model::tests::observe_only_card_has_the_line_and_no_buttons`, `model::tests::observe_reason_is_the_label_tooltip`, `model::tests::observe_only_counts_in_running_and_done_never_amber`, `model::tests::card_returns_to_buttons_when_the_agent_can_decide` e `model::tests::integration_notice_has_one_line_per_agent`
+- [x] Gate quick passa; 7 testes novos, nenhum removido
 
 **Tests**: unit
 **Gate**: quick
@@ -362,14 +365,15 @@ T29 → T30 → T31
 **Depends on**: T12
 **Reuses**: `view.rs:368-462`, `widget/src/style.css` (classes do v3)
 **Requirement**: AGE-01, AGE-03, AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] O rótulo aparece junto ao nome do cartão e na linha de `Terminou`, só com dois agentes; o `style.css` continua sem hex e sem família de fonte (os testes de `style_tests` do v3 passam)
-- [ ] A linha `Só observação neste agente` ocupa o lugar dos botões; a dica do rótulo mostra o motivo
-- [ ] O aviso de integração é uma linha no cabeçalho do expandido; a pílula não muda
-- [ ] Estado `multiagente` acrescentado às capturas (`--capture`) com Claude, opencode e Cursor, e julgado no walk, sem tocar a tela do dono
-- [ ] Gate build passa
+- [x] O rótulo aparece junto ao nome do cartão e na linha de `Terminou`, só com dois agentes; o `style.css` continua sem hex e sem família de fonte (os testes de `style_tests` do v3 passam)
+- [x] A linha `Só observação neste agente` ocupa o lugar dos botões; a dica do rótulo mostra o motivo
+- [x] O aviso de integração é uma linha no cabeçalho do expandido; a pílula não muda
+- [x] Estado `multiagente` acrescentado às capturas (`--capture`) com Claude, opencode e Cursor, e julgado no walk, sem tocar a tela do dono
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -384,12 +388,13 @@ T29 → T30 → T31
 **Depends on**: T13
 **Reuses**: `src/hook.rs` (`run`)
 **Requirement**: AGE-14, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `--agent` aceita `claude` (padrão) e `cursor`; sem a flag o comportamento é o de hoje
-- [ ] Teste `hook_exits_zero_and_silent_without_daemon_for_every_agent` em `tests/agent_hook.rs`
-- [ ] Gate full passa; 1 teste novo, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `--agent` aceita `claude` (padrão) e `cursor`; sem a flag o comportamento é o de hoje
+- [x] Teste `hook_exits_zero_and_silent_without_daemon_for_every_agent` em `tests/agent_hook.rs`
+- [x] Gate full passa; 1 teste novo, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -404,13 +409,14 @@ T29 → T30 → T31
 **Depends on**: T14
 **Reuses**: `install_record` em `src/installer/mod.rs:153`
 **Requirement**: AGE-10, AGENF-04
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `Choice { include, skip }`, `resolve(detected, choice)` e a leitura e a escrita de `agents` no registro, sem mudar o que o registro do Claude guarda hoje
-- [ ] `detect(paths, path_var)` conforme o design; um agente não detectado não aparece em `resolve` sem `include`
-- [ ] Testes `installer::agents::tests::resolve_is_detected_plus_include_minus_skip`, `installer::agents::tests::undetected_agent_is_left_out` e `installer::agents::tests::old_install_record_without_agents_still_reads`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `Choice { include, skip }`, `resolve(detected, choice)` e a leitura e a escrita de `agents` no registro, sem mudar o que o registro do Claude guarda hoje
+- [x] `detect(paths, path_var)` conforme o design; um agente não detectado não aparece em `resolve` sem `include`
+- [x] Testes `installer::agents::tests::resolve_is_detected_plus_include_minus_skip`, `installer::agents::tests::undetected_agent_is_left_out` e `installer::agents::tests::old_install_record_without_agents_still_reads`
+- [x] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -425,14 +431,15 @@ T29 → T30 → T31
 **Depends on**: T15
 **Reuses**: `install`, `Report`, `write_backup`, `write_atomic` em `src/installer/mod.rs`
 **Requirement**: AGE-10, AGENF-04, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Sem flags e sem terminal o `install` integra o Claude e os detectados, sem ler o stdin (agentes de teste fazem a integração; o Claude fica como hoje)
-- [ ] `--agent` integra mesmo sem detectar e grava; `--skip-agent` remove o que era nosso, grava e não toca nos outros; `--skip-agent claude` sai com erro de uso e não muda nada
-- [ ] O resumo lista por agente o que entrou e onde e o que o `uninstall` remove, e não cita agente não detectado nem pulado; um agente não detectado e não pedido não tem arquivo criado nem alterado
-- [ ] Testes `install_without_flags_integrates_detected_agents_and_never_reads_stdin`, `agent_flag_integrates_an_undetected_agent_and_records_it`, `skip_agent_removes_ours_and_records_the_skip`, `skip_agent_claude_is_a_usage_error`, `summary_lists_each_integrated_agent_and_omits_the_others` e `undetected_agent_is_not_touched` em `tests/agent_install.rs`
-- [ ] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Sem flags e sem terminal o `install` integra o Claude e os detectados, sem ler o stdin (agentes de teste fazem a integração; o Claude fica como hoje)
+- [x] `--agent` integra mesmo sem detectar e grava; `--skip-agent` remove o que era nosso, grava e não toca nos outros; `--skip-agent claude` sai com erro de uso e não muda nada
+- [x] O resumo lista por agente o que entrou e onde e o que o `uninstall` remove, e não cita agente não detectado nem pulado; um agente não detectado e não pedido não tem arquivo criado nem alterado
+- [x] Testes `install_without_flags_integrates_detected_agents_and_never_reads_stdin`, `agent_flag_integrates_an_undetected_agent_and_records_it`, `skip_agent_removes_ours_and_records_the_skip`, `skip_agent_claude_is_a_usage_error`, `summary_lists_each_integrated_agent_and_omits_the_others` e `undetected_agent_is_not_touched` em `tests/agent_install.rs`
+- [x] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -447,12 +454,13 @@ T29 → T30 → T31
 **Depends on**: T16
 **Reuses**: Fixtures e `System` falso de `tests/update_cli.rs` e `tests/install.rs`
 **Requirement**: AGE-10, AGE-11, AGENF-04
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Testes `update_reapplies_the_recorded_choice`, `uninstall_removes_only_what_the_sentinel_added`, `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed`
-- [ ] Os testes de `tests/install.rs` e `tests/update_cli.rs` passam sem alteração (`sh dev/frozen-suite.sh`)
-- [ ] Gate full passa; 4 testes novos, nenhum removido
+- [x] Testes `update_reapplies_the_recorded_choice`, `uninstall_removes_only_what_the_sentinel_added`, `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed`
+- [x] Os testes de `tests/install.rs` e `tests/update_cli.rs` passam sem alteração (`sh dev/frozen-suite.sh`)
+- [x] Gate full passa; 4 testes novos, nenhum removido
 
 **Tests**: integration
 **Gate**: full

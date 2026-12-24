@@ -1,4 +1,5 @@
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+use sentinel::agent::Agent;
 use sentinel::config::{Config, Paths};
 use sentinel::installer::{self, RealSystem};
 
@@ -13,14 +14,31 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum HookAgent {
+    Claude,
+    Cursor,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Run the local daemon
     Daemon,
-    /// Bridge a Claude Code hook to the daemon
-    Hook,
-    /// Install Sentinel hooks into Claude Code settings
-    Install,
+    /// Bridge an agent hook to the daemon
+    Hook {
+        /// Agent whose hook payload is on stdin
+        #[arg(long, value_enum, default_value = "claude")]
+        agent: HookAgent,
+    },
+    /// Install Sentinel hooks into Claude Code and the detected agents
+    Install {
+        /// Integrate this agent even when it is not detected (repeatable)
+        #[arg(long = "agent", value_name = "NOME", action = clap::ArgAction::Append)]
+        agent: Vec<String>,
+        /// Leave this agent out and remove what Sentinel added (repeatable)
+        #[arg(long = "skip-agent", value_name = "NOME", action = clap::ArgAction::Append)]
+        skip_agent: Vec<String>,
+    },
     /// Remove Sentinel hooks from Claude Code settings
     Uninstall,
     /// List sessions and pending requests
@@ -41,25 +59,37 @@ enum Command {
 fn main() {
     match Cli::parse().command {
         Command::Daemon => std::process::exit(sentinel::daemon::run()),
-        Command::Hook => {
+        Command::Hook { agent } => {
             let paths = Paths::from_env();
             let cfg = Config::load(&paths);
-            std::process::exit(sentinel::hook::run(
+            let agent = match agent {
+                HookAgent::Claude => Agent::Claude,
+                HookAgent::Cursor => Agent::Cursor,
+            };
+            std::process::exit(sentinel::hook::run_agent(
+                agent,
                 std::io::stdin().lock(),
                 std::io::stdout().lock(),
                 &paths,
                 &cfg,
             ))
         }
-        Command::Install => {
+        Command::Install { agent, skip_agent } => {
             let paths = Paths::from_env();
             let cfg = Config::load(&paths);
             let exe = std::env::current_exe()
                 .and_then(|p| p.canonicalize())
                 .unwrap_or_else(|_| "sentinel".into());
+            let choice = match parse_choice(&agent, &skip_agent) {
+                Ok(choice) => choice,
+                Err(e) => {
+                    eprintln!("sentinel install: {e}");
+                    std::process::exit(2);
+                }
+            };
             finish(
                 "install",
-                installer::install(&paths, &cfg, &exe, &RealSystem),
+                installer::install_with_choice(&paths, &cfg, &exe, &RealSystem, &choice),
                 "Hooks do Sentinel instalados em",
             )
         }
@@ -98,6 +128,32 @@ fn main() {
     }
 }
 
+fn parse_choice(agents: &[String], skips: &[String]) -> Result<installer::agents::Choice, String> {
+    let parse = |name: &str| {
+        Agent::from_wire(name)
+            .ok_or_else(|| format!("agente desconhecido: {name} (use claude, opencode ou cursor)"))
+    };
+    let mut choice = installer::agents::Choice::default();
+    for name in agents {
+        let agent = parse(name)?;
+        if !choice.include.contains(&agent) {
+            choice.include.push(agent);
+        }
+        choice.skip.retain(|skipped| *skipped != agent);
+    }
+    for name in skips {
+        let agent = parse(name)?;
+        if agent == Agent::Claude {
+            return Err("--skip-agent claude não é permitido: o Claude é o produto base".into());
+        }
+        choice.include.retain(|included| *included != agent);
+        if !choice.skip.contains(&agent) {
+            choice.skip.push(agent);
+        }
+    }
+    Ok(choice)
+}
+
 /// Prints the installer report and exits: 0 on success, 1 on error.
 fn finish(cmd: &str, result: Result<installer::Report, String>, done: &str) {
     match result {
@@ -113,6 +169,9 @@ fn finish(cmd: &str, result: Result<installer::Report, String>, done: &str) {
             }
             if let Some(w) = &report.widget_started {
                 println!("Widget aberto: {}", w.display());
+            }
+            for line in &report.summary {
+                println!("{line}");
             }
             println!("{done} {}", report.settings.display());
         }

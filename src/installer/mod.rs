@@ -1,11 +1,13 @@
 //! `sentinel install` / `uninstall` (design: installer).
 
+pub mod agents;
 pub mod autostart;
 pub mod binary;
 pub mod settings;
 pub mod systemd;
 pub mod widget;
 
+use crate::agent::Agent;
 use crate::config::{Config, Paths};
 use crate::token;
 use serde_json::{json, Value};
@@ -167,6 +169,8 @@ pub struct Report {
     pub binary: Option<PathBuf>,
     /// The widget this run opened.
     pub widget_started: Option<PathBuf>,
+    /// Per-agent summary lines printed after install.
+    pub summary: Vec<String>,
 }
 
 pub fn settings_file(paths: &Paths) -> PathBuf {
@@ -186,6 +190,27 @@ pub fn install(
     exe: &Path,
     sys: &dyn System,
 ) -> Result<Report, String> {
+    install_with_choice(paths, cfg, exe, sys, &agents::Choice::default())
+}
+
+/// `install` with the flags of this run; the saved choice is always reapplied.
+pub fn install_with_choice(
+    paths: &Paths,
+    cfg: &Config,
+    exe: &Path,
+    sys: &dyn System,
+    requested: &agents::Choice,
+) -> Result<Report, String> {
+    if requested.skip.contains(&Agent::Claude) {
+        return Err("--skip-agent claude não é permitido: o Claude é o produto base".into());
+    }
+    let record_file = install_record(paths);
+    let mut record: Value = std::fs::read_to_string(&record_file)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| json!({}));
+    let saved = agents::Choice::from_record(&record);
+    let choice = merge_choice(&saved, requested)?;
     let file = settings_file(paths);
     let existing = read_settings(&file)?;
     if let Some((value, _)) = &existing {
@@ -214,7 +239,7 @@ pub fn install(
         }
     }
 
-    match write_hooks(paths, cfg, sys, &file, &dest, existing) {
+    match write_hooks(paths, cfg, sys, &file, &dest, existing, &mut record) {
         Ok(mut report) => {
             placed.iter().for_each(binary::Placed::keep);
             report.warnings.extend(systemd::install(paths, &dest, sys)?);
@@ -233,6 +258,7 @@ pub fn install(
                     widget.display()
                 ));
             }
+            integrate_agents(paths, &dest, sys, &choice, &mut record, &mut report)?;
             Ok(report)
         }
         Err(e) => {
@@ -240,6 +266,149 @@ pub fn install(
             Err(e)
         }
     }
+}
+
+fn merge_choice(
+    saved: &agents::Choice,
+    requested: &agents::Choice,
+) -> Result<agents::Choice, String> {
+    if saved.skip.contains(&Agent::Claude) || requested.skip.contains(&Agent::Claude) {
+        return Err("--skip-agent claude não é permitido: o Claude é o produto base".into());
+    }
+    let mut include = saved.include.clone();
+    let mut skip = saved.skip.clone();
+    for agent in &requested.include {
+        if !include.contains(agent) {
+            include.push(*agent);
+        }
+        skip.retain(|skipped| skipped != agent);
+    }
+    for agent in &requested.skip {
+        if *agent == Agent::Claude {
+            return Err("--skip-agent claude não é permitido: o Claude é o produto base".into());
+        }
+        include.retain(|included| included != agent);
+        if !skip.contains(agent) {
+            skip.push(*agent);
+        }
+    }
+    Ok(agents::Choice { include, skip })
+}
+
+fn integrate_agents(
+    paths: &Paths,
+    dest: &Path,
+    sys: &dyn System,
+    choice: &agents::Choice,
+    record: &mut Value,
+    report: &mut Report,
+) -> Result<(), String> {
+    let mut detected = vec![Agent::Claude];
+    detected.extend(agents::detect(paths, sys.path_var().as_deref()));
+    let applied = agents::resolve(&detected, choice);
+    let mut integrated = record
+        .get("agents")
+        .and_then(|agents| agents.get("integrated"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for agent in Agent::ALL {
+        let name = agent.wire();
+        if applied.contains(&agent) {
+            match agent {
+                Agent::Claude => {
+                    integrated.insert(
+                        name.to_string(),
+                        json!({ "file": settings_file(paths).display().to_string() }),
+                    );
+                    report.summary.push(format!(
+                        "Claude: hooks em {}; o uninstall remove os hooks do Sentinel",
+                        settings_file(paths).display()
+                    ));
+                }
+                Agent::Cursor => match agents::cursor::install(paths, dest) {
+                    Ok(meta) => {
+                        let old = integrated.get(name);
+                        integrated.insert(name.to_string(), merge_cursor_meta(old, meta));
+                        report.summary.push(format!(
+                            "Cursor: hooks beforeSubmitPrompt e stop em {}; o uninstall remove só as entradas do Sentinel",
+                            agents::cursor::hooks_file(paths).display()
+                        ));
+                    }
+                    Err(e) => {
+                        report.warnings.push(format!("Cursor: {e}"));
+                    }
+                },
+                Agent::Opencode => match agents::opencode::install(paths) {
+                    Ok(meta) => {
+                        integrated.insert(name.to_string(), meta);
+                        report.summary.push(format!(
+                            "opencode: plugin em {}; o uninstall remove o plugin do Sentinel",
+                            agents::opencode::plugin_file(paths).display()
+                        ));
+                    }
+                    Err(e) => {
+                        report.warnings.push(format!("opencode: {e}"));
+                    }
+                },
+            }
+        } else if choice.skip.contains(&agent) {
+            let old = integrated.get(name).cloned();
+            let removed = match agent {
+                Agent::Cursor => agents::cursor::uninstall(paths, old.as_ref()),
+                Agent::Opencode => agents::opencode::uninstall(paths, old.as_ref()),
+                Agent::Claude => Ok(()),
+            };
+            if let Err(e) = removed {
+                report.warnings.push(format!("{}: {e}", agent.label()));
+            }
+            integrated.remove(name);
+        }
+    }
+    agents::write_record(record, choice, Value::Object(integrated));
+    std::fs::write(install_record(paths), record.to_string()).map_err(|e| {
+        format!(
+            "não foi possível gravar {}: {e}",
+            install_record(paths).display()
+        )
+    })
+}
+
+fn merge_cursor_meta(old: Option<&Value>, new: Value) -> Value {
+    let mut merged = new;
+    let Some(old) = old else {
+        return merged;
+    };
+    let was_created = old
+        .get("created_file")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if was_created {
+        if let Some(obj) = merged.as_object_mut() {
+            obj.insert("created_file".to_string(), json!(true));
+        }
+    }
+    let mut events: Vec<String> = old
+        .get("created_events")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(current) = merged.get("created_events").and_then(Value::as_array) {
+        for event in current.iter().filter_map(Value::as_str) {
+            if !events.iter().any(|known| known == event) {
+                events.push(event.to_string());
+            }
+        }
+    }
+    if let Some(obj) = merged.as_object_mut() {
+        obj.insert("created_events".to_string(), json!(events));
+    }
+    merged
 }
 
 /// Opens the installed widget when there is a session for it. A `new` one replaces whatever
@@ -295,6 +464,7 @@ fn widget_file(paths: &Paths) -> PathBuf {
 }
 
 /// Settings, backup and install record. Runs after `place`; the caller restores the binary on `Err`.
+#[allow(clippy::too_many_arguments)]
 fn write_hooks(
     paths: &Paths,
     cfg: &Config,
@@ -302,6 +472,7 @@ fn write_hooks(
     file: &Path,
     dest: &Path,
     existing: Option<(Value, Vec<u8>)>,
+    record: &mut Value,
 ) -> Result<Report, String> {
     let mut report = Report {
         settings: file.to_path_buf(),
@@ -330,20 +501,25 @@ fn write_hooks(
     token::ensure(paths).map_err(|e| format!("não foi possível criar o token: {e}"))?;
 
     // Fresh install (none of our hooks yet): remember what uninstall must restore.
-    if settings::remove_hooks(current.clone()) == current {
-        let record = json!({
-            "created_settings": existing.is_none(),
-            "empty_keys": settings::empty_hook_keys(&current),
-        });
-        std::fs::create_dir_all(&paths.state_dir)
-            .and_then(|_| std::fs::write(install_record(paths), record.to_string()))
-            .map_err(|e| {
-                format!(
-                    "não foi possível gravar {}: {e}",
-                    install_record(paths).display()
-                )
-            })?;
+    if !record.is_object() {
+        *record = json!({});
     }
+    if settings::remove_hooks(current.clone()) == current {
+        let root = record.as_object_mut().expect("object");
+        root.insert("created_settings".into(), json!(existing.is_none()));
+        root.insert(
+            "empty_keys".into(),
+            json!(settings::empty_hook_keys(&current)),
+        );
+    }
+    std::fs::create_dir_all(&paths.state_dir)
+        .and_then(|_| std::fs::write(install_record(paths), record.to_string()))
+        .map_err(|e| {
+            format!(
+                "não foi possível gravar {}: {e}",
+                install_record(paths).display()
+            )
+        })?;
 
     if let Some((_, raw)) = &existing {
         report.backup = Some(write_backup(file, raw)?);
@@ -388,6 +564,14 @@ pub fn uninstall(paths: &Paths, sys: &dyn System) -> Result<Report, String> {
         report
             .warnings
             .push(format!("{} não existe", file.display()));
+    }
+    let cursor_record = record.pointer("/agents/integrated/cursor");
+    if let Err(e) = agents::cursor::uninstall(paths, cursor_record) {
+        report.warnings.push(format!("Cursor: {e}"));
+    }
+    let opencode_record = record.pointer("/agents/integrated/opencode");
+    if let Err(e) = agents::opencode::uninstall(paths, opencode_record) {
+        report.warnings.push(format!("opencode: {e}"));
     }
     let _ = std::fs::remove_file(install_record(paths));
     report.warnings.extend(systemd::uninstall(paths, sys));
@@ -478,7 +662,7 @@ fn has_other_permission_handler(settings: &Value) -> bool {
 
 /// Copies the original bytes to `settings.json.sentinel-bak-AAAAMMDD-HHMMSS`;
 /// never overwrites an earlier backup.
-fn write_backup(file: &Path, raw: &[u8]) -> Result<PathBuf, String> {
+pub(crate) fn write_backup(file: &Path, raw: &[u8]) -> Result<PathBuf, String> {
     let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
     let stamp = now
         .format(time::macros::format_description!(

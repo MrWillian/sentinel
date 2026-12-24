@@ -2,9 +2,9 @@
 
 use crate::env;
 use crate::model::{
-    ActionButton, ButtonAction, ButtonStyle, CardLayout, CodeLine, GroupView, HeaderView, PillView,
-    RequestView, SessionView, Tone, ViewModel, APPROVE, DENY, DISMISS, DISMISS_ICON, OPEN_SESSION,
-    SHORT_ALWAYS, SHORT_APPROVE, SHORT_DENY, SHORT_OPEN,
+    ActionButton, ButtonAction, ButtonStyle, CardLayout, CodeLine, GroupView, HeaderView, Model,
+    PillView, RequestView, SessionView, Tone, ViewModel, APPROVE, DENY, DISMISS, DISMISS_ICON,
+    OPEN_SESSION, SHORT_ALWAYS, SHORT_APPROVE, SHORT_DENY, SHORT_OPEN,
 };
 use crate::view::{self, Handlers};
 use gtk4::prelude::*;
@@ -42,6 +42,13 @@ pub enum Fixture {
         logical: Size,
         canvas: Size,
     },
+    Noticed {
+        model: ViewModel,
+        notices: Vec<String>,
+        theme: Theme,
+        logical: Size,
+        canvas: Size,
+    },
 }
 
 const EXPANDED: Size = Size {
@@ -74,6 +81,15 @@ const V3_PENDING_CANVAS: Size = Size {
 const V3_CALM_CANVAS: Size = Size {
     width: 308,
     height: 132,
+};
+/// The multi-agent state is taller: four cards, one observe-only request and one Cursor `Terminou`.
+const MULTIAGENTE_LOGICAL: Size = Size {
+    width: 340,
+    height: 480,
+};
+const MULTIAGENTE_CANVAS: Size = Size {
+    width: 776,
+    height: 1000,
 };
 
 fn v3_fixture(name: &str) -> Option<Fixture> {
@@ -290,6 +306,16 @@ pub fn fixture(name: &str) -> Option<Fixture> {
             canvas: EXPANDED_CANVAS,
             pill: false,
         }),
+        "multiagente" => {
+            let (model, notices) = multiagente_fixture();
+            Some(Fixture::Noticed {
+                model,
+                notices,
+                theme: Theme::Dark,
+                logical: MULTIAGENTE_LOGICAL,
+                canvas: MULTIAGENTE_CANVAS,
+            })
+        }
         _ => None,
     }
 }
@@ -330,6 +356,82 @@ fn card_fixture() -> ViewModel {
         empty: None,
         pill: pending_parts(),
     }
+}
+
+/// Real daemon state built from the hook fixture: Claude running,
+/// opencode finished with its snippet and Cursor finished observe-only. The
+/// model derives the labels, counters and the integration notice from it.
+fn multiagente_fixture() -> (ViewModel, Vec<String>) {
+    use sentinel::agent::Agent;
+    use sentinel::daemon::integrations::Integrations;
+    use sentinel::daemon::state::State;
+    use sentinel::hook::translate;
+    use sentinel::protocol::{HookInput, StreamEvent};
+    use std::time::Duration as StdDuration;
+
+    const STOP: &str = include_str!("../../tests/fixtures/stop.json");
+    let input: HookInput = serde_json::from_str(STOP).expect("stop fixture");
+    let now = std::time::Instant::now();
+    let mut state = State::new(StdDuration::from_secs(3600));
+
+    // Claude running, from the fixture prompt shape.
+    let mut claude = translate::event_body(&input, None, None);
+    claude.session_id = "claude-1".to_string();
+    claude.cwd = "/home/user/api-claude".to_string();
+    claude.hook_event = "UserPromptSubmit".to_string();
+    state.touch_session_with_agent(
+        Agent::Claude,
+        &claude.session_id,
+        &claude.cwd,
+        &claude.hook_event,
+        None,
+        None,
+        now,
+        None,
+    );
+
+    // opencode finished with the Stop fixture text as its snippet.
+    let mut opencode = translate::event_body(&input, None, None);
+    opencode.session_id = "opencode-1".to_string();
+    opencode.cwd = "/home/user/site-opencode".to_string();
+    opencode.agent = Some("opencode".to_string());
+    let opencode_key = State::session_key(Agent::Opencode, &opencode.session_id);
+    state.touch_session_with_agent(
+        Agent::Opencode,
+        &opencode.session_id,
+        &opencode.cwd,
+        &opencode.hook_event,
+        None,
+        None,
+        now,
+        None,
+    );
+    state.set_snippet(&opencode_key, sentinel::render::snippet(&opencode, None));
+
+    // Cursor finished observe-only, exactly what the daemon records for a Stop.
+    let mut cursor = translate::event_body(&input, None, None);
+    cursor.session_id = "cursor-1".to_string();
+    cursor.cwd = "/home/user/cli-cursor".to_string();
+    cursor.agent = Some("cursor".to_string());
+    state.touch_session_with_agent(
+        Agent::Cursor,
+        &cursor.session_id,
+        &cursor.cwd,
+        &cursor.hook_event,
+        None,
+        None,
+        now,
+        None,
+    );
+
+    let mut model = Model::new();
+    model.apply(StreamEvent::Snapshot(state.snapshot()));
+    let mut integrations = Integrations::default();
+    integrations.note_unrecognized(Some(Agent::Opencode), std::time::SystemTime::now());
+    model.set_integrations(integrations.list());
+    let view = model.view(std::time::SystemTime::now());
+    let notices = model.integration_notice();
+    (view, notices)
 }
 
 fn card_session(
@@ -390,7 +492,9 @@ fn present(
         );
     }
     let theme = match scene {
-        Fixture::Window { theme, .. } | Fixture::Pills { theme, .. } => *theme,
+        Fixture::Window { theme, .. }
+        | Fixture::Pills { theme, .. }
+        | Fixture::Noticed { theme, .. } => *theme,
     };
     // The palette goes in a second provider above the stylesheet, as in `ui::run`.
     let palette_css = gtk4::CssProvider::new();
@@ -444,6 +548,27 @@ fn present(
             column.append(&loose_pill(&view::build_pill(top, &idle_handlers())));
             column.append(&loose_pill(&view::build_pill(bottom, &idle_handlers())));
             (*logical, *canvas, column.upcast())
+        }
+        Fixture::Noticed {
+            model,
+            notices,
+            logical,
+            canvas,
+            ..
+        } => {
+            let scroll = gtk4::ScrolledWindow::builder()
+                .child(&view::build_with_notices(
+                    model,
+                    &idle_handlers(),
+                    None,
+                    notices,
+                ))
+                .vexpand(true)
+                .hexpand(true)
+                .hscrollbar_policy(gtk4::PolicyType::Never)
+                .build();
+            scroll.add_css_class("sentinel-scroll");
+            (*logical, *canvas, scroll.upcast())
         }
     };
     let window = libadwaita::ApplicationWindow::builder()
@@ -728,6 +853,9 @@ fn session(
         running: tone == Tone::Success,
         rank: 0,
         since: SystemTime::UNIX_EPOCH,
+        agent: None,
+        observe_only: false,
+        observe_reason: None,
     }
 }
 

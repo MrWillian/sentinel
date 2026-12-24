@@ -12,6 +12,7 @@ use libadwaita::prelude::*;
 use model::{Action, Key, Model};
 use sentinel::config::{Config, Paths, WidgetRenderer};
 use sentinel::portcheck;
+use sentinel::protocol::IntegrationInfo;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -551,6 +552,10 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // The connection must live as long as the window.
     let connection = Rc::new(_connection);
     let rx = Rc::new(RefCell::new(rx));
+    let (integrations_tx, integrations_rx) = mpsc::channel::<Option<Vec<IntegrationInfo>>>();
+    let integrations_rx = Rc::new(RefCell::new(integrations_rx));
+    let integrations_in_flight = Rc::new(Cell::new(false));
+    let integrations_due = Rc::new(Cell::new(true));
     gtk4::glib::timeout_add_local(Duration::from_millis(50), {
         let _css = css;
         let model = Rc::clone(&model);
@@ -562,6 +567,12 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let collapsed = Rc::clone(&collapsed);
         let redraw_dyn = Rc::clone(&redraw_dyn);
         let expiry_timeout = Rc::clone(&expiry_timeout);
+        let integrations_rx = Rc::clone(&integrations_rx);
+        let integrations_in_flight = Rc::clone(&integrations_in_flight);
+        let integrations_due = Rc::clone(&integrations_due);
+        let integrations_tx = integrations_tx.clone();
+        let paths = paths.clone();
+        let cfg = cfg.clone();
         move || {
             let _keep = &connection;
             let mut changed = refresh.replace(false);
@@ -590,9 +601,28 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                     sse::Update::Down => down.set(true),
                     sse::Update::Event(event) => {
                         down.set(false);
+                        if matches!(event, sentinel::protocol::StreamEvent::Snapshot(_)) {
+                            integrations_due.set(true);
+                        }
                         model.borrow_mut().apply(event);
                     }
                 }
+            }
+            while let Ok(list) = integrations_rx.borrow().try_recv() {
+                integrations_in_flight.set(false);
+                if let Some(list) = list {
+                    model.borrow_mut().set_integrations(list);
+                    changed = true;
+                }
+            }
+            if integrations_due.replace(false) && !integrations_in_flight.get() {
+                integrations_in_flight.set(true);
+                let paths = paths.clone();
+                let cfg = cfg.clone();
+                let tx = integrations_tx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(api::integrations(&paths, &cfg));
+                });
             }
             if changed {
                 // A stream event may have finished a session, so the count is
@@ -612,7 +642,9 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     });
     gtk4::glib::timeout_add_local(Duration::from_secs(30), {
         let redraw = Rc::clone(&redraw);
+        let integrations_due = Rc::clone(&integrations_due);
         move || {
+            integrations_due.set(true);
             redraw();
             gtk4::glib::ControlFlow::Continue
         }
@@ -847,8 +879,14 @@ fn paint(
         resize(window, size.width, size.height, resizable);
     }
     let selected = model.borrow().selected_id();
+    let integration_notices = model.borrow().integration_notice();
     let scroll = gtk4::ScrolledWindow::builder()
-        .child(&view::build(view_model, &handlers, selected.as_deref()))
+        .child(&view::build_with_notices(
+            view_model,
+            &handlers,
+            selected.as_deref(),
+            &integration_notices,
+        ))
         .vexpand(true)
         .hexpand(true)
         .hscrollbar_policy(gtk4::PolicyType::Never)

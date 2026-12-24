@@ -241,3 +241,13 @@
 .pill-surface .pill.hot {
   background-color: @sentinel_amber;
 }
+
+/* Agent label, observe-only line and integration notice (multi-agent). */
+.agent-label,
+.observe-line {
+  color: @sentinel_dim;
+}
+
+.integration-notice {
+  color: @sentinel_amber_text;
+}
