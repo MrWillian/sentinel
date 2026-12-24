@@ -315,11 +315,11 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] `needs: publish`, `actions: write` só, `GH_TOKEN` e `--repo "$GITHUB_REPOSITORY"`
-- [ ] O comentário do topo do `release.yml` passa a dizer que o `site.yml` publica o Pages, fora do PROD-06
-- [ ] Job novo depois do `publish`, só `actions: write`
-- [ ] `dev/cargo test` segue verde, com `tests/workflows.rs` sem mudança
-- [ ] Testes dos checks C30 e C32
+- [x] `needs: publish`, `actions: write` só, `GH_TOKEN` e `--repo "$GITHUB_REPOSITORY"`
+- [x] O comentário do topo do `release.yml` passa a dizer que o `site.yml` publica o Pages, fora do PROD-06
+- [x] Job novo depois do `publish`, só `actions: write`
+- [x] `dev/cargo test` segue verde, com `tests/workflows.rs` sem mudança
+- [x] Testes dos checks C30 e C32
 
 **Tests**: unit
 **Gate**: quick

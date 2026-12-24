@@ -71,6 +71,18 @@ test('pull requests build and never deploy', async (t) => {
   }
 });
 
+test('release workflow dispatches the site on main', async () => {
+  const release = parse(await readFile(join(repository, '.github/workflows/release.yml'), 'utf8'));
+  const job = release.jobs.site;
+  assert.equal(job.needs, 'publish');
+  assert.deepEqual(job.permissions, { actions: 'write' });
+  assert.equal(job.steps.length, 1);
+  assert.equal(job.steps[0].uses, undefined, 'no checkout');
+  assert.deepEqual(job.steps[0].env, { GH_TOKEN: '${{ github.token }}' });
+  assert.equal(job.steps[0].run, 'gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main');
+  assert.ok('workflow_dispatch' in workflow.on);
+});
+
 test('main push and manual run deploy when allowed', async (t) => {
   assert.deepEqual(workflow.on.push, { branches: ['main'], paths: ['site/**', '.github/workflows/site.yml'] });
   for (const event of ['push', 'workflow_dispatch']) {
