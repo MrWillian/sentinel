@@ -589,6 +589,12 @@ Proof: run e2e | ✓ language hint only on a first non portuguese visit
 
 ## Handoff
 
-**Settled mid-build:** none
+**Settled mid-build:**
+
+- FAQ com Cursor e opencode fica como está (Tech Lead, 2026-12-24): "em desenvolvimento" é verdade e não promete nada; sem data, versão ou instrução de instalação em nenhuma parte do site.
+- T11 (Dev Sênior, review do PR 104): o job de deploy define `SITE_DEPLOY=1`, com um teste que prove isso, porque a recusa da fixture depende dele.
+- T11 a T13 (Dev Sênior): os workflows que constroem o site usam `setup-node`; a imagem de dev tem Node 18 e o site pede 22.23.4 ou mais novo.
+- T11 (Dev Sênior): reavaliar o `npm audit` quando o `npm ci` rodar na CI; 5 alertas só de build (`svgo`, `css-what`, `domutils`, via Astro), `--omit=dev` limpo, aceitos na fase 1.
+- Para depois (Dev Sênior): `fill` recursa sem fim se um valor de `product.json` citar o próprio marcador; C26 sem caso de 403/429; `helpers.mjs` sem mensagem clara quando o `dist/` não é o da fixture.
 **Dispatched:** none
 **Walked:** none
