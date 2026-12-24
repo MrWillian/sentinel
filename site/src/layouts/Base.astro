@@ -1,0 +1,71 @@
+---
+import { getAbsoluteLocaleUrl } from 'astro:i18n';
+import { currentRelease } from '../data/release.mjs';
+import { htmlLang, t } from '../i18n/index.mjs';
+import '../styles/global.css';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+const release = await currentRelease();
+const title = t(lang, 'meta.title');
+const description = t(lang, 'meta.description');
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const asset = (name: string) => new URL(base + name, Astro.site).href;
+const image = asset(`og-${lang}.png`);
+
+const application = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Sentinel',
+  description,
+  url: canonical,
+  inLanguage: htmlLang[lang],
+  operatingSystem: 'Linux',
+  applicationCategory: 'DeveloperApplication',
+  softwareVersion: release.tag,
+  offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+};
+// `<` is escaped so that no text can close the script element.
+const jsonLd = JSON.stringify(application).replace(/</g, '\\u003c');
+---
+
+<!doctype html>
+<html lang={htmlLang[lang]}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang="pt-BR" href={getAbsoluteLocaleUrl('pt')} />
+    <link rel="alternate" hreflang="en" href={getAbsoluteLocaleUrl('en')} />
+    <link rel="alternate" hreflang="x-default" href={getAbsoluteLocaleUrl('pt')} />
+    <link rel="icon" type="image/svg+xml" href={`${base}favicon.svg`} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Sentinel" />
+    <meta property="og:locale" content={lang === 'pt' ? 'pt_BR' : 'en_US'} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    <script type="application/ld+json" set:html={jsonLd} />
+  </head>
+  <body>
+    <a class="skip" href="#content">{t(lang, 'a11y.skip')}</a>
+    <slot name="header" />
+    <main id="content" tabindex="-1">
+      <slot />
+    </main>
+  </body>
+</html>

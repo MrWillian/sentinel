@@ -144,9 +144,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] `x-default` e canonical saem da URL configurada, sem caminho escrito à mão
-- [ ] Tokens dos dois temas, fonte do sistema, foco visível, skip link, `prefers-reduced-motion`
-- [ ] Testes dos checks C55 a C59 e C63
+- [x] `x-default` e canonical saem da URL configurada, sem caminho escrito à mão
+- [x] Tokens dos dois temas, fonte do sistema, foco visível, skip link, `prefers-reduced-motion`
+- [x] Testes dos checks C55 a C59 e C63
 
 **Tests**: unit
 **Gate**: quick

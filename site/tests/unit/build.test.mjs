@@ -9,9 +9,9 @@ async function urls(root) {
     if (!/\.(html|xml|txt|css)$/.test(file)) continue;
     const text = await read(root, file);
     for (const m of text.matchAll(
-      /\b(?:href|src|srcset)="([^"]*)"|<loc>([^<]*)<\/loc>|url\(["']?([^)"']+)|^Sitemap: (\S+)/gm,
+      /\b(?:href|src|srcset)="([^"]*)"|\bcontent="((?:https?:\/\/|\/)[^"]*)"|<loc>([^<]*)<\/loc>|url\(["']?([^)"']+)|^Sitemap: (\S+)/gm,
     )) {
-      const value = m[1] ?? m[2] ?? m[3] ?? m[4];
+      const value = m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5];
       for (const candidate of value.split(',')) found.push({ file, url: candidate.trim().split(' ')[0] });
     }
   }
@@ -35,6 +35,13 @@ test('site base is applied everywhere', async (t) => {
   const home = await read(built.dist, 'index.html');
   assert.match(home, /<link rel="canonical" href="https:\/\/example\.test\/outra\/"/);
   assert.match(home, /href="\/outra\/en\/"/);
+  // The sitemap and the file that points to it follow the base too.
+  const sitemap = await read(built.dist, 'sitemap.xml');
+  assert.deepEqual(
+    [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]),
+    ['https://example.test/outra/', 'https://example.test/outra/en/'],
+  );
+  assert.match(await read(built.dist, 'robots.txt'), /^Sitemap: https:\/\/example\.test\/outra\/sitemap\.xml$/m);
 });
 
 test('root base has no double slash', async (t) => {

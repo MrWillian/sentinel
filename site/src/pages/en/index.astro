@@ -1,18 +1,12 @@
 ---
 import { getRelativeLocaleUrl } from 'astro:i18n';
 import { currentRelease } from '../../data/release.mjs';
+import Base from '../../layouts/Base.astro';
 
 const release = await currentRelease();
 ---
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>Sentinel</title>
-    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
-  </head>
-  <body>
-    <p>{release.tag}</p>
-    <a href={getRelativeLocaleUrl('pt')} hreflang="pt-BR" lang="pt-BR">PT</a>
-  </body>
-</html>
+
+<Base lang="en">
+  <a slot="header" href={getRelativeLocaleUrl('pt')} hreflang="pt-BR" lang="pt-BR">PT</a>
+  <p>{release.tag}</p>
+</Base>

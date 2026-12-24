@@ -5,6 +5,8 @@ import en from './en.json' with { type: 'json' };
 import pt from './pt.json' with { type: 'json' };
 
 const texts = { pt, en };
+/** The language tag each locale publishes, in `lang` and `hreflang`. */
+export const htmlLang = { pt: 'pt-BR', en: 'en' };
 const MARKER = /\{([A-Za-z][\w.]*)\}/g;
 
 const markers = (value) =>

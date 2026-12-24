@@ -1,5 +1,7 @@
 {
   "meta.title": "Sentinel: aprove as ações do seu agente de IA sem sair do que está fazendo",
+  "meta.description": "Sentinel avisa quando o Claude Code precisa de você: aprovar permissões pela notificação na área de trabalho ou pelo widget flutuante, no Linux.",
+  "a11y.skip": "Pular para o conteúdo",
   "nav.how": "Como funciona",
   "nav.security": "Segurança",
   "nav.download": "Download",

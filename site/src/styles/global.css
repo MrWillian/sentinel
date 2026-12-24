@@ -1,0 +1,89 @@
+/* Light theme: the widget's light palette (widget/src/palette.rs). Dark: the v3 prototype. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f4ff;
+  --bg-alt: #ebe7ff;
+  --fg: #1b1035;
+  --dim: #554c80;
+  --card: #ffffff;
+  --line: #7b75a8;
+  --cyan: #0b6690;
+  --teal: #0c6f63;
+  --amber: #ffb648;
+  --amber-text: #9a5700;
+  --amber-fg: #1b1035;
+  --code: #efecff;
+  --ok-fg: #10142e;
+  --ok-gradient: linear-gradient(135deg, #2fd7c4, #5ad1ff);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #120a26;
+    --bg-alt: #1b1035;
+    --fg: #efecff;
+    --dim: #b7b0dc;
+    --card: #ffffff12;
+    --line: #9fb3ff2b;
+    --cyan: #5ad1ff;
+    --teal: #2fd7c4;
+    --amber-text: #ffb648;
+    --code: #0f0822;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  /* The system's own font: nothing to download (WEBNF-04). */
+  font-family: system-ui, sans-serif;
+  line-height: 1.6;
+}
+
+a {
+  color: var(--cyan);
+}
+
+:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* Off screen until it takes the focus. */
+.skip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--bg);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

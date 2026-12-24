@@ -1,5 +1,7 @@
 {
   "meta.title": "Sentinel: approve your AI agent's actions without leaving what you are doing",
+  "meta.description": "Sentinel tells you when Claude Code needs you: permission approval from desktop notifications or a floating widget, on Linux.",
+  "a11y.skip": "Skip to content",
   "nav.how": "How it works",
   "nav.security": "Security",
   "nav.download": "Download",
