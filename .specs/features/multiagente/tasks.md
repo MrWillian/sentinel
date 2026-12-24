@@ -522,14 +522,15 @@ T29 → T30 → T31
 **Depends on**: T19
 **Reuses**: `permission::handle`; daemon real de `tests/daemon_bin.rs`
 **Requirement**: AGE-06, AGENF-01
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] A decisão do widget sai na resposta da requisição longa do plugin como `once`, `always` ou `reject`, e `opencode_client.rs` tem só os tipos de resposta
-- [ ] Pedido já respondido fora do Sentinel: o `permission.replied` o fecha e a sessão continua
-- [ ] Pedido sem decisão fecha no `timeout_secs`; no caminho A, a conexão do plugin que cai com o pedido aberto fecha o pedido na hora; nos dois casos a sessão vai a `Esperando você`
-- [ ] Testes `approve_once_sends_once_and_session_runs_again`, `always_sends_always`, `deny_sends_reject`, `opencode_credential_is_never_read_nor_logged`, `pending_without_decision_closes_at_the_timeout` e `plugin_connection_lost_closes_the_pending` em `tests/agent_opencode.rs`; o último usa uma senha de teste e procura por ela no log, no `events.jsonl`, na saída do `status` e nos cartões
-- [ ] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] A decisão do widget sai na resposta da requisição longa do plugin como `once`, `always` ou `reject`, e `opencode_client.rs` tem só os tipos de resposta
+- [x] Pedido já respondido fora do Sentinel: o `permission.replied` o fecha e a sessão continua
+- [x] Pedido sem decisão fecha no `timeout_secs`; no caminho A, a conexão do plugin que cai com o pedido aberto fecha o pedido na hora; nos dois casos a sessão vai a `Esperando você`
+- [x] Testes `approve_once_sends_once_and_session_runs_again`, `always_sends_always`, `deny_sends_reject`, `opencode_credential_is_never_read_nor_logged`, `pending_without_decision_closes_at_the_timeout` e `plugin_connection_lost_closes_the_pending` em `tests/agent_opencode.rs`; o último usa uma senha de teste e procura por ela no log, no `events.jsonl`, na saída do `status` e nos cartões
+- [x] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full

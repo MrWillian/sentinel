@@ -5,6 +5,7 @@ mod common;
 use common::*;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
+use tokio::io::AsyncWriteExt;
 use tokio::task::JoinHandle;
 
 const ROUTE: &str = "/v1/agents/opencode/event";
@@ -266,5 +267,134 @@ async fn unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working(
         .await
         .iter()
         .any(|n| n["agent"] == "desconhecido"));
+    d.stop().await;
+}
+
+/// Answers the open request as the widget does.
+async fn decide(d: &Daemon, action: &str) -> u16 {
+    let s = pending(d).await;
+    let id = s["pending"][0]["id"].as_str().unwrap().to_string();
+    d.call(
+        "POST",
+        &format!("/v1/requests/{id}/decision"),
+        Some(&json!({ "action": action }).to_string()),
+    )
+    .await
+    .0
+}
+
+async fn answer_to(tag: &str, action: &str) -> (Daemon, Value) {
+    let d = Daemon::start(tag, config(30)).await;
+    let long = ask(&d, envelope(fixture!("permission.asked")));
+    assert_eq!(decide(&d, action).await, 200);
+    let (status, answer) = finished(long).await;
+    assert_eq!(status, 200);
+    (d, answer)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn approve_once_sends_once_and_session_runs_again() {
+    let (d, answer) = answer_to("oc-once", "approve").await;
+    assert_eq!(answer, json!({ "decision": "once" }));
+    let s = session(&d, ASKED_SESSION).await;
+    assert_eq!(s["state"], "rodando");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn always_sends_always() {
+    let (d, answer) = answer_to("oc-always", "always").await;
+    assert_eq!(answer, json!({ "decision": "always" }));
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deny_sends_reject() {
+    let (d, answer) = answer_to("oc-deny", "deny").await;
+    assert_eq!(answer, json!({ "decision": "reject" }));
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opencode_credential_is_never_read_nor_logged() {
+    const SECRET: &str = "senha-de-teste-9f3c1a";
+    let paths = temp_paths("oc-secret");
+    // Both places opencode keeps its server password (spike, section 2).
+    for dir in [".config/opencode", ".local/state/opencode"] {
+        let dir = paths.home.join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("service.json"),
+            json!({ "password": SECRET }).to_string(),
+        )
+        .unwrap();
+    }
+    let d = Daemon::start_with(paths, config(30)).await;
+    post(&d, &envelope(fixture!("session.execution.started"))).await;
+    let long = ask(&d, envelope(fixture!("permission.asked")));
+    pending(&d).await;
+    let cards = d.call("GET", "/v1/sessions", None).await.1;
+    assert_eq!(decide(&d, "approve").await, 200);
+    finished(long).await;
+    post(&d, &envelope(fixture!("session.execution.succeeded"))).await;
+
+    let shown = d.wait_shown(1, Duration::from_secs(5)).await;
+    let log = std::fs::read_to_string(d.paths.events_file()).unwrap();
+    assert!(log.contains("PermissionRequest"), "{log}");
+    let status = d.call("GET", "/v1/integrations", None).await.1;
+    for (place, text) in [
+        ("cards", cards),
+        ("events.jsonl", log),
+        ("integrations", status),
+        ("notifications", format!("{shown:?}")),
+    ] {
+        assert!(!text.contains(SECRET), "{place}: {text}");
+    }
+    // Nothing in the daemon or in the plugin names the files that hold it.
+    for source in [
+        include_str!("../src/daemon/agents.rs"),
+        include_str!("../src/daemon/opencode_client.rs"),
+        include_str!("../src/agents/opencode.rs"),
+    ] {
+        assert!(!source.contains("service.json") && !source.contains("OPENCODE_PASSWORD"));
+    }
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pending_without_decision_closes_at_the_timeout() {
+    let d = Daemon::start("oc-timeout", config(1)).await;
+    let (status, answer) = finished(ask(&d, envelope(fixture!("permission.asked")))).await;
+    assert_eq!(status, 200);
+    assert_eq!(answer, json!({ "decision": null }));
+    let s = wait_session(&d, ASKED_SESSION, |s| {
+        s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    assert_eq!(s["state"], "esperando");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plugin_connection_lost_closes_the_pending() {
+    let d = Daemon::start("oc-lost", config(30)).await;
+    let body = envelope(fixture!("permission.asked"));
+    let auth = format!("Bearer {TOKEN}");
+    let mut socket = tokio::net::TcpStream::connect(d.addr).await.unwrap();
+    socket
+        .write_all(request_text("POST", ROUTE, Some(&auth), Some(&body)).as_bytes())
+        .await
+        .unwrap();
+    pending(&d).await;
+    drop(socket);
+    let s = wait_session(&d, ASKED_SESSION, |s| {
+        s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    assert_eq!(s["state"], "esperando");
+    // The request is still open in opencode, so the plugin may send it again.
+    let again = ask(&d, body);
+    pending(&d).await;
+    again.abort();
     d.stop().await;
 }

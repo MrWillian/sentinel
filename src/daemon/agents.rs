@@ -3,6 +3,7 @@
 
 use crate::agent::Agent;
 use crate::agents::opencode::{self, Translated};
+use crate::daemon::opencode_client::OpencodeReply;
 use crate::daemon::server::App;
 use crate::daemon::{events, permission};
 use axum::extract::{Path, State as AxState};
@@ -39,7 +40,10 @@ pub(crate) async fn handle(
         }
         Translated::Permission(body) => {
             let id = event["data"]["id"].as_str().map(str::to_string);
-            permission::decide(app, *body, id).await.into_response()
+            permission::decide(app, *body, id)
+                .await
+                .map(|Json(answer)| Json(OpencodeReply::from(answer)))
+                .into_response()
         }
         Translated::Replied(id) => {
             app.ctx.integrations.lock().await.note_recognized(agent);
