@@ -293,9 +293,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] PR que não toca o site pula o `build` e não chama a API de releases
-- [ ] Actions fixadas por SHA; permissões mínimas
-- [ ] Testes dos checks C29, C31, C33 a C37 e C39
+- [x] PR que não toca o site pula o `build` e não chama a API de releases
+- [x] Actions fixadas por SHA; permissões mínimas
+- [x] Testes dos checks C29, C31, C33 a C37 e C39
 - [ ] `site.yml` verde no PR, sem publicar
 
 **Tests**: unit
@@ -602,6 +602,9 @@ Proof: run unit | ✔ capture takes only a checked release package
 
 **C70** - Links fora de texto corrido, botões e `summary` têm pelo menos 24×24 px (WEBNF-05, Acessível AC 6)
 Proof: run e2e | ✓ targets are at least 24 px
+
+**C71** - O build publicado define `SITE_DEPLOY=1` e não recebe a fixture (WEB-08, Versão AC 4)
+Proof: run unit | ✔ the published build refuses the test fixture
 
 ---
 

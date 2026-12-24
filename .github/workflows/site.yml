@@ -1,0 +1,135 @@
+name: site
+
+# Builds and tests the site (site/) and publishes it to GitHub Pages. This is the only publisher
+# of the page; the release of the product is release.yml. Nothing is deployed until the owner
+# enables Pages and sets the repository variable SITE_PUBLISH to true.
+on:
+  # No path filter: `site-gate` must answer on every pull request, or requiring it would block
+  # the ones that do not touch the site.
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/site.yml']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      site: ${{ steps.diff.outputs.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Does this run build the site?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          site=true
+          if [ "$EVENT" = release ]; then
+            # A release only redispatches: its tag holds the old site/.
+            site=false
+          elif [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only "$BASE...HEAD")
+            printf '%s\n' "$files" | grep -qE '^(site/|\.github/workflows/site\.yml$)' || site=false
+          fi
+          echo "site=$site" >>"$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Check
+        run: npm run check
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Browser tests
+        run: npm run test:e2e -- --reporter=list
+      - name: Performance budget
+        env:
+          SITE_RELEASE_FIXTURE: tests/fixtures/release.json
+        run: npm run test:budget
+      # The site that goes out: the real release, and a build that refuses the test fixture.
+      - name: Build
+        env:
+          SITE_DEPLOY: '1'
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run build
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SITE_PUBLISH == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # A release made by hand runs this workflow on the tag: run it again on main.
+  redispatch:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run the site on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # The check the owner can require on main.
+  site-gate:
+    needs: [changes, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Result
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          SITE: ${{ needs.changes.outputs.site }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$SITE" = true ]; then [ "$BUILD" = success ]; else [ "$BUILD" = skipped ]; fi
