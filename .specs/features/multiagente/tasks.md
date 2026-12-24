@@ -664,11 +664,11 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] O hook lê a origem da cadeia do processo do Cursor com `origin_from_chain` e a envia no corpo (ABR-07, `abrir-origem`); teste `cursor_hook_sends_the_orca_origin` em `tests/agent_cursor.rs`
-- [ ] Saída 0 e stdout vazio para evento reconhecido, ignorado, não reconhecido e daemon fora do ar
-- [ ] Evento não reconhecido avisa o daemon (`unrecognized`) sem sessão criada
-- [ ] Testes `cursor_hook_exits_zero_with_empty_stdout` e `unrecognized_cursor_payload_exits_zero_and_flags_the_agent` em `tests/agent_cursor.rs`; `hook_exits_zero_and_silent_without_daemon_for_every_agent` ganha o caso `--agent cursor`
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] O hook lê a origem da cadeia do processo do Cursor com `origin_from_chain` e a envia no corpo (ABR-07, `abrir-origem`); teste `cursor_hook_sends_the_orca_origin` em `tests/agent_cursor.rs`
+- [x] Saída 0 e stdout vazio para evento reconhecido, ignorado, não reconhecido e daemon fora do ar
+- [x] Evento não reconhecido avisa o daemon (`unrecognized`) sem sessão criada
+- [x] Testes `cursor_hook_exits_zero_with_empty_stdout` e `unrecognized_cursor_payload_exits_zero_and_flags_the_agent` em `tests/agent_cursor.rs`; `hook_exits_zero_and_silent_without_daemon_for_every_agent` ganha o caso `--agent cursor`
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
