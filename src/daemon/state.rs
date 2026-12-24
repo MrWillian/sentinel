@@ -108,6 +108,16 @@ pub struct Session {
     pub snippet: Option<String>,
     /// Last origin received from the hook; kept out of the snapshot (AD-048).
     pub origin: Option<SessionOrigin>,
+    /// The Orca worktree already asked about, and its name (AD-068).
+    pub workspace: Option<Workspace>,
+}
+
+/// One lookup per session and worktree: `name` stays `None` until the Orca CLI
+/// answers, and for good when it gives no name.
+#[derive(Debug)]
+pub struct Workspace {
+    pub id: String,
+    pub name: Option<String>,
 }
 
 #[derive(Debug)]
@@ -338,6 +348,7 @@ impl State {
             phase_since_wall: SystemTime::now(),
             snippet: None,
             origin: None,
+            workspace: None,
             ended_turns: VecDeque::new(),
         });
         s.agent = agent;
@@ -653,6 +664,51 @@ impl State {
             None if claude_found => session.origin = None,
             None => {}
         }
+        // A name belongs to one worktree: it leaves with it.
+        let id = session.origin.as_ref().and_then(|o| o.id.as_deref());
+        if session
+            .workspace
+            .as_ref()
+            .is_some_and(|w| Some(w.id.as_str()) != id)
+        {
+            session.workspace = None;
+        }
+    }
+
+    /// The worktree id to ask Orca about, when the session's origin names one
+    /// that was not asked yet. It is recorded here, before the answer, so no
+    /// later event asks again.
+    pub fn claim_workspace_lookup(&mut self, session_id: &str) -> Option<String> {
+        let session = self.sessions.get_mut(session_id)?;
+        let id = session.origin.as_ref()?.id.clone()?;
+        if id.is_empty() {
+            return None;
+        }
+        if session.workspace.as_ref().is_some_and(|w| w.id == id) {
+            return None;
+        }
+        session.workspace = Some(Workspace {
+            id: id.clone(),
+            name: None,
+        });
+        Some(id)
+    }
+
+    /// Stores Orca's answer for `id`; dropped when the session left the list or
+    /// moved to another worktree meanwhile.
+    pub fn set_workspace(&mut self, session_id: &str, id: &str, name: Option<String>) {
+        let Some(workspace) = self
+            .sessions
+            .get_mut(session_id)
+            .and_then(|s| s.workspace.as_mut())
+        else {
+            return;
+        };
+        if workspace.id != id || name.is_none() {
+            return;
+        }
+        workspace.name = name;
+        self.bump();
     }
 
     pub fn origin_of(&self, session_id: &str) -> Option<&SessionOrigin> {
@@ -689,7 +745,7 @@ impl State {
                 agent: s.agent.wire().to_string(),
                 observe_only: !s.agent.can_decide(),
                 observe_reason: s.agent.observe_reason().map(str::to_string),
-                workspace: None,
+                workspace: s.workspace.as_ref().and_then(|w| w.name.clone()),
             })
             .collect();
         SessionsResponse { sessions }
@@ -1433,6 +1489,35 @@ mod tests {
         assert_eq!(st.origin_of("s1"), Some(&second));
         st.set_origin("s1", None, true);
         assert_eq!(st.origin_of("s1"), None);
+    }
+
+    #[test]
+    fn a_cleared_origin_takes_the_workspace_name_with_it() {
+        let mut st = State::new(Duration::from_secs(60));
+        st.touch_session("s1", "/p", "UserPromptSubmit", None, None, Instant::now());
+        let origin = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p".into()),
+            target: None,
+        };
+        st.set_origin("s1", Some(origin), true);
+        let id = st.claim_workspace_lookup("s1").unwrap();
+        st.set_workspace("s1", &id, Some("danio".into()));
+        assert_eq!(
+            st.snapshot().sessions[0].workspace.as_deref(),
+            Some("danio")
+        );
+
+        // The agent was not found: origin and name stay.
+        st.set_origin("s1", None, false);
+        assert_eq!(
+            st.snapshot().sessions[0].workspace.as_deref(),
+            Some("danio")
+        );
+        assert_eq!(st.claim_workspace_lookup("s1"), None);
+
+        st.set_origin("s1", None, true);
+        assert_eq!(st.snapshot().sessions[0].workspace, None);
     }
 
     #[test]

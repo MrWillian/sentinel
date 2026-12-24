@@ -16,6 +16,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 mod orca;
+pub(crate) use orca::worktree_display_name;
 
 /// How long the Orca CLI may take to list or activate a worktree.
 const ORCA_TIMEOUT: Duration = Duration::from_secs(5);
