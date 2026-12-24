@@ -737,7 +737,7 @@ T29 → T30 → T31
 **Gate**: build
 **Commit**: `test(cursor): observe-only session end to end`
 
-**Depois da T29, decisão do Tech Lead (PR 105)**: o `stop` do Cursor, que nunca traz texto, notifica o `Terminou` com o corpo `Sessão terminou`; Claude e opencode não mudam.
+**Depois da T29, decisão do Tech Lead (PR 105)**: um `Terminou` sem texto notifica `Turno encerrado.` para os três agentes (o Cursor nunca traz texto; o opencode antes ficava em silêncio); o Claude não muda.
 
 **Contrato da 2026.12.23-045d656**: os três payloads foram gravados num contêiner sem rede, `HOME` vazio e API falsa em `127.0.0.1` (o `Run` responde erro, então o `stop` vem com `status: "error"`). Na versão nova o `stop` traz `transcript_path` preenchido; o Sentinel não o lê.
 
