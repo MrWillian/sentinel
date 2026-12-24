@@ -76,6 +76,7 @@ function split_region(line, n, name, body, outside,    i, j, k, first, ind, bloc
 function added_field(s) {
   # The Cursor `stop` dedup (2026-12-24): only `None`, only in these literals.
   if (s ~ /^ *generation_id: None,$/) return file == "src/eventlog.rs" || file == "src/render.rs"
+  # AD-068 (2026-12-24): workspace/symbol/place, from origem-sessao.
   return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason|origin|workspace|symbol|place): [^;{}]*,$/
 }
 function is_exception(fn,    n, parts, i) {
