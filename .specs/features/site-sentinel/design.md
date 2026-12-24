@@ -36,7 +36,8 @@ site/
   src/content/pt/faq.md  src/content/en/faq.md
   src/layouts/Base.astro       head, SEO, skip link
   src/components/*.astro       uma por seção
-  src/pages/index.astro  src/pages/en/index.astro  src/pages/robots.txt.ts
+  src/pages/index.astro  src/pages/en/index.astro  src/pages/robots.txt.ts  src/pages/sitemap.xml.ts
+  scripts/capture.mjs og.mjs   capturas e cartões, a partir de uma release
   src/styles/global.css        tokens dos dois temas
   src/scripts/enhance.ts       copiar, dica de idioma, âncora
   src/assets/widget-dark.png widget-light.png
@@ -77,7 +78,7 @@ Nada de `site/` é membro do workspace Cargo nem é lido por `dev/package.sh`.
 ### Página e head
 - **Location**: `site/src/layouts/Base.astro`, `site/src/components/`
 - Astro i18n com `locales: ['pt','en']`, `defaultLocale: 'pt'`, `prefixDefaultLocale: false`. O `lang` e o `hreflang` publicados são `pt-BR` e `en`.
-- `@astrojs/sitemap` com a opção `i18n` gera os alternates; `x-default` vai só no `head`. `robots.txt` é um endpoint, porque usa a URL configurada.
+- `sitemap.xml` é um endpoint próprio (`pages/sitemap.xml.ts`) com as duas URLs e os alternates; `x-default` vai só no `head`. O `@astrojs/sitemap` foi descartado porque escreve `sitemap-index.xml` e `sitemap-0.xml`, e o WEBNF-08 pede `sitemap.xml`. `robots.txt` também é um endpoint, porque usa a URL configurada.
 - Seções com ids iguais nos idiomas: `how`, `security`, `download`, `faq`. A navegação quebra linha a 360 px, sem menu em JavaScript.
 
 ### Imagens
@@ -132,7 +133,7 @@ Duas travas, as duas do dono: ligar o Pages (fonte "GitHub Actions") e criar `SI
 
 | Decision | Choice | Rationale |
 | -------- | ------ | --------- |
-| Versões | Astro 7, `@astrojs/sitemap` 3, Node 22.23.4 ou mais novo | Atuais no npm em 2026-12-24; o lockfile fixa |
+| Versões | Astro 7, Node 22.23.4 ou mais novo | Atuais no npm em 2026-12-24; o lockfile fixa. O sitemap não usa integração (ver Página e head) |
 | Testes | `node:test`, Playwright com `@axe-core/playwright`, `@lhci/cli` | Só dependências de desenvolvimento; nada vai para o navegador |
 | Fonte | A do sistema | Atende o limite sem arquivo de fonte |
 | Orçamento | Lighthouse `resource-summary` para o total; teste próprio para o JS, que também conta o inline | O Lighthouse soma script inline no documento |

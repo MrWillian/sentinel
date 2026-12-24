@@ -1,0 +1,50 @@
+---
+/**
+ * The widget in the hero: real captures of the latest release, one per system theme. When
+ * product.json names a demonstration (`demo`, a file in public/), it takes the same box.
+ */
+import { getImage } from 'astro:assets';
+import dark from '../assets/widget-dark.png';
+import light from '../assets/widget-light.png';
+import product from '../data/product.json';
+import { t } from '../i18n/index.mjs';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+const size = { width: 340, height: 595 };
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const demo = product.demo as string | null;
+
+// One file per pixel density.
+async function srcset(src: ImageMetadata, format: 'avif' | 'webp') {
+  const [one, two] = await Promise.all(
+    [1, 2].map((density) =>
+      getImage({ src, format, width: size.width * density, height: size.height * density }),
+    ),
+  );
+  return { src: one.src, set: `${one.src} 1x, ${two.src} 2x` };
+}
+
+const darkAvif = await srcset(dark, 'avif');
+const darkWebp = await srcset(dark, 'webp');
+const lightAvif = await srcset(light, 'avif');
+const lightWebp = await srcset(light, 'webp');
+---
+
+<div class="shot">
+  {
+    demo ? (
+      <img src={`${base}${demo}`} alt={t(lang, 'widget.alt')} {...size} />
+    ) : (
+      <picture>
+        <source media="(prefers-color-scheme: dark)" type="image/avif" srcset={darkAvif.set} />
+        <source media="(prefers-color-scheme: dark)" type="image/webp" srcset={darkWebp.set} />
+        <source type="image/avif" srcset={lightAvif.set} />
+        <img src={lightWebp.src} srcset={lightWebp.set} alt={t(lang, 'widget.alt')} {...size} />
+      </picture>
+    )
+  }
+</div>

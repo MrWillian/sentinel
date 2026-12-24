@@ -4,11 +4,16 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import product from '../../src/data/product.json' with { type: 'json' };
 import en from '../../src/i18n/en.json' with { type: 'json' };
-import { checkParity, t as text } from '../../src/i18n/index.mjs';
+import { checkMarkers, checkParity, t as text } from '../../src/i18n/index.mjs';
 import pt from '../../src/i18n/pt.json' with { type: 'json' };
 import { buildCopy, files, read, site } from './helpers.mjs';
 
 const md = { pt: { 'faq.md': '## P\n\nR' }, en: { 'faq.md': '## Q\n\nA' } };
+const faq = (pt, en) => ({ pt: { 'faq.md': pt }, en: { 'faq.md': en } });
+
+async function edit(root, path, change) {
+  await writeFile(join(root, path), change(await readFile(join(root, path), 'utf8')));
+}
 
 async function dropKey(root, file, key) {
   const path = join(root, 'src/i18n', file);
@@ -59,11 +64,58 @@ test('texts contain no command or url', async () => {
   // Every command and file the texts name resolves from product.json.
   for (const lang of ['pt', 'en']) {
     for (const key of Object.keys(pt)) {
-      assert.doesNotMatch(text(lang, key, { version: 'v1.2.3' }), /\{[A-Za-z]/, `${lang} ${key}`);
+      assert.doesNotMatch(text(lang, key, { version: 'v1.2.3', date: 'x' }), /\{[A-Za-z]/, `${lang} ${key}`);
     }
     assert.ok(text(lang, 'footer.contact').endsWith(product.contact));
   }
   assert.equal(product.contact, 'williansoares.dev@gmail.com');
   assert.equal(product.cmd.install, 'wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh');
   assert.match(text('pt', 'download.step1Note', { version: 'v1.2.3' }), /SENTINEL_VERSION=v1\.2\.3 sh\.$/);
+});
+
+test('faq parity fails on a question or a placeholder of one language only', async (t) => {
+  assert.deepEqual(checkParity({}, {}, faq('## P\n\nR\n\n## S\n\nT', '## Q\n\nA')), [
+    'block "faq.md" has 2 questions in pt and 1 in en',
+  ]);
+  assert.deepEqual(checkParity({}, {}, faq('## P\n\nRode {cmd.uninstall}.', '## Q\n\nRun it.')), [
+    'block "faq.md" question 1 has different placeholders: pt [{cmd.uninstall}], en []',
+  ]);
+  assert.match(checkParity({}, {}, faq('## P\n\nR', '## Q\n')).join(), /question 1 has no answer in en/);
+
+  const extra = await buildCopy(t, {
+    mutate: (root) => edit(root, 'src/content/en/faq.md', (s) => `${s}\n## One more?\n\nYes.\n`),
+  });
+  assert.equal(extra.ok, false);
+  assert.match(extra.output, /block "faq\.md" has 5 questions in pt and 6 in en/);
+
+  const marker = await buildCopy(t, {
+    mutate: (root) => edit(root, 'src/content/en/faq.md', (s) => s.replace('{cmd.uninstall}', 'it')),
+  });
+  assert.equal(marker.ok, false);
+  assert.match(marker.output, /question 5 has different placeholders/);
+});
+
+test('a placeholder missing from product.json fails even in both languages', async (t) => {
+  const source = { cmd: { run: 'x {version}' }, file: {} };
+  const both = { a: '{cmd.gone}' };
+  assert.deepEqual(checkParity(both, both, md), []);
+  assert.deepEqual(checkMarkers(both, both, md, source), [
+    'key "a" in pt.json uses {cmd.gone}, which product.json does not provide',
+    'key "a" in en.json uses {cmd.gone}, which product.json does not provide',
+  ]);
+  const block = faq('## P\n\n{file.gone}', '## Q\n\n{file.gone}');
+  assert.equal(checkMarkers({}, {}, block, source).length, 2);
+  // Neither a product value that cites itself nor an inherited name passes.
+  assert.match(checkMarkers({}, {}, md, { cmd: { run: '{cmd.run}' }, file: {} }).join(), /cmd\.run uses \{cmd\.run\}/);
+  assert.equal(checkMarkers({ a: '{cmd.toString}' }, {}, { pt: {}, en: {} }, source).length, 1);
+
+  const rename = (s) => s.replaceAll('{cmd.update}', '{cmd.upgrade}');
+  const built = await buildCopy(t, {
+    mutate: async (root) => {
+      await edit(root, 'src/i18n/pt.json', rename);
+      await edit(root, 'src/i18n/en.json', rename);
+    },
+  });
+  assert.equal(built.ok, false);
+  assert.match(built.output, /uses \{cmd\.upgrade\}, which product\.json does not provide/);
 });

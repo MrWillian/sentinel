@@ -1,0 +1,28 @@
+---
+import { t } from '../i18n/index.mjs';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+---
+
+<section id="how" class="band">
+  <div class="wrap">
+    <h2>{t(lang, 'how.title')}</h2>
+    <ol class="steps">
+      {
+        [1, 2, 3].map((step) => (
+          <li class="card">
+            <span class="number" aria-hidden="true">
+              {step}
+            </span>
+            <h3>{t(lang, `how.step${step}.title`)}</h3>
+            <p>{t(lang, `how.step${step}.text`)}</p>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>

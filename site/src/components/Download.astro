@@ -1,0 +1,90 @@
+---
+import product from '../data/product.json';
+import { currentRelease } from '../data/release.mjs';
+import { htmlLang, parts, t } from '../i18n/index.mjs';
+import Command from './Command.astro';
+import Rich from './Rich.astro';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+const release = await currentRelease();
+const version = release.tag;
+// In UTC, so the day does not depend on the machine that builds.
+const date = new Intl.DateTimeFormat(htmlLang[lang], { dateStyle: 'long', timeZone: 'UTC' }).format(
+  new Date(release.date),
+);
+const requirements = ['system', 'tools', 'widget', 'agent', 'tested'];
+const { cmd } = product;
+---
+
+<section id="download" class="band alt">
+  <div class="wrap">
+    <h2>{t(lang, 'download.title')}</h2>
+    <p>{t(lang, 'download.intro', { version })}</p>
+    <p class="release">
+      {t(lang, 'download.date', { date })}
+      {' '}
+      <a href={release.tarballUrl}>{t(lang, 'download.package', { version })}</a>
+    </p>
+    <div class="columns">
+      <div>
+        <h3>{t(lang, 'download.step1')}</h3>
+        <Command lang={lang} command={cmd.install} />
+        <p class="note"><Rich parts={parts(lang, 'download.step1Note', { version })} /></p>
+
+        <h3>{t(lang, 'download.step2')}</h3>
+        <Command lang={lang} command={cmd.check} />
+        <p class="note">{t(lang, 'download.step2Note')}</p>
+
+        <details open>
+          <summary>{t(lang, 'read.title')}</summary>
+          <ol>
+            <li>
+              {t(lang, 'read.fetch')}
+              <Command lang={lang} command={cmd.fetchScript} />
+            </li>
+            <li>
+              <Rich parts={parts(lang, 'read.read')} />
+              <Command lang={lang} command={cmd.readScript} />
+            </li>
+            <li>
+              <Rich parts={parts(lang, 'read.run')} />
+              <Command lang={lang} command={cmd.runScript} />
+            </li>
+          </ol>
+          <p class="note"><Rich parts={parts(lang, 'read.manual')} /></p>
+        </details>
+      </div>
+
+      <div>
+        <h3>{t(lang, 'requirements.title')}</h3>
+        <table class="requirements">
+          <tbody>
+            {
+              requirements.map((item) => (
+                <tr>
+                  <th scope="row">{t(lang, `requirements.${item}.label`)}</th>
+                  <td>
+                    <Rich parts={parts(lang, `requirements.${item}.text`)} />
+                  </td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+
+        <h3>{t(lang, 'installer.title')}</h3>
+        <p class="note"><Rich parts={parts(lang, 'installer.text')} /></p>
+
+        <h3>{t(lang, 'update.title')}</h3>
+        <Command lang={lang} command={cmd.updateCheck} />
+        <Command lang={lang} command={cmd.update} />
+        <Command lang={lang} command={cmd.uninstall} />
+        <p class="note">{t(lang, 'update.text')}</p>
+      </div>
+    </div>
+  </div>
+</section>

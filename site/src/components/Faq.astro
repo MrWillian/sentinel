@@ -1,0 +1,33 @@
+---
+import en from '../content/en/faq.md?raw';
+import pt from '../content/pt/faq.md?raw';
+import { questions, split, t } from '../i18n/index.mjs';
+import Rich from './Rich.astro';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+const faq = questions({ pt, en }[lang]);
+---
+
+<section id="faq" class="band">
+  <div class="wrap">
+    <h2>{t(lang, 'faq.title')}</h2>
+    {
+      faq.map(({ question, answer }) => (
+        <details>
+          <summary>
+            <Rich parts={split(question)} />
+          </summary>
+          {answer.map((paragraph) => (
+            <p>
+              <Rich parts={split(paragraph)} />
+            </p>
+          ))}
+        </details>
+      ))
+    }
+  </div>
+</section>

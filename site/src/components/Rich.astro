@@ -1,0 +1,10 @@
+---
+/** Text with its commands and files as `<code>`. Everything is escaped by Astro. */
+interface Props {
+  parts: { text: string; code: boolean }[];
+}
+
+const { parts } = Astro.props;
+---
+
+{parts.map((part) => (part.code ? <code>{part.text}</code> : part.text))}

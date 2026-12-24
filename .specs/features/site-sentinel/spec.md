@@ -121,6 +121,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 3. The imagem do widget SHALL ser uma captura real do produto, com texto alternativo no idioma da página (WEB-15).
 4. WHILE o tema do sistema é escuro a página SHALL mostrar a captura escura, e WHILE é claro a clara (WEB-15).
 5. The página em `/en/` SHALL mostrar cada nome de estado em inglês seguido do original em português entre parênteses na primeira ocorrência (WEB-05).
+6. The imagem do widget SHALL ser gerada por script a partir do tarball de uma release publicada, com o checksum conferido, e SHALL NOT vir de um build local (WEB-15; Tech Lead, 2026-12-24).
 
 **Independent Test**: Abrir `/` e `/en/` a 1280 px e a 360 px e comparar a ordem das seções com o protótipo.
 
@@ -144,6 +145,8 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 8. IF uma chave existe em `pt.json` e não em `en.json`, ou o contrário, THEN o build SHALL falhar citando a chave (WEBNF-03).
 9. IF um valor de texto é vazio, ou os marcadores `{...}` de uma chave diferem entre os idiomas, ou um bloco Markdown existe em um idioma só THEN o build SHALL falhar citando o item (WEB-05, WEBNF-03).
 10. The comandos, nomes de arquivo e URLs SHALL vir de `site/src/data/product.json` e SHALL NOT estar escritos nos arquivos de texto (WEBNF-03).
+11. IF o FAQ de um idioma tem pergunta a mais ou a menos, ou uma pergunta tem marcador `{...}` que a correspondente não tem, THEN o build SHALL falhar citando o bloco (WEB-05; Tech Lead, 2026-12-24).
+12. IF um texto usa um marcador que a fonte única não fornece, mesmo que os dois idiomas errem igual, THEN o build SHALL falhar citando o marcador (WEBNF-03; Tech Lead, 2026-12-24).
 
 **Independent Test**: Com JavaScript desligado, ir de `/` a `/en/` e voltar; apagar uma chave de `en.json` e ver o build falhar.
 
@@ -347,7 +350,7 @@ O protótipo v3 é a referência visual. Confirmadas com a aprovação da spec.
 
 | Source shows | Product shows | Confirmed |
 | ------------ | ------------- | --------- |
-| Widget desenhado em HTML no topo | Captura real do widget, com o ícone atual | y - AD-069 |
+| Widget desenhado em HTML no topo | Captura real do widget, com o ícone da última release (o que o visitante baixa) | y - AD-069; ícone: Tech Lead, 2026-12-24 |
 | Só o tema escuro | Escuro e claro, conforme o sistema | y - AD-069 |
 | Seletor que troca o texto na mesma página | Links entre `/` e `/en/` | y - PRD WEB-02, WEB-03 |
 | Selo "domínio a definir" no rodapé | Sem selo | y - AD-069 |

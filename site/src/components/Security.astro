@@ -1,0 +1,32 @@
+---
+import { parts, t } from '../i18n/index.mjs';
+import Rich from './Rich.astro';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+const items = ['noCloud', 'network', 'noAutoUpdate', 'noSudo', 'checksum', 'openSource', 'uninstall'];
+// The three sentences confirmed against the code, shown word for word (WEB-16).
+const confirmed = ['noTelemetry', 'localhost', 'stopped'];
+---
+
+<section id="security" class="band">
+  <div class="wrap">
+    <h2>{t(lang, 'security.title')}</h2>
+    <ul class="checks">
+      {
+        items.map((item) => (
+          <li>
+            <Rich parts={parts(lang, `security.${item}`)} />
+          </li>
+        ))
+      }
+    </ul>
+    <ul class="confirmed">
+      {confirmed.map((item) => <li>{t(lang, `security.${item}`)}</li>)}
+    </ul>
+    <p class="note">{t(lang, 'security.warning')}</p>
+  </div>
+</section>

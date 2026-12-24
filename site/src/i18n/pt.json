@@ -1,5 +1,7 @@
 {
   "meta.title": "Sentinel: aprove as ações do seu agente de IA sem sair do que está fazendo",
+  "meta.description": "Sentinel avisa quando o Claude Code precisa de você: aprovar permissões pela notificação na área de trabalho ou pelo widget flutuante, no Linux.",
+  "a11y.skip": "Pular para o conteúdo",
   "nav.how": "Como funciona",
   "nav.security": "Segurança",
   "nav.download": "Download",
@@ -12,6 +14,7 @@
   "hero.install": "Instalar no Linux",
   "hero.github": "Ver no GitHub",
   "hero.version": "{version} · gratuito · código aberto (Apache-2.0)",
+  "widget.alt": "Widget do Sentinel com uma sessão pedindo permissão para um git push, uma rodando e três terminadas.",
   "problem.title": "Você volta depois de cinco minutos e o agente esperava um \"Sim\" desde o início.",
   "problem.text": "Quem deixa agentes rodando em segundo plano perde tempo olhando o terminal para saber quem terminou, quem fez uma pergunta e quem está bloqueado. O Sentinel junta tudo num lugar que fica visível.",
   "how.title": "Como funciona",
@@ -47,6 +50,8 @@
   "security.warning": "O checksum detecta arquivo corrompido, mas não prova quem publicou: ainda não há assinatura. Por isso o código e o instalador estão abertos para leitura.",
   "download.title": "Download para Linux",
   "download.intro": "Um comando baixa, confere o hash, instala e abre o widget. Versão atual: {version}.",
+  "download.date": "Publicada em {date}.",
+  "download.package": "Baixar o pacote {version}",
   "download.step1": "1. Instale",
   "download.step1Note": "Sem {cmd.wget}? Use {cmd.curlPipe} no lugar de {cmd.wgetPipe}. Versão fixa: {cmd.pinned}.",
   "download.step2": "2. Confira",
@@ -77,5 +82,13 @@
   "footer.releases": "Versões e changelog",
   "footer.contact": "Contato: {contact}",
   "footer.issues": "issues do GitHub",
-  "footer.trademark": "Claude Code é marca da Anthropic. O Sentinel é um projeto independente."
+  "footer.trademark": "Claude Code é marca da Anthropic. O Sentinel é um projeto independente.",
+  "nav.brand": "Sentinel",
+  "nav.label": "Seções da página",
+  "nav.language": "Idioma",
+  "lang.pt": "PT",
+  "lang.en": "EN",
+  "copy.button": "Copiar",
+  "copy.done": "Copiado",
+  "lang.hint": "View in English"
 }

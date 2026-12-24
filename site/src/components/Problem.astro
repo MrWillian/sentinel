@@ -1,0 +1,16 @@
+---
+import { t } from '../i18n/index.mjs';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+---
+
+<section id="problem" class="band alt">
+  <div class="wrap">
+    <h2>{t(lang, 'problem.title')}</h2>
+    <p>{t(lang, 'problem.text')}</p>
+  </div>
+</section>

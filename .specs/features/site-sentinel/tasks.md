@@ -105,6 +105,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 - [x] Textos da seção "Texto da página" da spec
 - [x] O contato do WEB-13 é lido só de `product.json`
 - [x] Testes dos checks C13 a C15
+- [x] Testes dos checks C66 e C67
 
 **Tests**: unit
 **Gate**: quick
@@ -144,9 +145,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] `x-default` e canonical saem da URL configurada, sem caminho escrito à mão
-- [ ] Tokens dos dois temas, fonte do sistema, foco visível, skip link, `prefers-reduced-motion`
-- [ ] Testes dos checks C55 a C59 e C63
+- [x] `x-default` e canonical saem da URL configurada, sem caminho escrito à mão
+- [x] Tokens dos dois temas, fonte do sistema, foco visível, skip link, `prefers-reduced-motion`
+- [x] Testes dos checks C55 a C59 e C63
 
 **Tests**: unit
 **Gate**: quick
@@ -165,9 +166,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Seções com os ids `how` e `security`; nenhum texto escrito nos componentes
-- [ ] Composição do protótipo v3, nos dois temas
-- [ ] Testes dos checks C5, C8, C11, C24 e C38
+- [x] Seções com os ids `how` e `security`; nenhum texto escrito nos componentes
+- [x] Composição do protótipo v3, nos dois temas
+- [x] Testes dos checks C5, C8, C11, C24 e C38
 
 **Tests**: unit
 **Gate**: quick
@@ -186,8 +187,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Seções com os ids `download` e `faq`; "Prefere ler antes de rodar?" com `<details open>`
-- [ ] Testes dos checks C1, C16, C17, C21 a C23, C27, C42 a C46 e C64
+- [x] Seções com os ids `download` e `faq`; "Prefere ler antes de rodar?" com `<details open>`
+- [x] Testes dos checks C1, C16, C17, C21 a C23, C27, C42 a C46 e C64
 
 **Tests**: unit
 **Gate**: quick
@@ -206,10 +207,10 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Binário: `sentinel-widget` extraído do tarball da última release, com o `SHA256SUMS` conferido
-- [ ] Captura em contêiner `sentinel-perf:noble` (`dev/perf/Dockerfile.noble`) com Xvfb e `GDK_SCALE=2`, sem a sessão gráfica do dono: `sentinel-widget --capture v3-expandido-escuro <arquivo>` e `v3-expandido-claro`
-- [ ] Capturas geradas com `--capture` a partir da tag da última release, sem tocar a tela do dono nem mudar o código
-- [ ] Testes dos checks C2 a C4, C53, C61 e C62
+- [x] Binário: `sentinel-widget` extraído do tarball da última release, com o `SHA256SUMS` conferido
+- [x] Captura em contêiner `sentinel-perf:noble` (`dev/perf/Dockerfile.noble`) com Xvfb e `GDK_SCALE=2`, sem a sessão gráfica do dono: `sentinel-widget --capture v3-expandido-escuro <arquivo>` e `v3-expandido-claro`
+- [x] Capturas geradas com `--capture` a partir da tag da última release, sem tocar a tela do dono nem mudar o código
+- [x] Testes dos checks C2 a C4, C53, C61 e C62
 
 **Tests**: unit
 **Gate**: quick
@@ -228,8 +229,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Todo acesso ao `localStorage` em `try`; o botão `Copiar` nasce `hidden`
-- [ ] Testes dos checks C6, C7, C12, C18 a C20 e C65
+- [x] Todo acesso ao `localStorage` em `try`; o botão `Copiar` nasce `hidden`
+- [x] Testes dos checks C6, C7, C12, C18 a C20 e C65
 
 **Tests**: e2e
 **Gate**: full
@@ -248,9 +249,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] A comparação do walk usa `.specs/features/site-sentinel/prototipo.html`
-- [ ] Testes dos checks C47 a C51 e C60
-- [ ] Walk a 1280 px e 360 px, dois temas, comparado ao protótipo
+- [x] A comparação do walk usa `.specs/features/site-sentinel/prototipo.html`
+- [x] Testes dos checks C47 a C51 e C60
+- [x] Walk a 1280 px e 360 px, dois temas, comparado ao protótipo
 
 **Tests**: e2e
 **Gate**: full
@@ -585,10 +586,32 @@ Proof: run unit | ✔ faq has the five questions
 **C65** - A dica aparece só na primeira visita sem `pt*`, e nunca com `localStorage` bloqueado, escolha gravada ou navegador `pt` (WEB-04, Idiomas AC 5 a AC 7)
 Proof: run e2e | ✓ language hint only on a first non portuguese visit
 
+**C66** - FAQ com pergunta a mais, a menos ou marcador de um idioma só falha o build (WEB-05, Idiomas AC 11)
+Proof: run unit | ✔ faq parity fails on a question or a placeholder of one language only
+
+**C67** - Marcador que a fonte única não fornece falha o build, mesmo igual nos dois idiomas (WEBNF-03, Idiomas AC 12)
+Proof: run unit | ✔ a placeholder missing from product.json fails even in both languages
+
+**C68** - A captura sai por script do pacote de uma release, nunca de um build local (WEB-15, Entender AC 6)
+Proof: run unit | ✔ capture script reads a release, not the local build
+
+**C69** - Pacote que não confere com o `SHA256SUMS` é recusado (WEB-15, Entender AC 6)
+Proof: run unit | ✔ capture takes only a checked release package
+
 ---
 
 ## Handoff
 
-**Settled mid-build:** none
+**Settled mid-build:**
+
+- FAQ com Cursor e opencode fica como está (Tech Lead, 2026-12-24): "em desenvolvimento" é verdade e não promete nada; sem data, versão ou instrução de instalação em nenhuma parte do site.
+- T11 (Dev Sênior, review do PR 104): o job de deploy define `SITE_DEPLOY=1`, com um teste que prove isso, porque a recusa da fixture depende dele.
+- T11 a T13 (Dev Sênior): os workflows que constroem o site usam `setup-node`; a imagem de dev tem Node 18 e o site pede 22.23.4 ou mais novo.
+- T11 (Dev Sênior): reavaliar o `npm audit` quando o `npm ci` rodar na CI; 5 alertas só de build (`svgo`, `css-what`, `domutils`, via Astro), `--omit=dev` limpo, aceitos na fase 1.
+- Ícone (Tech Lead, 2026-12-24): fica a captura da v0.4.1, a última release, com o ícone que o usuário baixa. A página não mostra nada diferente do pacote. A captura sai de `npm run capture` a partir do tarball de uma release (comando, contêiner e corte em `site/README.md`) e é refeita quando a aparência do widget mudar (`RELEASING.md`).
+- T15 (Dev Sênior): no GitHub Pages de projeto, o `robots.txt` em `/sentinel/` não vale, porque buscadores só leem a raiz do host. O sitemap não é descoberto por ele até haver domínio próprio; o dono pode enviá-lo no buscador.
+- `Copiar` com a área de transferência negada só seleciona o texto, sem mensagem ao leitor de tela: intencional. O WEB-06 e o AC 4 de Instalar pedem a seleção e proíbem anunciar "Copiado"; a spec não pede outro aviso.
+- `--ignore-lock` no `astro preview` do Playwright é necessário: rodado por um agente, o Astro 7 se desprende em segundo plano e o teste não sobe. Na CI a flag é inócua.
+- Para depois (Dev Sênior): `fill` recursa sem fim se um valor de `product.json` citar o próprio marcador; C26 sem caso de 403/429; `helpers.mjs` sem mensagem clara quando o `dist/` não é o da fixture.
 **Dispatched:** none
-**Walked:** none
+**Walked:** fase 2 (2026-12-24), build servido por `astro preview`, `/` e `/en/` a 1280 e 360 px, claro e escuro, comparado ao `prototipo.html`: nove partes na ordem, seletor e dica de idioma, comandos com `Copiar`, "ler antes" aberto, FAQ fechado e rodapé com o contato. Diferenças previstas: captura real no lugar do widget em HTML e a caixa das três frases confirmadas. Corrigidos no walk: espaço antes do link do pacote, linha sob a navegação e brilho do hero. Os testes com pessoas dos Goals não foram feitos.
