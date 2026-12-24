@@ -337,9 +337,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Uma linha por frase: texto PT, texto EN, `arquivo:linha`, resultado
+- [x] Uma linha por frase: texto PT, texto EN, `arquivo:linha`, resultado
 - [ ] Cada frase sobre o produto, PT e EN, com o arquivo e a linha do código que a sustenta
-- [ ] Instalação, `status`, `update --check` e `uninstall` rodados em contêiner Ubuntu 24.04
+- [x] Instalação, `status`, `update --check` e `uninstall` rodados em contêiner Ubuntu 24.04
 - [ ] OK do Tech Lead registrado; o dono revisa o inglês e a imagem
 
 **Tests**: none
