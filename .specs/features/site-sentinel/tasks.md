@@ -79,10 +79,10 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] `site/package.json` e `site/package-lock.json`; nenhum `package.json` na raiz nem membro novo no Cargo
-- [ ] i18n `pt`/`en`, `SITE_URL` e `SITE_BASE` com os padrões
-- [ ] Scripts `check`, `build`, `test:unit`; `/` e `/en/` mínimos
-- [ ] Testes dos checks C9, C10, C40 e C41
+- [x] `site/package.json` e `site/package-lock.json`; nenhum `package.json` na raiz nem membro novo no Cargo
+- [x] i18n `pt`/`en`, `SITE_URL` e `SITE_BASE` com os padrões
+- [x] Scripts `check`, `build`, `test:unit`; `/` e `/en/` mínimos
+- [x] Testes dos checks C9, C10, C40 e C41
 
 **Tests**: unit
 **Gate**: quick
@@ -101,10 +101,10 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Contato do rodapé em `product.json`: `williansoares.dev@gmail.com` (confirmado pelo dono em 2026-12-24)
-- [ ] Textos da seção "Texto da página" da spec
-- [ ] O contato do WEB-13 é lido só de `product.json`
-- [ ] Testes dos checks C13 a C15
+- [x] Contato do rodapé em `product.json`: `williansoares.dev@gmail.com` (confirmado pelo dono em 2026-12-24)
+- [x] Textos da seção "Texto da página" da spec
+- [x] O contato do WEB-13 é lido só de `product.json`
+- [x] Testes dos checks C13 a C15
 
 **Tests**: unit
 **Gate**: quick
@@ -123,9 +123,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] `parseRelease` e `loadRelease` como no design.md; timeout de 10 s
-- [ ] Sem valor de reserva; fixture recusada em deploy
-- [ ] Testes dos checks C25, C26 e C28
+- [x] `parseRelease` e `loadRelease` como no design.md; timeout de 10 s
+- [x] Sem valor de reserva; fixture recusada em deploy
+- [x] Testes dos checks C25, C26 e C28
 
 **Tests**: unit
 **Gate**: quick

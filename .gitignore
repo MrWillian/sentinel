@@ -2,3 +2,6 @@
 /.cargo
 /.verify
 /dist
+/site/node_modules
+/site/dist
+/site/.astro

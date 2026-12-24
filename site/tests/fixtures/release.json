@@ -1,0 +1,14 @@
+{
+  "tag_name": "v9.8.7",
+  "published_at": "2026-03-04T12:00:00Z",
+  "assets": [
+    {
+      "name": "sentinel-v9.8.7-x86_64-linux.tar.gz",
+      "browser_download_url": "https://github.com/MrWillian/sentinel/releases/download/v9.8.7/sentinel-v9.8.7-x86_64-linux.tar.gz"
+    },
+    {
+      "name": "SHA256SUMS",
+      "browser_download_url": "https://github.com/MrWillian/sentinel/releases/download/v9.8.7/SHA256SUMS"
+    }
+  ]
+}
