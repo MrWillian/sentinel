@@ -776,10 +776,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] O README descreve os três agentes, o que cada um faz e o que não faz (Cursor só observa), as flags e a escolha gravada
-- [ ] O README anota que o `node` entra na imagem de `dev/` só para testar o plugin do opencode, e que quem instala o Sentinel não precisa dele
-- [ ] `Cargo.toml` continua em `0.4.1`; a 0.5.0 fica para a release
-- [ ] Gate build passa
+- [x] O README descreve os três agentes, o que cada um faz e o que não faz (Cursor só observa), as flags e a escolha gravada
+- [x] O README anota que o `node` entra na imagem de `dev/` só para testar o plugin do opencode, e que quem instala o Sentinel não precisa dele
+- [x] `Cargo.toml` continua em `0.4.1`; a 0.5.0 fica para a release
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
