@@ -729,9 +729,9 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] Testes `cursor_before_submit_prompt_marks_rodando_with_the_cursor_label`, `cursor_stop_is_terminou_for_every_status`, `cursor_session_never_waits_or_asks` e `cursor_card_says_observe_only_with_the_reason`
-- [ ] `dev/cargo test --workspace --all-targets` verde e `sh dev/frozen-suite.sh` sai 0
-- [ ] Gate build passa
+- [x] Testes `cursor_before_submit_prompt_marks_rodando_with_the_cursor_label`, `cursor_stop_is_terminou_for_every_status`, `cursor_session_never_waits_or_asks` e `cursor_card_says_observe_only_with_the_reason`
+- [x] `dev/cargo test --workspace --all-targets` verde e `sh dev/frozen-suite.sh` sai 0
+- [x] Gate build passa
 
 **Tests**: integration
 **Gate**: build

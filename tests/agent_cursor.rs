@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use sentinel::agent::Agent;
 use sentinel::config::Paths;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -242,4 +243,108 @@ fn claude_hook_ignores_the_cursor_payload() {
     assert_silent_success(&claude_hook(&own.to_string()), "claude");
     assert_eq!(posted.join().unwrap()["session_id"], "s1");
     let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+const SESSION: &str = "cursor:82de43f6-e238-472b-87b1-b119402cd225";
+
+/// The only listed Cursor session, once its state is `state`.
+async fn card(d: &Daemon, state: &str) -> Value {
+    let ready = |v: &Value| {
+        v["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == SESSION && s["state"] == state)
+    };
+    let sessions = get_until(d, "/v1/sessions", ready).await;
+    sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == SESSION)
+        .unwrap()
+        .clone()
+}
+
+/// A daemon and the hook's home pointing at it.
+async fn observed(tag: &str) -> (Daemon, Paths) {
+    let d = Daemon::start(tag, config(3)).await;
+    let paths = hook_home(&format!("{tag}-hook"), d.addr.port());
+    (d, paths)
+}
+
+fn stop_with(status: &str) -> String {
+    let mut payload: Value = serde_json::from_str(fixture!("stop")).unwrap();
+    payload["status"] = json!(status);
+    payload.to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_before_submit_prompt_marks_rodando_with_the_cursor_label() {
+    let (d, paths) = observed("cursor-running").await;
+    hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+    let session = card(&d, "rodando").await;
+    assert_eq!(session["agent"], "cursor");
+    assert_eq!(session["cwd"], "/tmp/p");
+    assert_eq!(session["name"], "p");
+    assert_eq!(Agent::Cursor.label(), "Cursor");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_stop_is_terminou_for_every_status() {
+    let (d, paths) = observed("cursor-stop").await;
+    for status in ["completed", "aborted", "error"] {
+        hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+        card(&d, "rodando").await;
+        hook(&paths, &CURSOR, &stop_with(status)).await;
+        card(&d, "terminou").await;
+    }
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_session_never_waits_or_asks() {
+    let (d, paths) = observed("cursor-never-waits").await;
+    hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+    card(&d, "rodando").await;
+    for event in [
+        "beforeShellExecution",
+        "beforeMCPExecution",
+        "preToolUse",
+        "beforeReadFile",
+        "subagentStart",
+        "Notification",
+        "PermissionRequest",
+    ] {
+        let mut payload: Value = serde_json::from_str(fixture!("stop")).unwrap();
+        payload["hook_event_name"] = json!(event);
+        assert_silent_success(&hook(&paths, &CURSOR, &payload.to_string()).await, event);
+    }
+    // Even a permission request sent straight to the daemon opens nothing.
+    let ask = json!({
+        "session_id": "82de43f6-e238-472b-87b1-b119402cd225", "cwd": "/tmp/p",
+        "hook_event": "PermissionRequest", "tool": "Bash",
+        "input": { "command": "ls" }, "agent": "cursor",
+    });
+    let (status, answer) = d
+        .call("POST", "/v1/permission", Some(&ask.to_string()))
+        .await;
+    assert_eq!(status, 200, "{answer}");
+    let session = card(&d, "rodando").await;
+    assert_eq!(session["pending"], json!([]));
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_card_says_observe_only_with_the_reason() {
+    let (d, paths) = observed("cursor-observe").await;
+    hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+    let session = card(&d, "rodando").await;
+    assert_eq!(session["observe_only"], true);
+    assert_eq!(
+        session["observe_reason"],
+        "o Cursor não avisa o Sentinel quando pede permissão"
+    );
+    d.stop().await;
 }
