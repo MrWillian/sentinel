@@ -707,11 +707,11 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] Assina só `beforeSubmitPrompt` e `stop`; nenhum de `beforeShellExecution`, `beforeMCPExecution`, `preToolUse`, `beforeReadFile`, `subagentStart`
-- [ ] Fixture `tests/fixtures/cursor_hooks_third_party.json` com entradas do Orca e do rtk (`preToolUse`, `beforeSubmitPrompt`, `stop`, `postToolUse`, `beforeShellExecution`) sanitizada: depois do `install` cada entrada de terceiro tem o mesmo conteúdo e a mesma ordem relativa, e as nossas vêm depois; depois do `uninstall` o arquivo tem só as entradas de terceiros na mesma ordem
-- [ ] Entrada nossa antiga é substituída no mesmo lugar; `hooks.json` ausente é criado só com as nossas; JSON inválido não é escrito
-- [ ] Testes `cursor_install_subscribes_only_the_two_non_blocking_events` e `cursor_install_keeps_third_party_hooks_in_order` em `tests/agent_install.rs`; `uninstall_keeps_third_party_entries_in_order`, `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed` ganham o caso do Cursor
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Assina só `beforeSubmitPrompt` e `stop`; nenhum de `beforeShellExecution`, `beforeMCPExecution`, `preToolUse`, `beforeReadFile`, `subagentStart`
+- [x] Fixture `tests/fixtures/cursor_hooks_third_party.json` com entradas do Orca e do rtk (`preToolUse`, `beforeSubmitPrompt`, `stop`, `postToolUse`, `beforeShellExecution`) sanitizada: depois do `install` cada entrada de terceiro tem o mesmo conteúdo e a mesma ordem relativa, e as nossas vêm depois; depois do `uninstall` o arquivo tem só as entradas de terceiros na mesma ordem
+- [x] Entrada nossa antiga é substituída no mesmo lugar; `hooks.json` ausente é criado só com as nossas; JSON inválido não é escrito
+- [x] Testes `cursor_install_subscribes_only_the_two_non_blocking_events` e `cursor_install_keeps_third_party_hooks_in_order` em `tests/agent_install.rs`; `uninstall_keeps_third_party_entries_in_order`, `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed` ganham o caso do Cursor
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
