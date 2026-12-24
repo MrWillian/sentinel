@@ -57,6 +57,52 @@ As linhas com `n` são defaults desta spec que o dono confirma ou troca ao aprov
 
 ---
 
+## Requisitos do produto
+
+Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
+
+| ID | Requisito |
+| -- | --------- |
+| WEB-01 | A página tem, na mesma ordem em PT e EN: (1) navegação: marca, Como funciona, Segurança, Download, GitHub e seletor `PT \| EN`; (2) hero: etiqueta, frase principal, benefício, botões `Instalar no Linux` e `Ver no GitHub`, linha de versão e licença e a imagem do widget; (3) problema; (4) como funciona, em 3 passos; (5) o que você vê em cada sessão: os quatro estados e os recursos; (6) feito para rodar só na sua máquina: segurança e privacidade; (7) download para Linux: instalar, conferir, ler antes de rodar, requisitos, o que o instalador faz, atualizar e desinstalar; (8) perguntas frequentes; (9) rodapé: GitHub, licença, versões e changelog, contato e nota de marca. |
+| WEB-02 | O visitante troca de idioma pelo seletor `PT \| EN` do topo. O seletor é um link comum para a mesma seção no outro idioma e funciona sem JavaScript. |
+| WEB-03 | Cada idioma tem a sua URL própria: português na raiz (`/`) e inglês em `/en/`. O link compartilhado abre no idioma de quem compartilhou. Decisão do dono em 24/12, que inverte a decisão técnica anterior (inglês na raiz). |
+| WEB-04 | Idioma padrão: **português do Brasil**, na raiz. Não há redirecionamento automático pelo idioma do navegador (atrapalha SEO e quem compartilha link). Um script opcional guarda a escolha do visitante no próprio navegador e, só na primeira visita à raiz com navegador em inglês, mostra uma dica discreta "View in English". Nunca redireciona. Nesta spec, a dica aparece quando nenhum idioma do navegador começa com `pt` (regra do Tech Lead, ver premissas). |
+| WEB-05 | Os dois idiomas têm o mesmo conteúdo, com a mesma estrutura. Nenhum texto fica só em PT ou só em EN. Comandos, nomes de arquivos e de estados do produto não são traduzidos, mas os nomes dos estados mostrados no widget aparecem como estão na interface (ver glossário). |
+| WEB-06 | O comando de instalação tem botão `Copiar`, que confirma a cópia e funciona também sem permissão do navegador (nesse caso, seleciona o texto). |
+| WEB-07 | A seção "Prefere ler antes de rodar?" fica aberta por padrão, com os três passos (baixar, ler, rodar) e a instalação manual com `sha256sum -c --ignore-missing SHA256SUMS`. |
+| WEB-08 | A versão atual, a data e o link do pacote vêm da release mais recente, lidos no momento da publicação da página, sem edição manual. A página é republicada quando uma release sai. Se a leitura falhar, a publicação falha e o site anterior continua no ar: a página nunca mostra uma versão errada ou vazia. |
+| WEB-09 | O comando de instalação aponta para o script da `main` e a instalação de uma versão fixa usa `SENTINEL_VERSION=<versão> sh`. |
+| WEB-10 | A seção de requisitos lista: Linux x86_64 com `systemctl --user`, sessão D-Bus e serviço de notificações; `wget` ou `curl`, `tar`, `gzip`, `sha256sum`; widget com GTK 4.8 e libadwaita 1.2 (X11, ou Wayland via XWayland); Claude Code 2.1.326 ou mais novo; testado em Ubuntu 24.04 (completo) e Debian 12 (widget); Ubuntu 22.04 não é suportado; Fedora, Arch e KDE não foram testados. |
+| WEB-11 | A seção de segurança diz com clareza que o checksum detecta arquivo corrompido, mas não prova quem publicou, porque ainda não há assinatura. |
+| WEB-12 | Cursor e opencode aparecem só como "em desenvolvimento, sem data fechada", em texto, sem logotipo (WEB-17). |
+| WEB-13 | O rodapé publica um endereço de e-mail de contato, a pedido do dono, mais o link para as issues. O endereço não é escrito nestes documentos: o dono o informa na implementação e ele fica só em `site/src/data/product.json`. |
+| WEB-14 | O rodapé traz a nota de marca: "Claude Code é marca da Anthropic. O Sentinel é um projeto independente." (e o equivalente em inglês). |
+| WEB-15 | A imagem do widget na página é uma captura real do produto (tema escuro e claro), com texto alternativo. |
+| WEB-16 | A página não faz nenhuma das promessas da lista "O que a página não pode prometer", abaixo. |
+| WEB-17 | A página não usa logotipos de Claude, Cursor, opencode nem de outra empresa. Os nomes aparecem só em texto e de modo factual. |
+| WEB-18 | Os links do rodapé apontam para: repositório, arquivo de licença, página das versões (changelog) e as issues. |
+| WEBNF-01 | Hospedagem no GitHub Pages, publicado por GitHub Actions, sem custo. Endereço inicial `mrwillian.github.io/sentinel/`; domínio próprio fica para depois. O primeiro deploy público só acontece com o OK do dono. |
+| WEBNF-02 | Geração e publicação: site estático gerado com Astro, na pasta `site/` do repositório, fora do build do produto e do pacote da release. Publica ao entrar na `main` uma mudança em `site/`, ao sair uma release e por disparo manual. PRs só rodam o build e os testes |
+| WEBNF-03 | Internacionalização: um arquivo de textos por idioma, com as mesmas chaves; blocos longos, como o FAQ, em Markdown por idioma. Comandos, nomes de arquivo e URLs vêm de uma fonte única compartilhada e não são traduzidos. O build falha se faltar ou sobrar chave em um idioma. Sem tradução automática em tempo de execução. O PM escreve o inglês, com revisão do dono |
+| WEBNF-04 | Desempenho, medido na CI: página inicial com no máximo 100 KB transferidos (sem contar imagens abaixo da dobra) e 5 KB de JavaScript; fontes do sistema, ou uma só auto-hospedada se o PD exigir; imagens em AVIF ou WebP com dimensões fixas; Lighthouse 95 ou mais em Desempenho, Acessibilidade, Boas práticas e SEO nos dois idiomas |
+| WEBNF-05 | Acessibilidade: WCAG 2.2 AA, nos temas claro e escuro; foco visível; link para pular ao conteúdo; seletor de idioma em `nav` com nome acessível, `lang` de destino em cada link e `aria-current` no atual; respeita `prefers-reduced-motion`; o botão `Copiar` é um aprimoramento (sem JavaScript o comando continua visível e selecionável) e anuncia "Copiado"; verificação automática com axe na CI e passeio de teclado no QA |
+| WEBNF-06 | Responsividade: usável a partir de 360 px de largura |
+| WEBNF-07 | Privacidade: sem cookies de rastreamento, sem scripts de terceiros que identifiquem o visitante, sem fontes carregadas de terceiros. A página cumpre o que o produto promete |
+| WEBNF-08 | SEO e compartilhamento: `<html lang>` correto, `title`, `description`, URL canônica e `hreflang` `pt-BR`, `en` e `x-default` (a raiz); Open Graph e Twitter com a imagem do widget e a frase principal, por idioma; `sitemap.xml` com as duas URLs e `robots.txt`; dados estruturados `SoftwareApplication` (Linux, gratuito, versão atual). Títulos: PT "Sentinel: aprove as ações do seu agente de IA sem sair do que está fazendo"; EN "Sentinel: approve your AI agent's actions without leaving what you are doing". O texto contém naturalmente: Claude Code, aprovar permissões, notificação, widget, Linux; em inglês, Claude Code, permission approval, desktop notifications, Linux. |
+| WEBNF-09 | Fontes e imagens com licença que permita uso, sem logos de terceiros |
+
+**O que a página não pode prometer**
+
+- Cursor e opencode além de "em desenvolvimento, sem data fechada".
+- Mac, Windows, distribuições não testadas, outros agentes.
+- Qualquer oferta além de "gratuito e de código aberto (Apache-2.0)".
+- Assinatura dos pacotes (ainda não existe).
+- Parceria, apoio ou aprovação de qualquer empresa citada, e o uso de logotipos.
+- Usuários, números de instalações, depoimentos ou prêmios.
+- "Nada sai da sua máquina" e "fail-open". Usar só as frases de segurança confirmadas, na seção "Texto da página".
+
+---
+
 ## User Stories
 
 ### P1: Entender o produto ⭐ MVP
@@ -170,7 +216,7 @@ As linhas com `n` são defaults desta spec que o dono confirma ou troca ao aprov
 
 1. The seção Segurança SHALL trazer, palavra por palavra, as três frases confirmadas do PRD, em cada idioma (WEB-16).
 2. The páginas SHALL NOT conter "nada sai da sua máquina", "nothing leaves your machine" nem "fail-open" (WEB-16).
-3. The páginas SHALL NOT prometer Mac, Windows, aarch64, pacotes de distribuição, assinatura, atualização automática, planos pagos, números de usuários ou apoio de empresa (WEB-16).
+3. The páginas SHALL NOT prometer Mac, Windows, aarch64, pacotes de distribuição, assinatura, atualização automática, outra oferta além de gratuito e código aberto, números de usuários ou apoio de empresa (WEB-16).
 4. The páginas SHALL citar Cursor e opencode só na pergunta do FAQ, como "em desenvolvimento, sem data fechada" (WEB-12).
 5. The páginas SHALL NOT ter logotipo de terceiro (WEB-17).
 6. The rodapé SHALL ter repositório, licença, versões, issues, o contato do WEB-13 e a nota de marca do WEB-14 no idioma da página (WEB-13, WEB-14, WEB-18).
@@ -258,7 +304,7 @@ As linhas com `n` são defaults desta spec que o dono confirma ou troca ao aprov
 
 ## Requirement Traceability
 
-`WEB-01` a `WEB-18` são os do PRD. `WEBNF-01` a `WEBNF-09` são os `NF-01` a `NF-09` do PRD, com prefixo.
+Os requisitos estão em "Requisitos do produto".
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
@@ -306,8 +352,8 @@ O protótipo v3 é a referência visual. A aprovação deste PR confirma as dife
 
 ## Sources
 
-- PRD local "PRD Pagina web do Sentinel.md" (fora do git) - requisitos WEB-01 a WEB-18, NF-01 a NF-09 e os textos
-- Protótipo `sentinel-pagina-prototipo-v3` (PD, aprovado em 24/12, fora do git) - composição, ordem e aparência no tema escuro
+- PRD "Pagina web do Sentinel" (24/12, fora do git) - origem dos requisitos e textos copiados nesta spec; nada nela depende de abri-lo
+- [prototipo.html](prototipo.html) - protótipo v3 aprovado em 24/12, sem o e-mail e sem o selo de domínio; referência visual de composição, ordem e tema escuro
 - `README.md`, `install-release.sh`, `src/installer/mod.rs` - comandos, comportamento e versão mínima do Claude Code
 
 ---
@@ -358,9 +404,9 @@ Os textos abaixo são a referência para os dois idiomas. O **português é a fo
 | FAQ 3 | Preciso de conta ou pago algo? Não. É gratuito e de código aberto. | Do I need an account or to pay? No. It is free and open source. |
 | FAQ 4 | Funciona na minha distribuição? Testamos Ubuntu 24.04 e Debian 12. Outras podem funcionar, mas ainda não foram testadas. | Does it work on my distribution? We tested Ubuntu 24.04 and Debian 12. Others may work, but have not been tested. |
 | FAQ 5 | Como desinstalo? Rode `sentinel uninstall`. Ele mantém as suas configurações e os backups. | How do I uninstall it? Run `sentinel uninstall`. It keeps your settings and backups. |
-| Rodapé | GitHub · Licença Apache-2.0 · Versões e changelog · Contato: <contato do WEB-13> · issues do GitHub | GitHub · Apache-2.0 license · Releases and changelog · Contact: <contato do WEB-13> · GitHub issues |
+| Rodapé | GitHub · Licença Apache-2.0 · Versões e changelog · Contato: `<contato>` · issues do GitHub | GitHub · Apache-2.0 license · Releases and changelog · Contact: `<contato>` · GitHub issues |
 | Nota de marca | Claude Code é marca da Anthropic. O Sentinel é um projeto independente. | Claude Code is a trademark of Anthropic. Sentinel is an independent project. |
 
 **Glossário (nomes dos estados).** No widget, os estados aparecem em português (`Pede permissão`, `Esperando você`, `Rodando`, `Terminou`). Na página em inglês (`/en/`), o nome em inglês acompanha o original entre parênteses na primeira vez, para quem comparar com a tela, até o produto ter interface em inglês.
 
-Copiado do PRD. O português é a fonte. Na implementação, `site/src/i18n/*.json` e os blocos Markdown passam a ser a fonte, e comandos e URLs saem de `product.json`.
+O português é a fonte. Na implementação, `site/src/i18n/*.json` e os blocos Markdown passam a ser a fonte, e comandos e URLs saem de `product.json`.

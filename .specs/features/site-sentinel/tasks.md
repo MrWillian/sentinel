@@ -52,13 +52,15 @@ T1 → T2 → T3
 ### Phase 2: Página
 
 ```
+T1 → T4
+T3 → T5
 T4 → T5 → T6 → T7 → T8 → T9
 ```
 
 ### Phase 3: Gates e publicação
 
 ```
-T10 → T11 → T12 → T13 → T14 → T15
+T9 → T10 → T11 → T12 → T13 → T14 → T15
 ```
 
 ---
@@ -67,15 +69,16 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T1: Projeto Astro
 
-**What**: Projeto Astro, como no design.md.
+**What**: Criar o projeto em `site/`, com `package.json` próprio, i18n `pt`/`en` do Astro e URL e base configuráveis.
 **Where**: `site/astro.config.mjs`
-**Also touches**: `package.json`, lockfile, `tsconfig.json`, `.gitignore` da raiz (`site/node_modules`, `site/dist`, `site/.astro`)
+**Also touches**: `site/package.json`, `site/package-lock.json`, `site/tsconfig.json`, `.gitignore` da raiz (`site/node_modules`, `site/dist`, `site/.astro`)
 **Depends on**: None
 **Reuses**: ver Code Reuse Analysis do design.md
 **Requirement**: WEB-03, WEBNF-01, WEBNF-02
 
 **Done when**:
 
+- [ ] `site/package.json` e `site/package-lock.json`; nenhum `package.json` na raiz nem membro novo no Cargo
 - [ ] i18n `pt`/`en`, `SITE_URL` e `SITE_BASE` com os padrões
 - [ ] Scripts `check`, `build`, `test:unit`; `/` e `/en/` mínimos
 - [ ] Testes dos checks C9, C10, C40 e C41
@@ -88,7 +91,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T2: Textos, fonte única e paridade
 
-**What**: Textos, fonte única e paridade, como no design.md.
+**What**: Levar os textos da spec para `pt.json`, `en.json` e o FAQ em Markdown, os comandos e URLs para `product.json`, e falhar o build sem paridade.
 **Where**: `site/src/i18n/index.mjs`
 **Also touches**: `pt.json`, `en.json`, `content/{pt,en}/faq.md`, `data/product.json`
 **Depends on**: T1
@@ -97,8 +100,9 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] O endereço de contato é pedido ao dono pelo coordenador; sem ele a task para, e o endereço não é inventado
 - [ ] Textos da seção "Texto da página" da spec
-- [ ] O contato do WEB-13 entra em `product.json`, lido do PRD local
+- [ ] O contato do WEB-13 entra só em `product.json`
 - [ ] Testes dos checks C13 a C15
 
 **Tests**: unit
@@ -109,7 +113,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T3: Leitura da release
 
-**What**: Leitura da release, como no design.md.
+**What**: Ler `releases/latest` no build, validar tag, data e arquivos, e falhar em qualquer resposta inválida.
 **Where**: `site/src/data/release.mjs`
 **Also touches**: fixtures de teste
 **Depends on**: T2
@@ -118,6 +122,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] `parseRelease` e `loadRelease` como no design.md; timeout de 10 s
 - [ ] Sem valor de reserva; fixture recusada em deploy
 - [ ] Testes dos checks C25, C26 e C28
 
@@ -129,15 +134,16 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T4: Layout, tema e SEO
 
-**What**: Layout, tema e SEO, como no design.md.
+**What**: Criar o `head` de SEO, o skip link, os tokens dos dois temas, sitemap, `robots.txt` e favicon.
 **Where**: `site/src/layouts/Base.astro`
 **Also touches**: `styles/global.css`, `pages/robots.txt.ts`, sitemap, `favicon.svg`
-**Depends on**: None
+**Depends on**: T1
 **Reuses**: ver Code Reuse Analysis do design.md
 **Requirement**: WEBNF-05, WEBNF-08, WEBNF-09
 
 **Done when**:
 
+- [ ] `x-default` e canonical saem da URL configurada, sem caminho escrito à mão
 - [ ] Tokens dos dois temas, fonte do sistema, foco visível, skip link, `prefers-reduced-motion`
 - [ ] Testes dos checks C55 a C59 e C63
 
@@ -149,15 +155,16 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T5: Topo da página
 
-**What**: Topo da página, como no design.md.
+**What**: Montar navegação, hero, problema, como funciona, sessões e segurança nos dois idiomas.
 **Where**: `site/src/components/Hero.astro`
 **Also touches**: `Nav`, `Problem`, `How`, `Sessions`, `Security`
-**Depends on**: T4
+**Depends on**: T3, T4
 **Reuses**: ver Code Reuse Analysis do design.md
 **Requirement**: WEB-01, WEB-02, WEB-05, WEB-11, WEB-16
 
 **Done when**:
 
+- [ ] Seções com os ids `how` e `security`; nenhum texto escrito nos componentes
 - [ ] Composição do protótipo v3, nos dois temas
 - [ ] Testes dos checks C5, C8, C11, C24 e C38
 
@@ -169,7 +176,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T6: Download, FAQ e rodapé
 
-**What**: Download, FAQ e rodapé, como no design.md.
+**What**: Montar download (instalar, conferir, ler antes, requisitos, instalador, atualizar e desinstalar), FAQ e rodapé.
 **Where**: `site/src/components/Download.astro`
 **Also touches**: `Faq`, `Footer`
 **Depends on**: T5
@@ -178,6 +185,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] Seções com os ids `download` e `faq`; "Prefere ler antes de rodar?" com `<details open>`
 - [ ] Testes dos checks C1, C16, C17, C21 a C23, C27, C42 a C46 e C64
 
 **Tests**: unit
@@ -188,7 +196,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T7: Imagens do widget e cartões
 
-**What**: Imagens do widget e cartões, como no design.md.
+**What**: Capturar o widget da última release nos dois temas, gerar AVIF e WebP e os dois cartões PNG de compartilhamento.
 **Where**: `site/src/components/WidgetShot.astro`
 **Also touches**: `src/assets/widget-*.png`, `public/og-*.png`
 **Depends on**: T6
@@ -197,6 +205,8 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] Binário: `sentinel-widget` extraído do tarball da última release, com o `SHA256SUMS` conferido
+- [ ] Captura em contêiner `sentinel-perf:noble` (`dev/perf/Dockerfile.noble`) com Xvfb e `GDK_SCALE=2`, sem a sessão gráfica do dono: `sentinel-widget --capture v3-expandido-escuro <arquivo>` e `v3-expandido-claro`
 - [ ] Capturas geradas com `--capture` a partir da tag da última release, sem tocar a tela do dono nem mudar o código
 - [ ] Testes dos checks C2 a C4, C53, C61 e C62
 
@@ -208,7 +218,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T8: Aprimoramentos
 
-**What**: Aprimoramentos, como no design.md.
+**What**: Escrever o script de copiar, dica de idioma e âncora, e a configuração do Playwright.
 **Where**: `site/src/scripts/enhance.ts`
 **Also touches**: `playwright.config.ts`, `test:e2e`
 **Depends on**: T7
@@ -217,6 +227,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] Todo acesso ao `localStorage` em `try`; o botão `Copiar` nasce `hidden`
 - [ ] Testes dos checks C6, C7, C12, C18 a C20 e C65
 
 **Tests**: e2e
@@ -227,7 +238,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T9: Acessibilidade, telas e privacidade
 
-**What**: Acessibilidade, telas e privacidade, como no design.md.
+**What**: Cobrir axe, teclado, movimento reduzido, 360 px e pedidos de rede com testes no navegador.
 **Where**: `site/tests/e2e/a11y.spec.ts`
 **Also touches**: `responsive.spec.ts`, `privacy.spec.ts`
 **Depends on**: T8
@@ -236,6 +247,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] A comparação do walk usa `.specs/features/site-sentinel/prototipo.html`
 - [ ] Testes dos checks C47 a C51 e C60
 - [ ] Walk a 1280 px e 360 px, dois temas, comparado ao protótipo
 
@@ -247,15 +259,16 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T10: Orçamento de desempenho
 
-**What**: Orçamento de desempenho, como no design.md.
+**What**: Configurar o Lighthouse CI e o teste de tamanho do JavaScript.
 **Where**: `site/lighthouserc.json`
 **Also touches**: `test:budget`, teste do JS
-**Depends on**: None
+**Depends on**: T9
 **Reuses**: ver Code Reuse Analysis do design.md
 **Requirement**: WEBNF-04
 
 **Done when**:
 
+- [ ] Script `test:budget` em `site/package.json`
 - [ ] `/` e `/en/`, 3 execuções, 4 categorias em 0.95, total ≤ 102400 bytes
 - [ ] Teste do check C52 e prova do C54
 
@@ -267,7 +280,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T11: Workflow do site
 
-**What**: Workflow do site, como no design.md.
+**What**: Criar o workflow com os jobs `changes`, `build`, `deploy`, `redispatch` e `site-gate`.
 **Where**: `.github/workflows/site.yml`
 **Also touches**: `site/tests/unit/workflows.test.mjs`
 **Depends on**: T10
@@ -276,6 +289,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] PR que não toca o site pula o `build` e não chama a API de releases
 - [ ] Actions fixadas por SHA; permissões mínimas
 - [ ] Testes dos checks C29, C31, C33 a C37 e C39
 - [ ] `site.yml` verde no PR, sem publicar
@@ -288,7 +302,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T12: Republicar na release
 
-**What**: Republicar na release, como no design.md.
+**What**: Acrescentar ao `release.yml` o job `site` que redispara o workflow do site.
 **Where**: `.github/workflows/release.yml`
 **Also touches**: teste em `workflows.test.mjs`
 **Depends on**: T11
@@ -297,6 +311,8 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] `needs: publish`, `actions: write` só, `GH_TOKEN` e `--repo "$GITHUB_REPOSITORY"`
+- [ ] O comentário do topo do `release.yml` passa a dizer que o `site.yml` publica o Pages, fora do PROD-06
 - [ ] Job novo depois do `publish`, só `actions: write`
 - [ ] `dev/cargo test` segue verde, com `tests/workflows.rs` sem mudança
 - [ ] Testes dos checks C30 e C32
@@ -309,7 +325,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T13: Revisão de afirmações
 
-**What**: Revisão de afirmações, como no design.md.
+**What**: Registrar em `claims.md` a prova no código de cada afirmação da página.
 **Where**: `.specs/features/site-sentinel/claims.md`
 **Depends on**: T12
 **Reuses**: ver Code Reuse Analysis do design.md
@@ -317,6 +333,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] Uma linha por frase: texto PT, texto EN, `arquivo:linha`, resultado
 - [ ] Cada frase sobre o produto, PT e EN, com o arquivo e a linha do código que a sustenta
 - [ ] Instalação, `status`, `update --check` e `uninstall` rodados em contêiner Ubuntu 24.04
 - [ ] OK do Tech Lead registrado; o dono revisa o inglês e a imagem
@@ -329,7 +346,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T14: Documentação da publicação
 
-**What**: Documentação da publicação, como no design.md.
+**What**: Descrever no README como rodar, publicar e desligar o site.
 **Where**: `README.md`
 **Depends on**: T13
 **Reuses**: ver Code Reuse Analysis do design.md
@@ -337,6 +354,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
+- [ ] Inclui o comando local com `SITE_RELEASE_FIXTURE`
 - [ ] Como rodar o site, como publicar e como desligar
 - [ ] Passo do dono: exigir o check `site-gate` na `main`
 - [ ] Gate build passa
@@ -349,7 +367,7 @@ T10 → T11 → T12 → T13 → T14 → T15
 
 ### T15: GATE: primeiro deploy, só com o OK do dono
 
-**What**: GATE: primeiro deploy, só com o OK do dono, como no design.md.
+**What**: Publicar pela primeira vez, só com o OK do dono.
 **Where**: `.specs/features/site-sentinel/deploy.md`
 **Depends on**: T14
 **Reuses**: ver Code Reuse Analysis do design.md
@@ -457,7 +475,7 @@ Proof: run unit | ✔ fixture is refused on a deploy build
 **C29** - PR roda build e testes e não publica (WEBNF-02, Publicação AC 1)
 Proof: run unit | ✔ pull requests build and never deploy
 
-**C30** - Release publicada pelo `release.yml` dispara o `site.yml` na `main` (WEB-08, Publicação AC 3)
+**C30** - Release publicada pelo `release.yml` dispara o `site.yml` na `main`, com `needs: publish`, `actions: write`, `GH_TOKEN` e `--repo` (WEB-08, Publicação AC 3)
 Proof: run unit | ✔ release workflow dispatches the site on main
 
 **C31** - Push na `main` em `site/**` e disparo manual constroem e publicam (WEBNF-02, Publicação AC 2)

@@ -56,6 +56,7 @@ Nada de `site/` é membro do workspace Cargo nem é lido por `dev/package.sh`.
 | Paleta escura e clara | `widget/src/palette.rs:70-110`, protótipo | Tokens CSS: o escuro segue o protótipo, o claro segue o widget |
 | Ícone | `docs/assets/icone-sentinel.svg`, `icone-sentinel-pequeno.svg` | Marca e favicon (AD-066) |
 | Cenas de captura | `sentinel-widget --capture v3-expandido-{escuro,claro}` | Gerar as imagens a partir da tag da última release, sem tocar o código |
+| Contêiner de captura | `dev/perf/Dockerfile.noble`, `widget/src/capture.rs:97-98` | Roda o `sentinel-widget` do tarball da release em Xvfb |
 | Textos de instalação | `README.md`, `install-release.sh` | Fonte dos comandos e das afirmações |
 | Actions fixadas por SHA | `.github/workflows/ci.yml`, `tests/workflows.rs` | Mesma convenção no `site.yml` |
 
@@ -91,9 +92,10 @@ Nada de `site/` é membro do workspace Cargo nem é lido por `dev/package.sh`.
 ### Publicação
 - **Location**: `.github/workflows/site.yml`
 - Gatilhos: `pull_request` (main, sem filtro de caminho), `push` (main; `site/**`, `.github/workflows/site.yml`), `release: published`, `workflow_dispatch`.
+- Em PR que não toca `site/**` nem o `site.yml`, o `changes` pula o `build`: a API de releases não é chamada e o `site-gate` fica verde.
 - Jobs: `changes` → `build` (check, build, unit, e2e, orçamento) → `deploy`; `site-gate` roda sempre e falha se `build` falhar; `redispatch` só no evento `release`.
 - `deploy` exige `github.ref == 'refs/heads/main'`, evento diferente de `pull_request` e `vars.SITE_PUBLISH == 'true'`; permissões `pages: write` e `id-token: write` só nele, ambiente `github-pages`, concorrência `pages` sem cancelar.
-- `release.yml` ganha um job depois do `publish`, só com `actions: write`, que roda `gh workflow run site.yml --ref main`. A documentação do GitHub confirma que eventos criados com `GITHUB_TOKEN` não disparam workflows, exceto `workflow_dispatch` e `repository_dispatch`. O evento `release` (release feita à mão) também só redispara, porque rodar na tag construiria o `site/` antigo.
+- `release.yml` ganha o job `site`, com `needs: publish`, só `permissions: actions: write` (sem `contents: write`), sem checkout, com `env: GH_TOKEN: ${{ github.token }}`, que roda `gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main`. O `redispatch` do `site.yml` usa o mesmo comando, permissão e `env`. A documentação do GitHub confirma que eventos criados com `GITHUB_TOKEN` não disparam workflows, exceto `workflow_dispatch` e `repository_dispatch`. O evento `release` (release feita à mão) também só redispara, porque rodar na tag construiria o `site/` antigo.
 
 ### Liberação da primeira publicação
 Duas travas, as duas do dono: ligar o Pages (fonte "GitHub Actions") e criar `SITE_PUBLISH=true`. Hoje o repositório não tem Pages.
@@ -104,7 +106,7 @@ Duas travas, as duas do dono: ligar o Pages (fonte "GitHub Actions") e criar `SI
 
 | Error Scenario | Handling | User Impact |
 | -------------- | -------- | ----------- |
-| API de release falha no build | Build falha | O site anterior continua |
+| API de release falha no build | Build falha | O site anterior continua; um PR que toca o site fica vermelho até rodar de novo |
 | Chave de texto faltando | Build falha | Nada é publicado |
 | Deploy falha | Job vermelho; rodar de novo à mão | O site anterior continua |
 | Dispatch do `release.yml` falha | A release fica publicada; disparar o `site.yml` à mão | Versão antiga até o disparo |
