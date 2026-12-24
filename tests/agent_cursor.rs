@@ -374,8 +374,8 @@ async fn cursor_stop_without_text_notifies_turno_encerrado() {
     d.stop().await;
 }
 
-/// One line for the three agents: same text, a later end replaces it, and a
-/// `NO_REPLY` reply stays silent.
+/// One line for the three agents: same text, the end of a later turn replaces
+/// it, and a `NO_REPLY` reply stays silent.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_agent_without_text_notifies_turno_encerrado() {
     for agent in Agent::ALL {
@@ -399,6 +399,11 @@ async fn every_agent_without_text_notifies_turno_encerrado() {
         assert_eq!(shown[0].1.title, "a", "{agent:?}");
         assert_eq!(shown[0].1.body, "Turno encerrado.", "{agent:?}");
 
+        let prompt = json!({
+            "session_id": "s1", "cwd": "/p/a", "hook_event": "UserPromptSubmit",
+            "agent": agent.wire(),
+        });
+        send(prompt.to_string()).await;
         send(stop(None)).await;
         let shown = d.wait_shown(2, SOON).await;
         assert_eq!(shown[1].1.replaces_id, Some(shown[0].0), "{agent:?}");
@@ -426,5 +431,39 @@ async fn cursor_without_a_workspace_root_has_an_empty_cwd_and_name() {
         assert_eq!(session["cwd"], "");
         assert_eq!(session["name"], "");
     }
+    d.stop().await;
+}
+
+/// Notifications shown, once any that was still on its way has arrived.
+async fn settled(d: &Daemon, at_least: usize) -> usize {
+    d.wait_shown(at_least, SOON).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    d.fake.shown().len()
+}
+
+/// The Cursor sends `aborted` and then `error` for one turn: one notification.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_stop_without_text_does_not_notify_again() {
+    let (d, paths) = observed("cursor-one-end").await;
+    hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+    card(&d, "rodando").await;
+    hook(&paths, &CURSOR, &stop_with("aborted")).await;
+    card(&d, "terminou").await;
+    hook(&paths, &CURSOR, &stop_with("error")).await;
+    assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
+    card(&d, "terminou").await;
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_running_turn_notifies_its_end_again() {
+    let (d, paths) = observed("cursor-two-turns").await;
+    for _ in 0..2 {
+        hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+        card(&d, "rodando").await;
+        hook(&paths, &CURSOR, &stop_with("aborted")).await;
+        card(&d, "terminou").await;
+    }
+    assert_eq!(settled(&d, 2).await, 2, "{:?}", d.fake.shown());
     d.stop().await;
 }

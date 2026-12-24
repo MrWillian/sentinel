@@ -99,6 +99,8 @@ pub struct Session {
     /// Id of the session's visible status notification, for `replaces_id`.
     pub status_notif: Option<u32>,
     pub phase: Phase,
+    /// A `Stop` arrived and no turn started since: none running, none asking.
+    pub turn_over: bool,
     pub phase_since: Instant,
     /// Wall clock of `phase_since`, for `state_since` in the snapshot.
     pub phase_since_wall: SystemTime,
@@ -333,6 +335,7 @@ impl State {
             phase_since_wall: SystemTime::now(),
             snippet: None,
             origin: None,
+            turn_over: false,
         });
         s.agent = agent;
         s.cwd = cwd.to_string();
@@ -344,6 +347,11 @@ impl State {
         s.last_event_at = now;
         s.claude = claude;
         if let Some(next) = Phase::after_event(event, notification_type) {
+            match next {
+                Phase::Terminou => s.turn_over = true,
+                Phase::Rodando => s.turn_over = false,
+                _ => {}
+            }
             if s.phase != next {
                 s.phase = next;
                 s.phase_since = now;
@@ -365,6 +373,15 @@ impl State {
     ) -> Option<ProcId> {
         self.proc_root
             .verified_agent(hook_pid, hook_starttime, agent)
+    }
+
+    /// The session shows `Terminou` and no turn started after that `Stop`, so
+    /// another `Stop` ends nothing new (the Cursor sends two for an aborted or
+    /// failed turn).
+    pub fn turn_already_ended(&self, session_id: &str) -> bool {
+        self.sessions
+            .get(session_id)
+            .is_some_and(|s| s.turn_over && s.phase == Phase::Terminou)
     }
 
     /// `pede_permissao` while a request is open; otherwise the session phase.
@@ -439,6 +456,7 @@ impl State {
         );
         if let Some(s) = self.sessions.get_mut(session_id) {
             s.pending.push(id);
+            s.turn_over = false;
         }
         self.bump();
         (id, rx)
@@ -476,6 +494,9 @@ impl State {
         let _ = tx.send(resolution);
         let next = Phase::after_resolution(resolution);
         if let Some(session) = self.sessions.get_mut(&session_id) {
+            if next == Phase::Rodando {
+                session.turn_over = false;
+            }
             if session.phase != next {
                 session.phase = next;
                 session.phase_since = Instant::now();

@@ -37,9 +37,12 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
     let deferred = deferred_transcript(&body);
     let (pid, starttime) = body.process();
     let key = State::session_key(agent, &body.session_id);
+    let repeated_end;
     {
         let mut st = app.ctx.state.lock().await;
         st.expire(now);
+        // Read before this event is applied.
+        repeated_end = body.hook_event == "Stop" && st.turn_already_ended(&key);
         st.touch_session_with_agent(
             agent,
             &body.session_id,
@@ -74,7 +77,7 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
                     .and_then(|path| transcript::last_assistant_text(Path::new(path)))
             })
             .flatten();
-        notify(app, body, key, fallback, deferred).await;
+        notify(app, body, key, fallback, deferred, repeated_end).await;
     });
     StatusCode::ACCEPTED
 }
@@ -97,6 +100,7 @@ async fn notify(
     key: String,
     fallback: Option<String>,
     store_snippet: bool,
+    repeated_end: bool,
 ) {
     if store_snippet {
         let text = render::snippet(&body, fallback.as_deref());
@@ -122,7 +126,7 @@ async fn notify(
         )
     };
     let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label)
-        .or_else(|| render::end_without_text(&body, &name, label))
+        .or_else(|| render::end_without_text(&body, &name, label).filter(|_| !repeated_end))
     else {
         return;
     };

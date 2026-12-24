@@ -199,7 +199,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 **Acceptance Criteria**:
 
 1. WHEN o Cursor envia `beforeSubmitPrompt` THEN o widget SHALL mostrar a sessão como `Rodando` com o rótulo `Cursor` (AGE-08).
-2. WHEN o Cursor envia `stop`, com `status` `completed`, `aborted` ou `error`, THEN o widget SHALL mostrar a sessão como `Terminou` (AGE-08).
+2. WHEN o Cursor envia `stop`, com `status` `completed`, `aborted` ou `error`, THEN o widget SHALL mostrar a sessão como `Terminou` (AGE-08). Um `Stop` sem texto não renotifica quando a sessão já está em `Terminou` e nenhum turno novo (evento que leve a `Rodando` ou `Pede permissão`) começou depois.
 3. The sessão do Cursor SHALL NOT entrar em `Esperando você` nem `Pede permissão` (AGE-04).
 4. WHILE a sessão é do Cursor THEN o cartão SHALL mostrar `Só observação neste agente` e o motivo `o Cursor não avisa o Sentinel quando pede permissão` ao passar o mouse sobre o rótulo (AGE-03).
 5. WHEN `Abrir` é usado numa sessão do Cursor THEN o daemon SHALL retomar com `agent --resume <id>` no diretório da sessão (AGE-08, AGE-09).
