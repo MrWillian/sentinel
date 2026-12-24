@@ -567,15 +567,16 @@ T29 → T30 → T31
 **Depends on**: T21
 **Reuses**: Desenho do plugin do Orca em `~/.config/opencode/plugins/orca-opencode-status-tui/tui.js` (só leitura)
 **Requirement**: AGE-06, AGE-14, AGENF-01
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] O plugin lê a porta e o token do arquivo do Sentinel a cada evento e nunca os guarda nem os loga
-- [ ] Busca o diretório com `ctx.session.get`, guarda o texto do último `session.text.ended`, manda o pid e o `starttime` do próprio processo, responde com `ctx.permission.reply` e ignora `Permission request not found`
-- [ ] Sem daemon, o evento é descartado sem erro
-- [ ] Ao reconectar, relista as permissões pendentes e envia só as que o daemon não tem
-- [ ] Testes `plugin_drops_the_event_silently_without_daemon`, `plugin_relists_pending_permissions_on_reconnect_without_duplicates` e `plugin_does_not_reply_when_the_decision_is_null` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] O plugin lê a porta e o token do arquivo do Sentinel a cada evento e nunca os guarda nem os loga
+- [x] Busca o diretório com `ctx.session.get`, guarda o texto do último `session.text.ended`, manda o pid e o `starttime` do próprio processo, responde com `ctx.permission.reply` e ignora `Permission request not found`
+- [x] Sem daemon, o evento é descartado sem erro
+- [x] Ao reconectar, relista as permissões pendentes e envia só as que o daemon não tem
+- [x] Testes `plugin_drops_the_event_silently_without_daemon`, `plugin_relists_pending_permissions_on_reconnect_without_duplicates` e `plugin_does_not_reply_when_the_decision_is_null` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
