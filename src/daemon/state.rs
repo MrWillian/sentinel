@@ -46,6 +46,7 @@ impl Phase {
             Resolution::Approve | Resolution::Deny | Resolution::Always | Resolution::Replied => {
                 Phase::Rodando
             }
+            Resolution::Cancelled => Phase::Terminou,
             Resolution::Closed
             | Resolution::Timeout
             | Resolution::Disconnect
@@ -77,6 +78,8 @@ pub enum Resolution {
     Shutdown,
     /// The agent reports that the request was answered somewhere else.
     Replied,
+    /// The turn ended with the request still open.
+    Cancelled,
 }
 
 #[derive(Debug)]
@@ -125,6 +128,8 @@ pub struct PendingRequest {
     pub seen: watch::Sender<bool>,
     /// The id the agent itself gave the request.
     pub external: Option<String>,
+    /// Shown, but a decision here no longer reaches the agent.
+    pub terminal_only: bool,
 }
 
 /// Rendered permission text stored with a request. Unit tests use the default.
@@ -144,6 +149,16 @@ impl Default for PendingRender {
             created_at: SystemTime::UNIX_EPOCH,
         }
     }
+}
+
+/// `n` chars of the session id: the ones that differ between sessions.
+fn short_id(session: &Session, n: usize) -> String {
+    let id = &session.id;
+    let skip = match session.agent {
+        Agent::Opencode => id.chars().count().saturating_sub(n),
+        Agent::Claude | Agent::Cursor => 0,
+    };
+    id.chars().skip(skip).take(n).collect()
 }
 
 #[derive(Debug)]
@@ -419,6 +434,7 @@ impl State {
                 created_wall: rendered.created_at,
                 seen,
                 external: None,
+                terminal_only: false,
             },
         );
         if let Some(s) = self.sessions.get_mut(session_id) {
@@ -494,6 +510,34 @@ impl State {
     pub fn set_external(&mut self, id: RequestId, external: String) {
         if let Some(pending) = self.pending.get_mut(&id) {
             pending.external = Some(external);
+        }
+    }
+
+    pub fn has_open_request(&self, external: &str) -> bool {
+        self.request_by_external(external).is_some()
+    }
+
+    pub fn set_terminal_only(&mut self, id: RequestId) {
+        if let Some(pending) = self.pending.get_mut(&id) {
+            pending.terminal_only = true;
+            self.bump();
+        }
+    }
+
+    pub fn is_terminal_only(&self, id: RequestId) -> bool {
+        self.pending.get(&id).is_some_and(|p| p.terminal_only)
+    }
+
+    /// Cancels the requests the agent named that the session still has open.
+    pub fn cancel_requests(&mut self, session_id: &str) {
+        let open: Vec<RequestId> = self
+            .pending
+            .values()
+            .filter(|p| p.session_id == session_id && p.external.is_some())
+            .map(|p| p.id)
+            .collect();
+        for id in open {
+            self.resolve(id, Resolution::Cancelled);
         }
     }
 
@@ -614,7 +658,7 @@ impl State {
                         can_always: p.can_always,
                         title: p.title.clone(),
                         body: p.body.clone(),
-                        can_decide: s.agent.can_decide(),
+                        can_decide: s.agent.can_decide() && !p.terminal_only,
                     })
                     .collect(),
                 state: State::state_of(s).to_string(),
@@ -728,22 +772,30 @@ impl State {
         resolved
     }
 
-    /// Folder name of the session, plus the first 4 chars of its id when another
-    /// active session has the same folder name. Unknown sessions show their id.
+    /// Folder name of the session, plus 4 chars of its id when another active
+    /// session has the same folder name. Unknown sessions show their id.
+    ///
+    /// They are the first 4, except for opencode, whose ids start with `ses_`
+    /// and a timestamp: there the last 4 tell them apart, or the last 6 when
+    /// the 4 are still shared.
     pub fn display_name(&self, session_id: &str) -> String {
         let Some(s) = self.sessions.get(session_id) else {
             return session_id.to_string();
         };
-        let clash = self
+        let others: Vec<&Session> = self
             .sessions
             .iter()
-            .any(|(key, o)| key != session_id && o.project == s.project);
-        if clash {
-            let short: String = s.id.chars().take(4).collect();
-            format!("{} ({short})", s.project)
-        } else {
-            s.project.clone()
+            .filter(|(key, o)| key.as_str() != session_id && o.project == s.project)
+            .map(|(_, o)| o)
+            .collect();
+        if others.is_empty() {
+            return s.project.clone();
         }
+        let mut short = short_id(s, 4);
+        if s.agent == Agent::Opencode && others.iter().any(|o| short_id(o, 4) == short) {
+            short = short_id(s, 6);
+        }
+        format!("{} ({short})", s.project)
     }
 }
 
@@ -1428,5 +1480,39 @@ mod tests {
         assert!(!text.contains("secret-repo"), "{text}");
         assert!(!text.contains("/home/owner/path"), "{text}");
         assert!(!text.contains("ab:cd"), "{text}");
+    }
+
+    /// Ids as opencode makes them: `ses_`, a shared timestamp and a random tail.
+    #[test]
+    fn opencode_names_differ_by_the_end_of_the_id() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        let add = |st: &mut State, id: &str| {
+            st.touch_session_with_agent(
+                Agent::Opencode,
+                id,
+                "/home/u/proj",
+                "Stop",
+                None,
+                None,
+                t0,
+                None,
+            );
+        };
+        let name = |st: &State, id: &str| st.display_name(&format!("opencode:{id}"));
+        let first = "ses_d59fee778ffeC2kashf2c5CGnB";
+        let second = "ses_d59febd32ffeK3mtBkm7OCNSFu";
+        add(&mut st, first);
+        assert_eq!(name(&st, first), "proj", "no collision, no suffix");
+        add(&mut st, second);
+        assert_eq!(name(&st, first), "proj (CGnB)");
+        assert_eq!(name(&st, second), "proj (NSFu)");
+
+        // A third one ending like the first: those two show 6.
+        let third = "ses_d59fa804cffe5LJsNzDwWz7CGnB";
+        add(&mut st, third);
+        assert_eq!(name(&st, first), "proj (c5CGnB)");
+        assert_eq!(name(&st, third), "proj (z7CGnB)");
+        assert_eq!(name(&st, second), "proj (NSFu)");
     }
 }

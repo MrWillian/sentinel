@@ -19,26 +19,50 @@ const scenario = JSON.parse(readFileSync("./scenario.json", "utf8"))
 const say = (line) => console.log(JSON.stringify(line))
 let consumed = 0
 setInterval(() => {}, 1000)
-plugin.setup({
-  event: {
-    subscribe() {
-      const events = scenario.streams.shift() ?? []
-      const last = scenario.streams.length === 0
-      return (async function* () {
-        for (const event of events) {
-          yield event
-          say({ consumed: ++consumed })
-        }
-        if (last) await new Promise(() => {})
-      })()
+
+// One server: each session and each pending request belong to one directory.
+const directoryOf = (sessionID) => scenario.sessions?.[sessionID] ?? "/p/demo"
+const open = new Map((scenario.pending ?? []).map((p) => [p.id, p]))
+const emitted = new Set()
+
+// One plugin instance per directory; every instance gets every event.
+for (const directory of scenario.instances ?? ["/p/demo"]) {
+  const streams = structuredClone(scenario.streams)
+  const mine = (sessionID) => directoryOf(sessionID) === directory
+  plugin.setup({
+    location: { directory },
+    event: {
+      subscribe() {
+        const events = streams.shift() ?? []
+        const last = streams.length === 0
+        return (async function* () {
+          for (const event of events) {
+            if (event.type === "permission.asked" && !emitted.has(event.data.id)) {
+              emitted.add(event.data.id)
+              open.set(event.data.id, event.data)
+            }
+            yield event
+            say({ consumed: ++consumed })
+          }
+          if (last) await new Promise(() => {})
+        })()
+      },
     },
-  },
-  session: { get: async ({ sessionID }) => ({ id: sessionID, location: { directory: "/p/demo" } }) },
-  permission: {
-    list: async ({ sessionID }) => (scenario.pending ?? []).filter((p) => p.sessionID === sessionID),
-    reply: async (input) => say({ reply: input }),
-  },
-})
+    session: { get: async ({ sessionID }) => ({ id: sessionID, location: { directory: directoryOf(sessionID) } }) },
+    permission: {
+      list: async ({ sessionID }) =>
+        mine(sessionID) ? [...open.values()].filter((p) => p.sessionID === sessionID) : [],
+      reply: async (input) => {
+        if (!mine(input.sessionID) || scenario.refuse) {
+          say({ refused: input.requestID, from: directory })
+          throw new Error(`Permission request not found: ${input.requestID}`)
+        }
+        open.delete(input.requestID)
+        say({ reply: input })
+      },
+    },
+  })
+}
 "#;
 
 pub struct Plugin {

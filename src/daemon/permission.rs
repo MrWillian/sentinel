@@ -1,5 +1,6 @@
 //! `POST /v1/permission`: one notification per request, first resolution wins (design: daemon::server).
 
+use crate::agent::Agent;
 use crate::daemon::server::App;
 use crate::daemon::state::{Origin, PendingRender, RequestId, Resolution, State};
 use crate::eventlog::LogEntry;
@@ -317,6 +318,12 @@ async fn finish(
     let (gen_now, origin) = {
         let mut st = app.ctx.state.lock().await;
         let origin = st.origin(id).unwrap_or(Origin::Notification);
+        // The plugin's connection dropped: the request is still open in
+        // opencode, so the session waits for the user (opencode AC 18). The
+        // Claude hook drops when the user already answered in the terminal.
+        if resolution == Resolution::Disconnect && body.agent() == Some(Agent::Opencode) {
+            st.resolve(id, resolution);
+        }
         st.remove_pending(id);
         (st.notif_generation(), origin)
     };
@@ -395,7 +402,7 @@ fn log_fields(resolution: Resolution, origin: Origin) -> (Option<&'static str>, 
         Resolution::Deny => (Some("deny"), "notification"),
         Resolution::Timeout => (None, "timeout"),
         // Answered in the agent's terminal: closed without our decision.
-        Resolution::Closed | Resolution::Replied => (None, "closed"),
+        Resolution::Closed | Resolution::Replied | Resolution::Cancelled => (None, "closed"),
         Resolution::Disconnect => (None, "disconnect"),
         // The spec's sources have no `shutdown`; a stop without a decision counts as `error`.
         Resolution::NotifyError | Resolution::Shutdown => (None, "error"),
@@ -444,6 +451,68 @@ pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The sender comes along: dropped, it would read as a shutdown.
+    fn app() -> (App, watch::Sender<bool>) {
+        let root = std::env::temp_dir().join(format!("sentinel-drop-{}", std::process::id()));
+        let paths = crate::config::Paths::from_vars(Some(root.to_str().unwrap()), None, None);
+        let ctx = crate::daemon::server::Ctx::new(
+            crate::config::Config::default(),
+            "token".into(),
+            Arc::new(crate::notifier::FakeNotifier::new()),
+            crate::eventlog::EventLog::new(&paths),
+        );
+        let (stop, shutdown) = watch::channel(false);
+        (App { ctx, shutdown }, stop)
+    }
+
+    async fn wait_state(app: &App, wanted: &str, open: usize) {
+        let started = Instant::now();
+        loop {
+            let snapshot = app.ctx.state.lock().await.snapshot();
+            let session = &snapshot.sessions[0];
+            if session.state == wanted && session.pending.len() == open {
+                return;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "wanted {wanted} with {open}: {session:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lost_plugin_connection_leaves_the_session_waiting_until_asked_again() {
+        let (app, _stop) = app();
+        app.ctx.state.lock().await.touch_session_with_agent(
+            Agent::Opencode,
+            "s",
+            "/p/a",
+            "UserPromptSubmit",
+            None,
+            None,
+            Instant::now(),
+            None,
+        );
+        let body: PermissionBody = serde_json::from_value(serde_json::json!({
+            "session_id": "s", "cwd": "/p/a", "hook_event": "PermissionRequest",
+            "tool": "shell", "input": { "resources": ["ls"] }, "agent": "opencode",
+        }))
+        .unwrap();
+        let ask = || tokio::spawn(decide(app.clone(), body.clone(), Some("per_1".into())));
+
+        let request = ask();
+        wait_state(&app, "pede_permissao", 1).await;
+        // What the server does when the connection closes: drop the handler.
+        request.abort();
+        wait_state(&app, "esperando", 0).await;
+
+        let again = ask();
+        wait_state(&app, "pede_permissao", 1).await;
+        again.abort();
+        wait_state(&app, "esperando", 0).await;
+    }
 
     #[test]
     fn remember_rule_uses_first_allow_add_rules_suggestion() {

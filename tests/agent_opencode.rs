@@ -432,3 +432,131 @@ async fn opencode_flow_from_event_to_reply_through_the_real_daemon() {
     assert_eq!(plugin.stop().await, "");
     d.stop().await;
 }
+
+fn started(session: &str) -> Value {
+    json!({ "id": format!("evt_start_{session}"), "type": "session.execution.started",
+            "data": { "sessionID": session } })
+}
+
+fn asked(id: &str, session: &str) -> Value {
+    json!({ "id": format!("evt_{id}"), "type": "permission.asked",
+            "data": { "id": id, "sessionID": session, "action": "shell",
+                      "resources": [format!("touch {id}")], "save": ["touch *"] } })
+}
+
+/// Three directories in one server, so three plugin instances, and five
+/// decisions: each reaches the server, from the instance that owns it.
+#[tokio::test(flavor = "multi_thread")]
+async fn decisions_reach_the_server_with_three_directories() {
+    let d = Daemon::start("oc-dirs", config(30)).await;
+    let asks = [
+        ("per_1", "ses_a1", "approve", "once"),
+        ("per_2", "ses_b1", "deny", "reject"),
+        ("per_3", "ses_c1", "always", "always"),
+        ("per_4", "ses_b2", "approve", "once"),
+        ("per_5", "ses_c2", "deny", "reject"),
+    ];
+    let events: Vec<Value> = asks.iter().map(|(id, s, ..)| asked(id, s)).collect();
+    let plugin = Plugin::start(
+        "oc-dirs-plugin",
+        d.addr.port(),
+        json!({
+            "instances": ["/a", "/b", "/c"],
+            "sessions": { "ses_a1": "/a", "ses_b1": "/b", "ses_b2": "/b",
+                          "ses_c1": "/c", "ses_c2": "/c" },
+            "streams": [events],
+        }),
+    )
+    .await;
+    for (id, session, action, sent) in asks {
+        let key = format!("opencode:{session}");
+        let card = wait_session(&d, &key, |s| !s["pending"].as_array().unwrap().is_empty()).await;
+        let request = card["pending"][0]["id"].as_str().unwrap();
+        let (status, _) = d
+            .call(
+                "POST",
+                &format!("/v1/requests/{request}/decision"),
+                Some(&json!({ "action": action }).to_string()),
+            )
+            .await;
+        assert_eq!(status, 200, "{id}");
+        plugin
+            .wait_line(json!({ "reply": {
+                "sessionID": session, "requestID": id, "decision": sent,
+            } }))
+            .await;
+    }
+    assert_eq!(plugin.replies().await.len(), 5);
+    let lines = plugin.lines.lock().await.clone();
+    assert!(
+        lines.iter().all(|l| l.get("refused").is_none()),
+        "another instance tried to answer: {lines:?}"
+    );
+    assert_eq!(plugin.stop().await, "");
+    d.stop().await;
+}
+
+/// A reply opencode refuses is logged, and the card keeps asking, without
+/// buttons, until the terminal answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_reply_is_logged_and_the_card_keeps_asking() {
+    let d = Daemon::start("oc-refused", config(30)).await;
+    let plugin = Plugin::start(
+        "oc-refused-plugin",
+        d.addr.port(),
+        json!({ "streams": [[asked("per_1", "ses_a")]], "refuse": true }),
+    )
+    .await;
+    let key = "opencode:ses_a";
+    let card = wait_session(&d, key, |s| !s["pending"].as_array().unwrap().is_empty()).await;
+    let first = card["pending"][0]["id"].as_str().unwrap().to_string();
+    let decision = format!("/v1/requests/{first}/decision");
+    let approve = json!({ "action": "approve" }).to_string();
+    assert_eq!(d.call("POST", &decision, Some(&approve)).await.0, 200);
+    let card = wait_session(&d, key, |s| s["pending"][0]["can_decide"] == false).await;
+    assert_eq!(card["state"], "pede_permissao");
+    assert_eq!(card["pending"][0]["subject"], "touch per_1");
+    assert_eq!(card["pending"][0]["can_always"], false);
+    let again = card["pending"][0]["id"].as_str().unwrap();
+    let decision = format!("/v1/requests/{again}/decision");
+    assert_eq!(d.call("POST", &decision, Some(&approve)).await.0, 409);
+    assert!(d
+        .log_lines()
+        .iter()
+        .any(|line| line["source"] == "reply_failed"));
+
+    let replied = json!({ "id": "evt_r", "type": "permission.replied",
+        "data": { "sessionID": "ses_a", "requestID": "per_1", "reply": "once" } });
+    assert_eq!(post(&d, &wrap(replied)).await, 202);
+    let card = wait_session(&d, key, |s| s["pending"].as_array().unwrap().is_empty()).await;
+    assert_eq!(card["state"], "rodando");
+    plugin.stop().await;
+    d.stop().await;
+}
+
+/// The QA case: interrupt with a request open. opencode sends no reply for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupting_with_an_open_request_cancels_it() {
+    let d = Daemon::start("oc-interrupt", config(30)).await;
+    post(&d, &wrap(started("ses_d698f4c2fffesMiyMRyvXUH9iY"))).await;
+    let long = ask(&d, envelope(fixture!("permission.asked")));
+    let card = pending(&d).await;
+    let request = card["pending"][0]["id"].as_str().unwrap().to_string();
+    let interrupted = envelope_of(
+        fixture!("session.execution.interrupted"),
+        "ses_d698f4c2fffesMiyMRyvXUH9iY",
+    );
+    assert_eq!(post(&d, &interrupted).await, 202);
+    let (status, answer) = finished(long).await;
+    assert_eq!((status, answer), (200, json!({ "decision": null })));
+    let card = wait_session(&d, ASKED_SESSION, |s| {
+        s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    assert_eq!(card["state"], "terminou");
+    let approve = json!({ "action": "approve" }).to_string();
+    let decision = format!("/v1/requests/{request}/decision");
+    assert_eq!(d.call("POST", &decision, Some(&approve)).await.0, 409);
+    assert_eq!(session(&d, ASKED_SESSION).await["state"], "terminou");
+    d.stop().await;
+}

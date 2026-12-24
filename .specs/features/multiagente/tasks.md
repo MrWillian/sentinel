@@ -628,6 +628,8 @@ T29 → T30 → T31
 **Gate**: build
 **Commit**: `test(opencode): end-to-end flow through the real daemon`
 
+**Correções do QA no PR 102 (head 4554c8b)**: (1) só a instância do plugin dona da sessão reporta o pedido, e resposta recusada vira `sentinel.reply_failed`; (2) fim de turno cancela o pedido aberto; (3) queda da conexão do plugin leva a `Esperando você`, só no opencode (o hook do Claude não mudou); (4) sufixo do nome pelos 4 últimos caracteres do id, 6 se ainda coincidir; (5) marca no plugin, backup do `sentinel.js` de terceiro e `uninstall` só do que tem a marca.
+
 ---
 
 ### T25: Tradutor do Cursor e contrato por versão

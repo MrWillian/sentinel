@@ -1,3 +1,4 @@
+// @sentinel-plugin: the installer only replaces or removes a file with this line.
 // Sentinel: forwards opencode events to the local daemon and answers permissions
 // with the decision taken there. Written by `sentinel install`; `sentinel
 // uninstall` removes it. Without a daemon it does nothing, and it never logs.
@@ -102,17 +103,50 @@ export default {
       return { event, directory, agent_pid: process.pid, agent_starttime: starttime }
     }
 
+    // Every instance gets every event, but only the instance of the session's
+    // directory sees the request and can answer it.
+    const owns = async (sessionID, id) => {
+      try {
+        const pending = unwrap(await ctx.permission.list({ sessionID })) ?? []
+        return pending.some((request) => request.id === id)
+      } catch {
+        const session = unwrap(await ctx.session.get({ sessionID }))
+        return session?.location?.directory === ctx.location?.directory
+      }
+    }
+
+    // The decision did not reach opencode: the daemon logs why and, if the
+    // request is still open, shows it again to be answered in the terminal.
+    const report = async (event, decision, error) => {
+      const { id, sessionID } = event.data
+      let pending = false
+      try {
+        pending = await owns(sessionID, id)
+      } catch {}
+      const body = await envelope(event, sessionID)
+      body.event = {
+        type: "sentinel.reply_failed",
+        data: { ...event.data, decision, pending, error: String(error?.message ?? error) },
+      }
+      await post(body, EVENT_TIMEOUT_MS)
+    }
+
     const ask = async (event) => {
       const { id, sessionID } = event.data
       if (asking.has(id)) return
       asking.add(id)
       try {
+        if (!(await owns(sessionID, id))) return
         const answer = await post(await envelope(event, sessionID), 0)
-        if (answer?.decision) {
-          await ctx.permission.reply({ sessionID, requestID: id, decision: answer.decision })
+        const decision = answer?.decision
+        if (!decision) return
+        try {
+          await ctx.permission.reply({ sessionID, requestID: id, decision })
+        } catch (error) {
+          await report(event, decision, error)
         }
       } catch {
-        // Answered in the terminal meanwhile: "Permission request not found".
+        // Nothing to tell: opencode keeps asking in the terminal.
       } finally {
         asking.delete(id)
       }

@@ -14,6 +14,13 @@ pub enum Translated {
     Permission(Box<PermissionBody>),
     /// The request with this id was answered somewhere.
     Replied(String),
+    /// The plugin could not deliver a decision; `pending` while opencode still asks.
+    ReplyFailed {
+        request: Box<PermissionBody>,
+        id: String,
+        error: String,
+        pending: bool,
+    },
     /// Known, and it changes nothing.
     Ignore,
     /// A shape this version of Sentinel does not read; holds the event type.
@@ -49,6 +56,17 @@ pub fn translate(envelope: &Value) -> Translated {
                 || Translated::Unrecognized(kind.to_string()),
                 |body| Translated::Permission(Box::new(body)),
             )
+        }
+        "sentinel.reply_failed" => {
+            return match (permission(envelope), data["id"].as_str()) {
+                (Some(request), Some(id)) => Translated::ReplyFailed {
+                    request: Box::new(request),
+                    id: id.to_string(),
+                    error: data["error"].as_str().unwrap_or_default().to_string(),
+                    pending: data["pending"].as_bool().unwrap_or(false),
+                },
+                _ => Translated::Unrecognized(kind.to_string()),
+            }
         }
         "permission.replied" => {
             return data["requestID"].as_str().map_or_else(

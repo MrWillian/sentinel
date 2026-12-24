@@ -905,7 +905,7 @@ fn opencode_install_writes_the_plugin_and_uninstall_removes_it() {
     assert_eq!(std::fs::metadata(&file).unwrap().ino(), inode);
 
     // An older content of ours is replaced.
-    std::fs::write(&file, b"// older\n").unwrap();
+    std::fs::write(&file, b"// @sentinel-plugin\n// older\n").unwrap();
     install_default(&paths);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), OPENCODE_PLUGIN);
 
@@ -937,5 +937,81 @@ fn uninstall_keeps_third_party_entries_in_order() {
     install_default(&paths);
     uninstall(&paths);
     assert_eq!(plugin_files(&plugins), before);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+fn backups(paths: &Paths) -> Vec<(String, Vec<u8>)> {
+    let plugins = paths.home.join(".config/opencode/plugins");
+    plugin_files(&plugins)
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("sentinel.js.sentinel-bak-"))
+        .collect()
+}
+
+#[test]
+fn a_plugin_is_marked_and_installed_where_there_was_none() {
+    let paths = temp_paths("marker-absent");
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    let report = install_default(&paths);
+    let written = std::fs::read_to_string(opencode_file(&paths)).unwrap();
+    assert!(written.starts_with("// @sentinel-plugin"), "{written}");
+    assert!(backups(&paths).is_empty());
+    assert!(!report.warnings.join("\n").contains("sentinel.js"));
+    uninstall(&paths);
+    assert!(!opencode_file(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn a_marked_plugin_is_replaced_without_backup_and_removed() {
+    let paths = temp_paths("marker-ours");
+    std::fs::create_dir_all(paths.home.join(".config/opencode/plugins")).unwrap();
+    std::fs::write(opencode_file(&paths), b"// @sentinel-plugin\n// older\n").unwrap();
+    let report = install_default(&paths);
+    assert_eq!(
+        std::fs::read_to_string(opencode_file(&paths)).unwrap(),
+        OPENCODE_PLUGIN
+    );
+    assert!(backups(&paths).is_empty());
+    assert!(!report.warnings.join("\n").contains("sentinel.js"));
+    uninstall(&paths);
+    assert!(!opencode_file(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn a_user_plugin_is_backed_up_with_a_warning_and_never_removed() {
+    let paths = temp_paths("marker-theirs");
+    let plugins = paths.home.join(".config/opencode/plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let file = opencode_file(&paths);
+    std::fs::write(&file, b"// the user own plugin\n").unwrap();
+    let report = install_default(&paths);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), OPENCODE_PLUGIN);
+    let kept = backups(&paths);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].1, b"// the user own plugin\n");
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains(&kept[0].0), "{warning}");
+
+    // A file without the marker at uninstall stays, with a warning.
+    std::fs::write(&file, b"// replaced by the user\n").unwrap();
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    let report = installer::uninstall(&paths, &sys).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"// replaced by the user\n");
+    assert!(report.warnings.join("\n").contains("foi mantido"));
+    assert_eq!(backups(&paths), kept);
+
+    // A link to the user's file: the link moves, the target is not written.
+    std::fs::remove_file(&file).unwrap();
+    let target = paths.home.join("mine.js");
+    std::fs::write(&target, b"// mine\n").unwrap();
+    std::os::unix::fs::symlink(&target, &file).unwrap();
+    install_default(&paths);
+    assert_eq!(std::fs::read(&target).unwrap(), b"// mine\n");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), OPENCODE_PLUGIN);
+    assert_eq!(backups(&paths).len(), 2);
     let _ = std::fs::remove_dir_all(&paths.home);
 }
