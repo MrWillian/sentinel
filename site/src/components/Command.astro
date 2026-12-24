@@ -1,12 +1,17 @@
 ---
 /** A command on its own block, to select or copy. */
+import { t } from '../i18n/index.mjs';
+
 interface Props {
+  lang: 'pt' | 'en';
   command: string;
 }
 
-const { command } = Astro.props;
+const { lang, command } = Astro.props;
 ---
 
 <div class="command">
   <code>{command}</code>
+  {/* Hidden until the script is there to make it work. */}
+  <button type="button" class="copy" data-done={t(lang, 'copy.done')} hidden>{t(lang, 'copy.button')}</button>
 </div>

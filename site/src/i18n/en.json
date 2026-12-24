@@ -87,5 +87,8 @@
   "nav.label": "Page sections",
   "nav.language": "Language",
   "lang.pt": "PT",
-  "lang.en": "EN"
+  "lang.en": "EN",
+  "copy.button": "Copy",
+  "copy.done": "Copied",
+  "lang.hint": "View in English"
 }

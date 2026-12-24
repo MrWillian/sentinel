@@ -31,11 +31,11 @@ const { cmd } = product;
     <div class="columns">
       <div>
         <h3>{t(lang, 'download.step1')}</h3>
-        <Command command={cmd.install} />
+        <Command lang={lang} command={cmd.install} />
         <p class="note"><Rich parts={parts(lang, 'download.step1Note', { version })} /></p>
 
         <h3>{t(lang, 'download.step2')}</h3>
-        <Command command={cmd.check} />
+        <Command lang={lang} command={cmd.check} />
         <p class="note">{t(lang, 'download.step2Note')}</p>
 
         <details open>
@@ -43,15 +43,15 @@ const { cmd } = product;
           <ol>
             <li>
               {t(lang, 'read.fetch')}
-              <Command command={cmd.fetchScript} />
+              <Command lang={lang} command={cmd.fetchScript} />
             </li>
             <li>
               <Rich parts={parts(lang, 'read.read')} />
-              <Command command={cmd.readScript} />
+              <Command lang={lang} command={cmd.readScript} />
             </li>
             <li>
               <Rich parts={parts(lang, 'read.run')} />
-              <Command command={cmd.runScript} />
+              <Command lang={lang} command={cmd.runScript} />
             </li>
           </ol>
           <p class="note"><Rich parts={parts(lang, 'read.manual')} /></p>
@@ -79,9 +79,9 @@ const { cmd } = product;
         <p class="note"><Rich parts={parts(lang, 'installer.text')} /></p>
 
         <h3>{t(lang, 'update.title')}</h3>
-        <Command command={cmd.updateCheck} />
-        <Command command={cmd.update} />
-        <Command command={cmd.uninstall} />
+        <Command lang={lang} command={cmd.updateCheck} />
+        <Command lang={lang} command={cmd.update} />
+        <Command lang={lang} command={cmd.uninstall} />
         <p class="note">{t(lang, 'update.text')}</p>
       </div>
     </div>

@@ -228,8 +228,8 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Todo acesso ao `localStorage` em `try`; o botão `Copiar` nasce `hidden`
-- [ ] Testes dos checks C6, C7, C12, C18 a C20 e C65
+- [x] Todo acesso ao `localStorage` em `try`; o botão `Copiar` nasce `hidden`
+- [x] Testes dos checks C6, C7, C12, C18 a C20 e C65
 
 **Tests**: e2e
 **Gate**: full

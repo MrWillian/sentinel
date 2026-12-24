@@ -68,5 +68,9 @@ const jsonLd = JSON.stringify(application).replace(/</g, '\\u003c');
       <slot />
     </main>
     <slot name="footer" />
+    <p id="copied" class="visually-hidden" aria-live="polite"></p>
+    <script>
+      import '../scripts/enhance';
+    </script>
   </body>
 </html>

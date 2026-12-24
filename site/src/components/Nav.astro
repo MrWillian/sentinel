@@ -35,4 +35,14 @@ const languages = ['pt', 'en'] as const;
       ))
     }
   </nav>
+  {
+    /* Offered by the script on a first visit; the page never redirects. */
+    lang === 'pt' && (
+      <p class="hint" hidden>
+        <a href={getRelativeLocaleUrl('en')} hreflang="en" lang="en">
+          {t(lang, 'lang.hint')}
+        </a>
+      </p>
+    )
+  }
 </header>
