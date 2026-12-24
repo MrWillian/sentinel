@@ -1,5 +1,5 @@
 // Draws the two share images (public/og-*.png) from the texts and the dark capture.
-// Run by hand after either changes: node scripts/og.mjs
+// `npm run capture` runs it; after a text change alone: node scripts/og.mjs
 import { chromium } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { t } from '../src/i18n/index.mjs';

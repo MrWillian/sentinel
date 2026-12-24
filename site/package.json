@@ -10,7 +10,8 @@
     "build": "astro build",
     "test:unit": "SITE_RELEASE_FIXTURE=tests/fixtures/release.json astro build && node --test --test-reporter=spec \"tests/unit/*.test.mjs\"",
     "preview": "astro preview",
-    "test:e2e": "SITE_RELEASE_FIXTURE=tests/fixtures/release.json astro build && playwright test"
+    "test:e2e": "SITE_RELEASE_FIXTURE=tests/fixtures/release.json astro build && playwright test",
+    "capture": "node scripts/capture.mjs"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
