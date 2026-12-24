@@ -245,6 +245,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 3. The elementos focáveis SHALL ter foco visível nos dois temas (WEBNF-05).
 4. WHERE o sistema pede `prefers-reduced-motion` a página SHALL NOT animar nem rolar suavemente (WEBNF-05).
 5. The página SHALL NOT ter rolagem horizontal do documento a 360 px de largura; um comando longo rola dentro do próprio bloco (WEBNF-06).
+6. The links fora de texto corrido (navegação, seletor de idioma, rodapé), os botões e os `summary` SHALL ter área clicável de pelo menos 24×24 px; um link dentro de uma frase de parágrafo é isento (WEBNF-05, WCAG 2.2 AA 2.5.8; Tech Lead, 2026-12-24).
 
 **Independent Test**: Percorrer a página só com o teclado nos dois temas e a 360 px.
 

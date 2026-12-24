@@ -253,6 +253,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 - [x] A comparação do walk usa `.specs/features/site-sentinel/prototipo.html`
 - [x] Testes dos checks C47 a C51 e C60
 - [x] Walk a 1280 px e 360 px, dois temas, comparado ao protótipo
+- [x] Alvo de toque de 24 px fora do texto corrido (Tech Lead, 2026-12-24; C70)
 
 **Tests**: e2e
 **Gate**: full
@@ -598,6 +599,9 @@ Proof: run unit | ✔ capture script reads a release, not the local build
 
 **C69** - Pacote que não confere com o `SHA256SUMS` é recusado (WEB-15, Entender AC 6)
 Proof: run unit | ✔ capture takes only a checked release package
+
+**C70** - Links fora de texto corrido, botões e `summary` têm pelo menos 24×24 px (WEBNF-05, Acessível AC 6)
+Proof: run e2e | ✓ targets are at least 24 px
 
 ---
 
