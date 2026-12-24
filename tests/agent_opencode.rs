@@ -561,41 +561,20 @@ async fn interrupting_with_an_open_request_cancels_it() {
     d.stop().await;
 }
 
-/// A turn seen only by its permission request: its end is announced again, and
-/// a second end of it is not.
+/// opencode has no doubled end, so every `Stop` without text notifies.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_turn_that_asked_for_permission_notifies_its_end_again() {
-    let d = Daemon::start("oc-asked-end", config(30)).await;
-    let ended = |id: &str, kind: &str| {
-        let event = json!({ "id": id, "type": kind, "data": { "sessionID": "ses_a" } });
-        json!({ "event": event, "directory": "/p/demo" }).to_string()
-    };
-    let ends = |d: &Daemon| {
-        let shown = d.fake.shown();
-        shown
-            .iter()
-            .filter(|(_, spec)| spec.body == "Turno encerrado.")
-            .count()
-    };
-    let settle = || tokio::time::sleep(Duration::from_millis(300));
-    let succeeded = "session.execution.succeeded";
-    assert_eq!(post(&d, &ended("evt_1", succeeded)).await, 202);
-    settle().await;
-    assert_eq!(ends(&d), 1);
-
-    let long = ask(&d, wrap(asked("per_1", "ses_a")));
-    wait_session(&d, "opencode:ses_a", |s| {
-        !s["pending"].as_array().unwrap().is_empty()
-    })
-    .await;
-    let interrupted = "session.execution.interrupted";
-    assert_eq!(post(&d, &ended("evt_2", interrupted)).await, 202);
-    finished(long).await;
-    settle().await;
-    assert_eq!(ends(&d), 2, "{:?}", d.fake.shown());
-
-    assert_eq!(post(&d, &ended("evt_3", succeeded)).await, 202);
-    settle().await;
-    assert_eq!(ends(&d), 2, "{:?}", d.fake.shown());
+async fn every_opencode_stop_without_text_notifies() {
+    let d = Daemon::start("oc-every-end", config(30)).await;
+    for (n, kind) in ["succeeded", "interrupted", "failed"]
+        .into_iter()
+        .enumerate()
+    {
+        let event = json!({ "id": format!("evt_{n}"), "type": format!("session.execution.{kind}"),
+                            "data": { "sessionID": "ses_a" } });
+        let body = json!({ "event": event, "directory": "/p/demo" }).to_string();
+        assert_eq!(post(&d, &body).await, 202);
+        let shown = d.wait_shown(n + 1, Duration::from_secs(5)).await;
+        assert_eq!(shown[n].1.body, "Turno encerrado.", "{kind}");
+    }
     d.stop().await;
 }

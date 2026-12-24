@@ -240,6 +240,7 @@ mod tests {
             agent_pid: None,
             agent_starttime: None,
             origin: None,
+            generation_id: None,
         });
         assert!(!serde_json::to_string(&e).unwrap().contains("SECRET-REPLY"));
         assert_eq!(e.session_id, "abc123");

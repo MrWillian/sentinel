@@ -37,12 +37,18 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
     let deferred = deferred_transcript(&body);
     let (pid, starttime) = body.process();
     let key = State::session_key(agent, &body.session_id);
-    let repeated_end;
     {
         let mut st = app.ctx.state.lock().await;
         st.expire(now);
-        // Read before this event is applied.
-        repeated_end = body.hook_event == "Stop" && st.turn_already_ended(&key);
+        // Only the Cursor ends a turn twice. A repeated end is ignored whole:
+        // no state change, even if the next turn is already running.
+        let turn = body
+            .generation_id
+            .as_deref()
+            .filter(|_| agent == Agent::Cursor && body.hook_event == "Stop");
+        if turn.is_some_and(|turn| st.turn_ended(&key, turn)) {
+            return StatusCode::ACCEPTED;
+        }
         st.touch_session_with_agent(
             agent,
             &body.session_id,
@@ -54,6 +60,9 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
             body.notification_type.as_deref(),
         );
         st.set_origin(&key, body.origin.clone(), pid.is_some());
+        if let Some(turn) = turn {
+            st.end_turn(&key, turn);
+        }
         match body.hook_event.as_str() {
             "UserPromptSubmit" => st.set_snippet(&key, None),
             // `None` clears it: a `NO_REPLY` reply leaves no snippet (AD-047).
@@ -77,7 +86,7 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
                     .and_then(|path| transcript::last_assistant_text(Path::new(path)))
             })
             .flatten();
-        notify(app, body, key, fallback, deferred, repeated_end).await;
+        notify(app, body, key, fallback, deferred).await;
     });
     StatusCode::ACCEPTED
 }
@@ -100,7 +109,6 @@ async fn notify(
     key: String,
     fallback: Option<String>,
     store_snippet: bool,
-    repeated_end: bool,
 ) {
     if store_snippet {
         let text = render::snippet(&body, fallback.as_deref());
@@ -126,7 +134,7 @@ async fn notify(
         )
     };
     let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label)
-        .or_else(|| render::end_without_text(&body, &name, label).filter(|_| !repeated_end))
+        .or_else(|| render::end_without_text(&body, &name, label))
     else {
         return;
     };

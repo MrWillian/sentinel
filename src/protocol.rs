@@ -118,6 +118,10 @@ pub struct EventBody {
     pub agent_starttime: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<SessionOrigin>,
+    /// Cursor's id for one turn. It sends two `stop` for an aborted or failed
+    /// one, and this tells they are the same end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation_id: Option<String>,
 }
 
 macro_rules! agent_accessors {

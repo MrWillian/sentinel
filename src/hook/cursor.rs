@@ -61,5 +61,6 @@ fn unrecognized() -> EventBody {
         agent_pid: None,
         agent_starttime: None,
         origin: None,
+        generation_id: None,
     }
 }

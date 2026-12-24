@@ -119,6 +119,7 @@ fn state(envelope: &Value, session_id: &str, hook_event: &str) -> EventBody {
         agent_starttime: envelope["agent_starttime"].as_u64(),
         // The server's environment is that of whoever started it (AD-065).
         origin: None,
+        generation_id: None,
     }
 }
 

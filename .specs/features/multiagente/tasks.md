@@ -739,7 +739,7 @@ T29 → T30 → T31
 
 **Depois da T29, decisão do Tech Lead (PR 105)**: um `Terminou` sem texto notifica `Turno encerrado.` para os três agentes (o Cursor nunca traz texto; o opencode antes ficava em silêncio); o Claude não muda.
 
-**FAIL do QA no PR 105**: um turno abortado ou com erro no Cursor manda dois `stop` e notificava duas vezes. Um `Stop` sem texto não notifica quando a sessão já está em `Terminou` e nenhum turno novo (evento que leve a `Rodando` ou `Pede permissão`) começou depois.
+**FAIL do QA no PR 105**: um turno abortado ou com erro no Cursor manda dois `stop` e notificava duas vezes. Decisão final do Tech Lead: dedup por `generation_id`, só no Cursor, com os 8 últimos por sessão (a regra por fase perdia o fim de prompts enfileirados).
 
 **Contrato da 2026.12.23-045d656**: os três payloads foram gravados num contêiner sem rede, `HOME` vazio e API falsa em `127.0.0.1` (o `Run` responde erro, então o `stop` vem com `status: "error"`). Na versão nova o `stop` traz `transcript_path` preenchido; o Sentinel não o lê.
 

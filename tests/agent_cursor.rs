@@ -297,7 +297,7 @@ async fn cursor_stop_is_terminou_for_every_status() {
     for status in ["completed", "aborted", "error"] {
         hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
         card(&d, "rodando").await;
-        hook(&paths, &CURSOR, &stop_with(status)).await;
+        hook(&paths, &CURSOR, &end_of(status, status)).await;
         card(&d, "terminou").await;
     }
     d.stop().await;
@@ -368,14 +368,14 @@ async fn cursor_stop_without_text_notifies_turno_encerrado() {
 
     hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
     card(&d, "rodando").await;
-    hook(&paths, &CURSOR, &stop_with("error")).await;
+    hook(&paths, &CURSOR, &end_of("turn-b", "error")).await;
     let shown = d.wait_shown(2, SOON).await;
     assert_eq!(shown[1].1.replaces_id, Some(*first));
     d.stop().await;
 }
 
-/// One line for the three agents: same text, the end of a later turn replaces
-/// it, and a `NO_REPLY` reply stays silent.
+/// One line for the three agents: same text, a later end replaces it, and a
+/// `NO_REPLY` reply stays silent.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_agent_without_text_notifies_turno_encerrado() {
     for agent in Agent::ALL {
@@ -399,11 +399,6 @@ async fn every_agent_without_text_notifies_turno_encerrado() {
         assert_eq!(shown[0].1.title, "a", "{agent:?}");
         assert_eq!(shown[0].1.body, "Turno encerrado.", "{agent:?}");
 
-        let prompt = json!({
-            "session_id": "s1", "cwd": "/p/a", "hook_event": "UserPromptSubmit",
-            "agent": agent.wire(),
-        });
-        send(prompt.to_string()).await;
         send(stop(None)).await;
         let shown = d.wait_shown(2, SOON).await;
         assert_eq!(shown[1].1.replaces_id, Some(shown[0].0), "{agent:?}");
@@ -441,29 +436,68 @@ async fn settled(d: &Daemon, at_least: usize) -> usize {
     d.fake.shown().len()
 }
 
-/// The Cursor sends `aborted` and then `error` for one turn: one notification.
+/// The fixture `stop` of the turn `turn`.
+fn end_of(turn: &str, status: &str) -> String {
+    let mut payload: Value = serde_json::from_str(&stop_with(status)).unwrap();
+    payload["generation_id"] = json!(turn);
+    payload.to_string()
+}
+
+/// A prompt queued behind a running turn: both ends are announced.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_second_stop_without_text_does_not_notify_again() {
+async fn a_queued_prompt_notifies_both_ends() {
+    let (d, paths) = observed("cursor-queued").await;
+    for _ in 0..2 {
+        hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+        card(&d, "rodando").await;
+    }
+    hook(&paths, &CURSOR, &end_of("turn-a", "completed")).await;
+    d.wait_shown(1, SOON).await;
+    hook(&paths, &CURSOR, &end_of("turn-b", "completed")).await;
+    assert_eq!(settled(&d, 2).await, 2, "{:?}", d.fake.shown());
+    d.stop().await;
+}
+
+/// The Cursor sends `aborted` and then `error` for one turn: one notification,
+/// and the second one does not end the turn that started in between.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_stops_of_one_cursor_turn_notify_once() {
     let (d, paths) = observed("cursor-one-end").await;
     hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
     card(&d, "rodando").await;
-    hook(&paths, &CURSOR, &stop_with("aborted")).await;
+    hook(&paths, &CURSOR, &end_of("turn-a", "aborted")).await;
     card(&d, "terminou").await;
-    hook(&paths, &CURSOR, &stop_with("error")).await;
+    hook(&paths, &CURSOR, &end_of("turn-a", "error")).await;
     assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
-    card(&d, "terminou").await;
+
+    hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+    card(&d, "rodando").await;
+    hook(&paths, &CURSOR, &end_of("turn-a", "error")).await;
+    assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
+    card(&d, "rodando").await;
     d.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_new_running_turn_notifies_its_end_again() {
+async fn two_cursor_turns_notify_twice() {
     let (d, paths) = observed("cursor-two-turns").await;
-    for _ in 0..2 {
+    for turn in ["turn-a", "turn-b"] {
         hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
         card(&d, "rodando").await;
-        hook(&paths, &CURSOR, &stop_with("aborted")).await;
+        hook(&paths, &CURSOR, &end_of(turn, "completed")).await;
         card(&d, "terminou").await;
     }
     assert_eq!(settled(&d, 2).await, 2, "{:?}", d.fake.shown());
+    d.stop().await;
+}
+
+/// Better one notification too many than a lost end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cursor_stop_without_generation_id_notifies() {
+    let (d, paths) = observed("cursor-no-generation").await;
+    let mut payload: Value = serde_json::from_str(fixture!("stop")).unwrap();
+    payload.as_object_mut().unwrap().remove("generation_id");
+    hook(&paths, &CURSOR, &payload.to_string()).await;
+    assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
     d.stop().await;
 }

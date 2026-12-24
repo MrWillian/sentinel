@@ -47,6 +47,7 @@ pub fn translate(payload: &Value) -> Translated {
         agent_pid: None,
         agent_starttime: None,
         origin: None,
+        generation_id: filled(&payload["generation_id"]).map(str::to_string),
     }))
 }
 
@@ -113,6 +114,10 @@ mod tests {
                 assert_eq!(body.hook_event, expected, "{version}");
                 assert_eq!(body.session_id, payload["conversation_id"], "{version}");
                 assert_eq!(body.cwd, "/tmp/p", "{version}");
+                assert_eq!(
+                    body.generation_id.as_deref(),
+                    payload["generation_id"].as_str()
+                );
                 assert_eq!(body.agent.as_deref(), Some("cursor"));
                 // The new versions name a transcript; no text is read from it.
                 assert_eq!(body.transcript_path, None, "{version}");
