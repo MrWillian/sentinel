@@ -1,0 +1,14 @@
+{
+  "id": "evt_296710b4a001sB7WhOAbOfNalk",
+  "created": 1797820320586,
+  "type": "session.execution.interrupted",
+  "durable": {
+    "aggregateID": "ses_d698ef70bffekPi0OAEzPZar7g",
+    "seq": 15,
+    "version": 1
+  },
+  "data": {
+    "sessionID": "ses_d698ef70bffekPi0OAEzPZar7g",
+    "reason": "user"
+  }
+}

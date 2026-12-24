@@ -1,0 +1,10 @@
+{
+  "id": "evt_29670b626001Yirgjg9GFZU6SJ",
+  "created": 1797820298790,
+  "type": "permission.replied",
+  "data": {
+    "sessionID": "ses_d698f4c2fffesMiyMRyvXUH9iY",
+    "requestID": "per_29670b625001cjbB3kejMWHPaw",
+    "reply": "once"
+  }
+}

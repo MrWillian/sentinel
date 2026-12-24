@@ -475,15 +475,16 @@ T29 → T30 → T31
 **Depends on**: T17
 **Reuses**: `translate::event_body` em `src/hook/translate.rs`; `WAITING_TYPES` em `src/daemon/state.rs`
 **Requirement**: AGE-05, AGE-07, AGE-12, AGENF-05
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `tests/fixtures/agents/opencode/2.6.5/*.json` copiados de `.specs/features/multiagente/spike/opencode-2.6.5/`, sanitizados (`REDACTED`)
-- [ ] `session.execution.started` vira `UserPromptSubmit`; `succeeded`, `interrupted` e `failed` viram `Stop`; `form.created` (sessão em `data.form.sessionID`) vira `Notification` `elicitation_dialog`; `permission.asked` vira pedido com ferramenta e assunto de `action` e `resources`; `permission.replied` vira `Replied`; formato novo vira `Unrecognized`; o diretório, o pid e o texto vêm do envelope do plugin
-- [ ] O binário `opencode` e o `opencode2` dão o mesmo agente `opencode`
-- [ ] O texto do evento passa pela regra do resumo limpo
-- [ ] Testes `agents::opencode::tests::opencode_contract_v2_6_5_payloads_translate`, `agents::opencode::tests::opencode_and_opencode2_are_one_agent_labeled_opencode`, `agents::opencode::tests::opencode_text_with_no_reply_and_raw_newlines_is_a_clean_snippet` e `agents::opencode::tests::unknown_event_shape_is_unrecognized`
-- [ ] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `tests/fixtures/agents/opencode/2.6.5/*.json` copiados de `.specs/features/multiagente/spike/opencode-2.6.5/`, sanitizados (`REDACTED`)
+- [x] `session.execution.started` vira `UserPromptSubmit`; `succeeded`, `interrupted` e `failed` viram `Stop`; `form.created` (sessão em `data.form.sessionID`) vira `Notification` `elicitation_dialog`; `permission.asked` vira pedido com ferramenta e assunto de `action` e `resources`; `permission.replied` vira `Replied`; formato novo vira `Unrecognized`; o diretório, o pid e o texto vêm do envelope do plugin
+- [x] O binário `opencode` e o `opencode2` dão o mesmo agente `opencode`
+- [x] O texto do evento passa pela regra do resumo limpo
+- [x] Testes `agents::opencode::tests::opencode_contract_v2_6_5_payloads_translate`, `agents::opencode::tests::opencode_and_opencode2_are_one_agent_labeled_opencode`, `agents::opencode::tests::opencode_text_with_no_reply_and_raw_newlines_is_a_clean_snippet` e `agents::opencode::tests::unknown_event_shape_is_unrecognized`
+- [x] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick

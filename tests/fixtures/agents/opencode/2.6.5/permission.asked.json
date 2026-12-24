@@ -1,0 +1,24 @@
+{
+  "id": "evt_29670b625002tVsFW8kOiVf930",
+  "created": 1797820298789,
+  "type": "permission.asked",
+  "location": {
+    "directory": "/tmp/p"
+  },
+  "data": {
+    "id": "per_29670b625001cjbB3kejMWHPaw",
+    "sessionID": "ses_d698f4c2fffesMiyMRyvXUH9iY",
+    "action": "shell",
+    "resources": [
+      "touch /tmp/p/marker"
+    ],
+    "save": [
+      "touch *"
+    ],
+    "source": {
+      "type": "tool",
+      "messageID": "msg_29670b5ef001Feb2bhDQb4WZcL",
+      "id": "call_2"
+    }
+  }
+}
