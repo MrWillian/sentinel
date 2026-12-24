@@ -1004,14 +1004,57 @@ fn a_user_plugin_is_backed_up_with_a_warning_and_never_removed() {
     assert!(report.warnings.join("\n").contains("foi mantido"));
     assert_eq!(backups(&paths), kept);
 
-    // A link to the user's file: the link moves, the target is not written.
-    std::fs::remove_file(&file).unwrap();
-    let target = paths.home.join("mine.js");
-    std::fs::write(&target, b"// mine\n").unwrap();
-    std::os::unix::fs::symlink(&target, &file).unwrap();
-    install_default(&paths);
-    assert_eq!(std::fs::read(&target).unwrap(), b"// mine\n");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), OPENCODE_PLUGIN);
-    assert_eq!(backups(&paths).len(), 2);
     let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+/// AGE-11: `sentinel.js` as a link to `target`, which holds `content` or, with
+/// `None`, does not exist. Install and uninstall leave both as they are.
+fn a_linked_plugin_is_left_alone(name: &str, content: Option<&[u8]>) {
+    let paths = temp_paths(name);
+    let plugins = paths.home.join(".config/opencode/plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let file = opencode_file(&paths);
+    let target = paths.home.join("mine.js");
+    if let Some(content) = content {
+        std::fs::write(&target, content).unwrap();
+    }
+    std::os::unix::fs::symlink(&target, &file).unwrap();
+    let untouched = || {
+        assert_eq!(std::fs::read_link(&file).unwrap(), target);
+        assert_eq!(std::fs::read(&target).ok().as_deref(), content);
+        assert_eq!(tree_names(&plugins), ["sentinel.js"], "no backup");
+    };
+
+    let report = install_default(&paths);
+    untouched();
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains("link simbólico"), "{warning}");
+    assert!(warning.contains("apague o link"), "{warning}");
+    let summary = report.summary.join("\n");
+    assert!(!summary.contains("opencode: plugin"), "{summary}");
+    assert!(summary.contains("Claude: hooks"), "{summary}");
+
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    let report = installer::uninstall(&paths, &sys).unwrap();
+    untouched();
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains("link simbólico"), "{warning}");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn a_link_to_a_marked_file_is_never_written_or_removed() {
+    a_linked_plugin_is_left_alone("link-marked", Some(b"// @sentinel-plugin\n// my edit\n"));
+}
+
+#[test]
+fn a_link_to_an_unmarked_file_is_never_written_or_removed() {
+    a_linked_plugin_is_left_alone("link-unmarked", Some(b"// mine\n"));
+}
+
+#[test]
+fn a_broken_link_is_never_written_or_removed() {
+    a_linked_plugin_is_left_alone("link-broken", None);
 }

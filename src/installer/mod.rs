@@ -341,14 +341,18 @@ fn integrate_agents(
                 },
                 Agent::Opencode => match agents::opencode::install(paths) {
                     Ok((meta, warning)) => {
-                        integrated.insert(name.to_string(), meta);
                         report
                             .warnings
                             .extend(warning.map(|w| format!("opencode: {w}")));
-                        report.summary.push(format!(
-                            "opencode: plugin em {}; o uninstall remove o plugin do Sentinel",
-                            agents::opencode::plugin_file(paths).display()
-                        ));
+                        if let Some(meta) = meta {
+                            integrated.insert(name.to_string(), meta);
+                            report.summary.push(format!(
+                                "opencode: plugin em {}; o uninstall remove o plugin do Sentinel",
+                                agents::opencode::plugin_file(paths).display()
+                            ));
+                        } else {
+                            integrated.remove(name);
+                        }
                     }
                     Err(e) => {
                         report.warnings.push(format!("opencode: {e}"));

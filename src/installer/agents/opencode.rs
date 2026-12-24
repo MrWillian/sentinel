@@ -19,8 +19,14 @@ fn is_ours(bytes: &[u8]) -> bool {
         .any(|line| line.starts_with(MARKER))
 }
 
+/// A `sentinel.js` that is a symlink belongs to the user, whatever it points to:
+/// Sentinel never writes through it, replaces it, backs it up or removes it.
+fn is_link(file: &Path) -> bool {
+    std::fs::symlink_metadata(file).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
 /// Moves a `sentinel.js` that is not ours out of the way, never over an older
-/// backup. A symlink moves as a link, so its target stays as it is.
+/// backup.
 fn back_up(file: &Path) -> Result<PathBuf, String> {
     let now = time::OffsetDateTime::now_utc();
     let stamp = format!(
@@ -48,8 +54,9 @@ fn back_up(file: &Path) -> Result<PathBuf, String> {
 }
 
 /// Writes the plugin only when its content changed; third-party plugins stay
-/// untouched. The warning says where a `sentinel.js` of the user's went.
-pub fn install(paths: &Paths) -> Result<(Value, Option<String>), String> {
+/// untouched. The warning says where a `sentinel.js` of the user's went, or that
+/// it is a link and the plugin was not updated; then there is nothing to record.
+pub fn install(paths: &Paths) -> Result<(Option<Value>, Option<String>), String> {
     let file = plugin_file(paths);
     if let Some(dir) = file.parent() {
         if dir.exists() && !dir.is_dir() {
@@ -58,6 +65,15 @@ pub fn install(paths: &Paths) -> Result<(Value, Option<String>), String> {
                 dir.display()
             ));
         }
+    }
+    if is_link(&file) {
+        return Ok((
+            None,
+            Some(format!(
+                "{} é um link simbólico seu; o plugin do opencode não foi atualizado. Para o Sentinel gerenciar o arquivo, apague o link e rode `sentinel install` de novo",
+                file.display()
+            )),
+        ));
     }
     if file.exists() && !file.is_file() {
         return Err(format!(
@@ -80,13 +96,19 @@ pub fn install(paths: &Paths) -> Result<(Value, Option<String>), String> {
     if warning.is_some() || old.map_or(true, |old| old != content) {
         super::write_bytes_atomic(&file, content)?;
     }
-    Ok((json!({ "file": file.display().to_string() }), warning))
+    Ok((Some(json!({ "file": file.display().to_string() })), warning))
 }
 
-/// Removes the plugin only when it carries our marker; otherwise it stays and
-/// the warning says so.
+/// Removes the plugin only when it is a regular file with our marker; a link or
+/// an unmarked file stays and the warning says so.
 pub fn uninstall(paths: &Paths) -> Result<Option<String>, String> {
     let file = plugin_file(paths);
+    if is_link(&file) {
+        return Ok(Some(format!(
+            "{} é um link simbólico seu; o link e o alvo foram mantidos",
+            file.display()
+        )));
+    }
     let bytes = match std::fs::read(&file) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
