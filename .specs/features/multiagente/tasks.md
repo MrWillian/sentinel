@@ -686,10 +686,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] `claude::is_foreign_payload` verdadeiro para o payload com `cursor_version` registrado no spike; o hook do Claude sai com 0 sem saída e sem `POST`
-- [ ] Payloads do Claude de `tests/fixtures/` seguem como hoje
-- [ ] Teste `claude_hook_ignores_the_cursor_payload` em `tests/agent_cursor.rs`
-- [ ] Gate full passa; 1 teste novo, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `claude::is_foreign_payload` verdadeiro para o payload com `cursor_version` registrado no spike; o hook do Claude sai com 0 sem saída e sem `POST`
+- [x] Payloads do Claude de `tests/fixtures/` seguem como hoje
+- [x] Teste `claude_hook_ignores_the_cursor_payload` em `tests/agent_cursor.rs`
+- [x] Gate full passa; 1 teste novo, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full

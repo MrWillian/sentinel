@@ -7,11 +7,13 @@ mod cursor;
 pub mod translate;
 
 use crate::agent::Agent;
+use crate::agents::claude;
 use crate::config::{Config, Paths};
 use crate::portcheck::{self, Ownership};
 use crate::procinfo::{ProcId, ProcRoot};
 use crate::protocol::{DecisionResponse, HookInput, SessionOrigin};
 use crate::token;
+use serde_json::Value;
 use std::io::{self, Read, Write};
 use std::time::Duration;
 
@@ -144,6 +146,10 @@ fn forward(
     }
     let mut raw = String::new();
     stdin.read_to_string(&mut raw).ok()?;
+    let payload: Value = serde_json::from_str(&raw).ok()?;
+    if claude::is_foreign_payload(&payload) {
+        return None;
+    }
     let input: HookInput = serde_json::from_str(&raw).ok()?;
     let auth = format!("Bearer {}", token::read(paths).ok()?);
     let base = format!("http://127.0.0.1:{}", cfg.port);

@@ -206,3 +206,40 @@ fn cursor_hook_sends_the_orca_origin() {
     );
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+/// Cursor runs the hooks of `~/.claude/settings.json` with its own payload. The
+/// Claude hook posts nothing for it, whatever the event is called.
+#[test]
+fn claude_hook_ignores_the_cursor_payload() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let paths = hook_home("cursor-import", listener.local_addr().unwrap().port());
+    let claude_hook = |payload: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sentinel"));
+        command.arg("hook");
+        feed(command, &paths.home, payload)
+    };
+    for imported in [
+        fixture!("sessionStart"),
+        fixture!("beforeSubmitPrompt"),
+        fixture!("stop"),
+    ] {
+        // As recorded, and as if Cursor sent Claude's own event names.
+        let mut renamed: Value = serde_json::from_str(imported).unwrap();
+        renamed["hook_event_name"] = json!("Stop");
+        renamed["cwd"] = json!("/tmp/p");
+        for payload in [imported.to_string(), renamed.to_string()] {
+            assert_silent_success(&claude_hook(&payload), &payload);
+        }
+    }
+    let error = listener.accept().expect_err("the hook connected");
+    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+
+    // The same body without `cursor_version` is Claude's, and is sent.
+    listener.set_nonblocking(false).unwrap();
+    let posted = one_post(listener);
+    let own = json!({ "session_id": "s1", "cwd": "/tmp/p", "hook_event_name": "Stop" });
+    assert_silent_success(&claude_hook(&own.to_string()), "claude");
+    assert_eq!(posted.join().unwrap()["session_id"], "s1");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
