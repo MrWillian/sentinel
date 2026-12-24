@@ -40,6 +40,15 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
     {
         let mut st = app.ctx.state.lock().await;
         st.expire(now);
+        // Only the Cursor ends a turn twice. A repeated end is ignored whole:
+        // no state change, even if the next turn is already running.
+        let turn = body
+            .generation_id
+            .as_deref()
+            .filter(|_| agent == Agent::Cursor && body.hook_event == "Stop");
+        if turn.is_some_and(|turn| st.turn_ended(&key, turn)) {
+            return StatusCode::ACCEPTED;
+        }
         st.touch_session_with_agent(
             agent,
             &body.session_id,
@@ -51,6 +60,9 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
             body.notification_type.as_deref(),
         );
         st.set_origin(&key, body.origin.clone(), pid.is_some());
+        if let Some(turn) = turn {
+            st.end_turn(&key, turn);
+        }
         match body.hook_event.as_str() {
             "UserPromptSubmit" => st.set_snippet(&key, None),
             // `None` clears it: a `NO_REPLY` reply leaves no snippet (AD-047).
@@ -121,7 +133,9 @@ async fn notify(
             st.notif_generation(),
         )
     };
-    let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label) else {
+    let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label)
+        .or_else(|| render::end_without_text(&body, &name, label))
+    else {
         return;
     };
     spec.replaces_id = replaces;

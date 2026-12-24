@@ -118,6 +118,10 @@ pub struct EventBody {
     pub agent_starttime: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<SessionOrigin>,
+    /// Cursor's id for one turn. It sends two `stop` for an aborted or failed
+    /// one, and this tells they are the same end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation_id: Option<String>,
 }
 
 macro_rules! agent_accessors {
@@ -325,6 +329,27 @@ pub struct NotificationSpec {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// `generation_id` is the Cursor's: without it, a body is byte for byte
+    /// what it was before the field (AGE-17).
+    #[test]
+    fn a_claude_event_serializes_as_before_generation_id() {
+        let before = concat!(
+            r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","message":null,"#,
+            r#""notification_type":null,"last_assistant_message":"fim","#,
+            r#""transcript_path":null,"claude_pid":7,"claude_starttime":70}"#
+        );
+        let input: HookInput = serde_json::from_value(json!({
+            "session_id": "s", "cwd": "/p", "hook_event_name": "Stop",
+            "last_assistant_message": "fim",
+        }))
+        .unwrap();
+        let body = crate::hook::translate::event_body_with_origin(&input, Some(7), Some(70), None);
+        assert_eq!(serde_json::to_string(&body).unwrap(), before);
+        let read: EventBody = serde_json::from_str(before).unwrap();
+        assert_eq!(read.generation_id, None);
+        assert_eq!(serde_json::to_string(&read).unwrap(), before);
+    }
 
     #[test]
     fn body_without_agent_is_claude() {

@@ -344,6 +344,8 @@ pub fn is_no_reply(event: &EventBody, transcript_fallback: Option<&str>) -> bool
         && stop_text(event, transcript_fallback).is_some_and(|text| text.trim() == NO_REPLY)
 }
 
+const END_WITHOUT_TEXT: &str = "Turno encerrado.";
+
 /// Text of a `Stop` or waiting `Notification`, passed through `prepare`, before
 /// any escape. `Stop` then keeps the last [`LIMIT`] characters. `None` for every
 /// other event and for a `Stop` whose reply is [`NO_REPLY`].
@@ -358,7 +360,7 @@ fn excerpt(
             Some(text) => Some(tail(&prepare(text), LIMIT)),
             // Claude keeps its legacy line; the new agents send no summary
             // when they have no text (AGE-12).
-            None if event.agent() == Some(Agent::Claude) => Some("Turno encerrado.".to_string()),
+            None if event.agent() == Some(Agent::Claude) => Some(END_WITHOUT_TEXT.to_string()),
             None => None,
         },
         "Notification"
@@ -404,6 +406,23 @@ pub fn status_with_label(
     agent_label: Option<&str>,
 ) -> Option<NotificationSpec> {
     let excerpt = excerpt(event, transcript_fallback, str::to_string)?;
+    Some(status_spec(display_name, excerpt, agent_label))
+}
+
+/// The `Terminou` notification of a turn that ended without text: the line
+/// Claude already gets, for every agent. It is not a snippet, so the card of the
+/// other agents still has no summary (AGE-12). A `NO_REPLY` reply is text, and
+/// stays silent.
+pub fn end_without_text(
+    event: &EventBody,
+    display_name: &str,
+    agent_label: Option<&str>,
+) -> Option<NotificationSpec> {
+    let applies = event.hook_event == "Stop" && stop_text(event, None).is_none();
+    applies.then(|| status_spec(display_name, END_WITHOUT_TEXT.to_string(), agent_label))
+}
+
+fn status_spec(display_name: &str, excerpt: String, agent_label: Option<&str>) -> NotificationSpec {
     let (title, body) = match agent_label {
         Some(label) => (
             format!("{label} · {display_name}"),
@@ -411,7 +430,7 @@ pub fn status_with_label(
         ),
         None => (display_name.to_string(), excerpt),
     };
-    Some(NotificationSpec {
+    NotificationSpec {
         title,
         body: escape(&body),
         actions: vec![
@@ -420,7 +439,7 @@ pub fn status_with_label(
         ],
         urgency: Urgency::Normal,
         replaces_id: None,
-    })
+    }
 }
 
 fn action(key: &str, label: &str) -> (String, String) {
@@ -1259,6 +1278,7 @@ mod tests {
             agent_pid: None,
             agent_starttime: None,
             origin: None,
+            generation_id: None,
         }
     }
 

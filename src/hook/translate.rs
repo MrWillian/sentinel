@@ -68,6 +68,7 @@ pub fn event_body_with_origin(
         agent_pid: None,
         agent_starttime: None,
         origin,
+        generation_id: None,
     }
 }
 

@@ -934,9 +934,16 @@ fn opencode_install_keeps_third_party_plugins() {
 fn uninstall_keeps_third_party_entries_in_order() {
     let paths = temp_paths("third-party-order");
     let (plugins, before) = third_party_plugins(&paths);
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::write(cursor_file(&paths), CURSOR_THIRD_PARTY).unwrap();
     install_default(&paths);
     uninstall(&paths);
     assert_eq!(plugin_files(&plugins), before);
+    assert_eq!(
+        read_json(&cursor_file(&paths)).to_string(),
+        cursor_third_party().to_string(),
+        "same entries, same order"
+    );
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
@@ -1057,4 +1064,87 @@ fn a_link_to_an_unmarked_file_is_never_written_or_removed() {
 #[test]
 fn a_broken_link_is_never_written_or_removed() {
     a_linked_plugin_is_left_alone("link-broken", None);
+}
+
+const CURSOR_THIRD_PARTY: &str = include_str!("fixtures/cursor_hooks_third_party.json");
+
+/// Hooks of Orca and rtk, as they sit in `~/.cursor/hooks.json`.
+fn cursor_third_party() -> Value {
+    serde_json::from_str(CURSOR_THIRD_PARTY).unwrap()
+}
+
+fn cursor_command(paths: &Paths) -> String {
+    format!("\"{}\" hook --agent cursor", paths.bin_file().display())
+}
+
+#[test]
+fn cursor_install_subscribes_only_the_two_non_blocking_events() {
+    let paths = temp_paths("cursor-events");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    install_default(&paths);
+    let ours = json!([{ "command": cursor_command(&paths) }]);
+    assert_eq!(
+        read_json(&cursor_file(&paths)),
+        json!({ "version": 1, "hooks": { "beforeSubmitPrompt": ours, "stop": ours } })
+    );
+    uninstall(&paths);
+
+    // Beside third-party hooks on blocking events, ours stay out of them.
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::write(cursor_file(&paths), CURSOR_THIRD_PARTY).unwrap();
+    install_default(&paths);
+    let hooks = read_json(&cursor_file(&paths))["hooks"].clone();
+    let subscribed: Vec<&str> = hooks
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, list)| list.to_string().contains("--agent cursor"))
+        .map(|(event, _)| event.as_str())
+        .collect();
+    assert_eq!(subscribed, ["beforeSubmitPrompt", "stop"]);
+    for blocking in ["beforeMCPExecution", "beforeReadFile", "subagentStart"] {
+        assert!(hooks.get(blocking).is_none(), "{blocking} was created");
+    }
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn cursor_install_keeps_third_party_hooks_in_order() {
+    let paths = temp_paths("cursor-third-party");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::write(cursor_file(&paths), CURSOR_THIRD_PARTY).unwrap();
+    install_default(&paths);
+
+    let mut expected = cursor_third_party();
+    for event in ["beforeSubmitPrompt", "stop"] {
+        expected["hooks"][event]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "command": cursor_command(&paths) }));
+    }
+    assert_eq!(
+        read_json(&cursor_file(&paths)).to_string(),
+        expected.to_string()
+    );
+
+    // An older entry of ours is replaced where it is, between third parties.
+    let mut older = expected.clone();
+    let list = older["hooks"]["beforeSubmitPrompt"].as_array_mut().unwrap();
+    list.pop();
+    list.insert(
+        1,
+        json!({ "command": "\"/old/place/sentinel\" hook --agent cursor" }),
+    );
+    std::fs::write(cursor_file(&paths), older.to_string()).unwrap();
+    install_default(&paths);
+    let list = read_json(&cursor_file(&paths))["hooks"]["beforeSubmitPrompt"].clone();
+    assert_eq!(list.as_array().unwrap().len(), 3, "{list}");
+    assert_eq!(list[1]["command"], cursor_command(&paths));
+
+    uninstall(&paths);
+    assert_eq!(
+        read_json(&cursor_file(&paths)).to_string(),
+        cursor_third_party().to_string()
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
 }

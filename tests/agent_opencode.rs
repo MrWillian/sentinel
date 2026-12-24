@@ -560,3 +560,21 @@ async fn interrupting_with_an_open_request_cancels_it() {
     assert_eq!(session(&d, ASKED_SESSION).await["state"], "terminou");
     d.stop().await;
 }
+
+/// opencode has no doubled end, so every `Stop` without text notifies.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_opencode_stop_without_text_notifies() {
+    let d = Daemon::start("oc-every-end", config(30)).await;
+    for (n, kind) in ["succeeded", "interrupted", "failed"]
+        .into_iter()
+        .enumerate()
+    {
+        let event = json!({ "id": format!("evt_{n}"), "type": format!("session.execution.{kind}"),
+                            "data": { "sessionID": "ses_a" } });
+        let body = json!({ "event": event, "directory": "/p/demo" }).to_string();
+        assert_eq!(post(&d, &body).await, 202);
+        let shown = d.wait_shown(n + 1, Duration::from_secs(5)).await;
+        assert_eq!(shown[n].1.body, "Turno encerrado.", "{kind}");
+    }
+    d.stop().await;
+}

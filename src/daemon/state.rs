@@ -99,6 +99,9 @@ pub struct Session {
     /// Id of the session's visible status notification, for `replaces_id`.
     pub status_notif: Option<u32>,
     pub phase: Phase,
+    /// Turns whose end already arrived, newest last, for an agent that names
+    /// them ([`ENDED_TURNS`] at most).
+    pub ended_turns: VecDeque<String>,
     pub phase_since: Instant,
     /// Wall clock of `phase_since`, for `state_since` in the snapshot.
     pub phase_since_wall: SystemTime,
@@ -187,6 +190,8 @@ pub struct State {
 const EARLY_MAX: usize = 32;
 /// How many agent ids are remembered to drop repeats.
 const REMEMBERED_IDS: usize = 256;
+/// Ended turns kept per session: a repeated end comes right after the first.
+const ENDED_TURNS: usize = 8;
 
 fn remember(ids: &mut VecDeque<String>, id: &str) {
     if ids.len() == REMEMBERED_IDS {
@@ -333,6 +338,7 @@ impl State {
             phase_since_wall: SystemTime::now(),
             snippet: None,
             origin: None,
+            ended_turns: VecDeque::new(),
         });
         s.agent = agent;
         s.cwd = cwd.to_string();
@@ -365,6 +371,22 @@ impl State {
     ) -> Option<ProcId> {
         self.proc_root
             .verified_agent(hook_pid, hook_starttime, agent)
+    }
+
+    /// The end of `turn` already arrived for this session.
+    pub fn turn_ended(&self, session_id: &str, turn: &str) -> bool {
+        self.sessions
+            .get(session_id)
+            .is_some_and(|s| s.ended_turns.iter().any(|ended| ended == turn))
+    }
+
+    pub fn end_turn(&mut self, session_id: &str, turn: &str) {
+        if let Some(s) = self.sessions.get_mut(session_id) {
+            if s.ended_turns.len() == ENDED_TURNS {
+                s.ended_turns.pop_front();
+            }
+            s.ended_turns.push_back(turn.to_string());
+        }
     }
 
     /// `pede_permissao` while a request is open; otherwise the session phase.
@@ -1514,5 +1536,19 @@ mod tests {
         assert_eq!(name(&st, first), "proj (c5CGnB)");
         assert_eq!(name(&st, third), "proj (z7CGnB)");
         assert_eq!(name(&st, second), "proj (NSFu)");
+    }
+
+    #[test]
+    fn only_the_last_ended_turns_of_a_session_are_kept() {
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "Stop", None, None, Instant::now());
+        for turn in 0..=ENDED_TURNS {
+            st.end_turn("s1", &turn.to_string());
+        }
+        assert!(!st.turn_ended("s1", "0"));
+        assert!(st.turn_ended("s1", "1"));
+        assert!(st.turn_ended("s1", &ENDED_TURNS.to_string()));
+        assert!(!st.turn_ended("s2", "1"));
+        assert_eq!(st.session("s1").unwrap().ended_turns.len(), ENDED_TURNS);
     }
 }

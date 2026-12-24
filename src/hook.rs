@@ -3,14 +3,17 @@
 //! Never fails for Claude Code: any error means no stdout and exit code 0, so
 //! Claude Code falls back to its own dialog (RF-08, RNF-01).
 
+mod cursor;
 pub mod translate;
 
 use crate::agent::Agent;
+use crate::agents::claude;
 use crate::config::{Config, Paths};
 use crate::portcheck::{self, Ownership};
 use crate::procinfo::{ProcId, ProcRoot};
 use crate::protocol::{DecisionResponse, HookInput, SessionOrigin};
 use crate::token;
+use serde_json::Value;
 use std::io::{self, Read, Write};
 use std::time::Duration;
 
@@ -27,8 +30,7 @@ pub fn run(stdin: impl Read, stdout: impl Write, paths: &Paths, cfg: &Config) ->
 
 /// The hook of the agent named by `sentinel hook --agent <nome>`. Every agent
 /// fails open: it always returns 0 and never prints a decision when the daemon
-/// is down. The Cursor path is completed by the Cursor hook task; it already
-/// stays silent and exits 0.
+/// is down.
 pub fn run_agent(
     agent: Agent,
     mut stdin: impl Read,
@@ -38,7 +40,19 @@ pub fn run_agent(
 ) -> i32 {
     match agent {
         Agent::Claude => run(stdin, stdout, paths, cfg),
-        Agent::Cursor | Agent::Opencode => {
+        Agent::Cursor => {
+            let _ = cursor::forward(
+                stdin,
+                paths,
+                cfg,
+                portcheck::check,
+                ProcRoot::system(),
+                std::process::id(),
+            );
+            0
+        }
+        // opencode integrates through its plugin, not a hook.
+        Agent::Opencode => {
             let mut raw = String::new();
             let _ = stdin.read_to_string(&mut raw);
             0
@@ -132,6 +146,10 @@ fn forward(
     }
     let mut raw = String::new();
     stdin.read_to_string(&mut raw).ok()?;
+    let payload: Value = serde_json::from_str(&raw).ok()?;
+    if claude::is_foreign_payload(&payload) {
+        return None;
+    }
     let input: HookInput = serde_json::from_str(&raw).ok()?;
     let auth = format!("Bearer {}", token::read(paths).ok()?);
     let base = format!("http://127.0.0.1:{}", cfg.port);
@@ -178,18 +196,23 @@ fn forward(
                 origin,
             ))
             .ok()?;
-            ureq::AgentBuilder::new()
-                .timeout(EVENT_TIMEOUT)
-                .build()
-                .post(&format!("{base}/v1/event"))
-                .set("Authorization", &auth)
-                .set("Content-Type", "application/json")
-                .send_string(&body)
-                .ok()
-                .map(|_| ())
+            post_event(cfg, &auth, &body)
         }
         _ => None,
     }
+}
+
+/// `POST /v1/event` within the hook's budget, for every agent.
+fn post_event(cfg: &Config, auth: &str, body: &str) -> Option<()> {
+    ureq::AgentBuilder::new()
+        .timeout(EVENT_TIMEOUT)
+        .build()
+        .post(&format!("http://127.0.0.1:{}/v1/event", cfg.port))
+        .set("Authorization", auth)
+        .set("Content-Type", "application/json")
+        .send_string(body)
+        .ok()
+        .map(|_| ())
 }
 
 #[cfg(test)]

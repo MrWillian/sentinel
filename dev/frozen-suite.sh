@@ -74,6 +74,8 @@ function split_region(line, n, name, body, outside,    i, j, k, first, ind, bloc
   return blocks
 }
 function added_field(s) {
+  # The Cursor `stop` dedup (2026-12-24): only `None`, only in these literals.
+  if (s ~ /^ *generation_id: None,$/) return file == "src/eventlog.rs" || file == "src/render.rs"
   return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason|origin): [^;{}]*,$/
 }
 function is_exception(fn,    n, parts, i) {
