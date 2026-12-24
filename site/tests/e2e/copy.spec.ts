@@ -55,6 +55,14 @@ test('denied clipboard selects the command', async ({ browser, baseURL }) => {
       await expect(page.locator('[aria-live="polite"]')).toHaveText(message);
       await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe(install);
       await expect(block.getByRole('button')).toHaveText(button);
+      // A second click empties the region and writes it again, or it is not read out twice.
+      await page.evaluate(() => {
+        const region = document.querySelector('[aria-live="polite"]')!;
+        const seen: string[] = ((window as any).seen = []);
+        new MutationObserver(() => seen.push(region.textContent!)).observe(region, { childList: true });
+      });
+      await block.getByRole('button', { name: button }).click();
+      await expect.poll(() => page.evaluate(() => (window as any).seen)).toEqual(['', message]);
       await context.close();
     }
   }
