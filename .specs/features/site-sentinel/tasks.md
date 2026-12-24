@@ -378,6 +378,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 - [ ] **Parar e pedir o OK do dono.** Sem a frase dele registrada em `deploy.md`, nada desta task é feito
 - [ ] Com o OK: ligar o Pages (GitHub Actions), criar `SITE_PUBLISH=true`, disparar `site.yml`
 - [ ] Conferir `/`, `/en/`, a versão e o cartão de compartilhamento; registrar a URL
+- [ ] Enquanto não houver domínio próprio, sem divulgação em massa
 - [ ] Sem o OK, a feature termina com o Pages desligado e o PR de implementação mergeável
 
 **Tests**: none

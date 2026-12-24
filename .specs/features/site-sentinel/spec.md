@@ -25,7 +25,9 @@ O Sentinel só se descobre e se instala pelo README do GitHub, em inglês, com a
 | Logotipos de terceiros | WEB-17 |
 | Seletor manual de tema claro/escuro | A página segue o tema do sistema |
 | Interface do produto em inglês | Outra feature |
-| Domínio próprio, medição de visitas, GIF de demonstração | Perguntas abertas com o dono; a página fica pronta sem elas |
+| Compra e configuração do domínio próprio | Vem antes do lançamento, fora desta feature; a base é configurável para a troca |
+| Medição de visitas | Decisão do dono (24/12) |
+| GIF de demonstração | Entra depois do lançamento; o espaço fica pronto |
 | Documento de negócio dentro de `site/` | Repositório público |
 
 ---
@@ -36,10 +38,10 @@ As linhas com `n` são defaults desta spec que o dono confirma ou troca ao aprov
 
 | Assumption / decision | Chosen default | Rationale | Confirmed? |
 | --------------------- | -------------- | --------- | ---------- |
-| Domínio próprio (PRD, pergunta 1) | Sem domínio próprio: `mrwillian.github.io/sentinel/`, sem arquivo `CNAME`, sem divulgação em massa | Padrão seguro; base e URL do site são configuráveis | n - **a confirmar pelo dono** |
-| Medir visitas (PRD, pergunta 3) | Sem medição nenhuma | Coerente com a promessa de privacidade | n - **a confirmar pelo dono** |
-| Quando publicar (PRD, pergunta 4) | Só com o OK explícito do dono: Pages desligado e job de deploy condicionado | É uma mudança pública | n - **a confirmar pelo dono** |
-| GIF de demonstração (PRD, pergunta 5) | Não há GIF; o topo mostra a imagem estática num componente que aceita a troca | A página não espera o GIF | n - **a confirmar pelo dono** |
+| Domínio próprio (PRD, pergunta 1) | Um domínio curto próprio antes do lançamento. Até lá, GitHub Pages em `mrwillian.github.io/sentinel/`, sem divulgação em massa; a base `/sentinel` é configurável para a troca | Decisão do dono | y - dono, 2026-12-24 |
+| Medir visitas (PRD, pergunta 3) | Sem rastreamento nem medição de visitas | Decisão do dono | y - dono, 2026-12-24 |
+| Quando publicar (PRD, pergunta 4) | Antes dos convites da validação de preço. O primeiro deploy continua só com o OK do dono: Pages desligado e job de deploy condicionado | Decisão do dono | y - dono, 2026-12-24 |
+| GIF de demonstração (PRD, pergunta 5) | GIF no topo depois do lançamento; até lá, a imagem estática, num componente que aceita a troca | Decisão do dono | y - dono, 2026-12-24 |
 | Idioma da raiz | Português (`pt-BR`) em `/`, inglês em `/en/`, sem redirecionar | Decisão do dono em 24/12 | y - dono, 2026-12-24 |
 | Stack, hospedagem, i18n, desempenho, acessibilidade, privacidade | Como nesta spec | Decisões do Tech Lead alinhadas no PRD | y - Tech Lead |
 | Tema claro | O protótipo só desenha o escuro; o claro usa a paleta clara do widget (AD-049) | AA nos dois temas é exigido, e a paleta já existe | n - a confirmar pelo dono no PR |
@@ -81,7 +83,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 | WEB-16 | A página não faz nenhuma das promessas da lista "O que a página não pode prometer", abaixo. |
 | WEB-17 | A página não usa logotipos de Claude, Cursor, opencode nem de outra empresa. Os nomes aparecem só em texto e de modo factual. |
 | WEB-18 | Os links do rodapé apontam para: repositório, arquivo de licença, página das versões (changelog) e as issues. |
-| WEBNF-01 | Hospedagem no GitHub Pages, publicado por GitHub Actions, sem custo. Endereço inicial `mrwillian.github.io/sentinel/`; domínio próprio fica para depois. O primeiro deploy público só acontece com o OK do dono. |
+| WEBNF-01 | Hospedagem no GitHub Pages, publicado por GitHub Actions, sem custo. Endereço inicial `mrwillian.github.io/sentinel/`; um domínio curto próprio entra antes do lançamento e, até lá, não há divulgação em massa. O primeiro deploy público só acontece com o OK do dono. |
 | WEBNF-02 | Geração e publicação: site estático gerado com Astro, na pasta `site/` do repositório, fora do build do produto e do pacote da release. Publica ao entrar na `main` uma mudança em `site/`, ao sair uma release e por disparo manual. PRs só rodam o build e os testes |
 | WEBNF-03 | Internacionalização: um arquivo de textos por idioma, com as mesmas chaves; blocos longos, como o FAQ, em Markdown por idioma. Comandos, nomes de arquivo e URLs vêm de uma fonte única compartilhada e não são traduzidos. O build falha se faltar ou sobrar chave em um idioma. Sem tradução automática em tempo de execução. O PM escreve o inglês, com revisão do dono |
 | WEBNF-04 | Desempenho, medido na CI: página inicial com no máximo 100 KB transferidos (sem contar imagens abaixo da dobra) e 5 KB de JavaScript; fontes do sistema, ou uma só auto-hospedada se o PD exigir; imagens em AVIF ou WebP com dimensões fixas; Lighthouse 95 ou mais em Desempenho, Acessibilidade, Boas práticas e SEO nos dois idiomas |
@@ -284,7 +286,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 
 **User Story**: Como dono, quero pôr o GIF no topo depois, sem refazer o layout.
 
-**Why P3**: Pergunta aberta.
+**Why P3**: O GIF entra depois do lançamento (decisão do dono, 24/12).
 
 **Acceptance Criteria**:
 
