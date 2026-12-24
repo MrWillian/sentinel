@@ -144,6 +144,8 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 8. IF uma chave existe em `pt.json` e não em `en.json`, ou o contrário, THEN o build SHALL falhar citando a chave (WEBNF-03).
 9. IF um valor de texto é vazio, ou os marcadores `{...}` de uma chave diferem entre os idiomas, ou um bloco Markdown existe em um idioma só THEN o build SHALL falhar citando o item (WEB-05, WEBNF-03).
 10. The comandos, nomes de arquivo e URLs SHALL vir de `site/src/data/product.json` e SHALL NOT estar escritos nos arquivos de texto (WEBNF-03).
+11. IF o FAQ de um idioma tem pergunta a mais ou a menos, ou uma pergunta tem marcador `{...}` que a correspondente não tem, THEN o build SHALL falhar citando o bloco (WEB-05; Tech Lead, 2026-12-24).
+12. IF um texto usa um marcador que a fonte única não fornece, mesmo que os dois idiomas errem igual, THEN o build SHALL falhar citando o marcador (WEBNF-03; Tech Lead, 2026-12-24).
 
 **Independent Test**: Com JavaScript desligado, ir de `/` a `/en/` e voltar; apagar uma chave de `en.json` e ver o build falhar.
 

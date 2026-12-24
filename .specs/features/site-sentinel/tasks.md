@@ -585,6 +585,12 @@ Proof: run unit | ✔ faq has the five questions
 **C65** - A dica aparece só na primeira visita sem `pt*`, e nunca com `localStorage` bloqueado, escolha gravada ou navegador `pt` (WEB-04, Idiomas AC 5 a AC 7)
 Proof: run e2e | ✓ language hint only on a first non portuguese visit
 
+**C66** - FAQ com pergunta a mais, a menos ou marcador de um idioma só falha o build (WEB-05, Idiomas AC 11)
+Proof: run unit | ✔ faq parity fails on a question or a placeholder of one language only
+
+**C67** - Marcador que a fonte única não fornece falha o build, mesmo igual nos dois idiomas (WEBNF-03, Idiomas AC 12)
+Proof: run unit | ✔ a placeholder missing from product.json fails even in both languages
+
 ---
 
 ## Handoff
