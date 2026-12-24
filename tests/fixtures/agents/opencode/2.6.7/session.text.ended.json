@@ -1,0 +1,19 @@
+{
+  "id": "evt_2a60b9a33002f57OKZ3dNQLQff",
+  "created": 1798082107955,
+  "type": "session.text.ended",
+  "durable": {
+    "aggregateID": "ses_d59f46790ffeRD4AP4BPQ9Ghop",
+    "seq": 10,
+    "version": 1
+  },
+  "location": {
+    "directory": "/tmp/p"
+  },
+  "data": {
+    "sessionID": "ses_d59f46790ffeRD4AP4BPQ9Ghop",
+    "assistantMessageID": "msg_2a60b9a220011MgnR1bWeICl63",
+    "ordinal": 0,
+    "text": "Pronto.\n\nTudo certo."
+  }
+}

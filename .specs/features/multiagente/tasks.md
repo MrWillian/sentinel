@@ -577,6 +577,9 @@ T29 → T30 → T31
 - [x] Ao reconectar, relista as permissões pendentes e envia só as que o daemon não tem
 - [x] Testes `plugin_drops_the_event_silently_without_daemon`, `plugin_relists_pending_permissions_on_reconnect_without_duplicates` e `plugin_does_not_reply_when_the_decision_is_null` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
 - [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Teste `plugin_sends_the_turn_text_with_its_stop_and_not_with_the_next` em `tests/agent_opencode_plugin.rs`, com o `session.text.ended` real em `tests/fixtures/agents/opencode/2.6.7/` (review do PR 102)
+
+**Formato do resumo**: `data.sessionID` e `data.text` de `session.text.ended`, capturados no opencode 2.6.7 em contêiner sem rede, com modelo falso. O T1 não capturou esse evento na 2.6.5, então o formato não está confirmado nessa versão. Se o campo faltar, o `Stop` sai sem resumo.
 
 **Tests**: integration
 **Gate**: full

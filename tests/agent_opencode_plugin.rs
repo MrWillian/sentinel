@@ -173,3 +173,48 @@ async fn plugin_does_not_reply_when_the_decision_is_null() {
     assert_eq!(plugin.replies().await, [reply]);
     assert_eq!(plugin.stop().await, "");
 }
+
+/// The summary of a turn is the text of its `session.text.ended`, here the real
+/// event of opencode 2.6.7, and it ends with the turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn plugin_sends_the_turn_text_with_its_stop_and_not_with_the_next() {
+    let ended: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/session.text.ended.json"
+    ))
+    .unwrap();
+    let session = ended["data"]["sessionID"].as_str().unwrap().to_string();
+    let text = "Pronto.\n\nTudo certo.";
+    assert_eq!(ended["data"]["text"], text);
+    let turn = |id: &str, kind: &str| {
+        json!({ "id": id, "type": format!("session.execution.{kind}"),
+                "data": { "sessionID": session } })
+    };
+    // The second turn says nothing before it ends.
+    let events = json!([
+        turn("evt_1", "started"),
+        ended,
+        turn("evt_2", "succeeded"),
+        turn("evt_3", "started"),
+        turn("evt_4", "succeeded"),
+    ]);
+    let daemon = fake_daemon(|_| Some(json!({}))).await;
+    let plugin = Plugin::start("plugin-text", daemon.port, json!({ "streams": [events] })).await;
+    plugin.wait_line(json!({ "consumed": 5 })).await;
+
+    let bodies = daemon.bodies.lock().await.clone();
+    let sent: Vec<(&str, Option<&str>)> = bodies
+        .iter()
+        .map(|b| (b["event"]["id"].as_str().unwrap(), b["text"].as_str()))
+        .collect();
+    // The text event itself is not forwarded.
+    assert_eq!(
+        sent,
+        [
+            ("evt_1", None),
+            ("evt_2", Some(text)),
+            ("evt_3", None),
+            ("evt_4", None),
+        ]
+    );
+    assert_eq!(plugin.stop().await, "");
+}
