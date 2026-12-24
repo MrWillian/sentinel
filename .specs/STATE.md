@@ -558,6 +558,14 @@
 - **Date**: 2026-12-22
 - **Status**: active (AD-067); decisão do dono
 
+### AD-068
+- **Decision**: Todo cartão do widget mostra o símbolo neutro do agente (anel Claude, triângulo Cursor, colchetes opencode, hexágono para os demais) na frente do nome, mesmo com um agente só. O nome em texto continua aparecendo a partir do segundo agente, e sempre para um agente desconhecido. Uma segunda linha traz o workspace do Orca, ou o projeto do `cwd`, e o tempo no estado. O símbolo sai do campo `agent`; o único campo novo do contrato é `workspace`, opcional, resolvido pelo daemon com uma consulta ao CLI do Orca por sessão. A pílula recolhida não muda e não mostra o símbolo. Entra na 0.6.0, depois da fase 5 da multiagente; a 0.5.0 sai como está.
+- **Reason**: PRD "Origem da sessão no widget (0.6.0)", decisões do dono de 23/12 e 24/12 (símbolos neutros próprios, sem logotipo de terceiro); decisões técnicas do Tech Lead.
+- **Trade-off**: O símbolo toma o lugar do ícone de estado, que passa a um ponto no canto. O nome de um workspace renomeado só muda em sessão nova.
+- **Scope**: origem-sessao; substitui a premissa 5 da multiagente (rótulo do agente escondido com um agente só) quanto à identificação do agente: o texto segue a regra antiga, o símbolo é sempre visível.
+- **Date**: 2026-12-23
+- **Status**: active (AD-068); posições no cartão a confirmar pelo dono no PR da spec
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)
