@@ -840,3 +840,102 @@ fn cursor_hooks_symlink_existing_target_without_third_party_is_kept() {
     assert_eq!(read_json(&target), original);
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+const OPENCODE_PLUGIN: &str = include_str!("../src/installer/agents/opencode_plugin.js");
+
+/// A plugins folder with the Orca plugin and another third-party one; returns
+/// every file in it with its bytes, in name order.
+fn third_party_plugins(paths: &Paths) -> (PathBuf, Vec<(String, Vec<u8>)>) {
+    let plugins = paths.home.join(".config/opencode/plugins");
+    std::fs::create_dir_all(plugins.join("orca-opencode-status-tui")).unwrap();
+    std::fs::write(
+        plugins.join("orca-opencode-status-tui/tui.js"),
+        b"// orca\n",
+    )
+    .unwrap();
+    std::fs::write(plugins.join("rtk.js"), b"// rtk\n").unwrap();
+    let before = plugin_files(&plugins);
+    (plugins, before)
+}
+
+fn plugin_files(plugins: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut files = Vec::new();
+    for name in tree_names(plugins) {
+        let path = plugins.join(&name);
+        if path.is_dir() {
+            for inner in tree_names(&path) {
+                files.push((
+                    format!("{name}/{inner}"),
+                    std::fs::read(path.join(&inner)).unwrap(),
+                ));
+            }
+        } else {
+            files.push((name, std::fs::read(path).unwrap()));
+        }
+    }
+    files
+}
+
+fn without_ours(files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    files
+        .into_iter()
+        .filter(|(name, _)| name != "sentinel.js")
+        .collect()
+}
+
+fn uninstall(paths: &Paths) {
+    let sys = FakeSystem {
+        path: Some(empty_bin(paths).into_os_string()),
+    };
+    installer::uninstall(paths, &sys).unwrap();
+}
+
+#[test]
+fn opencode_install_writes_the_plugin_and_uninstall_removes_it() {
+    use std::os::unix::fs::MetadataExt;
+    let paths = temp_paths("opencode-plugin");
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    install_default(&paths);
+    let file = opencode_file(&paths);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), OPENCODE_PLUGIN);
+
+    // Same content: the file is not rewritten.
+    let inode = std::fs::metadata(&file).unwrap().ino();
+    install_default(&paths);
+    assert_eq!(std::fs::metadata(&file).unwrap().ino(), inode);
+
+    // An older content of ours is replaced.
+    std::fs::write(&file, b"// older\n").unwrap();
+    install_default(&paths);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), OPENCODE_PLUGIN);
+
+    uninstall(&paths);
+    assert!(!file.exists());
+
+    // A file that is no longer what was recorded is not ours to remove.
+    install_default(&paths);
+    std::fs::write(&file, b"// changed by the owner\n").unwrap();
+    uninstall(&paths);
+    assert_eq!(std::fs::read(&file).unwrap(), b"// changed by the owner\n");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn opencode_install_keeps_third_party_plugins() {
+    let paths = temp_paths("opencode-third-party");
+    let (plugins, before) = third_party_plugins(&paths);
+    install_default(&paths);
+    assert!(opencode_file(&paths).is_file());
+    assert_eq!(without_ours(plugin_files(&plugins)), before);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_keeps_third_party_entries_in_order() {
+    let paths = temp_paths("third-party-order");
+    let (plugins, before) = third_party_plugins(&paths);
+    install_default(&paths);
+    uninstall(&paths);
+    assert_eq!(plugin_files(&plugins), before);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}

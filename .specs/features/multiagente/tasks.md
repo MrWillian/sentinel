@@ -591,13 +591,14 @@ T29 → T30 → T31
 **Depends on**: T22
 **Reuses**: `write_atomic`, `is_ours` como modelo
 **Requirement**: AGE-10, AGE-11
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] O `install` grava `~/.config/opencode/plugins/sentinel.js` só se o conteúdo mudou; o `uninstall` só remove o arquivo que tem o conteúdo gravado no registro
-- [ ] Fixture do diretório de plugins com o plugin do Orca (`orca-opencode-status-tui/`) e outro plugin de terceiro: ficam como estão, na mesma ordem relativa, depois de `install` e de `uninstall`
-- [ ] Testes `opencode_install_writes_the_plugin_and_uninstall_removes_it`, `opencode_install_keeps_third_party_plugins` e `uninstall_keeps_third_party_entries_in_order` (criado aqui com a parte do opencode) em `tests/agent_install.rs`; `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed` ganham o caso do opencode
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] O `install` grava `~/.config/opencode/plugins/sentinel.js` só se o conteúdo mudou; o `uninstall` só remove o arquivo que tem o conteúdo gravado no registro
+- [x] Fixture do diretório de plugins com o plugin do Orca (`orca-opencode-status-tui/`) e outro plugin de terceiro: ficam como estão, na mesma ordem relativa, depois de `install` e de `uninstall`
+- [x] Testes `opencode_install_writes_the_plugin_and_uninstall_removes_it`, `opencode_install_keeps_third_party_plugins` e `uninstall_keeps_third_party_entries_in_order` (criado aqui com a parte do opencode) em `tests/agent_install.rs`; `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed` ganham o caso do opencode
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
