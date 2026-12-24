@@ -1053,6 +1053,9 @@ Proof: run unit | test duplicate_state_event_id_notifies_once ... ok
 **C88** - Com `{decision: null}` o plugin não chama `ctx.permission.reply` (AGE-06, AGE-14, casos de borda)
 Proof: run unit | test plugin_does_not_reply_when_the_decision_is_null ... ok
 
+**C89** - Depois de uma resposta recusada pelo opencode, o widget não mostra botões no pedido (AGE-06, opencode AC 19)
+Proof: run unit | test model::tests::refused_reply_has_no_buttons_after_the_stream_events ... ok
+
 ---
 
 ## Handoff
@@ -1060,7 +1063,7 @@ Proof: run unit | test plugin_does_not_reply_when_the_decision_is_null ... ok
 The feature's live state, written as it happens - a compaction gives no warning.
 
 **Settled mid-build:** none
-**Dispatched:** none
+**Dispatched:** 2026-12-24, Verifier, `HEAD` 01b74a1, returned
 **Walked:** 2026-12-24, contêiner `sentinel-perf:noble`, HOME vazio, Xvfb (nada na tela do dono). Núcleo: `POST /v1/event` com `agent: "opencode"` e sem `agent` lista os dois, cada cartão com o rótulo; o cartão do Cursor mostra `Só observação neste agente`. Cursor: os payloads reais pelo `sentinel hook --agent cursor` levam o cartão de `Rodando` a `Terminou`, sem botão de aprovar ou negar; a dica do rótulo não foi aberta na tela. Instalação: `install` duas vezes e `uninstall` com `hooks.json` do Orca e do rtk devolvem o conteúdo e a ordem de antes; `--skip-agent claude` sai 2. opencode: o ciclo com o servidor falso fica nos testes (C58, C59). Spike e memória: `spike.md` e `measurements.md` abertos e conferidos.
 
 ---

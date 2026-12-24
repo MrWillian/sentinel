@@ -333,6 +333,16 @@ async fn cursor_session_never_waits_or_asks() {
     assert_eq!(status, 200, "{answer}");
     let session = card(&d, "rodando").await;
     assert_eq!(session["pending"], json!([]));
+    // Nor does one for a session the daemon never saw create a card (AC 3).
+    let mut unknown = ask.clone();
+    unknown["session_id"] = json!("never-seen");
+    let (status, answer) = d
+        .call("POST", "/v1/permission", Some(&unknown.to_string()))
+        .await;
+    assert_eq!(status, 200, "{answer}");
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    assert!(!raw.contains("never-seen"), "{raw}");
+    assert!(!raw.contains("esperando"), "{raw}");
     d.stop().await;
 }
 

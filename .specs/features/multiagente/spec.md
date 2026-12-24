@@ -185,6 +185,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 16. The adaptador do opencode SHALL ser coberto por testes de contrato com payloads reais da v2.6.5, e cada versão nova ganha o seu conjunto de payloads (AGENF-05).
 17. IF um evento do opencode tem formato não reconhecido THEN o adaptador SHALL tratá-lo como o critério 18 do núcleo e SHALL manter as outras sessões funcionando (AGE-13).
 18. IF o pedido do opencode passa `timeout_secs` (o prazo de hoje dos pedidos) sem decisão, ou a conexão do plugin com o pedido cai (o plugin morreu ou o opencode fechou) THEN o daemon SHALL fechar o pedido sem decisão, como fecha o do Claude, e a sessão SHALL ir a `Esperando você` (AGE-06, AGE-14).
+19. IF o opencode recusa a resposta a um pedido que continua aberto THEN o cartão SHALL voltar a `Pede permissão` sem os botões `Aprovar` e `Negar` (AGE-06, design: falha do `permission.reply`).
 
 **Independent Test**: Com o servidor falso do teste de contrato, enviar `permission.asked`: o daemon lista o pedido; aprovar pelo `POST /v1/requests/{id}/decision` faz o servidor falso receber `once`.
 
@@ -199,7 +200,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 **Acceptance Criteria**:
 
 1. WHEN o Cursor envia `beforeSubmitPrompt` THEN o widget SHALL mostrar a sessão como `Rodando` com o rótulo `Cursor` (AGE-08).
-2. WHEN o Cursor envia `stop`, com `status` `completed`, `aborted` ou `error`, THEN o widget SHALL mostrar a sessão como `Terminou` (AGE-08). Cada `generation_id` do Cursor conta como um só fim: um `stop` com um `generation_id` já visto na sessão é ignorado, um novo sempre notifica, e sem `generation_id` notifica.
+2. WHEN o Cursor envia `stop`, com `status` `completed`, `aborted` ou `error`, THEN o widget SHALL mostrar a sessão como `Terminou` (AGE-08). Cada `generation_id` do Cursor conta como um só fim: um `stop` com um `generation_id` já visto na sessão é ignorado, um novo sempre notifica, e sem `generation_id` notifica. O daemon guarda os 8 últimos `generation_id` de cada sessão (decisão do Tech Lead, PR 105).
 3. The sessão do Cursor SHALL NOT entrar em `Esperando você` nem `Pede permissão` (AGE-04).
 4. WHILE a sessão é do Cursor THEN o cartão SHALL mostrar `Só observação neste agente` e o motivo `o Cursor não avisa o Sentinel quando pede permissão` ao passar o mouse sobre o rótulo (AGE-03).
 5. WHEN `Abrir` é usado numa sessão do Cursor THEN o daemon SHALL retomar com `agent --resume <id>` no diretório da sessão (AGE-08, AGE-09).

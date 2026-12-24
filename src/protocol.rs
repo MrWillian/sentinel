@@ -275,6 +275,9 @@ pub struct RequestEvent {
     pub created_at: String,
     pub can_always: bool,
     pub status: String,
+    /// Same as [`PendingInfo::can_decide`]; on the wire only when `false`.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub can_decide: bool,
 }
 
 /// One server-sent event. The event name is the variant; `data` is the payload.
