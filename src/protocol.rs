@@ -330,6 +330,27 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// `generation_id` is the Cursor's: without it, a body is byte for byte
+    /// what it was before the field (AGE-17).
+    #[test]
+    fn a_claude_event_serializes_as_before_generation_id() {
+        let before = concat!(
+            r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","message":null,"#,
+            r#""notification_type":null,"last_assistant_message":"fim","#,
+            r#""transcript_path":null,"claude_pid":7,"claude_starttime":70}"#
+        );
+        let input: HookInput = serde_json::from_value(json!({
+            "session_id": "s", "cwd": "/p", "hook_event_name": "Stop",
+            "last_assistant_message": "fim",
+        }))
+        .unwrap();
+        let body = crate::hook::translate::event_body_with_origin(&input, Some(7), Some(70), None);
+        assert_eq!(serde_json::to_string(&body).unwrap(), before);
+        let read: EventBody = serde_json::from_str(before).unwrap();
+        assert_eq!(read.generation_id, None);
+        assert_eq!(serde_json::to_string(&read).unwrap(), before);
+    }
+
     #[test]
     fn body_without_agent_is_claude() {
         let old = r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","claude_pid":7,"claude_starttime":70}"#;

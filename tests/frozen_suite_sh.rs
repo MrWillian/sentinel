@@ -333,3 +333,49 @@ fn frozen_suite_accepts_only_the_ab_r_45_notice_text_in_focus_tests() {
         "{out:?}"
     );
 }
+
+#[test]
+fn frozen_suite_accepts_generation_id_none_only_in_the_two_listed_files() {
+    let field = |line: &str| {
+        LIB.replace(
+            "            id: 1,\n",
+            &format!("            id: 1,\n            {line}\n"),
+        )
+    };
+    for (tag, file, line, accepted) in [
+        (
+            "gen-eventlog",
+            "src/eventlog.rs",
+            "generation_id: None,",
+            true,
+        ),
+        ("gen-render", "src/render.rs", "generation_id: None,", true),
+        (
+            "gen-other-file",
+            "src/lib.rs",
+            "generation_id: None,",
+            false,
+        ),
+        (
+            "gen-value",
+            "src/render.rs",
+            "generation_id: Some(turn),",
+            false,
+        ),
+    ] {
+        let repo = Repo::new(tag);
+        // `src/lib.rs` is in the base already.
+        if file != "src/lib.rs" {
+            repo.write(file, LIB);
+            repo.commit();
+            repo.git(&["tag", "-f", "base"]);
+        }
+        repo.write(file, &field(line));
+        repo.commit();
+        let out = repo.check();
+        assert_eq!(out.status.success(), accepted, "{tag}: {out:?}");
+        if !accepted {
+            assert!(text(&out).contains("fn literal: corpo alterado"), "{out:?}");
+        }
+    }
+}
