@@ -689,6 +689,7 @@ impl State {
                 agent: s.agent.wire().to_string(),
                 observe_only: !s.agent.can_decide(),
                 observe_reason: s.agent.observe_reason().map(str::to_string),
+                workspace: None,
             })
             .collect();
         SessionsResponse { sessions }

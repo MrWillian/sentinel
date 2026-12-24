@@ -227,6 +227,7 @@ mod tests {
             agent: "claude".into(),
             observe_only: false,
             observe_reason: None,
+            workspace: None,
         }
     }
 

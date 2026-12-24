@@ -206,7 +206,7 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 | ORINF-01 | P2: Memória; P1: Contrato | Tasks | Pending |
 | ORINF-02 | P1: Atualização do tempo | Tasks | Pending |
 | ORINF-03 | P1: Símbolo | Tasks | Pending |
-| ORINF-04 | P1: Contrato | Tasks | Pending |
+| ORINF-04 | P1: Contrato | Tasks | Done |
 
 **Coverage:** 16 total, 16 mapped to tasks, 0 unmapped.
 

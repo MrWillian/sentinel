@@ -220,6 +220,27 @@ fn frozen_suite_accepts_the_origin_field_and_rejects_any_other_added_line() {
 }
 
 #[test]
+fn frozen_suite_accepts_the_session_origin_fields() {
+    for (tag, line) in [
+        ("workspace", "workspace: None,"),
+        ("symbol", "symbol: Symbol::Claude,"),
+        ("place", "place: None,"),
+    ] {
+        let repo = Repo::new(&format!("field-{tag}"));
+        repo.write(
+            "src/lib.rs",
+            &LIB.replace(
+                "            id: 1,\n",
+                &format!("            id: 1,\n            {line}\n"),
+            ),
+        );
+        repo.commit();
+        let out = repo.check();
+        assert!(out.status.success(), "{tag}: {out:?}");
+    }
+}
+
+#[test]
 fn frozen_suite_exception_rejects_a_listed_body_different_from_reference() {
     let repo = exception_repo("exception-bad");
     repo.write("tests/install.rs", INSTALL_EDITED);

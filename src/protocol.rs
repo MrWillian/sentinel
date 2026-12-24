@@ -234,6 +234,9 @@ pub struct SessionInfo {
     pub observe_only: bool,
     #[serde(default)]
     pub observe_reason: Option<String>,
+    /// Display name of the session's Orca workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
 }
 
 impl Default for SessionInfo {
@@ -250,6 +253,7 @@ impl Default for SessionInfo {
             agent: claude(),
             observe_only: false,
             observe_reason: None,
+            workspace: None,
         }
     }
 }
@@ -562,6 +566,50 @@ mod tests {
         assert_eq!(old.sessions[0].last_event, new.sessions[0].last_event);
         assert_eq!(old.sessions[0].pending[0].tool, pending.tool);
         assert_eq!(old.sessions[0].pending[0].subject, pending.subject);
+    }
+
+    #[test]
+    fn sessions_json_without_workspace_still_parses() {
+        let old = r#"{"sessions":[{"id":"s","name":"n","cwd":"/p","last_event":"Stop",
+            "pending":[],"state":"terminou","state_since":"2026-12-24T12:00:00Z",
+            "snippet":null,"agent":"claude","observe_only":false,"observe_reason":null}]}"#;
+        let parsed: SessionsResponse = serde_json::from_str(old).unwrap();
+        assert_eq!(parsed.sessions[0].workspace, None);
+        assert_eq!(parsed.sessions[0].state, "terminou");
+    }
+
+    #[test]
+    fn sessions_json_adds_only_the_workspace_field() {
+        let before = [
+            "agent",
+            "cwd",
+            "id",
+            "last_event",
+            "name",
+            "observe_only",
+            "observe_reason",
+            "pending",
+            "snippet",
+            "state",
+            "state_since",
+        ];
+        let keys = |session: &SessionInfo| -> Vec<String> {
+            let value = serde_json::to_value(session).unwrap();
+            let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            keys
+        };
+
+        assert_eq!(keys(&SessionInfo::default()), before);
+
+        let named = SessionInfo {
+            workspace: Some("danio".into()),
+            ..SessionInfo::default()
+        };
+        let mut expected = before.to_vec();
+        expected.push("workspace");
+        assert_eq!(keys(&named), expected);
+        assert_eq!(serde_json::to_value(&named).unwrap()["workspace"], "danio");
     }
 
     #[test]

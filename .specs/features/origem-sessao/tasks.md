@@ -75,9 +75,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Ausente não é serializado; resposta antiga desserializa
-- [ ] Testes `protocol::tests::sessions_json_without_workspace_still_parses` e `protocol::tests::sessions_json_adds_only_the_workspace_field`
-- [ ] `dev/frozen-suite.sh` aceita `workspace:`, `symbol:` e `place:` como linha acrescentada em literal, com teste em `tests/frozen_suite_sh.rs`
+- [x] Ausente não é serializado; resposta antiga desserializa
+- [x] Testes `protocol::tests::sessions_json_without_workspace_still_parses` e `protocol::tests::sessions_json_adds_only_the_workspace_field`
+- [x] `dev/frozen-suite.sh` aceita `workspace:`, `symbol:` e `place:` como linha acrescentada em literal, com teste em `tests/frozen_suite_sh.rs`
 
 **Tests**: unit
 **Gate**: full
