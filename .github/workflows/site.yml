@@ -40,8 +40,15 @@ jobs:
             # A release only redispatches: its tag holds the old site/.
             site=false
           elif [ "$EVENT" = pull_request ]; then
-            files=$(git diff --name-only "$BASE...HEAD")
-            printf '%s\n' "$files" | grep -qE '^(site/|\.github/workflows/site\.yml$)' || site=false
+            # Renames off, so a moved file lists where it left and where it landed; NUL separated
+            # and unquoted, so any name matches. A diff that fails leaves the build on.
+            list=$(mktemp)
+            if git -c core.quotepath=off diff --name-only --no-renames -z "$BASE...HEAD" >"$list"; then
+              site=false
+              while IFS= read -r -d '' path; do
+                case "$path" in site/* | .github/workflows/site.yml) site=true ;; esac
+              done <"$list"
+            fi
           fi
           echo "site=$site" >>"$GITHUB_OUTPUT"
 

@@ -36,25 +36,37 @@ function shell(script, env, cwd) {
   }
 }
 
-/** The `site` output of the `changes` job for a pull request that changes these files. */
-async function changes(t, event, paths) {
+/**
+ * The `site` output of the `changes` job for a pull request that writes `paths`, deletes
+ * `remove` and renames `move`, on top of a base commit that holds `existing`.
+ */
+async function changes(t, event, paths, { existing = [], remove = [], move = [], base: from } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'sentinel-changes-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const git = (...args) =>
     execFileSync('git', ['-C', root, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' })
       .toString()
       .trim();
+  const write = async (path, content) => {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), content);
+  };
   git('init', '-q');
+  // Long enough, and different per file, for git to see a move as a rename.
+  for (const path of existing) await write(path, `${path}\n`.repeat(20));
+  git('add', '-A');
   git('commit', '-q', '--allow-empty', '-m', 'base');
   const base = git('rev-parse', 'HEAD');
-  for (const path of paths) {
-    await mkdir(dirname(join(root, path)), { recursive: true });
-    await writeFile(join(root, path), 'x');
+  for (const path of paths) await write(path, 'x');
+  for (const path of remove) await rm(join(root, path));
+  for (const [from, to] of move) {
+    await mkdir(dirname(join(root, to)), { recursive: true });
+    git('mv', from, to);
   }
   git('add', '-A');
   git('commit', '-q', '--allow-empty', '-m', 'change');
   const output = join(root, 'output');
-  assert.ok(shell(step('changes', 'Does this run build the site?').run, { EVENT: event, BASE: base, GITHUB_OUTPUT: output }, root));
+  assert.ok(shell(step('changes', 'Does this run build the site?').run, { EVENT: event, BASE: from ?? base, GITHUB_OUTPUT: output }, root));
   return (await readFile(output, 'utf8')).trim();
 }
 
@@ -72,6 +84,28 @@ test('pull requests build and never deploy', async (t) => {
     assert.equal(holds(condition, { event: 'pull_request', publish: 'true' }), false, condition);
     assert.equal(holds(condition, { event: 'pull_request', ref: 'refs/pull/1/merge', publish: 'true' }), false);
   }
+});
+
+test('moves and unusual names still build the site', async (t) => {
+  const inside = 'site/src/i18n/en.json';
+  const outside = 'docs/en.json';
+  const cases = {
+    'moved out of site/': { existing: [inside], move: [[inside, outside]] },
+    'moved into site/': { existing: [outside], move: [[outside, inside]] },
+    'workflow renamed': { existing: ['.github/workflows/site.yml'], move: [['.github/workflows/site.yml', 'docs/site.yml']] },
+  };
+  // git quotes these in its plain output, so the path no longer starts with `site/`.
+  for (const name of ['site/ação.md', 'site/with space.md', 'site/"quoted".md']) {
+    cases[`created ${name}`] = { paths: [name] };
+    cases[`edited ${name}`] = { existing: [name], paths: [name] };
+    cases[`deleted ${name}`] = { existing: [name], remove: [name] };
+  }
+  for (const [label, { paths = [], ...change }] of Object.entries(cases)) {
+    assert.equal(await changes(t, 'pull_request', paths, change), 'site=true', label);
+  }
+  assert.equal(await changes(t, 'pull_request', [], { existing: ['docs/ação.md'], move: [['docs/ação.md', 'docs/b.md']] }), 'site=false');
+  // A diff that fails proves nothing about site/, so it builds.
+  assert.equal(await changes(t, 'pull_request', [], { base: '0'.repeat(40) }), 'site=true');
 });
 
 test('release workflow dispatches the site on main', async () => {
