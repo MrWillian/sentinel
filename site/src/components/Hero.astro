@@ -2,6 +2,7 @@
 import product from '../data/product.json';
 import { currentRelease } from '../data/release.mjs';
 import { t } from '../i18n/index.mjs';
+import WidgetShot from './WidgetShot.astro';
 
 interface Props {
   lang: 'pt' | 'en';
@@ -25,5 +26,6 @@ const release = await currentRelease();
       </p>
       <p class="version">{t(lang, 'hero.version', { version: release.tag })}</p>
     </div>
+    <WidgetShot lang={lang} />
   </div>
 </section>

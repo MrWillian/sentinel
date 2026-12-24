@@ -181,6 +181,24 @@ h1 em {
   font-style: normal;
 }
 
+/* A fixed box: the demo that replaces the image later takes the same place. */
+.shot {
+  width: 100%;
+  max-width: 340px;
+  aspect-ratio: 340 / 595;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 20px 60px #0004;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .label {
   color: var(--cyan);
   font-size: 13px;

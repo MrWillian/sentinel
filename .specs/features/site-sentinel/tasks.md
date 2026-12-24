@@ -206,10 +206,10 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Binário: `sentinel-widget` extraído do tarball da última release, com o `SHA256SUMS` conferido
-- [ ] Captura em contêiner `sentinel-perf:noble` (`dev/perf/Dockerfile.noble`) com Xvfb e `GDK_SCALE=2`, sem a sessão gráfica do dono: `sentinel-widget --capture v3-expandido-escuro <arquivo>` e `v3-expandido-claro`
-- [ ] Capturas geradas com `--capture` a partir da tag da última release, sem tocar a tela do dono nem mudar o código
-- [ ] Testes dos checks C2 a C4, C53, C61 e C62
+- [x] Binário: `sentinel-widget` extraído do tarball da última release, com o `SHA256SUMS` conferido
+- [x] Captura em contêiner `sentinel-perf:noble` (`dev/perf/Dockerfile.noble`) com Xvfb e `GDK_SCALE=2`, sem a sessão gráfica do dono: `sentinel-widget --capture v3-expandido-escuro <arquivo>` e `v3-expandido-claro`
+- [x] Capturas geradas com `--capture` a partir da tag da última release, sem tocar a tela do dono nem mudar o código
+- [x] Testes dos checks C2 a C4, C53, C61 e C62
 
 **Tests**: unit
 **Gate**: quick

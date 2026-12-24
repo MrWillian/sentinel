@@ -14,6 +14,7 @@
   "hero.install": "Install on Linux",
   "hero.github": "View on GitHub",
   "hero.version": "{version} · free · open source (Apache-2.0)",
+  "widget.alt": "Sentinel widget, in Portuguese, with one session asking permission for a git push, one running and three finished.",
   "problem.title": "You come back after five minutes and the agent had been waiting for a \"Yes\" all along.",
   "problem.text": "If you leave agents running in the background, you waste time checking terminals to see who finished, who asked a question and who is blocked. Sentinel puts it all in one place that stays visible.",
   "how.title": "How it works",

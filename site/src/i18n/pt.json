@@ -14,6 +14,7 @@
   "hero.install": "Instalar no Linux",
   "hero.github": "Ver no GitHub",
   "hero.version": "{version} · gratuito · código aberto (Apache-2.0)",
+  "widget.alt": "Widget do Sentinel com uma sessão pedindo permissão para um git push, uma rodando e três terminadas.",
   "problem.title": "Você volta depois de cinco minutos e o agente esperava um \"Sim\" desde o início.",
   "problem.text": "Quem deixa agentes rodando em segundo plano perde tempo olhando o terminal para saber quem terminou, quem fez uma pergunta e quem está bloqueado. O Sentinel junta tudo num lugar que fica visível.",
   "how.title": "Como funciona",
