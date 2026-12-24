@@ -613,12 +613,13 @@ T29 → T30 → T31
 **Depends on**: T23
 **Reuses**: `tests/daemon_bin.rs` (daemon real em processo)
 **Requirement**: AGE-05, AGE-06, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Teste `opencode_flow_from_event_to_reply_through_the_real_daemon` percorre `permission.asked`, decisão pelo `POST /v1/requests/{id}/decision` e a resposta no servidor falso
-- [ ] `dev/cargo test --workspace --all-targets` verde e `sh dev/frozen-suite.sh` sai 0
-- [ ] Gate build passa
+- [x] Teste `opencode_flow_from_event_to_reply_through_the_real_daemon` percorre `permission.asked`, decisão pelo `POST /v1/requests/{id}/decision` e a resposta no servidor falso
+- [x] `dev/cargo test --workspace --all-targets` verde e `sh dev/frozen-suite.sh` sai 0
+- [x] Gate build passa
 
 **Tests**: integration
 **Gate**: build

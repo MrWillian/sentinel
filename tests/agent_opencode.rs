@@ -2,6 +2,7 @@
 
 mod common;
 
+use common::opencode_plugin::Plugin;
 use common::*;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -396,5 +397,38 @@ async fn plugin_connection_lost_closes_the_pending() {
     let again = ask(&d, body);
     pending(&d).await;
     again.abort();
+    d.stop().await;
+}
+
+/// Event from the fake server, through the real plugin and the real daemon, the
+/// decision on the widget's route, and the reply back at the fake server.
+#[tokio::test(flavor = "multi_thread")]
+async fn opencode_flow_from_event_to_reply_through_the_real_daemon() {
+    let d = Daemon::start("oc-flow", config(30)).await;
+    let data = |fixture: &str| serde_json::from_str::<Value>(fixture).unwrap();
+    let events = json!([
+        data(fixture!("session.execution.started")),
+        data(fixture!("permission.asked")),
+    ]);
+    let plugin = Plugin::start(
+        "oc-flow-plugin",
+        d.addr.port(),
+        json!({ "streams": [events] }),
+    )
+    .await;
+    assert_eq!(decide(&d, "approve").await, 200);
+    let session = "ses_d698f4c2fffesMiyMRyvXUH9iY";
+    plugin
+        .wait_line(json!({ "reply": {
+            "sessionID": session, "requestID": PER, "decision": "once",
+        } }))
+        .await;
+    let s = wait_session(&d, ASKED_SESSION, |s| {
+        s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    assert_eq!(s["state"], "rodando");
+    assert_eq!(s["cwd"], "/p/demo");
+    assert_eq!(plugin.stop().await, "");
     d.stop().await;
 }
