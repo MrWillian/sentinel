@@ -840,3 +840,221 @@ fn cursor_hooks_symlink_existing_target_without_third_party_is_kept() {
     assert_eq!(read_json(&target), original);
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+const OPENCODE_PLUGIN: &str = include_str!("../src/installer/agents/opencode_plugin.js");
+
+/// A plugins folder with the Orca plugin and another third-party one; returns
+/// every file in it with its bytes, in name order.
+fn third_party_plugins(paths: &Paths) -> (PathBuf, Vec<(String, Vec<u8>)>) {
+    let plugins = paths.home.join(".config/opencode/plugins");
+    std::fs::create_dir_all(plugins.join("orca-opencode-status-tui")).unwrap();
+    std::fs::write(
+        plugins.join("orca-opencode-status-tui/tui.js"),
+        b"// orca\n",
+    )
+    .unwrap();
+    std::fs::write(plugins.join("rtk.js"), b"// rtk\n").unwrap();
+    let before = plugin_files(&plugins);
+    (plugins, before)
+}
+
+fn plugin_files(plugins: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut files = Vec::new();
+    for name in tree_names(plugins) {
+        let path = plugins.join(&name);
+        if path.is_dir() {
+            for inner in tree_names(&path) {
+                files.push((
+                    format!("{name}/{inner}"),
+                    std::fs::read(path.join(&inner)).unwrap(),
+                ));
+            }
+        } else {
+            files.push((name, std::fs::read(path).unwrap()));
+        }
+    }
+    files
+}
+
+fn without_ours(files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    files
+        .into_iter()
+        .filter(|(name, _)| name != "sentinel.js")
+        .collect()
+}
+
+fn uninstall(paths: &Paths) {
+    let sys = FakeSystem {
+        path: Some(empty_bin(paths).into_os_string()),
+    };
+    installer::uninstall(paths, &sys).unwrap();
+}
+
+#[test]
+fn opencode_install_writes_the_plugin_and_uninstall_removes_it() {
+    use std::os::unix::fs::MetadataExt;
+    let paths = temp_paths("opencode-plugin");
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    install_default(&paths);
+    let file = opencode_file(&paths);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), OPENCODE_PLUGIN);
+
+    // Same content: the file is not rewritten.
+    let inode = std::fs::metadata(&file).unwrap().ino();
+    install_default(&paths);
+    assert_eq!(std::fs::metadata(&file).unwrap().ino(), inode);
+
+    // An older content of ours is replaced.
+    std::fs::write(&file, b"// @sentinel-plugin\n// older\n").unwrap();
+    install_default(&paths);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), OPENCODE_PLUGIN);
+
+    uninstall(&paths);
+    assert!(!file.exists());
+
+    // A file that is no longer what was recorded is not ours to remove.
+    install_default(&paths);
+    std::fs::write(&file, b"// changed by the owner\n").unwrap();
+    uninstall(&paths);
+    assert_eq!(std::fs::read(&file).unwrap(), b"// changed by the owner\n");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn opencode_install_keeps_third_party_plugins() {
+    let paths = temp_paths("opencode-third-party");
+    let (plugins, before) = third_party_plugins(&paths);
+    install_default(&paths);
+    assert!(opencode_file(&paths).is_file());
+    assert_eq!(without_ours(plugin_files(&plugins)), before);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn uninstall_keeps_third_party_entries_in_order() {
+    let paths = temp_paths("third-party-order");
+    let (plugins, before) = third_party_plugins(&paths);
+    install_default(&paths);
+    uninstall(&paths);
+    assert_eq!(plugin_files(&plugins), before);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+fn backups(paths: &Paths) -> Vec<(String, Vec<u8>)> {
+    let plugins = paths.home.join(".config/opencode/plugins");
+    plugin_files(&plugins)
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("sentinel.js.sentinel-bak-"))
+        .collect()
+}
+
+#[test]
+fn a_plugin_is_marked_and_installed_where_there_was_none() {
+    let paths = temp_paths("marker-absent");
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    let report = install_default(&paths);
+    let written = std::fs::read_to_string(opencode_file(&paths)).unwrap();
+    assert!(written.starts_with("// @sentinel-plugin"), "{written}");
+    assert!(backups(&paths).is_empty());
+    assert!(!report.warnings.join("\n").contains("sentinel.js"));
+    uninstall(&paths);
+    assert!(!opencode_file(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn a_marked_plugin_is_replaced_without_backup_and_removed() {
+    let paths = temp_paths("marker-ours");
+    std::fs::create_dir_all(paths.home.join(".config/opencode/plugins")).unwrap();
+    std::fs::write(opencode_file(&paths), b"// @sentinel-plugin\n// older\n").unwrap();
+    let report = install_default(&paths);
+    assert_eq!(
+        std::fs::read_to_string(opencode_file(&paths)).unwrap(),
+        OPENCODE_PLUGIN
+    );
+    assert!(backups(&paths).is_empty());
+    assert!(!report.warnings.join("\n").contains("sentinel.js"));
+    uninstall(&paths);
+    assert!(!opencode_file(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn a_user_plugin_is_backed_up_with_a_warning_and_never_removed() {
+    let paths = temp_paths("marker-theirs");
+    let plugins = paths.home.join(".config/opencode/plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let file = opencode_file(&paths);
+    std::fs::write(&file, b"// the user own plugin\n").unwrap();
+    let report = install_default(&paths);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), OPENCODE_PLUGIN);
+    let kept = backups(&paths);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].1, b"// the user own plugin\n");
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains(&kept[0].0), "{warning}");
+
+    // A file without the marker at uninstall stays, with a warning.
+    std::fs::write(&file, b"// replaced by the user\n").unwrap();
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    let report = installer::uninstall(&paths, &sys).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"// replaced by the user\n");
+    assert!(report.warnings.join("\n").contains("foi mantido"));
+    assert_eq!(backups(&paths), kept);
+
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+/// AGE-11: `sentinel.js` as a link to `target`, which holds `content` or, with
+/// `None`, does not exist. Install and uninstall leave both as they are.
+fn a_linked_plugin_is_left_alone(name: &str, content: Option<&[u8]>) {
+    let paths = temp_paths(name);
+    let plugins = paths.home.join(".config/opencode/plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let file = opencode_file(&paths);
+    let target = paths.home.join("mine.js");
+    if let Some(content) = content {
+        std::fs::write(&target, content).unwrap();
+    }
+    std::os::unix::fs::symlink(&target, &file).unwrap();
+    let untouched = || {
+        assert_eq!(std::fs::read_link(&file).unwrap(), target);
+        assert_eq!(std::fs::read(&target).ok().as_deref(), content);
+        assert_eq!(tree_names(&plugins), ["sentinel.js"], "no backup");
+    };
+
+    let report = install_default(&paths);
+    untouched();
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains("link simbólico"), "{warning}");
+    assert!(warning.contains("apague o link"), "{warning}");
+    let summary = report.summary.join("\n");
+    assert!(!summary.contains("opencode: plugin"), "{summary}");
+    assert!(summary.contains("Claude: hooks"), "{summary}");
+
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    let report = installer::uninstall(&paths, &sys).unwrap();
+    untouched();
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains("link simbólico"), "{warning}");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn a_link_to_a_marked_file_is_never_written_or_removed() {
+    a_linked_plugin_is_left_alone("link-marked", Some(b"// @sentinel-plugin\n// my edit\n"));
+}
+
+#[test]
+fn a_link_to_an_unmarked_file_is_never_written_or_removed() {
+    a_linked_plugin_is_left_alone("link-unmarked", Some(b"// mine\n"));
+}
+
+#[test]
+fn a_broken_link_is_never_written_or_removed() {
+    a_linked_plugin_is_left_alone("link-broken", None);
+}

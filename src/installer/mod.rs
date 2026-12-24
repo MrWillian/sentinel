@@ -340,12 +340,19 @@ fn integrate_agents(
                     }
                 },
                 Agent::Opencode => match agents::opencode::install(paths) {
-                    Ok(meta) => {
-                        integrated.insert(name.to_string(), meta);
-                        report.summary.push(format!(
-                            "opencode: plugin em {}; o uninstall remove o plugin do Sentinel",
-                            agents::opencode::plugin_file(paths).display()
-                        ));
+                    Ok((meta, warning)) => {
+                        report
+                            .warnings
+                            .extend(warning.map(|w| format!("opencode: {w}")));
+                        if let Some(meta) = meta {
+                            integrated.insert(name.to_string(), meta);
+                            report.summary.push(format!(
+                                "opencode: plugin em {}; o uninstall remove o plugin do Sentinel",
+                                agents::opencode::plugin_file(paths).display()
+                            ));
+                        } else {
+                            integrated.remove(name);
+                        }
                     }
                     Err(e) => {
                         report.warnings.push(format!("opencode: {e}"));
@@ -356,7 +363,11 @@ fn integrate_agents(
             let old = integrated.get(name).cloned();
             let removed = match agent {
                 Agent::Cursor => agents::cursor::uninstall(paths, old.as_ref()),
-                Agent::Opencode => agents::opencode::uninstall(paths, old.as_ref()),
+                Agent::Opencode => agents::opencode::uninstall(paths).map(|warning| {
+                    report
+                        .warnings
+                        .extend(warning.map(|w| format!("opencode: {w}")));
+                }),
                 Agent::Claude => Ok(()),
             };
             if let Err(e) = removed {
@@ -569,9 +580,11 @@ pub fn uninstall(paths: &Paths, sys: &dyn System) -> Result<Report, String> {
     if let Err(e) = agents::cursor::uninstall(paths, cursor_record) {
         report.warnings.push(format!("Cursor: {e}"));
     }
-    let opencode_record = record.pointer("/agents/integrated/opencode");
-    if let Err(e) = agents::opencode::uninstall(paths, opencode_record) {
-        report.warnings.push(format!("opencode: {e}"));
+    match agents::opencode::uninstall(paths) {
+        Ok(warning) => report
+            .warnings
+            .extend(warning.map(|w| format!("opencode: {w}"))),
+        Err(e) => report.warnings.push(format!("opencode: {e}")),
     }
     let _ = std::fs::remove_file(install_record(paths));
     report.warnings.extend(systemd::uninstall(paths, sys));

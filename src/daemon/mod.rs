@@ -1,8 +1,10 @@
 //! The `sentinel daemon` process (design: daemon).
 
+pub mod agents;
 pub mod decision;
 pub mod events;
 pub mod integrations;
+pub mod opencode_client;
 pub mod permission;
 pub mod seen;
 pub mod server;

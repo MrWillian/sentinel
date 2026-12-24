@@ -43,7 +43,10 @@ impl Phase {
     /// A permission answer returns to work. Anything else leaves Claude asking in the terminal.
     pub fn after_resolution(resolution: Resolution) -> Phase {
         match resolution {
-            Resolution::Approve | Resolution::Deny | Resolution::Always => Phase::Rodando,
+            Resolution::Approve | Resolution::Deny | Resolution::Always | Resolution::Replied => {
+                Phase::Rodando
+            }
+            Resolution::Cancelled => Phase::Terminou,
             Resolution::Closed
             | Resolution::Timeout
             | Resolution::Disconnect
@@ -73,6 +76,10 @@ pub enum Resolution {
     Disconnect,
     NotifyError,
     Shutdown,
+    /// The agent reports that the request was answered somewhere else.
+    Replied,
+    /// The turn ended with the request still open.
+    Cancelled,
 }
 
 #[derive(Debug)]
@@ -119,6 +126,10 @@ pub struct PendingRequest {
     pub created_wall: SystemTime,
     /// `false` until the widget confirms the request is on screen. Not a resolution.
     pub seen: watch::Sender<bool>,
+    /// The id the agent itself gave the request.
+    pub external: Option<String>,
+    /// Shown, but a decision here no longer reaches the agent.
+    pub terminal_only: bool,
 }
 
 /// Rendered permission text stored with a request. Unit tests use the default.
@@ -140,6 +151,16 @@ impl Default for PendingRender {
     }
 }
 
+/// `n` chars of the session id: the ones that differ between sessions.
+fn short_id(session: &Session, n: usize) -> String {
+    let id = &session.id;
+    let skip = match session.agent {
+        Agent::Opencode => id.chars().count().saturating_sub(n),
+        Agent::Claude | Agent::Cursor => 0,
+    };
+    id.chars().skip(skip).take(n).collect()
+}
+
 #[derive(Debug)]
 pub struct State {
     ttl: Duration,
@@ -150,6 +171,10 @@ pub struct State {
     /// report a click before `set_notif_id` runs. Bounded to the newest few.
     /// Each entry is `(notif_id, resolution, received_at)`.
     early: VecDeque<(u32, Resolution, Instant)>,
+    /// Ids of state events already handled, newest last.
+    events_seen: VecDeque<String>,
+    /// Agent ids of requests already answered or timed out.
+    settled: VecDeque<String>,
     /// Bumped on each notifications-name owner change so ids from a
     /// previous server are not closed or used as `replaces_id`.
     notif_gen: u64,
@@ -160,6 +185,15 @@ pub struct State {
 }
 
 const EARLY_MAX: usize = 32;
+/// How many agent ids are remembered to drop repeats.
+const REMEMBERED_IDS: usize = 256;
+
+fn remember(ids: &mut VecDeque<String>, id: &str) {
+    if ids.len() == REMEMBERED_IDS {
+        ids.pop_front();
+    }
+    ids.push_back(id.to_string());
+}
 
 fn rfc3339_utc(t: SystemTime) -> String {
     let utc = time::OffsetDateTime::from(t).to_offset(time::UtcOffset::UTC);
@@ -184,6 +218,8 @@ impl State {
             pending: HashMap::new(),
             next_id: 1,
             early: VecDeque::new(),
+            events_seen: VecDeque::new(),
+            settled: VecDeque::new(),
             notif_gen: 0,
             version: watch::channel(0).0,
             proc_root: ProcRoot::system(),
@@ -397,6 +433,8 @@ impl State {
                 can_always: rendered.can_always,
                 created_wall: rendered.created_at,
                 seen,
+                external: None,
+                terminal_only: false,
             },
         );
         if let Some(s) = self.sessions.get_mut(session_id) {
@@ -424,6 +462,16 @@ impl State {
             pending.origin = Some(origin);
             (pending.session_id.clone(), tx)
         };
+        // A lost connection leaves the request open in the agent, which may
+        // send it again; any other end is final.
+        if !matches!(
+            resolution,
+            Resolution::Disconnect | Resolution::Shutdown | Resolution::NotifyError
+        ) {
+            if let Some(external) = self.pending.get(&id).and_then(|p| p.external.clone()) {
+                remember(&mut self.settled, &external);
+            }
+        }
         // The waiting handler may be gone already; the request still counts as resolved.
         let _ = tx.send(resolution);
         let next = Phase::after_resolution(resolution);
@@ -436,6 +484,72 @@ impl State {
         }
         self.bump();
         true
+    }
+
+    /// `false` when the state event `id` was already handled.
+    pub fn first_sight(&mut self, id: &str) -> bool {
+        if self.events_seen.iter().any(|seen| seen == id) {
+            return false;
+        }
+        remember(&mut self.events_seen, id);
+        true
+    }
+
+    fn request_by_external(&self, external: &str) -> Option<RequestId> {
+        self.pending
+            .values()
+            .find(|p| p.external.as_deref() == Some(external))
+            .map(|p| p.id)
+    }
+
+    /// The agent's request `external` is open or already over.
+    pub fn knows_external(&self, external: &str) -> bool {
+        self.request_by_external(external).is_some() || self.settled.iter().any(|s| s == external)
+    }
+
+    pub fn set_external(&mut self, id: RequestId, external: String) {
+        if let Some(pending) = self.pending.get_mut(&id) {
+            pending.external = Some(external);
+        }
+    }
+
+    pub fn has_open_request(&self, external: &str) -> bool {
+        self.request_by_external(external).is_some()
+    }
+
+    pub fn set_terminal_only(&mut self, id: RequestId) {
+        if let Some(pending) = self.pending.get_mut(&id) {
+            pending.terminal_only = true;
+            self.bump();
+        }
+    }
+
+    pub fn is_terminal_only(&self, id: RequestId) -> bool {
+        self.pending.get(&id).is_some_and(|p| p.terminal_only)
+    }
+
+    /// Cancels the requests the agent named that the session still has open.
+    pub fn cancel_requests(&mut self, session_id: &str) {
+        let open: Vec<RequestId> = self
+            .pending
+            .values()
+            .filter(|p| p.session_id == session_id && p.external.is_some())
+            .map(|p| p.id)
+            .collect();
+        for id in open {
+            self.resolve(id, Resolution::Cancelled);
+        }
+    }
+
+    /// The agent says `external` was answered. An id with no open request is
+    /// only remembered, so a late copy of the question opens nothing.
+    pub fn reply_external(&mut self, external: &str) {
+        match self.request_by_external(external) {
+            Some(id) => {
+                self.resolve(id, Resolution::Replied);
+            }
+            None => remember(&mut self.settled, external),
+        }
     }
 
     pub fn origin(&self, id: RequestId) -> Option<Origin> {
@@ -544,7 +658,7 @@ impl State {
                         can_always: p.can_always,
                         title: p.title.clone(),
                         body: p.body.clone(),
-                        can_decide: s.agent.can_decide(),
+                        can_decide: s.agent.can_decide() && !p.terminal_only,
                     })
                     .collect(),
                 state: State::state_of(s).to_string(),
@@ -658,22 +772,30 @@ impl State {
         resolved
     }
 
-    /// Folder name of the session, plus the first 4 chars of its id when another
-    /// active session has the same folder name. Unknown sessions show their id.
+    /// Folder name of the session, plus 4 chars of its id when another active
+    /// session has the same folder name. Unknown sessions show their id.
+    ///
+    /// They are the first 4, except for opencode, whose ids start with `ses_`
+    /// and a timestamp: there the last 4 tell them apart, or the last 6 when
+    /// the 4 are still shared.
     pub fn display_name(&self, session_id: &str) -> String {
         let Some(s) = self.sessions.get(session_id) else {
             return session_id.to_string();
         };
-        let clash = self
+        let others: Vec<&Session> = self
             .sessions
             .iter()
-            .any(|(key, o)| key != session_id && o.project == s.project);
-        if clash {
-            let short: String = s.id.chars().take(4).collect();
-            format!("{} ({short})", s.project)
-        } else {
-            s.project.clone()
+            .filter(|(key, o)| key.as_str() != session_id && o.project == s.project)
+            .map(|(_, o)| o)
+            .collect();
+        if others.is_empty() {
+            return s.project.clone();
         }
+        let mut short = short_id(s, 4);
+        if s.agent == Agent::Opencode && others.iter().any(|o| short_id(o, 4) == short) {
+            short = short_id(s, 6);
+        }
+        format!("{} ({short})", s.project)
     }
 }
 
@@ -1358,5 +1480,39 @@ mod tests {
         assert!(!text.contains("secret-repo"), "{text}");
         assert!(!text.contains("/home/owner/path"), "{text}");
         assert!(!text.contains("ab:cd"), "{text}");
+    }
+
+    /// Ids as opencode makes them: `ses_`, a shared timestamp and a random tail.
+    #[test]
+    fn opencode_names_differ_by_the_end_of_the_id() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        let add = |st: &mut State, id: &str| {
+            st.touch_session_with_agent(
+                Agent::Opencode,
+                id,
+                "/home/u/proj",
+                "Stop",
+                None,
+                None,
+                t0,
+                None,
+            );
+        };
+        let name = |st: &State, id: &str| st.display_name(&format!("opencode:{id}"));
+        let first = "ses_d59fee778ffeC2kashf2c5CGnB";
+        let second = "ses_d59febd32ffeK3mtBkm7OCNSFu";
+        add(&mut st, first);
+        assert_eq!(name(&st, first), "proj", "no collision, no suffix");
+        add(&mut st, second);
+        assert_eq!(name(&st, first), "proj (CGnB)");
+        assert_eq!(name(&st, second), "proj (NSFu)");
+
+        // A third one ending like the first: those two show 6.
+        let third = "ses_d59fa804cffe5LJsNzDwWz7CGnB";
+        add(&mut st, third);
+        assert_eq!(name(&st, first), "proj (c5CGnB)");
+        assert_eq!(name(&st, third), "proj (z7CGnB)");
+        assert_eq!(name(&st, second), "proj (NSFu)");
     }
 }

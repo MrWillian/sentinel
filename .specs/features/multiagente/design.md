@@ -136,7 +136,10 @@ O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), 
   - `integrations::note_unrecognized(agent, now)`: guarda o primeiro instante por agente; `GET /v1/integrations` lista. O nome é sempre um `Agent` conhecido ou o literal `desconhecido`; o texto livre do corpo nunca é gravado. `integrations::note_recognized(agent)` apaga o aviso do agente; o daemon a chama quando um evento reconhecido do mesmo agente chega depois do não reconhecido. Sem esse evento o aviso fica até o daemon reiniciar (spec, AC 25 do núcleo).
   - Em `permission::handle`: IF `!agent.can_decide()` THEN responde `{decision: null}` sem criar `PendingRequest`.
   - Para o opencode: `permission::handle` segura a requisição como hoje e o plugin devolve a resposta ao servidor. O pedido fecha sem decisão, como o do Claude, em duas situações: o prazo `config.timeout_secs` passa (`Resolution::Timeout`), ou a conexão do plugin cai com o pedido aberto (`Resolution::Disconnect`, `src/daemon/permission.rs:321`); a sessão vai a `Esperando você` (`Phase::after_resolution`).
-  - O plugin é instanciado uma vez por diretório no mesmo servidor, e cada instância recebe todos os eventos. O daemon deduplica: um pedido por id (`per_…`), e o segundo `POST` do mesmo pedido responde na hora com `{decision: null}`; um evento de estado por id (`evt_…`), para não notificar duas vezes.
+  - O plugin é instanciado uma vez por diretório no mesmo servidor, e cada instância recebe todos os eventos, mas só a do diretório da sessão pode responder (conferido na v2.6.7: `ctx.permission.list` só traz o pedido nela, e o `reply` das outras falha com `Permission request not found`). Por isso só a dona reporta o pedido. O daemon ainda deduplica por id do pedido (`per_…`) e do evento (`evt_…`).
+  - Resposta recusada pelo opencode: o plugin envia `sentinel.reply_failed`; o daemon registra no stderr e no log de eventos (`source: "reply_failed"`) e, se o pedido continua aberto, o cartão volta a `Pede permissão` sem botões, pedindo a resposta no terminal.
+  - Turno encerrado com pedido aberto (`session.execution.*` de fim; interromper não gera `permission.replied`): o pedido é cancelado (`Resolution::Cancelled`) e a sessão vai a `Terminou`.
+  - Nome repetido no mesmo diretório: os ids do opencode começam por `ses_` e um timestamp, então o sufixo são os 4 últimos caracteres, ou 6 quando os 4 ainda coincidem. Claude e Cursor seguem com os 4 primeiros.
 - **Dependencies**: `agent`, `adapters`, `protocol`
 - **Reuses**: `PendingRequest`/`oneshot`, `Resolution`, o SSE e o `eventlog`
 
@@ -172,7 +175,7 @@ O Cursor não tem seta de volta: o hook só envia e sai (`exit 0`, sem saída), 
   - `Install { --agent <nome>... , --skip-agent <nome>... }` (repetíveis).
   - `choice::{Choice, resolve(detected, choice) -> Vec<Agent>}`: aplicado = (detectados ∪ `include`) − `skip`. Gravada no registro de instalação (`install_record`, `src/installer/mod.rs:153`) em `agents: { include: [], skip: [], integrated: { <agent>: <o que foi acrescentado> } }`.
   - `cursor::install/uninstall(paths)`: leitura do `hooks.json` em `serde_json` com `preserve_order`; acrescenta as entradas do Sentinel no fim do array de cada evento; reconhece "nosso" pelo comando `"<exe>" hook --agent cursor` (como `is_ours`, `src/installer/settings.rs:26-44`); substitui no mesmo lugar uma entrada nossa antiga; backup e escrita atômica como o Claude; JSON inválido: não escreve.
-  - `opencode::install/uninstall(paths)`: escreve `sentinel.js` no diretório de plugins se o conteúdo mudou; o `uninstall` só remove o arquivo se o conteúdo é o que o Sentinel escreveu.
+  - `opencode::install/uninstall(paths)`: o plugin leva a marca `// @sentinel-plugin`. O `install` escreve `sentinel.js` se o conteúdo mudou; um `sentinel.js` sem a marca é guardado antes em `sentinel.js.sentinel-bak-<data>`, com aviso. O `uninstall` só remove o arquivo com a marca; sem ela, mantém e avisa. Um `sentinel.js` que é link simbólico (AGE-11, mesma regra da AGE-10) nunca é seguido, substituído, copiado nem removido, com ou sem marca, mesmo quebrado: o `install` avisa que o plugin não foi atualizado e como resolver, e segue com os outros agentes.
   - `detect(paths, path_var) -> Vec<Agent>`: Cursor se `~/.cursor` existe ou `cursor-agent`/`agent` está no `PATH`; opencode se `opencode`/`opencode2` está no `PATH` ou `~/.config/opencode` existe.
   - O resumo do `install` lista por agente integrado o que entrou e onde, e o que o `uninstall` remove.
 - **Dependencies**: `agent`, o `System` de `src/installer/mod.rs`
@@ -214,7 +217,7 @@ struct IntegrationInfo { agent: String, since: String /* RFC 3339 */ }
 // registro de instalação (JSON), acréscimo
 // "agents": { "include": ["cursor"], "skip": ["opencode"],
 //             "integrated": { "cursor": { "file": "~/.cursor/hooks.json", "events": ["beforeSubmitPrompt","stop"] },
-//                             "opencode": { "file": "~/.config/opencode/plugins/sentinel.js", "sha256": "…" } } }
+//                             "opencode": { "file": "~/.config/opencode/plugins/sentinel.js" } } }
 ```
 
 **Relationships**: uma `Session` tem um `Agent`; um `PendingRequest` herda `can_decide` da sessão. O widget só lê `SessionInfo`; a regra "mostrar o rótulo" e a "linha de observação" rodam em `widget/src/model.rs`, que os testes alcançam, e não em `view.rs`.
@@ -229,7 +232,7 @@ struct IntegrationInfo { agent: String, since: String /* RFC 3339 */ }
 | Payload de formato novo | O tradutor devolve `Unrecognized`, o hook sai `0`, o daemon anota o agente | Aviso por agente no cabeçalho e no `status`; o cartão mantém o último estado (AGE-13) |
 | `agent` desconhecido no corpo | `400`, nada criado, anotado como não reconhecido | Aviso por agente |
 | Pedido de permissão de agente que só observa | `{decision: null}`, nenhuma pendência | Nenhum botão sem efeito (AGE-04) |
-| `ctx.permission.reply` falha (pedido já respondido) | O plugin ignora; o `permission.replied` fecha o pedido no daemon | Nenhum |
+| `ctx.permission.reply` falha | O plugin avisa o daemon (`sentinel.reply_failed`), que registra e mantém o cartão pedindo permissão, sem botões | Responde no terminal |
 | Evento do opencode perdido na reconexão | O plugin lista as permissões pendentes e reenvia as que faltam; o daemon deduplica por id do pedido | Nenhum pedido some |
 | `hooks.json` com JSON inválido | Não escreve, diz qual arquivo e por quê, integra os outros | A integração do Cursor fica de fora até o arquivo ser corrigido |
 | O mesmo evento chega de duas instâncias do plugin | O daemon deduplica por id do pedido e do evento | Um pedido e uma notificação |

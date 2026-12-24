@@ -1,6 +1,8 @@
 //! In-process daemon on 127.0.0.1:0 with a `FakeNotifier`, and a raw HTTP client.
 #![allow(dead_code)]
 
+pub mod opencode_plugin;
+
 use sentinel::config::{Config, Paths};
 use sentinel::daemon::server::{serve, Ctx};
 use sentinel::daemon::state::State;

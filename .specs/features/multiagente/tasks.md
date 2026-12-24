@@ -475,15 +475,16 @@ T29 → T30 → T31
 **Depends on**: T17
 **Reuses**: `translate::event_body` em `src/hook/translate.rs`; `WAITING_TYPES` em `src/daemon/state.rs`
 **Requirement**: AGE-05, AGE-07, AGE-12, AGENF-05
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `tests/fixtures/agents/opencode/2.6.5/*.json` copiados de `.specs/features/multiagente/spike/opencode-2.6.5/`, sanitizados (`REDACTED`)
-- [ ] `session.execution.started` vira `UserPromptSubmit`; `succeeded`, `interrupted` e `failed` viram `Stop`; `form.created` (sessão em `data.form.sessionID`) vira `Notification` `elicitation_dialog`; `permission.asked` vira pedido com ferramenta e assunto de `action` e `resources`; `permission.replied` vira `Replied`; formato novo vira `Unrecognized`; o diretório, o pid e o texto vêm do envelope do plugin
-- [ ] O binário `opencode` e o `opencode2` dão o mesmo agente `opencode`
-- [ ] O texto do evento passa pela regra do resumo limpo
-- [ ] Testes `agents::opencode::tests::opencode_contract_v2_6_5_payloads_translate`, `agents::opencode::tests::opencode_and_opencode2_are_one_agent_labeled_opencode`, `agents::opencode::tests::opencode_text_with_no_reply_and_raw_newlines_is_a_clean_snippet` e `agents::opencode::tests::unknown_event_shape_is_unrecognized`
-- [ ] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `tests/fixtures/agents/opencode/2.6.5/*.json` copiados de `.specs/features/multiagente/spike/opencode-2.6.5/`, sanitizados (`REDACTED`)
+- [x] `session.execution.started` vira `UserPromptSubmit`; `succeeded`, `interrupted` e `failed` viram `Stop`; `form.created` (sessão em `data.form.sessionID`) vira `Notification` `elicitation_dialog`; `permission.asked` vira pedido com ferramenta e assunto de `action` e `resources`; `permission.replied` vira `Replied`; formato novo vira `Unrecognized`; o diretório, o pid e o texto vêm do envelope do plugin
+- [x] O binário `opencode` e o `opencode2` dão o mesmo agente `opencode`
+- [x] O texto do evento passa pela regra do resumo limpo
+- [x] Testes `agents::opencode::tests::opencode_contract_v2_6_5_payloads_translate`, `agents::opencode::tests::opencode_and_opencode2_are_one_agent_labeled_opencode`, `agents::opencode::tests::opencode_text_with_no_reply_and_raw_newlines_is_a_clean_snippet` e `agents::opencode::tests::unknown_event_shape_is_unrecognized`
+- [x] Gate quick passa; 4 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -498,14 +499,15 @@ T29 → T30 → T31
 **Depends on**: T18
 **Reuses**: `events::handle`, `permission::handle`, `PendingRequest`
 **Requirement**: AGE-05, AGE-06, AGE-07, AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `session.execution.started`, `session.execution.succeeded` e `form.created` levam a sessão a `rodando`, `terminou` e `esperando`
-- [ ] `permission.asked` cria o pedido com `can_always` e `can_decide` `true`; repetido com o mesmo id mantém um pedido e o segundo responde na hora sem decisão; evento de estado repetido com o mesmo id não notifica duas vezes; `permission.replied` fecha o pedido; resposta de pedido desconhecido é ignorada
-- [ ] Formato não reconhecido chama `integrations::note_unrecognized` e não derruba as outras sessões
-- [ ] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_interrupted_or_failed_execution_marks_terminou`, `duplicate_state_event_id_notifies_once`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
-- [ ] Gate full passa; 9 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `session.execution.started`, `session.execution.succeeded` e `form.created` levam a sessão a `rodando`, `terminou` e `esperando`
+- [x] `permission.asked` cria o pedido com `can_always` e `can_decide` `true`; repetido com o mesmo id mantém um pedido e o segundo responde na hora sem decisão; evento de estado repetido com o mesmo id não notifica duas vezes; `permission.replied` fecha o pedido; resposta de pedido desconhecido é ignorada
+- [x] Formato não reconhecido chama `integrations::note_unrecognized` e não derruba as outras sessões
+- [x] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_interrupted_or_failed_execution_marks_terminou`, `duplicate_state_event_id_notifies_once`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
+- [x] Gate full passa; 9 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -520,14 +522,15 @@ T29 → T30 → T31
 **Depends on**: T19
 **Reuses**: `permission::handle`; daemon real de `tests/daemon_bin.rs`
 **Requirement**: AGE-06, AGENF-01
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] A decisão do widget sai na resposta da requisição longa do plugin como `once`, `always` ou `reject`, e `opencode_client.rs` tem só os tipos de resposta
-- [ ] Pedido já respondido fora do Sentinel: o `permission.replied` o fecha e a sessão continua
-- [ ] Pedido sem decisão fecha no `timeout_secs`; no caminho A, a conexão do plugin que cai com o pedido aberto fecha o pedido na hora; nos dois casos a sessão vai a `Esperando você`
-- [ ] Testes `approve_once_sends_once_and_session_runs_again`, `always_sends_always`, `deny_sends_reject`, `opencode_credential_is_never_read_nor_logged`, `pending_without_decision_closes_at_the_timeout` e `plugin_connection_lost_closes_the_pending` em `tests/agent_opencode.rs`; o último usa uma senha de teste e procura por ela no log, no `events.jsonl`, na saída do `status` e nos cartões
-- [ ] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] A decisão do widget sai na resposta da requisição longa do plugin como `once`, `always` ou `reject`, e `opencode_client.rs` tem só os tipos de resposta
+- [x] Pedido já respondido fora do Sentinel: o `permission.replied` o fecha e a sessão continua
+- [x] Pedido sem decisão fecha no `timeout_secs`; no caminho A, a conexão do plugin que cai com o pedido aberto fecha o pedido na hora; nos dois casos a sessão vai a `Esperando você`
+- [x] Testes `approve_once_sends_once_and_session_runs_again`, `always_sends_always`, `deny_sends_reject`, `opencode_credential_is_never_read_nor_logged`, `pending_without_decision_closes_at_the_timeout` e `plugin_connection_lost_closes_the_pending` em `tests/agent_opencode.rs`; o último usa uma senha de teste e procura por ela no log, no `events.jsonl`, na saída do `status` e nos cartões
+- [x] Gate full passa; 6 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -542,13 +545,14 @@ T29 → T30 → T31
 **Depends on**: T20
 **Reuses**: `dev/Dockerfile`
 **Requirement**: AGENF-05
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `dev/cargo` constrói a imagem nova e `node --version` roda dentro dela
-- [ ] Nenhum teste existente muda; o tamanho da imagem e o tempo de build ficam registrados no commit
-- [ ] O `node` é dependência só de desenvolvimento e de CI (a CI usa a mesma imagem): a spec a registra em Assumptions e a T31 a anota no README
-- [ ] Gate build passa
+- [x] `dev/cargo` constrói a imagem nova e `node --version` roda dentro dela
+- [x] Nenhum teste existente muda; o tamanho da imagem e o tempo de build ficam registrados no commit
+- [x] O `node` é dependência só de desenvolvimento e de CI (a CI usa a mesma imagem): a spec a registra em Assumptions e a T31 a anota no README
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -563,15 +567,19 @@ T29 → T30 → T31
 **Depends on**: T21
 **Reuses**: Desenho do plugin do Orca em `~/.config/opencode/plugins/orca-opencode-status-tui/tui.js` (só leitura)
 **Requirement**: AGE-06, AGE-14, AGENF-01
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] O plugin lê a porta e o token do arquivo do Sentinel a cada evento e nunca os guarda nem os loga
-- [ ] Busca o diretório com `ctx.session.get`, guarda o texto do último `session.text.ended`, manda o pid e o `starttime` do próprio processo, responde com `ctx.permission.reply` e ignora `Permission request not found`
-- [ ] Sem daemon, o evento é descartado sem erro
-- [ ] Ao reconectar, relista as permissões pendentes e envia só as que o daemon não tem
-- [ ] Testes `plugin_drops_the_event_silently_without_daemon`, `plugin_relists_pending_permissions_on_reconnect_without_duplicates` e `plugin_does_not_reply_when_the_decision_is_null` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] O plugin lê a porta e o token do arquivo do Sentinel a cada evento e nunca os guarda nem os loga
+- [x] Busca o diretório com `ctx.session.get`, guarda o texto do último `session.text.ended`, manda o pid e o `starttime` do próprio processo, responde com `ctx.permission.reply` e ignora `Permission request not found`
+- [x] Sem daemon, o evento é descartado sem erro
+- [x] Ao reconectar, relista as permissões pendentes e envia só as que o daemon não tem
+- [x] Testes `plugin_drops_the_event_silently_without_daemon`, `plugin_relists_pending_permissions_on_reconnect_without_duplicates` e `plugin_does_not_reply_when_the_decision_is_null` em `tests/agent_opencode_plugin.rs`, que rodam o plugin com `node` contra um contexto falso e um daemon falso em `127.0.0.1`
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Teste `plugin_sends_the_turn_text_with_its_stop_and_not_with_the_next` em `tests/agent_opencode_plugin.rs`, com o `session.text.ended` real em `tests/fixtures/agents/opencode/2.6.7/` (review do PR 102)
+
+**Formato do resumo**: `data.sessionID` e `data.text` de `session.text.ended`, capturados no opencode 2.6.7 em contêiner sem rede, com modelo falso. O T1 não capturou esse evento na 2.6.5, então o formato não está confirmado nessa versão. Se o campo faltar, o `Stop` sai sem resumo.
 
 **Tests**: integration
 **Gate**: full
@@ -586,13 +594,14 @@ T29 → T30 → T31
 **Depends on**: T22
 **Reuses**: `write_atomic`, `is_ours` como modelo
 **Requirement**: AGE-10, AGE-11
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] O `install` grava `~/.config/opencode/plugins/sentinel.js` só se o conteúdo mudou; o `uninstall` só remove o arquivo que tem o conteúdo gravado no registro
-- [ ] Fixture do diretório de plugins com o plugin do Orca (`orca-opencode-status-tui/`) e outro plugin de terceiro: ficam como estão, na mesma ordem relativa, depois de `install` e de `uninstall`
-- [ ] Testes `opencode_install_writes_the_plugin_and_uninstall_removes_it`, `opencode_install_keeps_third_party_plugins` e `uninstall_keeps_third_party_entries_in_order` (criado aqui com a parte do opencode) em `tests/agent_install.rs`; `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed` ganham o caso do opencode
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] O `install` grava `~/.config/opencode/plugins/sentinel.js` só se o conteúdo mudou; o `uninstall` só remove o arquivo que tem o conteúdo gravado no registro
+- [x] Fixture do diretório de plugins com o plugin do Orca (`orca-opencode-status-tui/`) e outro plugin de terceiro: ficam como estão, na mesma ordem relativa, depois de `install` e de `uninstall`
+- [x] Testes `opencode_install_writes_the_plugin_and_uninstall_removes_it`, `opencode_install_keeps_third_party_plugins` e `uninstall_keeps_third_party_entries_in_order` (criado aqui com a parte do opencode) em `tests/agent_install.rs`; `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed` ganham o caso do opencode
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -607,16 +616,19 @@ T29 → T30 → T31
 **Depends on**: T23
 **Reuses**: `tests/daemon_bin.rs` (daemon real em processo)
 **Requirement**: AGE-05, AGE-06, AGE-17
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] Teste `opencode_flow_from_event_to_reply_through_the_real_daemon` percorre `permission.asked`, decisão pelo `POST /v1/requests/{id}/decision` e a resposta no servidor falso
-- [ ] `dev/cargo test --workspace --all-targets` verde e `sh dev/frozen-suite.sh` sai 0
-- [ ] Gate build passa
+- [x] Teste `opencode_flow_from_event_to_reply_through_the_real_daemon` percorre `permission.asked`, decisão pelo `POST /v1/requests/{id}/decision` e a resposta no servidor falso
+- [x] `dev/cargo test --workspace --all-targets` verde e `sh dev/frozen-suite.sh` sai 0
+- [x] Gate build passa
 
 **Tests**: integration
 **Gate**: build
 **Commit**: `test(opencode): end-to-end flow through the real daemon`
+
+**Correções do QA no PR 102 (head 4554c8b)**: (1) só a instância do plugin dona da sessão reporta o pedido, e resposta recusada vira `sentinel.reply_failed`; (2) fim de turno cancela o pedido aberto; (3) queda da conexão do plugin leva a `Esperando você`, só no opencode (o hook do Claude não mudou); (4) sufixo do nome pelos 4 últimos caracteres do id, 6 se ainda coincidir; (5) marca no plugin, backup do `sentinel.js` de terceiro e `uninstall` só do que tem a marca. Depois, decisão do Tech Lead (AGE-11): `sentinel.js` que é link simbólico não é tocado pelo `install` nem pelo `uninstall`.
 
 ---
 

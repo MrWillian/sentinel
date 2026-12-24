@@ -3,7 +3,9 @@
 use crate::config::Config;
 use crate::daemon::integrations::Integrations;
 use crate::daemon::state::State;
-use crate::daemon::{decision, events, integrations, permission, seen, session_actions, stream};
+use crate::daemon::{
+    agents, decision, events, integrations, permission, seen, session_actions, stream,
+};
 use crate::eventlog::EventLog;
 use crate::notifier::{Notifier, NotifierEvent};
 use crate::token;
@@ -96,6 +98,7 @@ pub async fn serve(
         .route("/v1/stream", get(stream::handle))
         .route("/v1/permission", post(permission::handle))
         .route("/v1/event", post(events::handle))
+        .route("/v1/agents/{agent}/event", post(agents::handle))
         .route("/v1/requests/{id}/decision", post(decision::handle))
         .route("/v1/requests/{id}/seen", post(seen::handle))
         .route("/v1/sessions/{id}/open", post(session_actions::open))

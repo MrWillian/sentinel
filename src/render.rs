@@ -133,6 +133,17 @@ pub fn subject(tool: &str, input: &Value) -> String {
     .unwrap_or_else(|| input.to_string())
 }
 
+/// The subject of a request. opencode sends what it is about as `resources`.
+pub fn body_subject(body: &PermissionBody) -> String {
+    if body.agent() == Some(Agent::Opencode) {
+        if let Some(resources) = body.input.get("resources").and_then(Value::as_array) {
+            let list: Vec<&str> = resources.iter().filter_map(Value::as_str).collect();
+            return list.join(", ");
+        }
+    }
+    subject(&body.tool, &body.input)
+}
+
 /// `Novo conteúdo:` line for Write/Edit when the new text is a string.
 fn new_content_line(tool: &str, input: &Value) -> Option<String> {
     let key = match tool {
@@ -259,7 +270,7 @@ pub fn always_rule(body: &PermissionBody) -> Option<String> {
 }
 
 fn permission_text(body: &PermissionBody) -> String {
-    let subject = shown(&subject(&body.tool, &body.input), LIMIT);
+    let subject = shown(&body_subject(body), LIMIT);
     let mut text = format!("{}: {}", body.tool, subject);
     let sandbox_off = body.tool == "Bash" && sandbox_disabled(&body.input);
     if sandbox_off {
