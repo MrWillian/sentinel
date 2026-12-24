@@ -755,10 +755,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] O harness sintético gera sessões com `agent` `claude`, `opencode` e `cursor` (ajuste em `dev/perf/`, no mesmo commit)
-- [ ] `PERF_IMAGE=noble dev/perf/container.sh <widget> --runs 5 --renderer cairo --sessions 10` (display virtual, nada na tela do dono); mediana e mín–máx de Anonymous + Swap e de RSS contra 25 MB e 80 MB
-- [ ] Se passar de 25 MB ou de 80 MB, o commit diz e o worker para e volta ao coordenador
-- [ ] Gate build passa
+- [x] O harness sintético gera sessões com `agent` `claude`, `opencode` e `cursor` (ajuste em `dev/perf/`, no mesmo commit)
+- [x] `PERF_IMAGE=noble dev/perf/container.sh <widget> --runs 5 --renderer cairo --sessions 10` (display virtual, nada na tela do dono); mediana e mín–máx de Anonymous + Swap e de RSS contra 25 MB e 80 MB
+- [x] Se passar de 25 MB ou de 80 MB, o commit diz e o worker para e volta ao coordenador
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
