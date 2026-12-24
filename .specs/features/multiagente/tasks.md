@@ -642,11 +642,11 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] `tests/fixtures/agents/cursor/<versão do T1>/*.json` copiados de `.specs/features/multiagente/spike/`, sanitizados
-- [ ] `beforeSubmitPrompt` vira `UserPromptSubmit`; `stop`, com `completed`, `aborted` ou `error`, vira `Stop`; os outros eventos viram `Ignore`; payload sem `conversation_id` ou sem `hook_event_name` vira `Unrecognized`; o diretório é `workspace_roots[0]`
-- [ ] Nenhum evento do Cursor vira `Notification` nem pedido de permissão
-- [ ] Testes `agents::cursor::tests::cursor_contract_payloads_translate_per_version`, `agents::cursor::tests::cursor_stop_is_stop_for_every_status` e `agents::cursor::tests::cursor_never_yields_a_wait_or_a_permission`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `tests/fixtures/agents/cursor/<versão do T1>/*.json` copiados de `.specs/features/multiagente/spike/`, sanitizados
+- [x] `beforeSubmitPrompt` vira `UserPromptSubmit`; `stop`, com `completed`, `aborted` ou `error`, vira `Stop`; os outros eventos viram `Ignore`; payload sem `conversation_id` ou sem `hook_event_name` vira `Unrecognized`; o diretório é `workspace_roots[0]`
+- [x] Nenhum evento do Cursor vira `Notification` nem pedido de permissão
+- [x] Testes `agents::cursor::tests::cursor_contract_payloads_translate_per_version`, `agents::cursor::tests::cursor_stop_is_stop_for_every_status` e `agents::cursor::tests::cursor_never_yields_a_wait_or_a_permission`
+- [x] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
