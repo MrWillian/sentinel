@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 15,
+  "next_id": 22,
   "lessons": [
     {
       "id": "L-001",
@@ -256,6 +256,132 @@
       ],
       "created": "2026-12-10T00:56:31Z",
       "last_seen": "2026-12-10T00:56:31Z"
+    },
+    {
+      "id": "L-015",
+      "key": "ac_gap::when the widget rebuilds state from an incremental stream event carry every field the snapshot has and test the snapshot plus event sequence",
+      "text": "When the widget rebuilds state from an incremental stream event, carry every field the snapshot has and test the snapshot plus event sequence",
+      "signal": "ac_gap",
+      "scope": "",
+      "status": "candidate",
+      "features": [
+        "multiagente"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "widget/src/model.rs apply_request"
+      ],
+      "created": "2026-12-24T22:47:54Z",
+      "last_seen": "2026-12-24T22:47:54Z"
+    },
+    {
+      "id": "L-016",
+      "key": "weak_test::exercise every registered route in the authentication test",
+      "text": "Exercise every registered route in the authentication test",
+      "signal": "weak_test",
+      "scope": "",
+      "status": "candidate",
+      "features": [
+        "multiagente"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C37"
+      ],
+      "created": "2026-12-24T22:47:54Z",
+      "last_seen": "2026-12-24T22:47:54Z"
+    },
+    {
+      "id": "L-017",
+      "key": "weak_test::prove daemon and cli rules through the real daemon and command not only the formatter",
+      "text": "Prove daemon and CLI rules through the real daemon and command, not only the formatter",
+      "signal": "weak_test",
+      "scope": "",
+      "status": "candidate",
+      "features": [
+        "multiagente"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C24 C32 C46"
+      ],
+      "created": "2026-12-24T22:47:54Z",
+      "last_seen": "2026-12-24T22:47:54Z"
+    },
+    {
+      "id": "L-018",
+      "key": "weak_test::include every shipped source the plugin among them in a never reads assertion",
+      "text": "Include every shipped source, the plugin among them, in a never-reads assertion",
+      "signal": "weak_test",
+      "scope": "",
+      "status": "candidate",
+      "features": [
+        "multiagente"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C36 C68"
+      ],
+      "created": "2026-12-24T22:47:54Z",
+      "last_seen": "2026-12-24T22:47:54Z"
+    },
+    {
+      "id": "L-019",
+      "key": "weak_test::when a criterion says a session expires assert it leaves the list not only that the process is dead",
+      "text": "When a criterion says a session expires, assert it leaves the list, not only that the process is dead",
+      "signal": "weak_test",
+      "scope": "",
+      "status": "candidate",
+      "features": [
+        "multiagente"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C19"
+      ],
+      "created": "2026-12-24T22:47:54Z",
+      "last_seen": "2026-12-24T22:47:54Z"
+    },
+    {
+      "id": "L-020",
+      "key": "ac_gap::test guards on observe only agents with a session the daemon has never seen",
+      "text": "Test guards on observe-only agents with a session the daemon has never seen",
+      "signal": "ac_gap",
+      "scope": "",
+      "status": "candidate",
+      "features": [
+        "multiagente"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C76"
+      ],
+      "created": "2026-12-24T22:47:54Z",
+      "last_seen": "2026-12-24T22:47:54Z"
+    },
+    {
+      "id": "L-021",
+      "key": "spec_precision_gap::write every retention limit of a dedup set into its criterion",
+      "text": "Write every retention limit of a dedup set into its criterion",
+      "signal": "spec_precision_gap",
+      "scope": "",
+      "status": "candidate",
+      "features": [
+        "multiagente"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "Cursor AC 2"
+      ],
+      "created": "2026-12-24T22:47:54Z",
+      "last_seen": "2026-12-24T22:47:54Z"
     }
   ]
 }

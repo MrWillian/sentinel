@@ -98,6 +98,48 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: C51 (dev/audit-publicacao.sh)
 - last seen: 2026-12-10T00:56:31Z
 
+### L-015 - When the widget rebuilds state from an incremental stream event, carry every field the snapshot has and test the snapshot plus event sequence
+- signal: `ac_gap` · recurrence: 1 feature(s) · harmful: 0
+- features: multiagente
+- evidence: widget/src/model.rs apply_request
+- last seen: 2026-12-24T22:47:54Z
+
+### L-016 - Exercise every registered route in the authentication test
+- signal: `weak_test` · recurrence: 1 feature(s) · harmful: 0
+- features: multiagente
+- evidence: C37
+- last seen: 2026-12-24T22:47:54Z
+
+### L-017 - Prove daemon and CLI rules through the real daemon and command, not only the formatter
+- signal: `weak_test` · recurrence: 1 feature(s) · harmful: 0
+- features: multiagente
+- evidence: C24 C32 C46
+- last seen: 2026-12-24T22:47:54Z
+
+### L-018 - Include every shipped source, the plugin among them, in a never-reads assertion
+- signal: `weak_test` · recurrence: 1 feature(s) · harmful: 0
+- features: multiagente
+- evidence: C36 C68
+- last seen: 2026-12-24T22:47:54Z
+
+### L-019 - When a criterion says a session expires, assert it leaves the list, not only that the process is dead
+- signal: `weak_test` · recurrence: 1 feature(s) · harmful: 0
+- features: multiagente
+- evidence: C19
+- last seen: 2026-12-24T22:47:54Z
+
+### L-020 - Test guards on observe-only agents with a session the daemon has never seen
+- signal: `ac_gap` · recurrence: 1 feature(s) · harmful: 0
+- features: multiagente
+- evidence: C76
+- last seen: 2026-12-24T22:47:54Z
+
+### L-021 - Write every retention limit of a dedup set into its criterion
+- signal: `spec_precision_gap` · recurrence: 1 feature(s) · harmful: 0
+- features: multiagente
+- evidence: Cursor AC 2
+- last seen: 2026-12-24T22:47:54Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.
