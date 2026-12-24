@@ -90,5 +90,6 @@
   "lang.en": "EN",
   "copy.button": "Copy",
   "copy.done": "Copied",
+  "copy.failed": "Could not copy; select the command",
   "lang.hint": "View in English"
 }

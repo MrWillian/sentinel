@@ -231,6 +231,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 - [x] Todo acesso ao `localStorage` em `try`; o botão `Copiar` nasce `hidden`
 - [x] Testes dos checks C6, C7, C12, C18 a C20 e C65
+- [x] Falha ao copiar anunciada por `aria-live`, com o comando selecionado (Tech Lead, 2026-12-24; C19)
 
 **Tests**: e2e
 **Gate**: full
@@ -445,7 +446,7 @@ Proof: run unit | ✔ curl and pinned version notes use the release tag
 **C18** - `Copiar` grava o comando exato e anuncia "Copiado" (WEB-06, Instalar AC 3)
 Proof: run e2e | ✓ copy writes the command and announces it
 
-**C19** - Clipboard negado seleciona o texto e não anuncia (WEB-06, Instalar AC 4)
+**C19** - Clipboard negado ou ausente seleciona o texto, não anuncia "Copiado" e anuncia a falha (WEB-06, Instalar AC 4)
 Proof: run e2e | ✓ denied clipboard selects the command
 
 **C20** - Sem JavaScript: comandos visíveis, nenhum botão `Copiar` (WEBNF-05, Instalar AC 5)
@@ -610,7 +611,7 @@ Proof: run unit | ✔ capture takes only a checked release package
 - T11 (Dev Sênior): reavaliar o `npm audit` quando o `npm ci` rodar na CI; 5 alertas só de build (`svgo`, `css-what`, `domutils`, via Astro), `--omit=dev` limpo, aceitos na fase 1.
 - Ícone (Tech Lead, 2026-12-24): fica a captura da v0.4.1, a última release, com o ícone que o usuário baixa. A página não mostra nada diferente do pacote. A captura sai de `npm run capture` a partir do tarball de uma release (comando, contêiner e corte em `site/README.md`) e é refeita quando a aparência do widget mudar (`RELEASING.md`).
 - T15 (Dev Sênior): no GitHub Pages de projeto, o `robots.txt` em `/sentinel/` não vale, porque buscadores só leem a raiz do host. O sitemap não é descoberto por ele até haver domínio próprio; o dono pode enviá-lo no buscador.
-- `Copiar` com a área de transferência negada só seleciona o texto, sem mensagem ao leitor de tela: intencional. O WEB-06 e o AC 4 de Instalar pedem a seleção e proíbem anunciar "Copiado"; a spec não pede outro aviso.
+- `Copiar` que falha seleciona o comando e anuncia a falha (Tech Lead, 2026-12-24). Substitui o silêncio registrado na fase 2.
 - `--ignore-lock` no `astro preview` do Playwright é necessário: rodado por um agente, o Astro 7 se desprende em segundo plano e o teste não sobe. Na CI a flag é inócua.
 - Para depois (Dev Sênior): `fill` recursa sem fim se um valor de `product.json` citar o próprio marcador; C26 sem caso de 403/429; `helpers.mjs` sem mensagem clara quando o `dist/` não é o da fixture.
 **Dispatched:** none

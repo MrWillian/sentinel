@@ -163,7 +163,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 1. The seção Download SHALL mostrar como comando principal `wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh`, igual em PT e EN (WEB-09).
 2. The seção Download SHALL dizer como usar `curl -fsSL` e como fixar a versão com `SENTINEL_VERSION=<versão> sh`, com a versão da release mais recente (WEB-09).
 3. WHEN o visitante usa `Copiar` e o navegador permite THEN a área de transferência SHALL receber o comando exato e uma região `aria-live` SHALL anunciar "Copiado" ou "Copied", no idioma da página (WEB-06, WEBNF-05).
-4. IF a área de transferência é negada ou não existe THEN a página SHALL selecionar o texto do comando e SHALL NOT anunciar "Copiado" (WEB-06).
+4. IF a área de transferência é negada ou não existe THEN a página SHALL selecionar o texto do comando, SHALL NOT anunciar "Copiado" e SHALL anunciar por `aria-live` "Não foi possível copiar; selecione o comando" (em inglês, "Could not copy; select the command") (WEB-06, WEBNF-05; Tech Lead, 2026-12-24).
 5. WHILE não há JavaScript a página SHALL mostrar os comandos visíveis e selecionáveis e SHALL NOT mostrar botão `Copiar` (WEBNF-05).
 6. The bloco "Prefere ler antes de rodar?" SHALL vir aberto, com baixar, `less` e `sh`, e a conferência manual com `sha256sum -c --ignore-missing SHA256SUMS` (WEB-07).
 7. The seção Download SHALL listar os requisitos do WEB-10: sistema, ferramentas, widget, agente (Claude Code 2.1.326 ou mais novo) e distribuições testadas (WEB-10).
