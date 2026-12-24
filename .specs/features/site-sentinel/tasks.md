@@ -272,9 +272,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Script `test:budget` em `site/package.json`
-- [ ] `/` e `/en/`, 3 execuções, 4 categorias em 0.95, total ≤ 102400 bytes
-- [ ] Teste do check C52 e prova do C54
+- [x] Script `test:budget` em `site/package.json`
+- [x] `/` e `/en/`, 3 execuções, 4 categorias em 0.95, total ≤ 102400 bytes
+- [x] Teste do check C52 e prova do C54
 
 **Tests**: unit
 **Gate**: build
