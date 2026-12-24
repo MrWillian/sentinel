@@ -121,7 +121,9 @@ async fn notify(
             st.notif_generation(),
         )
     };
-    let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label) else {
+    let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label)
+        .or_else(|| render::end_without_text(&body, &name, label))
+    else {
         return;
     };
     spec.replaces_id = replaces;

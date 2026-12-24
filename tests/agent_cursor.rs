@@ -348,3 +348,74 @@ async fn cursor_card_says_observe_only_with_the_reason() {
     );
     d.stop().await;
 }
+
+const SOON: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The `stop` of Cursor has no text: the turn's end is announced with a fixed
+/// body, and the next one replaces it like any `Terminou`.
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_stop_without_text_notifies_the_generic_body() {
+    let (d, paths) = observed("cursor-notifies").await;
+    hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+    hook(&paths, &CURSOR, fixture!("stop")).await;
+    let shown = d.wait_shown(1, SOON).await;
+    let (first, spec) = &shown[0];
+    assert_eq!(spec.title, "p");
+    assert_eq!(spec.body, "Sessão terminou");
+    assert_eq!(spec.replaces_id, None);
+    let session = card(&d, "terminou").await;
+    assert!(session["snippet"].is_null(), "{session}");
+
+    hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
+    card(&d, "rodando").await;
+    hook(&paths, &CURSOR, &stop_with("error")).await;
+    let shown = d.wait_shown(2, SOON).await;
+    assert_eq!(shown[1].1.replaces_id, Some(*first));
+    d.stop().await;
+}
+
+/// The fixed body is the Cursor's alone: without text Claude keeps its own line
+/// and opencode stays silent.
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_and_opencode_without_text_notify_as_before() {
+    let d = Daemon::start("cursor-others", config(3)).await;
+    let stop = |session: &str, agent: Option<&str>| {
+        let mut body = json!({ "session_id": session, "cwd": "/p/a", "hook_event": "Stop" });
+        if let Some(agent) = agent {
+            body["agent"] = json!(agent);
+        }
+        body.to_string()
+    };
+    let (status, _) = d
+        .call("POST", "/v1/event", Some(&stop("o1", Some("opencode"))))
+        .await;
+    assert_eq!(status, 202);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(d.fake.shown().is_empty(), "{:?}", d.fake.shown());
+
+    let (status, _) = d.call("POST", "/v1/event", Some(&stop("c1", None))).await;
+    assert_eq!(status, 202);
+    let shown = d.wait_shown(1, SOON).await;
+    // Two agents are listed by now, so the notification names this one.
+    assert_eq!(shown[0].1.body, "Claude: Turno encerrado.");
+    d.stop().await;
+}
+
+/// With no workspace root the session is still listed, with an empty `cwd` and
+/// an empty name.
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_without_a_workspace_root_has_an_empty_cwd_and_name() {
+    let (d, paths) = observed("cursor-no-root").await;
+    for roots in [json!([]), Value::Null] {
+        let mut payload: Value = serde_json::from_str(fixture!("beforeSubmitPrompt")).unwrap();
+        payload["workspace_roots"] = roots;
+        assert_silent_success(
+            &hook(&paths, &CURSOR, &payload.to_string()).await,
+            "no root",
+        );
+        let session = card(&d, "rodando").await;
+        assert_eq!(session["cwd"], "");
+        assert_eq!(session["name"], "");
+    }
+    d.stop().await;
+}

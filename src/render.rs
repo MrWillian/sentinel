@@ -404,6 +404,24 @@ pub fn status_with_label(
     agent_label: Option<&str>,
 ) -> Option<NotificationSpec> {
     let excerpt = excerpt(event, transcript_fallback, str::to_string)?;
+    Some(status_spec(display_name, excerpt, agent_label))
+}
+
+/// The `Terminou` notification of an agent whose end event never carries text
+/// (the Cursor): a fixed body, so the end of the turn is still announced. The
+/// session gets no snippet from it (AGE-12).
+pub fn end_without_text(
+    event: &EventBody,
+    display_name: &str,
+    agent_label: Option<&str>,
+) -> Option<NotificationSpec> {
+    let applies = event.hook_event == "Stop"
+        && event.agent() == Some(Agent::Cursor)
+        && stop_text(event, None).is_none();
+    applies.then(|| status_spec(display_name, "Sessão terminou".to_string(), agent_label))
+}
+
+fn status_spec(display_name: &str, excerpt: String, agent_label: Option<&str>) -> NotificationSpec {
     let (title, body) = match agent_label {
         Some(label) => (
             format!("{label} · {display_name}"),
@@ -411,7 +429,7 @@ pub fn status_with_label(
         ),
         None => (display_name.to_string(), excerpt),
     };
-    Some(NotificationSpec {
+    NotificationSpec {
         title,
         body: escape(&body),
         actions: vec![
@@ -420,7 +438,7 @@ pub fn status_with_label(
         ],
         urgency: Urgency::Normal,
         replaces_id: None,
-    })
+    }
 }
 
 fn action(key: &str, label: &str) -> (String, String) {
