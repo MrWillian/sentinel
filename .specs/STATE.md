@@ -572,7 +572,7 @@
 - **Trade-off**: O repositório passa a ter um projeto Node. Sem medição, só se veem downloads da release. A copy não muda sozinha quando o produto muda.
 - **Scope**: site-sentinel; `site/`, `.github/workflows/site.yml` e um job em `release.yml`. O `site.yml` é um segundo publicador, só do Pages (`pages: write`, `id-token: write`), fora do PROD-06 e da AD-033, que continuam valendo para a release: nela só o job `publish` escreve conteúdo, e o job novo só tem `actions: write`.
 - **Date**: 2026-12-24
-- **Status**: active (AD-069); domínio, medição, momento da publicação e GIF decididos pelo dono em 2026-12-24; diferenças do protótipo a confirmar no PR da spec; e-mail de contato em aberto com o dono
+- **Status**: active (AD-069); domínio, medição, momento da publicação e GIF decididos pelo dono em 2026-12-24; spec aprovada pelo dono em 2026-12-24, com as diferenças do protótipo e o e-mail de contato do rodapé (WEB-13)
 
 ## Handoff
 

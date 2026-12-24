@@ -100,9 +100,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] O endereço de contato é pedido ao dono pelo coordenador; sem ele a task para, e o endereço não é inventado
+- [ ] Contato do rodapé em `product.json`: `williansoares.dev@gmail.com` (confirmado pelo dono em 2026-12-24)
 - [ ] Textos da seção "Texto da página" da spec
-- [ ] O contato do WEB-13 entra só em `product.json`
+- [ ] O contato do WEB-13 é lido só de `product.json`
 - [ ] Testes dos checks C13 a C15
 
 **Tests**: unit

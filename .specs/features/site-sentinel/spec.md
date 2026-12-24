@@ -1,6 +1,6 @@
 # Site do Sentinel (página bilíngue) Specification
 
-**Status**: Draft - aguarda a aprovação do dono no PR desta spec
+**Status**: Aprovada pelo dono em 2026-12-24
 **Entrega**: independente das releases do produto; o primeiro deploy público depende do OK do dono
 
 ## Problem Statement
@@ -34,7 +34,7 @@ O Sentinel só se descobre e se instala pelo README do GitHub, em inglês, com a
 
 ## Assumptions & Open Questions
 
-As linhas com `n` são defaults desta spec que o dono confirma ou troca ao aprovar o PR.
+O dono aprovou a spec, com os defaults abaixo, em 2026-12-24.
 
 | Assumption / decision | Chosen default | Rationale | Confirmed? |
 | --------------------- | -------------- | --------- | ---------- |
@@ -44,18 +44,18 @@ As linhas com `n` são defaults desta spec que o dono confirma ou troca ao aprov
 | GIF de demonstração (PRD, pergunta 5) | GIF no topo depois do lançamento; até lá, a imagem estática, num componente que aceita a troca | Decisão do dono | y - dono, 2026-12-24 |
 | Idioma da raiz | Português (`pt-BR`) em `/`, inglês em `/en/`, sem redirecionar | Decisão do dono em 24/12 | y - dono, 2026-12-24 |
 | Stack, hospedagem, i18n, desempenho, acessibilidade, privacidade | Como nesta spec | Decisões do Tech Lead alinhadas no PRD | y - Tech Lead |
-| Tema claro | O protótipo só desenha o escuro; o claro usa a paleta clara do widget (AD-049) | AA nos dois temas é exigido, e a paleta já existe | n - a confirmar pelo dono no PR |
-| Imagem do widget no topo | Captura real do widget da última release (cena `v3-expandido`, escuro e claro), no lugar do widget desenhado em HTML no protótipo | WEB-15 | n - a confirmar pelo dono no PR |
-| Seletor `PT \| EN` e a seção atual | Os dois idiomas têm os mesmos ids de seção. Sem JS o link abre o topo do outro idioma; com JS ele leva a âncora junto | Um link estático não sabe onde o leitor está (WEB-02) | n - a confirmar pelo dono no PR |
-| Quando aparece "View in English" | Raiz, primeira visita, nenhum idioma do navegador começa com `pt` | Regra do Tech Lead; o PRD dizia "navegador em inglês", e esta também atende quem não lê português | n - a confirmar pelo dono no PR |
-| E-mail de contato | O endereço do WEB-13 não é copiado para os documentos; entra em `site/src/data/product.json` na implementação | Publicar o e-mail é o que o WEB-13 pede para a página, não para a spec | n - a confirmar pelo dono no PR |
-| Data da release | Mostrada na seção Download, em UTC, no formato do idioma | WEB-08 pede versão, data e link | n - a confirmar pelo dono no PR |
-| Imagens de compartilhamento | PNG 1200×630, uma por idioma | Os leitores de Open Graph não garantem AVIF ou WebP | n - a confirmar pelo dono no PR |
-| Republicar a cada release | O `release.yml` dispara o `site.yml` por `workflow_dispatch` na `main` | Release criada com `GITHUB_TOKEN` não gera o evento `release` em outro workflow | n - a confirmar pelo dono no PR |
-| Copy depois da 0.5.0 | A página continua dizendo só Claude Code até um PR mudar os textos; a versão atualiza sozinha | A copy não muda sem revisão de afirmações | n - a confirmar pelo dono no PR |
+| Tema claro | O protótipo só desenha o escuro; o claro usa a paleta clara do widget (AD-049) | AA nos dois temas é exigido, e a paleta já existe | y - dono, 2026-12-24 (aprovação da spec) |
+| Imagem do widget no topo | Captura real do widget da última release (cena `v3-expandido`, escuro e claro), no lugar do widget desenhado em HTML no protótipo | WEB-15 | y - dono, 2026-12-24 (aprovação da spec) |
+| Seletor `PT \| EN` e a seção atual | Os dois idiomas têm os mesmos ids de seção. Sem JS o link abre o topo do outro idioma; com JS ele leva a âncora junto | Um link estático não sabe onde o leitor está (WEB-02) | y - dono, 2026-12-24 (aprovação da spec) |
+| Quando aparece "View in English" | Raiz, primeira visita, nenhum idioma do navegador começa com `pt` | Regra do Tech Lead; o PRD dizia "navegador em inglês", e esta também atende quem não lê português | y - dono, 2026-12-24 (aprovação da spec) |
+| E-mail de contato | `williansoares.dev@gmail.com` no rodapé; pode virar um endereço do projeto quando houver domínio próprio | Confirmado pelo dono (WEB-13) | y - dono, 2026-12-24 |
+| Data da release | Mostrada na seção Download, em UTC, no formato do idioma | WEB-08 pede versão, data e link | y - dono, 2026-12-24 (aprovação da spec) |
+| Imagens de compartilhamento | PNG 1200×630, uma por idioma | Os leitores de Open Graph não garantem AVIF ou WebP | y - dono, 2026-12-24 (aprovação da spec) |
+| Republicar a cada release | O `release.yml` dispara o `site.yml` por `workflow_dispatch` na `main` | Release criada com `GITHUB_TOKEN` não gera o evento `release` em outro workflow | y - dono, 2026-12-24 (aprovação da spec) |
+| Copy depois da 0.5.0 | A página continua dizendo só Claude Code até um PR mudar os textos; a versão atualiza sozinha | A copy não muda sem revisão de afirmações | y - dono, 2026-12-24 (aprovação da spec) |
 | Texto em inglês | O do PRD, com revisão do dono antes do primeiro deploy | PRD NF-03 | y - PRD |
 
-**Open questions:** none - as linhas `n` têm default escrito e são confirmadas na aprovação.
+**Open questions:** none - todas as linhas foram confirmadas.
 
 ---
 
@@ -77,7 +77,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 | WEB-10 | A seção de requisitos lista: Linux x86_64 com `systemctl --user`, sessão D-Bus e serviço de notificações; `wget` ou `curl`, `tar`, `gzip`, `sha256sum`; widget com GTK 4.8 e libadwaita 1.2 (X11, ou Wayland via XWayland); Claude Code 2.1.326 ou mais novo; testado em Ubuntu 24.04 (completo) e Debian 12 (widget); Ubuntu 22.04 não é suportado; Fedora, Arch e KDE não foram testados. |
 | WEB-11 | A seção de segurança diz com clareza que o checksum detecta arquivo corrompido, mas não prova quem publicou, porque ainda não há assinatura. |
 | WEB-12 | Cursor e opencode aparecem só como "em desenvolvimento, sem data fechada", em texto, sem logotipo (WEB-17). |
-| WEB-13 | O rodapé publica um endereço de e-mail de contato, a pedido do dono, mais o link para as issues. O endereço não é escrito nestes documentos: o dono o informa na implementação e ele fica só em `site/src/data/product.json`. |
+| WEB-13 | O contato público no rodapé é `williansoares.dev@gmail.com`, publicado a pedido do dono, mais o link para as issues. Quando houver domínio próprio, pode virar um endereço do projeto. |
 | WEB-14 | O rodapé traz a nota de marca: "Claude Code é marca da Anthropic. O Sentinel é um projeto independente." (e o equivalente em inglês). |
 | WEB-15 | A imagem do widget na página é uma captura real do produto (tema escuro e claro), com texto alternativo. |
 | WEB-16 | A página não faz nenhuma das promessas da lista "O que a página não pode prometer", abaixo. |
@@ -342,14 +342,14 @@ Os requisitos estão em "Requisitos do produto".
 
 ## Differences from the source
 
-O protótipo v3 é a referência visual. A aprovação deste PR confirma as diferenças abaixo.
+O protótipo v3 é a referência visual. Confirmadas com a aprovação da spec.
 
 | Source shows | Product shows | Confirmed |
 | ------------ | ------------- | --------- |
-| Widget desenhado em HTML no topo | Captura real do widget, com o ícone atual | n - AD-069 |
-| Só o tema escuro | Escuro e claro, conforme o sistema | n - AD-069 |
+| Widget desenhado em HTML no topo | Captura real do widget, com o ícone atual | y - AD-069 |
+| Só o tema escuro | Escuro e claro, conforme o sistema | y - AD-069 |
 | Seletor que troca o texto na mesma página | Links entre `/` e `/en/` | y - PRD WEB-02, WEB-03 |
-| Selo "domínio a definir" no rodapé | Sem selo | n - AD-069 |
+| Selo "domínio a definir" no rodapé | Sem selo | y - AD-069 |
 | Links `#` de GitHub, licença e versões | Links reais do repositório | y - PRD WEB-18 |
 
 ## Sources
