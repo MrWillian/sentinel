@@ -75,6 +75,261 @@ a {
   transform: none;
 }
 
+code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--code);
+  font-family: ui-monospace, monospace;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 28px;
+}
+
+p {
+  margin: 0 0 12px;
+  color: var(--dim);
+}
+
+.wrap {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 56px 28px;
+}
+
+.alt {
+  background: var(--bg-alt);
+  border-block: 1px solid var(--line);
+}
+
+/* It wraps at 360 px: no menu that needs JavaScript. */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 16px 28px;
+}
+
+.brand {
+  margin-right: auto;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.sections,
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 14px;
+}
+
+.sections a {
+  color: var(--dim);
+  text-decoration: none;
+}
+
+.languages {
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px 10px;
+}
+
+.languages a {
+  min-width: 24px;
+  text-align: center;
+}
+
+.languages a[aria-current] {
+  color: var(--fg);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.hero .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 40px;
+}
+
+.pitch {
+  flex: 1 1 300px;
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-size: clamp(30px, 6vw, 42px);
+  letter-spacing: -1px;
+}
+
+h1 em {
+  color: var(--amber-text);
+  font-style: normal;
+}
+
+.label {
+  color: var(--cyan);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.subtitle {
+  font-size: 17px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0 12px;
+}
+
+.button {
+  padding: 12px 20px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.primary {
+  background: var(--ok-gradient);
+  color: var(--ok-fg);
+}
+
+.secondary {
+  border-color: var(--line);
+  color: var(--fg);
+}
+
+.version {
+  font-size: 13px;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.card h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.card p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.number {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: var(--amber);
+  color: var(--amber-fg);
+  font-weight: 800;
+}
+
+.states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The widget's state colours, with dark text in both themes. */
+.state {
+  padding: 3px 10px;
+  border-radius: 99px;
+  color: #10142e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.state.permission {
+  background: var(--amber);
+}
+
+.state.waiting {
+  background: #8f82ff;
+}
+
+.state.running {
+  background: #5ad1ff;
+}
+
+.state.done {
+  background: #2fd7c4;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 10px 24px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  position: relative;
+  padding-left: 26px;
+  font-size: 14.5px;
+}
+
+.checks li::before {
+  position: absolute;
+  left: 0;
+  color: var(--teal);
+  font-weight: 800;
+  content: '✓';
+  content: '✓' / '';
+}
+
+.confirmed {
+  margin: 24px 0 0;
+  padding: 16px 18px 16px 36px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.note {
+  margin-top: 14px;
+  font-size: 13px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

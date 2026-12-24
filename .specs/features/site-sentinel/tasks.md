@@ -165,9 +165,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Seções com os ids `how` e `security`; nenhum texto escrito nos componentes
-- [ ] Composição do protótipo v3, nos dois temas
-- [ ] Testes dos checks C5, C8, C11, C24 e C38
+- [x] Seções com os ids `how` e `security`; nenhum texto escrito nos componentes
+- [x] Composição do protótipo v3, nos dois temas
+- [x] Testes dos checks C5, C8, C11, C24 e C38
 
 **Tests**: unit
 **Gate**: quick

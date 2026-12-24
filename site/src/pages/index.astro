@@ -1,12 +1,5 @@
 ---
-import { getRelativeLocaleUrl } from 'astro:i18n';
-import { currentRelease } from '../data/release.mjs';
-import Base from '../layouts/Base.astro';
-
-const release = await currentRelease();
+import Page from '../components/Page.astro';
 ---
 
-<Base lang="pt">
-  <a slot="header" href={getRelativeLocaleUrl('en')} hreflang="en" lang="en">EN</a>
-  <p>{release.tag}</p>
-</Base>
+<Page lang="pt" />

@@ -1,0 +1,38 @@
+---
+import { getRelativeLocaleUrl } from 'astro:i18n';
+import product from '../data/product.json';
+import { htmlLang, t } from '../i18n/index.mjs';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const languages = ['pt', 'en'] as const;
+---
+
+<header class="top">
+  <img src={`${base}favicon.svg`} alt="" width="32" height="32" />
+  <span class="brand">{t(lang, 'nav.brand')}</span>
+  <nav class="sections" aria-label={t(lang, 'nav.label')}>
+    <a href="#how">{t(lang, 'nav.how')}</a>
+    <a href="#security">{t(lang, 'nav.security')}</a>
+    <a href="#download">{t(lang, 'nav.download')}</a>
+    <a href={product.links.repo}>{t(lang, 'nav.github')}</a>
+  </nav>
+  <nav class="languages" aria-label={t(lang, 'nav.language')}>
+    {
+      languages.map((other) => (
+        <a
+          href={getRelativeLocaleUrl(other)}
+          hreflang={htmlLang[other]}
+          lang={htmlLang[other]}
+          aria-current={other === lang ? 'page' : undefined}
+        >
+          {t(lang, `lang.${other}`)}
+        </a>
+      ))
+    }
+  </nav>
+</header>

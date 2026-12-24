@@ -79,5 +79,10 @@
   "footer.releases": "Releases and changelog",
   "footer.contact": "Contact: {contact}",
   "footer.issues": "GitHub issues",
-  "footer.trademark": "Claude Code is a trademark of Anthropic. Sentinel is an independent project."
+  "footer.trademark": "Claude Code is a trademark of Anthropic. Sentinel is an independent project.",
+  "nav.brand": "Sentinel",
+  "nav.label": "Page sections",
+  "nav.language": "Language",
+  "lang.pt": "PT",
+  "lang.en": "EN"
 }

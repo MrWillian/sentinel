@@ -140,6 +140,29 @@ export function t(lang, key, vars = {}) {
   return fill(value, vars);
 }
 
+/**
+ * The text of `key` split for rendering: `[{ text, code }]`, where `code` marks a command or a
+ * file of product.json.
+ */
+export function parts(lang, key, vars = {}) {
+  const value = texts[lang]?.[key];
+  if (value === undefined) throw new Error(`Unknown text "${key}" in "${lang}"`);
+  return split(value, vars);
+}
+
+/** `parts` of a string that is not in the JSON files, such as a paragraph of the FAQ. */
+export function split(value, vars = {}) {
+  // With one capture group, `split` puts the placeholder names on the odd positions.
+  return value
+    .split(MARKER)
+    .map((piece, i) =>
+      i % 2
+        ? { text: fill(`{${piece}}`, vars), code: /^(cmd|file)\./.test(piece) }
+        : { text: piece, code: false },
+    )
+    .filter((part) => part.text);
+}
+
 function fill(value, vars) {
   return value.replace(MARKER, (marker, name) => {
     const [group, item] = name.split('.');

@@ -1,0 +1,44 @@
+---
+import { htmlLang, parts, t } from '../i18n/index.mjs';
+import Rich from './Rich.astro';
+
+interface Props {
+  lang: 'pt' | 'en';
+}
+
+const { lang } = Astro.props;
+const states = ['permission', 'waiting', 'running', 'done'];
+const features = ['decide', 'open', 'widget', 'keys', 'update', 'theme'];
+---
+
+<section id="sessions" class="band alt">
+  <div class="wrap">
+    <h2>{t(lang, 'sessions.title')}</h2>
+    <p>{t(lang, 'sessions.intro')}</p>
+    <ul class="states">
+      {
+        states.map((state) => (
+          <li class={`state ${state}`}>
+            {t(lang, `state.${state}`)}
+            {/* The widget is in Portuguese: the other language shows its word once. */}
+            {lang !== 'pt' && ' '}
+            {lang !== 'pt' && (
+              <span>
+                (<span lang={htmlLang.pt}>{t('pt', `state.${state}`)}</span>)
+              </span>
+            )}
+          </li>
+        ))
+      }
+    </ul>
+    <ul class="checks">
+      {
+        features.map((feature) => (
+          <li>
+            <Rich parts={parts(lang, `feature.${feature}`)} />
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
