@@ -25,6 +25,16 @@ pub(crate) async fn handle(
     AxState(app): AxState<App>,
     Json(body): Json<PermissionBody>,
 ) -> Result<Json<DecisionResponse>, StatusCode> {
+    decide(app, body, None).await
+}
+
+/// `handle` for a request the agent names with `external`, so it can be
+/// deduplicated and closed by the agent's own reply.
+pub(crate) async fn decide(
+    app: App,
+    body: PermissionBody,
+    external: Option<String>,
+) -> Result<Json<DecisionResponse>, StatusCode> {
     let Some(agent) = body.agent() else {
         app.ctx
             .integrations
@@ -40,6 +50,9 @@ pub(crate) async fn handle(
     let pending = {
         let mut st = app.ctx.state.lock().await;
         st.expire(started);
+        if external.as_deref().is_some_and(|id| st.knows_external(id)) {
+            return Ok(Json(DecisionResponse::default()));
+        }
         st.touch_session_with_agent(
             agent,
             &body.session_id,
@@ -72,6 +85,9 @@ pub(crate) async fn handle(
                     created_at: std::time::SystemTime::now(),
                 },
             );
+            if let Some(external) = external {
+                st.set_external(id, external);
+            }
             Some((id, rx, spec))
         }
     };
@@ -378,7 +394,8 @@ fn log_fields(resolution: Resolution, origin: Origin) -> (Option<&'static str>, 
         Resolution::Approve | Resolution::Always => (Some("allow"), "notification"),
         Resolution::Deny => (Some("deny"), "notification"),
         Resolution::Timeout => (None, "timeout"),
-        Resolution::Closed => (None, "closed"),
+        // Answered in the agent's terminal: closed without our decision.
+        Resolution::Closed | Resolution::Replied => (None, "closed"),
         Resolution::Disconnect => (None, "disconnect"),
         // The spec's sources have no `shutdown`; a stop without a decision counts as `error`.
         Resolution::NotifyError | Resolution::Shutdown => (None, "error"),

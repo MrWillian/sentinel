@@ -499,14 +499,15 @@ T29 → T30 → T31
 **Depends on**: T18
 **Reuses**: `events::handle`, `permission::handle`, `PendingRequest`
 **Requirement**: AGE-05, AGE-06, AGE-07, AGE-13
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `session.execution.started`, `session.execution.succeeded` e `form.created` levam a sessão a `rodando`, `terminou` e `esperando`
-- [ ] `permission.asked` cria o pedido com `can_always` e `can_decide` `true`; repetido com o mesmo id mantém um pedido e o segundo responde na hora sem decisão; evento de estado repetido com o mesmo id não notifica duas vezes; `permission.replied` fecha o pedido; resposta de pedido desconhecido é ignorada
-- [ ] Formato não reconhecido chama `integrations::note_unrecognized` e não derruba as outras sessões
-- [ ] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_interrupted_or_failed_execution_marks_terminou`, `duplicate_state_event_id_notifies_once`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
-- [ ] Gate full passa; 9 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `session.execution.started`, `session.execution.succeeded` e `form.created` levam a sessão a `rodando`, `terminou` e `esperando`
+- [x] `permission.asked` cria o pedido com `can_always` e `can_decide` `true`; repetido com o mesmo id mantém um pedido e o segundo responde na hora sem decisão; evento de estado repetido com o mesmo id não notifica duas vezes; `permission.replied` fecha o pedido; resposta de pedido desconhecido é ignorada
+- [x] Formato não reconhecido chama `integrations::note_unrecognized` e não derruba as outras sessões
+- [x] Testes `opencode_execution_started_lists_a_running_opencode_session`, `opencode_execution_succeeded_marks_terminou`, `opencode_interrupted_or_failed_execution_marks_terminou`, `duplicate_state_event_id_notifies_once`, `opencode_form_created_marks_esperando`, `opencode_permission_asked_creates_a_decidable_pending`, `permission_replied_elsewhere_closes_the_pending`, `duplicate_permission_asked_keeps_one_pending` e `unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working` em `tests/agent_opencode.rs`
+- [x] Gate full passa; 9 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full

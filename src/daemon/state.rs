@@ -43,7 +43,9 @@ impl Phase {
     /// A permission answer returns to work. Anything else leaves Claude asking in the terminal.
     pub fn after_resolution(resolution: Resolution) -> Phase {
         match resolution {
-            Resolution::Approve | Resolution::Deny | Resolution::Always => Phase::Rodando,
+            Resolution::Approve | Resolution::Deny | Resolution::Always | Resolution::Replied => {
+                Phase::Rodando
+            }
             Resolution::Closed
             | Resolution::Timeout
             | Resolution::Disconnect
@@ -73,6 +75,8 @@ pub enum Resolution {
     Disconnect,
     NotifyError,
     Shutdown,
+    /// The agent reports that the request was answered somewhere else.
+    Replied,
 }
 
 #[derive(Debug)]
@@ -119,6 +123,8 @@ pub struct PendingRequest {
     pub created_wall: SystemTime,
     /// `false` until the widget confirms the request is on screen. Not a resolution.
     pub seen: watch::Sender<bool>,
+    /// The id the agent itself gave the request.
+    pub external: Option<String>,
 }
 
 /// Rendered permission text stored with a request. Unit tests use the default.
@@ -150,6 +156,10 @@ pub struct State {
     /// report a click before `set_notif_id` runs. Bounded to the newest few.
     /// Each entry is `(notif_id, resolution, received_at)`.
     early: VecDeque<(u32, Resolution, Instant)>,
+    /// Ids of state events already handled, newest last.
+    events_seen: VecDeque<String>,
+    /// Agent ids of requests already answered or timed out.
+    settled: VecDeque<String>,
     /// Bumped on each notifications-name owner change so ids from a
     /// previous server are not closed or used as `replaces_id`.
     notif_gen: u64,
@@ -160,6 +170,15 @@ pub struct State {
 }
 
 const EARLY_MAX: usize = 32;
+/// How many agent ids are remembered to drop repeats.
+const REMEMBERED_IDS: usize = 256;
+
+fn remember(ids: &mut VecDeque<String>, id: &str) {
+    if ids.len() == REMEMBERED_IDS {
+        ids.pop_front();
+    }
+    ids.push_back(id.to_string());
+}
 
 fn rfc3339_utc(t: SystemTime) -> String {
     let utc = time::OffsetDateTime::from(t).to_offset(time::UtcOffset::UTC);
@@ -184,6 +203,8 @@ impl State {
             pending: HashMap::new(),
             next_id: 1,
             early: VecDeque::new(),
+            events_seen: VecDeque::new(),
+            settled: VecDeque::new(),
             notif_gen: 0,
             version: watch::channel(0).0,
             proc_root: ProcRoot::system(),
@@ -397,6 +418,7 @@ impl State {
                 can_always: rendered.can_always,
                 created_wall: rendered.created_at,
                 seen,
+                external: None,
             },
         );
         if let Some(s) = self.sessions.get_mut(session_id) {
@@ -424,6 +446,16 @@ impl State {
             pending.origin = Some(origin);
             (pending.session_id.clone(), tx)
         };
+        // A lost connection leaves the request open in the agent, which may
+        // send it again; any other end is final.
+        if !matches!(
+            resolution,
+            Resolution::Disconnect | Resolution::Shutdown | Resolution::NotifyError
+        ) {
+            if let Some(external) = self.pending.get(&id).and_then(|p| p.external.clone()) {
+                remember(&mut self.settled, &external);
+            }
+        }
         // The waiting handler may be gone already; the request still counts as resolved.
         let _ = tx.send(resolution);
         let next = Phase::after_resolution(resolution);
@@ -436,6 +468,44 @@ impl State {
         }
         self.bump();
         true
+    }
+
+    /// `false` when the state event `id` was already handled.
+    pub fn first_sight(&mut self, id: &str) -> bool {
+        if self.events_seen.iter().any(|seen| seen == id) {
+            return false;
+        }
+        remember(&mut self.events_seen, id);
+        true
+    }
+
+    fn request_by_external(&self, external: &str) -> Option<RequestId> {
+        self.pending
+            .values()
+            .find(|p| p.external.as_deref() == Some(external))
+            .map(|p| p.id)
+    }
+
+    /// The agent's request `external` is open or already over.
+    pub fn knows_external(&self, external: &str) -> bool {
+        self.request_by_external(external).is_some() || self.settled.iter().any(|s| s == external)
+    }
+
+    pub fn set_external(&mut self, id: RequestId, external: String) {
+        if let Some(pending) = self.pending.get_mut(&id) {
+            pending.external = Some(external);
+        }
+    }
+
+    /// The agent says `external` was answered. An id with no open request is
+    /// only remembered, so a late copy of the question opens nothing.
+    pub fn reply_external(&mut self, external: &str) {
+        match self.request_by_external(external) {
+            Some(id) => {
+                self.resolve(id, Resolution::Replied);
+            }
+            None => remember(&mut self.settled, external),
+        }
     }
 
     pub fn origin(&self, id: RequestId) -> Option<Origin> {
