@@ -77,30 +77,56 @@ mod tests {
         }
     }
 
+    macro_rules! version {
+        ($version:literal) => {
+            [
+                include_str!(concat!(
+                    "../../tests/fixtures/agents/cursor/",
+                    $version,
+                    "/sessionStart.json"
+                )),
+                include_str!(concat!(
+                    "../../tests/fixtures/agents/cursor/",
+                    $version,
+                    "/beforeSubmitPrompt.json"
+                )),
+                include_str!(concat!(
+                    "../../tests/fixtures/agents/cursor/",
+                    $version,
+                    "/stop.json"
+                )),
+            ]
+            .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
+        };
+    }
+
     /// Payloads of each tested `cursor-agent` version (AGENF-05).
     #[test]
     fn cursor_contract_payloads_translate_per_version() {
-        for (payload, expected) in [
-            (fixture!("beforeSubmitPrompt"), "UserPromptSubmit"),
-            (fixture!("stop"), "Stop"),
+        for (version, [start, prompt, stop]) in [
+            ("2026.12.10-bbb5732", version!("2026.12.10-bbb5732")),
+            ("2026.12.23-045d656", version!("2026.12.23-045d656")),
         ] {
-            let body = event(&payload);
-            assert_eq!(body.hook_event, expected);
-            assert_eq!(body.session_id, "82de43f6-e238-472b-87b1-b119402cd225");
-            assert_eq!(body.cwd, "/tmp/p");
-            assert_eq!(body.agent.as_deref(), Some("cursor"));
-        }
-        assert!(matches!(
-            translate(&fixture!("sessionStart")),
-            Translated::Ignore
-        ));
-        for missing in ["conversation_id", "hook_event_name"] {
-            let mut payload = fixture!("stop");
-            payload.as_object_mut().unwrap().remove(missing);
-            assert!(
-                matches!(translate(&payload), Translated::Unrecognized),
-                "without {missing}"
-            );
+            for (payload, expected) in [(&prompt, "UserPromptSubmit"), (&stop, "Stop")] {
+                assert_eq!(payload["cursor_version"], version);
+                let body = event(payload);
+                assert_eq!(body.hook_event, expected, "{version}");
+                assert_eq!(body.session_id, payload["conversation_id"], "{version}");
+                assert_eq!(body.cwd, "/tmp/p", "{version}");
+                assert_eq!(body.agent.as_deref(), Some("cursor"));
+                // The new versions name a transcript; no text is read from it.
+                assert_eq!(body.transcript_path, None, "{version}");
+                assert_eq!(body.last_assistant_message, None, "{version}");
+            }
+            assert!(matches!(translate(&start), Translated::Ignore), "{version}");
+            for missing in ["conversation_id", "hook_event_name"] {
+                let mut payload = stop.clone();
+                payload.as_object_mut().unwrap().remove(missing);
+                assert!(
+                    matches!(translate(&payload), Translated::Unrecognized),
+                    "{version} without {missing}"
+                );
+            }
         }
     }
 
