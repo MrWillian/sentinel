@@ -176,11 +176,12 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 
 ## Edge Cases
 
-- IF duas sessões têm o mesmo nome de projeto THEN o nome do cartão SHALL continuar com o sufixo de hoje, e a segunda linha SHALL mostrar o workspace de cada uma.
-- IF o `displayName` traz caracteres de controle THEN o daemon SHALL removê-los como faz com o nome da sessão.
-- IF o `displayName` fica vazio depois da limpeza THEN o daemon SHALL tratá-lo como ausente.
-- IF a sessão sai da lista antes de o CLI responder THEN o daemon SHALL descartar o resultado.
-- IF `agent` chega vazio THEN o widget SHALL tratá-lo como `claude`.
+- IF duas sessões têm o mesmo nome de projeto THEN o nome do cartão SHALL continuar com o sufixo de hoje, e a segunda linha SHALL mostrar o workspace de cada uma. Prova: `model::tests::same_project_sessions_keep_the_suffix_and_show_each_workspace`.
+- IF o `displayName` traz caracteres de controle ou invisíveis THEN o daemon SHALL escapá-los com `render::visible`, como faz com o nome da sessão. Prova: `workspace_name_is_escaped_like_the_session_name`.
+- IF o `displayName` passa de 120 caracteres visíveis THEN o daemon SHALL cortá-lo em até 120, sem partir um escape. Prova: `workspace_name_is_capped_at_120_visible_chars`.
+- IF o `displayName` é vazio ou só espaços THEN o daemon SHALL tratá-lo como ausente. Prova: `blank_workspace_name_is_absent`.
+- IF a sessão sai da lista antes de o CLI responder THEN o daemon SHALL descartar o resultado. Prova: `workspace_of_a_gone_session_is_discarded`.
+- IF `agent` chega vazio THEN o widget SHALL tratá-lo como `claude`. Prova: `agents::tests::empty_agent_is_claude`.
 
 ---
 

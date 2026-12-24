@@ -68,6 +68,7 @@ T7 → T8 → T9
 
 **What**: Acrescentar `SessionInfo.workspace` opcional e liberar a linha `workspace:` na suíte congelada.
 **Where**: `src/protocol.rs`
+**Also touches**: `dev/frozen-suite.sh` e `tests/frozen_suite_sh.rs` (a suíte congelada é protegida: conferir no review)
 **Depends on**: None
 **Reuses**: o `#[serde(default)]` dos campos da multiagente
 **Requirement**: ORI-07, ORINF-04
@@ -88,6 +89,7 @@ T7 → T8 → T9
 
 **What**: Resolver o `displayName` uma vez por sessão e worktree e publicá-lo no stream (`state.rs`, `events.rs`, `permission.rs`, `stream.rs`).
 **Where**: `src/daemon/workspace.rs`
+**Also touches**: `src/daemon/state.rs`, `events.rs`, `permission.rs`, `stream.rs`, `mod.rs` e `tests/workspace.rs`
 **Depends on**: T1
 **Reuses**: `set_origin`, `resolve_orca_cli`, `run_with_timeout_any`, `render::visible`
 **Requirement**: ORI-07
@@ -96,7 +98,7 @@ T7 → T8 → T9
 
 - [ ] `claim_workspace_lookup` grava antes de consultar; a consulta roda em `spawn_blocking`
 - [ ] `session_changed` compara `workspace`
-- [ ] Testes em `tests/workspace.rs`, com um CLI falso em `ORCA_CLI_BIN_DIR` que registra cada chamada: `workspace_is_listed_from_the_orca_origin`, `several_events_query_orca_once`, `session_without_origin_has_no_workspace_and_no_query`, `failed_lookup_leaves_the_field_absent_and_is_not_retried`, `events_do_not_wait_for_the_orca_cli`, `stream_publishes_the_workspace_when_it_arrives` e `changed_worktree_is_queried_again`
+- [ ] Testes em `tests/workspace.rs`, com um CLI falso em `ORCA_CLI_BIN_DIR` que registra cada chamada: `workspace_is_listed_from_the_orca_origin`, `several_events_query_orca_once`, `session_without_origin_has_no_workspace_and_no_query`, `failed_lookup_leaves_the_field_absent_and_is_not_retried`, `events_do_not_wait_for_the_orca_cli`, `stream_publishes_the_workspace_when_it_arrives`, `changed_worktree_is_queried_again`, `workspace_name_is_escaped_like_the_session_name`, `workspace_name_is_capped_at_120_visible_chars`, `blank_workspace_name_is_absent` e `workspace_of_a_gone_session_is_discarded`
 
 **Tests**: integration
 **Gate**: full
@@ -116,7 +118,7 @@ T7 → T8 → T9
 
 - [ ] `look` cobre `claude`, vazio, `cursor`, `opencode` e desconhecido; os nomes conhecidos são iguais a `Agent::label`
 - [ ] Os oito SVGs de `widget/assets/` decodificam no `dev/cargo test`; se faltar o loader, `librsvg2-common` entra em `dev/Dockerfile`
-- [ ] Testes `agents::tests::each_known_agent_has_its_shape` e `agents::tests::every_symbol_decodes_in_both_themes`
+- [ ] Testes `agents::tests::each_known_agent_has_its_shape`, `agents::tests::every_symbol_decodes_in_both_themes` e `agents::tests::empty_agent_is_claude`
 
 **Tests**: unit
 **Gate**: quick
@@ -135,7 +137,7 @@ T7 → T8 → T9
 **Done when**:
 
 - [ ] `SessionView` ganha `symbol` e `place`; `subtitle` continua no modelo
-- [ ] Testes `model::tests::` `every_card_has_a_symbol_even_with_one_agent`, `symbol_depends_only_on_the_agent`, `unknown_agent_shows_the_hexagon_and_its_name`, `symbol_name_is_the_agent_name`, `second_line_has_place_and_time`, `place_is_the_orca_workspace`, `place_falls_back_to_the_cwd_basename`, `second_line_without_cwd_is_only_the_time`, `elapsed_uses_the_short_format`, `elapsed_restarts_when_the_state_changes`, `done_time_counts_until_the_card_expires`, `second_line_is_only_place_and_time`, `done_card_has_symbol_and_second_line`, `request_card_has_symbol_and_place`, `pill_does_not_change_with_the_agent`, `clock_ticks_once_a_minute_with_a_visible_card`, `clock_stops_when_collapsed`, `clock_stops_without_cards` e `unchanged_integrations_ask_no_redraw`
+- [ ] Testes `model::tests::` `every_card_has_a_symbol_even_with_one_agent`, `symbol_depends_only_on_the_agent`, `unknown_agent_shows_the_hexagon_and_its_name`, `symbol_name_is_the_agent_name`, `second_line_has_place_and_time`, `place_is_the_orca_workspace`, `place_falls_back_to_the_cwd_basename`, `second_line_without_cwd_is_only_the_time`, `elapsed_uses_the_short_format`, `elapsed_restarts_when_the_state_changes`, `done_time_counts_until_the_card_expires`, `second_line_is_only_place_and_time`, `done_card_has_symbol_and_second_line`, `request_card_has_symbol_and_place`, `pill_does_not_change_with_the_agent`, `clock_ticks_once_a_minute_with_a_visible_card`, `clock_stops_when_collapsed`, `clock_stops_without_cards`, `unchanged_integrations_ask_no_redraw` e `same_project_sessions_keep_the_suffix_and_show_each_workspace`
 - [ ] `label_shows_with_two_agents` e `label_hidden_with_one_agent` passam sem mudança
 
 **Tests**: unit
@@ -360,6 +362,24 @@ Proof: run unit | test model::tests::pill_does_not_change_with_the_agent ... ok
 
 **C38** - Dez sessões de três agentes: ≤ 25 MB e ≤ 80 MB (ORINF-01, Memória AC 1)
 Proof: walk - `measurements.md` traz a mediana de 5 rodadas e a comparação
+
+**C39** - Mesmo projeto: sufixo mantido e um workspace em cada (ORI-07, Edge Cases)
+Proof: run unit | test model::tests::same_project_sessions_keep_the_suffix_and_show_each_workspace ... ok
+
+**C40** - `displayName` com controles é escapado (ORI-07, Edge Cases)
+Proof: run unit | test workspace_name_is_escaped_like_the_session_name ... ok
+
+**C41** - `displayName` é cortado em 120 caracteres visíveis (ORI-07, Edge Cases)
+Proof: run unit | test workspace_name_is_capped_at_120_visible_chars ... ok
+
+**C42** - `displayName` em branco é ausente (ORI-07, Edge Cases)
+Proof: run unit | test blank_workspace_name_is_absent ... ok
+
+**C43** - Resultado de sessão que saiu é descartado (ORI-07, Edge Cases)
+Proof: run unit | test workspace_of_a_gone_session_is_discarded ... ok
+
+**C44** - `agent` vazio é `claude` (ORI-04, Edge Cases)
+Proof: run unit | test agents::tests::empty_agent_is_claude ... ok
 
 ---
 

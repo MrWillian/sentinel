@@ -58,7 +58,7 @@ Pedido:    faixa âmbar [▣ 28 px] Pede permissão        40 s
 | --------- | -------- | ---------- |
 | Origem da sessão | `src/daemon/state.rs:99-100`, `set_origin` `:506`; chamadas em `src/daemon/events.rs:53` e `src/daemon/permission.rs:53` | A consulta do workspace parte daqui; a regra de guardar e apagar a origem não muda |
 | CLI do Orca | `resolve_orca_cli` (`src/focus.rs:85`, evita o leitor de tela `/usr/bin/orca`), `run_with_timeout_any` (`:328`, 5 s), `valid_worktree_id` e `probe_worktree` (`src/focus/orca.rs`) | A consulta nova usa o mesmo `worktree show` e a mesma validação do id |
-| Nome da sessão limpo | `render::visible` em `State::snapshot` | Aplicado ao `displayName` |
+| Nome da sessão limpo | `render::visible` em `State::snapshot` | Aplicado ao `displayName`. Ele escapa controles e invisíveis e não limita o tamanho |
 | `SessionInfo` | `src/protocol.rs` | Ganha `workspace` |
 | Diferença do stream | `session_changed`, `src/daemon/stream.rs:88-95` | Passa a comparar `workspace`; sem isso o widget não recebe o nome |
 | `format_elapsed` | `widget/src/model.rs:995-1008` | O tempo da segunda linha, sem mudança |
@@ -88,6 +88,7 @@ Pedido:    faixa âmbar [▣ 28 px] Pede permissão        40 s
   - `workspace::ensure(state, key)`: chamada depois de `set_origin`; faz o `claim`, roda o CLI em `spawn_blocking`, grava e avisa o stream.
   - Lê `result.worktree.displayName` de `worktree show --worktree id:<id> --json`, conferido no CLI local.
   - Origem apagada apaga o workspace.
+  - O nome guardado passa por `render::visible` e é cortado em até 120 caracteres visíveis, sem partir um escape, para não inflar o `GET /v1/sessions` nem o stream. Vazio ou só espaços vira `None`.
 - **Reuses**: `focus::FocusEnv::from_process().orca_cli`
 
 ### `widget::agents` (novo): a tabela de agentes
