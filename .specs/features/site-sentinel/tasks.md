@@ -105,6 +105,7 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 - [x] Textos da seção "Texto da página" da spec
 - [x] O contato do WEB-13 é lido só de `product.json`
 - [x] Testes dos checks C13 a C15
+- [x] Testes dos checks C66 e C67
 
 **Tests**: unit
 **Gate**: quick
@@ -591,6 +592,12 @@ Proof: run unit | ✔ faq parity fails on a question or a placeholder of one lan
 **C67** - Marcador que a fonte única não fornece falha o build, mesmo igual nos dois idiomas (WEBNF-03, Idiomas AC 12)
 Proof: run unit | ✔ a placeholder missing from product.json fails even in both languages
 
+**C68** - A captura sai por script do pacote de uma release, nunca de um build local (WEB-15, Entender AC 6)
+Proof: run unit | ✔ capture script reads a release, not the local build
+
+**C69** - Pacote que não confere com o `SHA256SUMS` é recusado (WEB-15, Entender AC 6)
+Proof: run unit | ✔ capture takes only a checked release package
+
 ---
 
 ## Handoff
@@ -601,7 +608,10 @@ Proof: run unit | ✔ a placeholder missing from product.json fails even in both
 - T11 (Dev Sênior, review do PR 104): o job de deploy define `SITE_DEPLOY=1`, com um teste que prove isso, porque a recusa da fixture depende dele.
 - T11 a T13 (Dev Sênior): os workflows que constroem o site usam `setup-node`; a imagem de dev tem Node 18 e o site pede 22.23.4 ou mais novo.
 - T11 (Dev Sênior): reavaliar o `npm audit` quando o `npm ci` rodar na CI; 5 alertas só de build (`svgo`, `css-what`, `domutils`, via Astro), `--omit=dev` limpo, aceitos na fase 1.
-- Ícone (aberto, levado ao PR da fase 2): a captura do widget é da v0.4.1, anterior à troca de ícone da AD-066, que não está em release nenhuma; o cabeçalho do widget mostra o escudo antigo ao lado da marca nova. A T7 pede a última release; a spec fala em ícone atual.
+- Ícone (Tech Lead, 2026-12-24): fica a captura da v0.4.1, a última release, com o ícone que o usuário baixa. A página não mostra nada diferente do pacote. A captura sai de `npm run capture` a partir do tarball de uma release (comando, contêiner e corte em `site/README.md`) e é refeita quando a aparência do widget mudar (`RELEASING.md`).
+- T15 (Dev Sênior): no GitHub Pages de projeto, o `robots.txt` em `/sentinel/` não vale, porque buscadores só leem a raiz do host. O sitemap não é descoberto por ele até haver domínio próprio; o dono pode enviá-lo no buscador.
+- `Copiar` com a área de transferência negada só seleciona o texto, sem mensagem ao leitor de tela: intencional. O WEB-06 e o AC 4 de Instalar pedem a seleção e proíbem anunciar "Copiado"; a spec não pede outro aviso.
+- `--ignore-lock` no `astro preview` do Playwright é necessário: rodado por um agente, o Astro 7 se desprende em segundo plano e o teste não sobe. Na CI a flag é inócua.
 - Para depois (Dev Sênior): `fill` recursa sem fim se um valor de `product.json` citar o próprio marcador; C26 sem caso de 403/429; `helpers.mjs` sem mensagem clara quando o `dist/` não é o da fixture.
 **Dispatched:** none
 **Walked:** fase 2 (2026-12-24), build servido por `astro preview`, `/` e `/en/` a 1280 e 360 px, claro e escuro, comparado ao `prototipo.html`: nove partes na ordem, seletor e dica de idioma, comandos com `Copiar`, "ler antes" aberto, FAQ fechado e rodapé com o contato. Diferenças previstas: captura real no lugar do widget em HTML e a caixa das três frases confirmadas. Corrigidos no walk: espaço antes do link do pacote, linha sob a navegação e brilho do hero. Os testes com pessoas dos Goals não foram feitos.

@@ -16,7 +16,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('button.copy')
     try {
       await navigator.clipboard.writeText(code.textContent!);
     } catch {
-      // Denied or absent: leave the command selected, and do not claim it was copied.
+      // Denied or absent: leave the command selected, and do not claim it was copied. No other
+      // notice on purpose: the spec (WEB-06) asks for the selection only.
       getSelection()!.selectAllChildren(code);
       return;
     }
