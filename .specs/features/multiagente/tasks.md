@@ -545,13 +545,14 @@ T29 → T30 → T31
 **Depends on**: T20
 **Reuses**: `dev/Dockerfile`
 **Requirement**: AGENF-05
+**Status**: ✅ Complete
 
 **Done when**:
 
-- [ ] `dev/cargo` constrói a imagem nova e `node --version` roda dentro dela
-- [ ] Nenhum teste existente muda; o tamanho da imagem e o tempo de build ficam registrados no commit
-- [ ] O `node` é dependência só de desenvolvimento e de CI (a CI usa a mesma imagem): a spec a registra em Assumptions e a T31 a anota no README
-- [ ] Gate build passa
+- [x] `dev/cargo` constrói a imagem nova e `node --version` roda dentro dela
+- [x] Nenhum teste existente muda; o tamanho da imagem e o tempo de build ficam registrados no commit
+- [x] O `node` é dependência só de desenvolvimento e de CI (a CI usa a mesma imagem): a spec a registra em Assumptions e a T31 a anota no README
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
