@@ -101,10 +101,10 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Contato do rodapé em `product.json`: `williansoares.dev@gmail.com` (confirmado pelo dono em 2026-12-24)
-- [ ] Textos da seção "Texto da página" da spec
-- [ ] O contato do WEB-13 é lido só de `product.json`
-- [ ] Testes dos checks C13 a C15
+- [x] Contato do rodapé em `product.json`: `williansoares.dev@gmail.com` (confirmado pelo dono em 2026-12-24)
+- [x] Textos da seção "Texto da página" da spec
+- [x] O contato do WEB-13 é lido só de `product.json`
+- [x] Testes dos checks C13 a C15
 
 **Tests**: unit
 **Gate**: quick

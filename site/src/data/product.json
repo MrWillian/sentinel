@@ -1,0 +1,40 @@
+{
+  "contact": "williansoares.dev@gmail.com",
+  "links": {
+    "repo": "https://github.com/MrWillian/sentinel",
+    "license": "https://github.com/MrWillian/sentinel/blob/main/LICENSE",
+    "releases": "https://github.com/MrWillian/sentinel/releases",
+    "issues": "https://github.com/MrWillian/sentinel/issues"
+  },
+  "releaseApi": "https://api.github.com/repos/MrWillian/sentinel/releases/latest",
+  "cmd": {
+    "install": "wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh",
+    "wget": "wget",
+    "wgetPipe": "wget -qO-",
+    "curl": "curl",
+    "curlPipe": "curl -fsSL",
+    "pinned": "SENTINEL_VERSION={version} sh",
+    "fetchScript": "wget -qO install-release.sh https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh",
+    "readScript": "less install-release.sh",
+    "runScript": "sh install-release.sh",
+    "less": "less",
+    "sh": "sh",
+    "checksum": "sha256sum -c --ignore-missing SHA256SUMS",
+    "sha256sum": "sha256sum",
+    "tar": "tar",
+    "gzip": "gzip",
+    "systemctl": "systemctl --user",
+    "check": "export PATH=\"$HOME/.local/bin:$PATH\" && sentinel status",
+    "status": "sentinel status",
+    "version": "sentinel version",
+    "updateCheck": "sentinel update --check",
+    "update": "sentinel update",
+    "uninstall": "sentinel uninstall"
+  },
+  "file": {
+    "sums": "SHA256SUMS",
+    "bin": "~/.local/bin",
+    "settings": "~/.claude/settings.json"
+  },
+  "demo": null
+}
