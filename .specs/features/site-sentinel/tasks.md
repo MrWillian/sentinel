@@ -358,10 +358,10 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] Inclui o comando local com `SITE_RELEASE_FIXTURE`
-- [ ] Como rodar o site, como publicar e como desligar
-- [ ] Passo do dono: exigir o check `site-gate` na `main`
-- [ ] Gate build passa
+- [x] Inclui o comando local com `SITE_RELEASE_FIXTURE`
+- [x] Como rodar o site, como publicar e como desligar
+- [x] Passo do dono: exigir o check `site-gate` na `main`
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -615,11 +615,12 @@ Proof: run unit | ✔ the published build refuses the test fixture
 - FAQ com Cursor e opencode fica como está (Tech Lead, 2026-12-24): "em desenvolvimento" é verdade e não promete nada; sem data, versão ou instrução de instalação em nenhuma parte do site.
 - T11 (Dev Sênior, review do PR 104): o job de deploy define `SITE_DEPLOY=1`, com um teste que prove isso, porque a recusa da fixture depende dele.
 - T11 a T13 (Dev Sênior): os workflows que constroem o site usam `setup-node`; a imagem de dev tem Node 18 e o site pede 22.23.4 ou mais novo.
-- T11 (Dev Sênior): reavaliar o `npm audit` quando o `npm ci` rodar na CI; 5 alertas só de build (`svgo`, `css-what`, `domutils`, via Astro), `--omit=dev` limpo, aceitos na fase 1.
+- `npm audit` reavaliado na fase 3: 6 alertas (3 moderados, 3 altos), todos em dependências de build e teste (via Astro e, agora, o Lighthouse CI); `--omit=dev` limpo. O site publicado é estático e não leva nenhuma delas.
 - Ícone (Tech Lead, 2026-12-24): fica a captura da v0.4.1, a última release, com o ícone que o usuário baixa. A página não mostra nada diferente do pacote. A captura sai de `npm run capture` a partir do tarball de uma release (comando, contêiner e corte em `site/README.md`) e é refeita quando a aparência do widget mudar (`RELEASING.md`).
 - T15 (Dev Sênior): no GitHub Pages de projeto, o `robots.txt` em `/sentinel/` não vale, porque buscadores só leem a raiz do host. O sitemap não é descoberto por ele até haver domínio próprio; o dono pode enviá-lo no buscador.
 - `Copiar` que falha seleciona o comando e anuncia a falha (Tech Lead, 2026-12-24). Substitui o silêncio registrado na fase 2.
 - `--ignore-lock` no `astro preview` do Playwright é necessário: rodado por um agente, o Astro 7 se desprende em segundo plano e o teste não sobe. Na CI a flag é inócua.
 - Para depois (Dev Sênior): `fill` recursa sem fim se um valor de `product.json` citar o próprio marcador; C26 sem caso de 403/429; `helpers.mjs` sem mensagem clara quando o `dist/` não é o da fixture.
+- T13: o passo 2 do "Como funciona" não se sustenta no código e "no lugar onde ela está rodando" tem ressalva (`claims.md`, pendências). A copy é a aprovada na spec e não foi alterada; decidir antes do primeiro deploy.
 **Dispatched:** none
 **Walked:** fase 2 (2026-12-24), build servido por `astro preview`, `/` e `/en/` a 1280 e 360 px, claro e escuro, comparado ao `prototipo.html`: nove partes na ordem, seletor e dica de idioma, comandos com `Copiar`, "ler antes" aberto, FAQ fechado e rodapé com o contato. Diferenças previstas: captura real no lugar do widget em HTML e a caixa das três frases confirmadas. Corrigidos no walk: espaço antes do link do pacote, linha sob a navegação e brilho do hero. Os testes com pessoas dos Goals não foram feitos.

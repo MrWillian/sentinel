@@ -100,6 +100,29 @@ sentinel uninstall
 
 Removes the Sentinel hooks, the user unit, the widget and its autostart, and `~/.local/bin/sentinel` and `~/.local/bin/sentinel-widget`. It never deletes a `sentinel` binary outside that path (including one in `target/`). There is no `./install.sh --uninstall`.
 
+## Website
+
+The page lives in `site/` (Astro; Portuguese at `/`, English at `/en/`). It needs Node 22.23.4 or newer.
+
+```sh
+cd site
+npm ci
+SITE_RELEASE_FIXTURE=tests/fixtures/release.json npm run build   # without it, the build asks the GitHub API for the latest release
+npm run preview
+```
+
+Tests and captures are described in [`site/README.md`](site/README.md). `.github/workflows/site.yml` checks every pull request; `site-gate` is the job that reports the result.
+
+**Publishing** is off until the repository owner turns it on:
+
+1. Settings → Pages → Source: **GitHub Actions**.
+2. Settings → Secrets and variables → Actions → Variables: create `SITE_PUBLISH` with the value `true`.
+3. `gh workflow run site.yml --ref main`. After that, a push to `main` that changes `site/` and every new release publish the page.
+
+**Turning it off:** delete the `SITE_PUBLISH` variable (nothing new is published), then Settings → Pages → Unpublish site (the page goes offline).
+
+**Owner step:** to stop a broken page from being merged, require the `site-gate` check on `main` (Settings → Branches, or Rules).
+
 ## Development
 
 Cargo runs in the dev container through `dev/cargo`. The workspace builds and tests both crates by default, so `dev/cargo test` also runs the widget tests; `-p sentinel` limits it to the daemon and CLI.
