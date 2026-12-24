@@ -1,5 +1,8 @@
 ---
 import { getRelativeLocaleUrl } from 'astro:i18n';
+import { currentRelease } from '../data/release.mjs';
+
+const release = await currentRelease();
 ---
 <!doctype html>
 <html lang="pt-BR">
@@ -9,6 +12,7 @@ import { getRelativeLocaleUrl } from 'astro:i18n';
     <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
   </head>
   <body>
+    <p>{release.tag}</p>
     <a href={getRelativeLocaleUrl('en')} hreflang="en" lang="en">EN</a>
   </body>
 </html>

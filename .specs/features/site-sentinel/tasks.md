@@ -123,9 +123,9 @@ T9 → T10 → T11 → T12 → T13 → T14 → T15
 
 **Done when**:
 
-- [ ] `parseRelease` e `loadRelease` como no design.md; timeout de 10 s
-- [ ] Sem valor de reserva; fixture recusada em deploy
-- [ ] Testes dos checks C25, C26 e C28
+- [x] `parseRelease` e `loadRelease` como no design.md; timeout de 10 s
+- [x] Sem valor de reserva; fixture recusada em deploy
+- [x] Testes dos checks C25, C26 e C28
 
 **Tests**: unit
 **Gate**: quick
