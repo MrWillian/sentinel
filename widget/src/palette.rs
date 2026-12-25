@@ -220,6 +220,7 @@ pub const PAIRS: &[Pair] = &[
     pair("session name", Fg, Card, Text),
     pair("card subtitle: asks permission", AmberText, Card, Text),
     pair("card subtitle and state", Dim, Card, Text),
+    pair("request card: place", Dim, Solid, Text),
     pair("code block: tool", Cyan, Code, Text),
     pair("code block: command", Fg, Code, Text),
     pair("button approve on teal", OkFg, OkFrom, Text),

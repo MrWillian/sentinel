@@ -362,6 +362,10 @@ fn symbol_widget(session: &model::SessionView, size: i32, tone: Option<Tone>) ->
     symbol.upcast()
 }
 
+/// Not libadwaita's `.dim-label`: that one fades the text to 55% and takes it
+/// below the approved `Dim` token.
+const SECOND_LINE_CLASS: &str = "second-line";
+
 /// `<lugar> · <tempo>` (ORI-06): the place is cut with `…`, the time never is.
 fn second_line_widget(session: &model::SessionView) -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
@@ -370,7 +374,7 @@ fn second_line_widget(session: &model::SessionView) -> gtk4::Box {
         row.append(&place_label(place));
     }
     let time = gtk4::Label::new(Some(&time));
-    time.add_css_class("dim-label");
+    time.add_css_class(SECOND_LINE_CLASS);
     time.set_single_line_mode(true);
     row.append(&time);
     row
@@ -378,7 +382,7 @@ fn second_line_widget(session: &model::SessionView) -> gtk4::Box {
 
 fn place_label(place: &str) -> gtk4::Label {
     let label = gtk4::Label::new(Some(place));
-    label.add_css_class("dim-label");
+    label.add_css_class(SECOND_LINE_CLASS);
     label.set_halign(gtk4::Align::Start);
     label.set_xalign(0.0);
     label.set_single_line_mode(true);
@@ -1196,6 +1200,25 @@ mod tests {
                 assert_eq!(drawn(), expected.upcast::<gtk4::gdk::Paintable>(), "{dark}");
             }
             manager.set_color_scheme(libadwaita::ColorScheme::Default);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display"]
+    fn the_second_line_is_not_faded() {
+        crate::gtk_test::with_gtk(|| {
+            let mut session = view_of("a", false);
+            session.place = Some("workspace guia".to_string());
+            let row = second_line_widget(&session);
+            let mut labels = 0;
+            let mut child = row.first_child();
+            while let Some(widget) = child {
+                assert!(widget.has_css_class(SECOND_LINE_CLASS));
+                assert!(!widget.has_css_class("dim-label"));
+                labels += 1;
+                child = widget.next_sibling();
+            }
+            assert_eq!(labels, 2);
         });
     }
 }

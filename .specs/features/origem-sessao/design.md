@@ -105,7 +105,7 @@ Pedido:    faixa âmbar [▣ 28 px] Pede permissão        40 s
 
 - **Location**: `widget/src/model.rs`
 - **Interfaces**:
-  - `SessionView` ganha `symbol: Symbol` e `place: Option<String>`; o nome do agente para dica e leitor de tela sai de `agents::look`.
+  - `SessionView` ganha `symbol: Option<Symbol>` e `place: Option<String>`; o nome do agente para dica e leitor de tela sai de `agents::look`.
   - `place(&SessionInfo) -> Option<String>`: `workspace <w>`, senão `projeto <basename do cwd>`, senão `None`. `cwd` `/` dá `projeto /`.
   - `agent`: `Some(nome)` quando `show_agent_label` ou `symbol == Outro`.
   - `clock_interval(expanded: bool, cards: usize) -> Option<Duration>`: `Some(60 s)` só com expandido e `cards > 0`.
@@ -135,8 +135,10 @@ struct Workspace { id: String, name: Option<String> }
 
 // widget
 enum Symbol { Claude, Cursor, Opencode, Outro }
-struct SessionView { /* campos de hoje */ symbol: Symbol, place: Option<String> }
+struct SessionView { /* campos de hoje */ symbol: Option<Symbol>, place: Option<String> }
 ```
+
+O contrato usa `Option<Symbol>`: `None` é a sessão sem agente no modelo (os literais dos testes congelados), e o cartão dela não desenha símbolo.
 
 ---
 

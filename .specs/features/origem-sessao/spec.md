@@ -211,6 +211,8 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 
 **Coverage:** 16 total, 16 mapped to tasks, 0 unmapped.
 
+`ORI-01` e `ORI-06` seguem `Pending` só pelo README (T9, fase 3): o símbolo e a segunda linha do cartão já estão implementados e testados (T3 a T7). `ORINF-01` segue `Pending` pela medição de memória (T8, fase 3).
+
 ---
 
 ## Differences from the source

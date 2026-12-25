@@ -249,7 +249,8 @@
 
 /* Agent label, observe-only line and integration notice (multi-agent). */
 .agent-label,
-.observe-line {
+.observe-line,
+.second-line {
   color: @sentinel_dim;
 }
 

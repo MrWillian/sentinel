@@ -177,3 +177,31 @@ fn the_window_background_is_the_palette_gradient_at_160_degrees() {
     assert!(rule
         .contains("linear-gradient(160deg, @sentinel_bg_0, @sentinel_bg_1 55%, @sentinel_bg_2)"));
 }
+
+/// The declarations of the rule whose selector list has `selector`.
+fn rule_of<'a>(css: &'a str, selector: &str) -> &'a str {
+    css.split('}')
+        .filter_map(|block| block.split_once('{'))
+        .find(|(selectors, _)| {
+            let selectors = selectors.rsplit("*/").next().unwrap_or(selectors);
+            selectors.split(',').any(|one| one.trim() == selector)
+        })
+        .map(|(_, body)| body)
+        .unwrap_or_else(|| panic!("no rule for {selector}"))
+}
+
+#[test]
+fn the_second_line_uses_the_dim_token() {
+    let rule = rule_of(include_str!("style.css"), ".second-line");
+    assert!(rule.contains("color: @sentinel_dim;"), "{rule}");
+    assert!(!rule.contains("opacity"), "{rule}");
+}
+
+#[test]
+fn the_state_dot_on_the_symbol_has_its_ring() {
+    let rule = rule_of(include_str!("style.css"), ".symbol .dot");
+    assert!(
+        rule.contains("border: 2px solid @sentinel_solid;"),
+        "{rule}"
+    );
+}
