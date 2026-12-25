@@ -168,11 +168,6 @@
   color: @sentinel_cyan;
 }
 
-.tone-icon {
-  border-radius: 8px;
-  background-color: @sentinel_card;
-}
-
 .dot {
   min-width: 8px;
   min-height: 8px;
@@ -195,6 +190,14 @@
 
 .dot.dim {
   background-color: @sentinel_dim;
+}
+
+/* The state on the corner of the agent symbol: bigger than the header dot and
+   flush with the corner. */
+.symbol .dot {
+  min-width: 12px;
+  min-height: 12px;
+  margin: 0;
 }
 
 /* A pinned pin keeps the accent colour, so the toggle is visible at a glance. */

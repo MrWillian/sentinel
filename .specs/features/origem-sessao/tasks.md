@@ -157,11 +157,11 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Layout do design.md; a linha `<Estado> · <tempo>` não é mais desenhada
-- [ ] Símbolo com nome acessível e dica; ponto com o estado
-- [ ] `style.css` sem hex e em múltiplos de 4 px (testes de `style_tests` passam)
-- [ ] Teste `view::tests::cards_with_long_names_stay_within_340_px` (`--ignored`, no host)
-- [ ] Gate build passa
+- [x] Layout do design.md; a linha `<Estado> · <tempo>` não é mais desenhada
+- [x] Símbolo com nome acessível e dica; ponto com o estado
+- [x] `style.css` sem hex e em múltiplos de 4 px (testes de `style_tests` passam)
+- [x] Teste `view::tests::cards_with_long_names_stay_within_340_px` (`--ignored`, no host)
+- [x] Gate build passa
 
 **Tests**: unit
 **Gate**: full

@@ -1,5 +1,6 @@
 //! GTK tree for a [`ViewModel`](crate::model::ViewModel). No display rules live here.
 
+use crate::agents;
 use crate::model::{self, ActionButton, ButtonStyle, CodeLine, Tone, ViewModel};
 use gtk4::accessible::Property;
 use gtk4::prelude::*;
@@ -94,8 +95,9 @@ pub const PILL_MAX_WIDTH: i32 = 340;
 /// 36 → 340 or less. Without the stylesheet the same pill under-reports by
 /// ~26 px, which is why the host test loads `style.css`.
 const PILL_MAX_CHARS: i32 = model::PILL_BUDGET_CHARS as i32;
-/// Width cap for the name on the one-line finished card.
-const DONE_NAME_MAX_CHARS: i32 = 24;
+/// Width cap for a session name or place, so a long one cannot widen the window.
+const NAME_MAX_CHARS: i32 = 24;
+const AGENT_MAX_CHARS: i32 = 12;
 
 pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     // A click expands the widget, so assistive tech sees a button.
@@ -309,10 +311,80 @@ fn agent_label_widget(session: &model::SessionView) -> Option<gtk4::Label> {
     label.add_css_class("agent-label");
     label.set_valign(gtk4::Align::Center);
     label.set_single_line_mode(true);
+    // Only a name the widget does not know can be long enough to be cut.
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    label.set_max_width_chars(AGENT_MAX_CHARS);
     if let Some(reason) = &session.observe_reason {
         label.set_tooltip_text(Some(reason));
     }
     Some(label)
+}
+
+/// The agent's symbol (ORI-01), named for the tooltip and the screen reader,
+/// with the state in a dot on its corner when `tone` is given. A system that
+/// cannot decode the drawing shows the name instead.
+fn symbol_widget(session: &model::SessionView, size: i32, tone: Option<Tone>) -> gtk4::Widget {
+    let name = model::symbol_name(session).unwrap_or_default();
+    let dark = libadwaita::StyleManager::default().is_dark();
+    let drawing: gtk4::Widget = match session.symbol.and_then(|s| agents::texture(s, dark)) {
+        Some(texture) => {
+            let image = gtk4::Image::from_paintable(Some(&texture));
+            image.set_pixel_size(size);
+            image.update_property(&[Property::Label(name)]);
+            image.upcast()
+        }
+        None => {
+            let label = gtk4::Label::new(Some(name));
+            label.add_css_class("agent-label");
+            label.upcast()
+        }
+    };
+    drawing.set_tooltip_text(Some(name));
+    let symbol = gtk4::Overlay::new();
+    symbol.add_css_class("symbol");
+    symbol.set_child(Some(&drawing));
+    symbol.set_halign(gtk4::Align::Start);
+    symbol.set_valign(gtk4::Align::Start);
+    if let Some(tone) = tone {
+        let dot = gtk4::Box::builder()
+            .accessible_role(gtk4::AccessibleRole::Img)
+            .halign(gtk4::Align::End)
+            .valign(gtk4::Align::End)
+            .tooltip_text(&session.label)
+            .build();
+        dot.add_css_class("dot");
+        if tone != Tone::Neutral {
+            dot.add_css_class(tone_class(tone));
+        }
+        dot.update_property(&[Property::Label(&session.label)]);
+        symbol.add_overlay(&dot);
+    }
+    symbol.upcast()
+}
+
+/// `<lugar> · <tempo>` (ORI-06): the place is cut with `…`, the time never is.
+fn second_line_widget(session: &model::SessionView) -> gtk4::Box {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    let (place, time) = model::second_line(session);
+    if let Some(place) = place {
+        row.append(&place_label(place));
+    }
+    let time = gtk4::Label::new(Some(&time));
+    time.add_css_class("dim-label");
+    time.set_single_line_mode(true);
+    row.append(&time);
+    row
+}
+
+fn place_label(place: &str) -> gtk4::Label {
+    let label = gtk4::Label::new(Some(place));
+    label.add_css_class("dim-label");
+    label.set_halign(gtk4::Align::Start);
+    label.set_xalign(0.0);
+    label.set_single_line_mode(true);
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    label.set_max_width_chars(NAME_MAX_CHARS);
+    label
 }
 
 /// `Só observação neste agente` in the place of the decision buttons, with the reason as tooltip.
@@ -428,7 +500,7 @@ fn session_card(
             stack.append(&line);
         }
         for request in &session.requests {
-            stack.append(&request_card(request, &session.name, handlers, selected));
+            stack.append(&request_card(request, session, handlers, selected));
         }
         return stack;
     }
@@ -437,7 +509,7 @@ fn session_card(
     card.add_css_class("session");
 
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    row.append(&tone_icon(tone));
+    row.append(&symbol_widget(session, 32, Some(tone)));
 
     let text = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     text.set_hexpand(true);
@@ -448,36 +520,25 @@ fn session_card(
     name.set_halign(gtk4::Align::Start);
     name.set_hexpand(true);
     name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    name.set_max_width_chars(NAME_MAX_CHARS);
     name_row.append(&name);
     if let Some(agent) = agent_label_widget(session) {
         name_row.append(&agent);
     }
     text.append(&name_row);
-    // The excerpt always takes two lines on the card width (AD-045); with no
-    // output at all the state line shows instead, as before.
-    match &session.excerpt {
-        Some(excerpt) => text.append(&crate::tail_text::TailText::new(
+    text.append(&second_line_widget(session));
+    // The excerpt always takes two lines on the card width (AD-045). Without
+    // output the two lines above say enough: the state is in the group title
+    // and in the dot.
+    if let Some(excerpt) = &session.excerpt {
+        text.append(&crate::tail_text::TailText::new(
             excerpt,
             if tone == Tone::Warning {
                 "warning"
             } else {
                 "dim-label"
             },
-        )),
-        None if session.layout == model::CardLayout::Compact => {}
-        None => {
-            let subtitle = gtk4::Label::new(Some(&session.subtitle));
-            subtitle.add_css_class(if tone == Tone::Warning {
-                "warning"
-            } else {
-                "dim-label"
-            });
-            subtitle.set_halign(gtk4::Align::Start);
-            subtitle.set_hexpand(true);
-            subtitle.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-            subtitle.set_single_line_mode(true);
-            text.append(&subtitle);
-        }
+        ));
     }
     row.append(&text);
 
@@ -508,51 +569,38 @@ fn session_card(
         card.append(&button);
     }
     for request in &session.requests {
-        card.append(&request_card(request, &session.name, handlers, selected));
+        card.append(&request_card(request, session, handlers, selected));
     }
     card
 }
 
-/// The finished card on one line (V3-02): the state icon, the name cut with `…`,
-/// then `Abrir` and `×`, which go through the same handler as before.
+/// The finished card (V3-02, ORI-11): the symbol, the name cut with `…` over the
+/// second line, then `Abrir` and `×`, which go through the same handler as before.
 fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> gtk4::Box {
     let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     card.add_css_class("card");
     card.add_css_class("session");
     card.add_css_class("done");
 
-    let state = gtk4::Image::builder()
-        .icon_name(model::icon_name(tone))
-        .pixel_size(16)
-        .build();
-    state.add_css_class(tone_class(tone));
-    state.set_valign(gtk4::Align::Center);
-    state.set_tooltip_text(Some(&session.label));
-    state.update_property(&[Property::Label(&session.label)]);
-    card.append(&state);
+    let symbol = symbol_widget(session, 32, Some(tone));
+    symbol.set_valign(gtk4::Align::Center);
+    card.append(&symbol);
 
-    let agent = agent_label_widget(session);
-    let observe = observe_line_widget(session);
-    if agent.is_none() && observe.is_none() {
-        // Single-agent finished card: keep the exact v3 one-line layout.
-        card.append(&done_name_label(session));
-    } else {
-        let name_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-        name_box.set_hexpand(true);
-        name_box.set_valign(gtk4::Align::Center);
-        let name_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-        name_row.set_hexpand(true);
-        name_row.set_valign(gtk4::Align::Center);
-        name_row.append(&done_name_label(session));
-        if let Some(agent) = agent {
-            name_row.append(&agent);
-        }
-        name_box.append(&name_row);
-        if let Some(line) = observe {
-            name_box.append(&line);
-        }
-        card.append(&name_box);
+    let text = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    text.set_hexpand(true);
+    text.set_valign(gtk4::Align::Center);
+    let name_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    name_row.set_hexpand(true);
+    name_row.append(&done_name_label(session));
+    if let Some(agent) = agent_label_widget(session) {
+        name_row.append(&agent);
     }
+    text.append(&name_row);
+    text.append(&second_line_widget(session));
+    if let Some(line) = observe_line_widget(session) {
+        text.append(&line);
+    }
+    card.append(&text);
 
     for action in &session.actions {
         let button = card_action_button(session, action, handlers);
@@ -571,38 +619,8 @@ fn done_name_label(session: &model::SessionView) -> gtk4::Label {
     name.set_xalign(0.0);
     name.set_single_line_mode(true);
     name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    // Cap the natural width so a long name cannot widen the window.
-    name.set_max_width_chars(DONE_NAME_MAX_CHARS);
+    name.set_max_width_chars(NAME_MAX_CHARS);
     name
-}
-
-fn tone_icon(tone: Tone) -> gtk4::Box {
-    let square = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    square.add_css_class("tone-icon");
-    square.add_css_class(tone_class(tone));
-    square.set_size_request(40, 40);
-    // The target is fixed: it must neither expand (which would also lift
-    // `expand` into the row and the card and inflate them) nor shrink.
-    square.set_halign(gtk4::Align::Center);
-    square.set_valign(gtk4::Align::Center);
-    square.set_hexpand(false);
-    square.set_vexpand(false);
-    // A 40 px `CenterBox` centring the 16 px glyph. It fills the square, but the
-    // square keeps `expand` off, so the row and the card do not grow with it.
-    let centring = gtk4::CenterBox::new();
-    centring.set_orientation(gtk4::Orientation::Vertical);
-    centring.set_hexpand(true);
-    centring.set_vexpand(true);
-    let image = gtk4::Image::builder()
-        .icon_name(model::icon_name(tone))
-        .pixel_size(16)
-        .build();
-    image.add_css_class(tone_class(tone));
-    image.set_halign(gtk4::Align::Center);
-    image.set_valign(gtk4::Align::Center);
-    centring.set_center_widget(Some(&image));
-    square.append(&centring);
-    square
 }
 
 /// The permission card (V3-04): an amber band with `Pede permissão` and the
@@ -610,7 +628,7 @@ fn tone_icon(tone: Tone) -> gtk4::Box {
 /// buttons. The border and glow come from `.request-card` in the stylesheet.
 fn request_card(
     request: &model::RequestView,
-    session_name: &str,
+    session: &model::SessionView,
     handlers: &Handlers,
     selected: Option<&str>,
 ) -> gtk4::Box {
@@ -640,6 +658,9 @@ fn request_card(
 
     let band = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     band.add_css_class("request-band");
+    let symbol = symbol_widget(session, 28, None);
+    symbol.set_valign(gtk4::Align::Center);
+    band.append(&symbol);
     let label = gtk4::Label::new(Some("⚠ Pede permissão"));
     label.set_halign(gtk4::Align::Start);
     label.set_hexpand(true);
@@ -654,12 +675,22 @@ fn request_card(
 
     let body = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     body.add_css_class("request-body");
-    let name = gtk4::Label::new(Some(session_name));
+    let name_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let name = gtk4::Label::new(Some(&session.name));
     name.add_css_class("heading");
     name.set_halign(gtk4::Align::Start);
     name.set_hexpand(true);
     name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    body.append(&name);
+    name.set_max_width_chars(NAME_MAX_CHARS);
+    name_row.append(&name);
+    if let Some(agent) = agent_label_widget(session) {
+        name_row.append(&agent);
+    }
+    body.append(&name_row);
+    // The time is in the band; only the place goes under the name.
+    if let Some(place) = &session.place {
+        body.append(&place_label(place));
+    }
     if let Some(notice) = request.notice {
         let label = gtk4::Label::new(Some(notice));
         label.set_halign(gtk4::Align::Start);
@@ -1065,6 +1096,75 @@ mod tests {
                 Some("12 pendentes · 10 rodando · 11 esperando"),
                 "the dropped parts must survive in the tooltip"
             );
+        });
+    }
+
+    /// ORI-10: with a second line, long names still fit the 340 px of the
+    /// widget, in every kind of card. Needs a display for the font metrics.
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn cards_with_long_names_stay_within_340_px() {
+        crate::gtk_test::with_gtk(|| {
+            use sentinel::protocol::{PendingInfo, SessionInfo, StreamEvent};
+            let css = gtk4::CssProvider::new();
+            css.load_from_data(include_str!("style.css"));
+            gtk4::style_context_add_provider_for_display(
+                &gtk4::gdk::Display::default().expect("display"),
+                &css,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+            let long = "nome-muito-comprido-".repeat(6);
+            let mut model = model::Model::new();
+            for (id, agent, state) in [
+                ("a", "claude", "pede_permissao"),
+                ("b", "cursor", "esperando"),
+                ("c", "opencode", "rodando"),
+                ("d", "agente-que-o-widget-nao-conhece", "terminou"),
+            ] {
+                let pending = (state == "pede_permissao").then(|| PendingInfo {
+                    id: "r-1".into(),
+                    tool: "Bash".into(),
+                    body: "Bash: ls".into(),
+                    ..PendingInfo::default()
+                });
+                model.apply(StreamEvent::Session(SessionInfo {
+                    id: id.into(),
+                    name: long.clone(),
+                    state: state.into(),
+                    state_since: "2026-11-29T12:00:00.000Z".into(),
+                    agent: agent.into(),
+                    workspace: Some(long.clone()),
+                    snippet: Some("trecho da saída ".repeat(20)),
+                    pending: pending.into_iter().collect(),
+                    ..SessionInfo::default()
+                }));
+            }
+            let handlers = Handlers {
+                request: Rc::new(|_, _| {}),
+                session: Rc::new(|_, _| {}),
+                pin: Rc::new(|| {}),
+                collapse: Rc::new(|| {}),
+                expand: Rc::new(|| {}),
+                close: Rc::new(|| {}),
+                select: Rc::new(|_| {}),
+            };
+            let vm = model.view(std::time::SystemTime::now());
+            assert_eq!(vm.sessions.len(), 4);
+            // The window never scrolls sideways, so what would widen it is the
+            // minimum of its content: the natural width is only a wish that the
+            // ellipses give up.
+            for group in &vm.groups {
+                let block = group_block(group, &handlers, None);
+                let (minimum, _, _, _) = block.measure(gtk4::Orientation::Horizontal, -1);
+                assert!(
+                    minimum <= PILL_MAX_WIDTH,
+                    "{} needs {minimum} px, over {PILL_MAX_WIDTH} px",
+                    group.title
+                );
+            }
+            let (minimum, _, _, _) =
+                build(&vm, &handlers, None).measure(gtk4::Orientation::Horizontal, -1);
+            assert!(minimum <= PILL_MAX_WIDTH, "the widget needs {minimum} px");
         });
     }
 }
