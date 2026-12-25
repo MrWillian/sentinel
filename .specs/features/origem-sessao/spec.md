@@ -204,14 +204,14 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 | ORI-10 | P1: Segunda linha | Tasks | Done |
 | ORI-11 | P1: Segunda linha | Tasks | Done |
 | ORI-12 | P1: Pílula | Tasks | Done |
-| ORINF-01 | P2: Memória; P1: Contrato | Tasks | Pending |
+| ORINF-01 | P2: Memória; P1: Contrato | Tasks | Done |
 | ORINF-02 | P1: Atualização do tempo | Tasks | Done |
 | ORINF-03 | P1: Símbolo | Tasks | Done |
 | ORINF-04 | P1: Contrato | Tasks | Done |
 
 **Coverage:** 16 total, 16 mapped to tasks, 0 unmapped.
 
-`ORI-01` e `ORI-06` seguem `Pending` só pelo README (T9, fase 3): o símbolo e a segunda linha do cartão já estão implementados e testados (T3 a T7). `ORINF-01` segue `Pending` pela medição de memória (T8, fase 3).
+`ORI-01` e `ORI-06` seguem `Pending` só pelo README (T9, fase 3): o símbolo e a segunda linha do cartão já estão implementados e testados (T3 a T7).
 
 ---
 

@@ -219,9 +219,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Tabela das cinco rodadas, mediana e mín-máx de Anonymous + Swap e de RSS, contra 25 MB e 80 MB
-- [ ] As sessões sintéticas incluem origem, para a segunda linha com workspace entrar na medição
-- [ ] Acima da meta: parar e levar ao Tech Lead
+- [x] Tabela das cinco rodadas, mediana e mín-máx de Anonymous + Swap e de RSS, contra 25 MB e 80 MB
+- [x] As sessões sintéticas incluem origem, para a segunda linha com workspace entrar na medição
+- [x] Acima da meta: parar e levar ao Tech Lead
 
 **Tests**: none
 **Gate**: build
