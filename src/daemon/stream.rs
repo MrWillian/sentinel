@@ -104,6 +104,7 @@ fn request_event(session_id: &str, pending: &PendingInfo, status: &str) -> Strea
         created_at: pending.created_at.clone(),
         can_always: pending.can_always,
         status: status.to_string(),
+        can_decide: pending.can_decide,
     })
 }
 

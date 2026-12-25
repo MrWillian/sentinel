@@ -428,6 +428,24 @@ mod tests {
             // Gone from /proc.
             std::fs::remove_dir_all(root.path().join("80")).unwrap();
             assert!(!root.is_live_agent(id, agent));
+            // The daemon drops its session at the usual deadline, not before.
+            let ttl = std::time::Duration::from_secs(3600);
+            let mut state = crate::daemon::state::State::new(ttl);
+            let start = std::time::Instant::now();
+            state.touch_session_with_agent(
+                agent,
+                "s1",
+                "/p/a",
+                "Stop",
+                Some(id.pid),
+                Some(id.starttime),
+                start,
+                None,
+            );
+            state.expire(start + ttl - std::time::Duration::from_secs(1));
+            assert_eq!(state.snapshot().sessions.len(), 1, "{agent:?}");
+            state.expire(start + ttl);
+            assert!(state.snapshot().sessions.is_empty(), "{agent:?}");
             drop_tree(&root);
         }
     }

@@ -173,7 +173,7 @@ impl Model {
             can_always: req.can_always,
             title: req.title,
             body: req.body,
-            can_decide: !session.observe_only,
+            can_decide: req.can_decide && !session.observe_only,
         };
         if let Some(slot) = session.pending.iter_mut().find(|p| p.id == pending.id) {
             *slot = pending;
@@ -1517,6 +1517,7 @@ mod tests {
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: false,
             status: "resolved".into(),
+            can_decide: true,
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
         assert!(view.sessions[0].requests.is_empty());
@@ -2224,6 +2225,7 @@ mod tests {
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: false,
             status: "pending".into(),
+            can_decide: true,
         })
     }
 
@@ -2358,6 +2360,7 @@ mod tests {
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: false,
             status: "resolved".into(),
+            can_decide: true,
         })
     }
 
@@ -2489,6 +2492,32 @@ mod tests {
             .text_parts
             .iter()
             .all(|(text, _)| !text.contains("pendente") && !text.contains("esperando")));
+    }
+
+    #[test]
+    fn refused_reply_has_no_buttons_after_the_stream_events() {
+        let t = "2026-11-29T12:00:00.000Z";
+        let before = SessionsResponse {
+            sessions: vec![session("s1", "a", "rodando", t)],
+        };
+        let mut after = before.clone();
+        let mut req = pending("r1", true);
+        req.can_decide = false;
+        after.sessions[0].state = "pede_permissao".into();
+        after.sessions[0].pending.push(req);
+
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(before.clone()));
+        let events = sentinel::daemon::stream::diff(&before, &after);
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, StreamEvent::Request(r) if !r.can_decide)));
+        for event in events {
+            model.apply(event);
+        }
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        assert_eq!(view.sessions[0].requests.len(), 1);
+        assert!(view.sessions[0].requests[0].buttons.is_empty());
     }
 
     #[test]
