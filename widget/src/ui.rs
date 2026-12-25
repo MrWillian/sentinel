@@ -1295,6 +1295,7 @@ mod tests {
             agent: "claude".into(),
             observe_only: false,
             observe_reason: None,
+            workspace: None,
         };
         let model = Rc::new(RefCell::new(Model::new()));
         model.borrow_mut().apply(StreamEvent::Session(info));

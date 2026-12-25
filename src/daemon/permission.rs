@@ -3,6 +3,7 @@
 use crate::agent::Agent;
 use crate::daemon::server::App;
 use crate::daemon::state::{Origin, PendingRender, RequestId, Resolution, State};
+use crate::daemon::workspace;
 use crate::eventlog::LogEntry;
 use crate::hook::translate::DENY_MESSAGE;
 use crate::notifier::{Notifier, NotifierEvent, NotifyError, CLOSED_BY_CALL};
@@ -93,6 +94,7 @@ pub(crate) async fn decide(
         }
         (id, rx, spec)
     };
+    workspace::ensure(&app.ctx.state, &key).await;
     let (id, mut rx, spec) = pending;
     let body = Arc::new(body);
     let notif_gen = app.ctx.state.lock().await.notif_generation();

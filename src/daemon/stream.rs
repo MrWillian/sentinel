@@ -90,6 +90,7 @@ fn session_changed(before: &SessionInfo, after: &SessionInfo) -> bool {
         || before.state != after.state
         || before.state_since != after.state_since
         || before.snippet != after.snippet
+        || before.workspace != after.workspace
 }
 
 fn request_event(session_id: &str, pending: &PendingInfo, status: &str) -> StreamEvent {
@@ -228,6 +229,7 @@ mod tests {
             agent: "claude".into(),
             observe_only: false,
             observe_reason: None,
+            workspace: None,
         }
     }
 
