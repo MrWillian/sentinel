@@ -1,6 +1,7 @@
 # Origem da sessão no widget Specification
 
 **Status**: Draft - aguarda a aprovação do dono no PR desta spec
+**Approved**: 2026-12-24 - user: "Aprovo; ja mergeei"
 **Versão alvo**: 0.6.0, depois da fase 5 da multiagente
 
 ## Problem Statement
