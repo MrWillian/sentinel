@@ -117,9 +117,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] `look` cobre `claude`, vazio, `cursor`, `opencode` e desconhecido; os nomes conhecidos são iguais a `Agent::label`
-- [ ] Os oito SVGs de `widget/assets/` decodificam no `dev/cargo test`; se faltar o loader, `librsvg2-common` entra em `dev/Dockerfile`
-- [ ] Testes `agents::tests::each_known_agent_has_its_shape`, `agents::tests::every_symbol_decodes_in_both_themes` e `agents::tests::empty_agent_is_claude`
+- [x] `look` cobre `claude`, vazio, `cursor`, `opencode` e desconhecido; os nomes conhecidos são iguais a `Agent::label`
+- [x] Os oito SVGs de `widget/assets/` decodificam no `dev/cargo test`; se faltar o loader, `librsvg2-common` entra em `dev/Dockerfile`
+- [x] Testes `agents::tests::each_known_agent_has_its_shape`, `agents::tests::every_symbol_decodes_in_both_themes` e `agents::tests::empty_agent_is_claude`
 
 **Tests**: unit
 **Gate**: quick
