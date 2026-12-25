@@ -199,9 +199,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Teste `capture::tests::origem_fixtures_have_three_agents_and_long_names`
-- [ ] PNGs `.running.png` em `captures/`, gerados sem tocar a tela do dono, e conferidos no walk (formas em cinza, dois temas, 340 px)
-- [ ] Troca de tema com o widget aberto troca o SVG (`connect_dark_notify` redesenha)
+- [x] Teste `capture::tests::origem_fixtures_have_three_agents_and_long_names`
+- [x] PNGs `.running.png` em `captures/`, gerados sem tocar a tela do dono, e conferidos no walk (formas em cinza, dois temas, 340 px)
+- [x] Troca de tema com o widget aberto troca o SVG (`connect_dark_notify` redesenha)
 
 **Tests**: unit
 **Gate**: build

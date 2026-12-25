@@ -586,6 +586,8 @@ fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> g
     symbol.set_valign(gtk4::Align::Center);
     card.append(&symbol);
 
+    // The actions share the line of the name only, so the second line has the
+    // card's width and the workspace stays readable beside them.
     let text = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     text.set_hexpand(true);
     text.set_valign(gtk4::Align::Center);
@@ -595,19 +597,18 @@ fn done_card(session: &model::SessionView, tone: Tone, handlers: &Handlers) -> g
     if let Some(agent) = agent_label_widget(session) {
         name_row.append(&agent);
     }
+    for action in &session.actions {
+        let button = card_action_button(session, action, handlers);
+        button.add_css_class("flat");
+        button.set_valign(gtk4::Align::Center);
+        name_row.append(&button);
+    }
     text.append(&name_row);
     text.append(&second_line_widget(session));
     if let Some(line) = observe_line_widget(session) {
         text.append(&line);
     }
     card.append(&text);
-
-    for action in &session.actions {
-        let button = card_action_button(session, action, handlers);
-        button.add_css_class("flat");
-        button.set_valign(gtk4::Align::Center);
-        card.append(&button);
-    }
     card
 }
 
@@ -1165,6 +1166,36 @@ mod tests {
             let (minimum, _, _, _) =
                 build(&vm, &handlers, None).measure(gtk4::Orientation::Horizontal, -1);
             assert!(minimum <= PILL_MAX_WIDTH, "the widget needs {minimum} px");
+        });
+    }
+
+    /// The drawing follows the theme in use: the redraw `ui` asks for on a theme
+    /// change picks the other file.
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn the_symbol_follows_the_theme() {
+        crate::gtk_test::with_gtk(|| {
+            let manager = libadwaita::StyleManager::default();
+            let drawn = || {
+                let mut session = view_of("a", false);
+                session.symbol = Some(agents::Symbol::Claude);
+                let widget = symbol_widget(&session, 32, None);
+                let overlay = widget.downcast::<gtk4::Overlay>().expect("overlay");
+                let image = overlay
+                    .child()
+                    .and_downcast::<gtk4::Image>()
+                    .expect("image");
+                image.paintable().expect("paintable")
+            };
+            for (scheme, dark) in [
+                (libadwaita::ColorScheme::ForceLight, false),
+                (libadwaita::ColorScheme::ForceDark, true),
+            ] {
+                manager.set_color_scheme(scheme);
+                let expected = agents::texture(agents::Symbol::Claude, dark).expect("svg");
+                assert_eq!(drawn(), expected.upcast::<gtk4::gdk::Paintable>(), "{dark}");
+            }
+            manager.set_color_scheme(libadwaita::ColorScheme::Default);
         });
     }
 }

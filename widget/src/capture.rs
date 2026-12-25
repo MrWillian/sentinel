@@ -11,6 +11,7 @@ use crate::view::{self, Handlers};
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
 use sentinel::config::WidgetRenderer;
+use sentinel::protocol::{PendingInfo, SessionInfo, SessionsResponse, StreamEvent};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
@@ -92,6 +93,120 @@ const MULTIAGENTE_CANVAS: Size = Size {
     width: 776,
     height: 1000,
 };
+
+const ORIGEM_LOGICAL: Size = Size {
+    width: 340,
+    height: 720,
+};
+const ORIGEM_CANVAS: Size = Size {
+    width: 776,
+    height: 1480,
+};
+/// `2026-12-24T12:00:00Z`, the instant the `origem-*` scenes are seen from.
+const ORIGEM_NOW: u64 = 1798113600;
+
+/// The session origin scenes (AD-068), built through the model from what the
+/// daemon would list.
+fn origem_fixture(name: &str) -> Option<Fixture> {
+    let (sessions, theme) = match name {
+        "origem-expandido-escuro" => (origem_three_agents(), Theme::Dark),
+        "origem-expandido-claro" => (origem_three_agents(), Theme::Light),
+        "origem-um-agente" => (origem_one_agent(), Theme::Dark),
+        "origem-nome-longo" => (origem_long_names(), Theme::Dark),
+        _ => return None,
+    };
+    let mut model = Model::new();
+    model.apply(StreamEvent::Snapshot(SessionsResponse { sessions }));
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(ORIGEM_NOW);
+    Some(Fixture::Window {
+        model: model.view(now),
+        theme,
+        logical: ORIGEM_LOGICAL,
+        canvas: ORIGEM_CANVAS,
+        pill: false,
+    })
+}
+
+/// A session that entered `state` `minutes` before the scene.
+fn origem_session(
+    name: &str,
+    agent: &str,
+    state: &str,
+    minutes: u64,
+    workspace: Option<&str>,
+) -> SessionInfo {
+    let at = 12 * 60 - minutes;
+    SessionInfo {
+        id: format!("{agent}-{name}"),
+        name: name.to_string(),
+        cwd: format!("/home/user/{name}"),
+        state: state.to_string(),
+        state_since: format!("2026-12-24T{:02}:{:02}:00Z", at / 60, at % 60),
+        agent: agent.to_string(),
+        workspace: workspace.map(str::to_string),
+        ..SessionInfo::default()
+    }
+}
+
+fn origem_request(mut session: SessionInfo) -> SessionInfo {
+    session.pending = vec![PendingInfo {
+        id: "r-1".to_string(),
+        tool: "Bash".to_string(),
+        body: "Bash: npm run test -- --coverage".to_string(),
+        created_at: "2026-12-24T11:59:20Z".to_string(),
+        ..PendingInfo::default()
+    }];
+    session
+}
+
+fn origem_three_agents() -> Vec<SessionInfo> {
+    let mut waiting = origem_session("api-server", "opencode", "esperando", 2, None);
+    waiting.snippet = Some("Uso Postgres ou SQLite para o cache?".to_string());
+    let mut running = origem_session("danio", "cursor", "rodando", 5, Some("danio"));
+    running.observe_only = true;
+    vec![
+        origem_request(origem_session(
+            "dev-mobile",
+            "claude",
+            "pede_permissao",
+            1,
+            Some("app-mobile"),
+        )),
+        waiting,
+        running,
+        origem_session("docs-site", "claude", "terminou", 1, Some("guia")),
+    ]
+}
+
+fn origem_one_agent() -> Vec<SessionInfo> {
+    let mut first = origem_session("sentinel", "claude", "rodando", 12, Some("danio"));
+    first.name = "sentinel (a1)".to_string();
+    let mut second = origem_session("sentinel", "claude", "rodando", 65, Some("tern"));
+    second.id = "claude-sentinel-2".to_string();
+    second.name = "sentinel (b2)".to_string();
+    vec![
+        first,
+        second,
+        origem_session("site", "claude", "terminou", 0, None),
+    ]
+}
+
+fn origem_long_names() -> Vec<SessionInfo> {
+    let long = "refatoracao-do-modulo-de-pagamentos-recorrentes";
+    let workspace = Some("Migração do banco de dados de produção para o novo cluster");
+    vec![
+        origem_request(origem_session(
+            long,
+            "claude",
+            "pede_permissao",
+            1,
+            workspace,
+        )),
+        origem_session(long, "cursor", "rodando", 125, workspace),
+        origem_session(long, "agente-ainda-desconhecido", "rodando", 7, None),
+        origem_session(long, "opencode", "terminou", 1, workspace),
+    ]
+}
 
 fn v3_fixture(name: &str) -> Option<Fixture> {
     let (kind, theme) = match name {
@@ -252,8 +367,8 @@ fn v3_request() -> RequestView {
 }
 
 pub fn fixture(name: &str) -> Option<Fixture> {
-    if let Some(v3) = v3_fixture(name) {
-        return Some(v3);
+    if let Some(scene) = v3_fixture(name).or_else(|| origem_fixture(name)) {
+        return Some(scene);
     }
     match name {
         "expandido-claro" => Some(Fixture::Window {
@@ -1253,5 +1368,54 @@ mod tests {
         };
         assert_eq!(model.pill.tone, Tone::Neutral);
         assert!(texts(&model).contains("1 rodando"));
+    }
+
+    #[test]
+    fn origem_fixtures_have_three_agents_and_long_names() {
+        let scene = |name: &str| {
+            let Some(Fixture::Window { model, theme, .. }) = fixture(name) else {
+                panic!("{name} is a window");
+            };
+            (model, theme)
+        };
+        for (name, theme) in [
+            ("origem-expandido-escuro", Theme::Dark),
+            ("origem-expandido-claro", Theme::Light),
+        ] {
+            let (view, got) = scene(name);
+            assert_eq!(got, theme, "{name}");
+            let symbols: Vec<_> = view.sessions.iter().filter_map(|s| s.symbol).collect();
+            for symbol in [Symbol::Claude, Symbol::Cursor, Symbol::Opencode] {
+                assert!(symbols.contains(&symbol), "{name}: {symbols:?}");
+            }
+            assert!(view.sessions.iter().all(|s| s.agent.is_some()), "{name}");
+            assert!(view.sessions.iter().any(|s| !s.requests.is_empty()));
+            assert!(view
+                .sessions
+                .iter()
+                .any(|s| s.layout == CardLayout::Compact));
+        }
+
+        let (one, _) = scene("origem-um-agente");
+        assert!(one.sessions.iter().all(|s| s.agent.is_none()));
+        assert!(one
+            .sessions
+            .iter()
+            .all(|s| s.symbol == Some(Symbol::Claude)));
+        let places: Vec<_> = one.sessions.iter().map(|s| s.place.as_deref()).collect();
+        assert!(places.contains(&Some("workspace danio")), "{places:?}");
+        assert!(places.contains(&Some("workspace tern")), "{places:?}");
+
+        let (long, _) = scene("origem-nome-longo");
+        assert!(long.sessions.iter().all(|s| s.name.len() > 40));
+        assert!(long
+            .sessions
+            .iter()
+            .any(|s| s.place.as_deref().is_some_and(|p| p.len() > 40)));
+        assert!(long
+            .sessions
+            .iter()
+            .any(|s| s.symbol == Some(Symbol::Outro)));
+        assert!(long.sessions.iter().any(|s| s.elapsed == "2 h 5 min"));
     }
 }

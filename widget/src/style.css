@@ -195,9 +195,11 @@
 /* The state on the corner of the agent symbol: bigger than the header dot and
    flush with the corner. */
 .symbol .dot {
-  min-width: 12px;
-  min-height: 12px;
+  min-width: 8px;
+  min-height: 8px;
   margin: 0;
+  /* A ring keeps the dot apart from a symbol of the same colour. */
+  border: 2px solid @sentinel_solid;
 }
 
 /* A pinned pin keeps the accent colour, so the toggle is visible at a glance. */
