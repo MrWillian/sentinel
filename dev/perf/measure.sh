@@ -57,7 +57,12 @@ fixtures=$HERE/../../tests/fixtures
 
 work=$(mktemp -d)
 pid="" daemon_pid=""
+# Hooks and requests left in the background: a permission request blocks until it ends.
+bg_pids=()
 stop_sessions() {
+  [ ${#bg_pids[@]} -gt 0 ] && kill "${bg_pids[@]}" 2>/dev/null || true
+  [ ${#bg_pids[@]} -gt 0 ] && wait "${bg_pids[@]}" 2>/dev/null || true
+  bg_pids=()
   [ -n "$daemon_pid" ] && kill "$daemon_pid" 2>/dev/null || true
   [ -n "$daemon_pid" ] && wait "$daemon_pid" 2>/dev/null || true
   daemon_pid=""
@@ -104,6 +109,7 @@ open_sessions() {
     # The permission hook blocks until the request ends, so every hook runs in the background.
     sed -e "s/\"session_id\": *\"[^\"]*\"/\"session_id\": \"$id\"/" -e "s#\"cwd\": *\"[^\"]*\"#\"cwd\": \"/home/user/$id\"#" "$src" |
       env "$@" "$sentinel" hook >/dev/null 2>&1 &
+    bg_pids+=($!)
     sleep 0.5
   done
 }
@@ -137,6 +143,7 @@ PY
   curl -s -o /dev/null -H "Authorization: Bearer $(cat "$sb/config/sentinel/token")" \
     -H 'Content-Type: application/json' --data-binary @"$body" \
     "http://127.0.0.1:$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' "$sb/config/sentinel/config.json")/v1/agents/opencode/event" &
+  bg_pids+=($!)
 }
 # cursor_event <sandbox> <id> <beforeSubmitPrompt|stop> <env...>: the Cursor hook.
 cursor_event() {
