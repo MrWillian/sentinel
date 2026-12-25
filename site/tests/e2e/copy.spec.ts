@@ -24,25 +24,47 @@ test.describe('with the clipboard allowed', () => {
 });
 
 test('denied clipboard selects the command', async ({ browser, baseURL }) => {
-  const broken = [
-    // Denied by the browser.
-    () => {
-      navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError'));
-    },
-    // Not there at all, as on a plain http origin.
-    () => Object.defineProperty(navigator, 'clipboard', { value: undefined }),
+  const cases = [
+    { path: './', button: 'Copiar', message: 'Não foi possível copiar; selecione o comando' },
+    { path: 'en/', button: 'Copy', message: 'Could not copy; select the command' },
   ];
-  for (const init of broken) {
-    const context = await browser.newContext({ baseURL });
-    const page = await context.newPage();
-    await page.addInitScript(init);
-    await page.goto('./');
-    const block = page.locator('#download .command').first();
-    await block.getByRole('button', { name: 'Copiar' }).click();
-    await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe(install);
-    await expect(page.locator('[aria-live="polite"]')).toHaveText('');
-    await expect(block.getByRole('button')).toHaveText('Copiar');
-    await context.close();
+  // The permission denied by the browser itself, and no clipboard at all (plain http).
+  for (const absent of [false, true]) {
+    for (const { path, button, message } of cases) {
+      const context = await browser.newContext({ baseURL });
+      const page = await context.newPage();
+      if (absent) {
+        await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+      } else {
+        // Only the browser session makes the permission `denied`; a page session leaves `prompt`.
+        const own = await (await context.newCDPSession(page)).send('Target.getTargetInfo');
+        await (await browser.newBrowserCDPSession()).send('Browser.setPermission', {
+          permission: { name: 'clipboard-write', allowWithoutSanitization: false },
+          setting: 'denied',
+          origin: new URL(baseURL!).origin,
+          browserContextId: own.targetInfo.browserContextId,
+        });
+      }
+      await page.goto(path);
+      if (!absent) {
+        const state = await page.evaluate(async () => (await navigator.permissions.query({ name: 'clipboard-write' as PermissionName })).state);
+        expect(state).toBe('denied');
+      }
+      const block = page.locator('#download .command').first();
+      await block.getByRole('button', { name: button }).click();
+      await expect(page.locator('[aria-live="polite"]')).toHaveText(message);
+      await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe(install);
+      await expect(block.getByRole('button')).toHaveText(button);
+      // A second click empties the region and writes it again, or it is not read out twice.
+      await page.evaluate(() => {
+        const region = document.querySelector('[aria-live="polite"]')!;
+        const seen: string[] = ((window as any).seen = []);
+        new MutationObserver(() => seen.push(region.textContent!)).observe(region, { childList: true });
+      });
+      await block.getByRole('button', { name: button }).click();
+      await expect.poll(() => page.evaluate(() => (window as any).seen)).toEqual(['', message]);
+      await context.close();
+    }
   }
 });
 

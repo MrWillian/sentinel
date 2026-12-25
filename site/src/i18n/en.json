@@ -21,9 +21,9 @@
   "how.step1.title": "Install with one command",
   "how.step1.text": "No sudo, no account. Everything goes into your home folder.",
   "how.step2.title": "The agent asks for permission",
-  "how.step2.text": "A notification arrives, and the widget highlights the request with the full command.",
+  "how.step2.text": "Sentinel alerts you: in the widget, or by notification when the widget is closed.",
   "how.step3.title": "You decide",
-  "how.step3.text": "Approve, deny, or open the session where it is running.",
+  "how.step3.text": "Approve, deny, or open the session: in Orca, Sentinel goes straight to the workspace. Elsewhere, on X11, it brings the terminal to the front; if the session already closed, it opens {cmd.gnomeTerminal} with it resumed.",
   "sessions.title": "What you see in each session",
   "sessions.intro": "Four states, always in the same order of urgency.",
   "state.permission": "Asking permission",
@@ -66,6 +66,7 @@
   "requirements.system.text": "Linux x86_64 with {cmd.systemctl}, a D-Bus session and a notification service",
   "requirements.tools.label": "Tools",
   "requirements.tools.text": "{cmd.wget} or {cmd.curl}, {cmd.tar}, {cmd.gzip}, {cmd.sha256sum}",
+  "requirements.tools.terminal": "{cmd.gnomeTerminal} (only to open a session that already closed)",
   "requirements.widget.label": "Widget",
   "requirements.widget.text": "GTK 4.8 and libadwaita 1.2 (X11, or Wayland through XWayland)",
   "requirements.agent.label": "Agent",
@@ -90,5 +91,6 @@
   "lang.en": "EN",
   "copy.button": "Copy",
   "copy.done": "Copied",
+  "copy.failed": "Could not copy; select the command",
   "lang.hint": "View in English"
 }

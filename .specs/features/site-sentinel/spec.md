@@ -75,7 +75,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 | WEB-07 | A seção "Prefere ler antes de rodar?" fica aberta por padrão, com os três passos (baixar, ler, rodar) e a instalação manual com `sha256sum -c --ignore-missing SHA256SUMS`. |
 | WEB-08 | A versão atual, a data e o link do pacote vêm da release mais recente, lidos no momento da publicação da página, sem edição manual. A página é republicada quando uma release sai. Se a leitura falhar, a publicação falha e o site anterior continua no ar: a página nunca mostra uma versão errada ou vazia. |
 | WEB-09 | O comando de instalação aponta para o script da `main` e a instalação de uma versão fixa usa `SENTINEL_VERSION=<versão> sh`. |
-| WEB-10 | A seção de requisitos lista: Linux x86_64 com `systemctl --user`, sessão D-Bus e serviço de notificações; `wget` ou `curl`, `tar`, `gzip`, `sha256sum`; widget com GTK 4.8 e libadwaita 1.2 (X11, ou Wayland via XWayland); Claude Code 2.1.326 ou mais novo; testado em Ubuntu 24.04 (completo) e Debian 12 (widget); Ubuntu 22.04 não é suportado; Fedora, Arch e KDE não foram testados. |
+| WEB-10 | A seção de requisitos lista: Linux x86_64 com `systemctl --user`, sessão D-Bus e serviço de notificações; `wget` ou `curl`, `tar`, `gzip`, `sha256sum`; `gnome-terminal` (só para abrir uma sessão já fechada); widget com GTK 4.8 e libadwaita 1.2 (X11, ou Wayland via XWayland); Claude Code 2.1.326 ou mais novo; testado em Ubuntu 24.04 (completo) e Debian 12 (widget); Ubuntu 22.04 não é suportado; Fedora, Arch e KDE não foram testados. |
 | WEB-11 | A seção de segurança diz com clareza que o checksum detecta arquivo corrompido, mas não prova quem publicou, porque ainda não há assinatura. |
 | WEB-12 | Cursor e opencode aparecem só como "em desenvolvimento, sem data fechada", em texto, sem logotipo (WEB-17). |
 | WEB-13 | O contato público no rodapé é `williansoares.dev@gmail.com`, publicado a pedido do dono, mais o link para as issues. Quando houver domínio próprio, pode virar um endereço do projeto. |
@@ -163,7 +163,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 1. The seção Download SHALL mostrar como comando principal `wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh`, igual em PT e EN (WEB-09).
 2. The seção Download SHALL dizer como usar `curl -fsSL` e como fixar a versão com `SENTINEL_VERSION=<versão> sh`, com a versão da release mais recente (WEB-09).
 3. WHEN o visitante usa `Copiar` e o navegador permite THEN a área de transferência SHALL receber o comando exato e uma região `aria-live` SHALL anunciar "Copiado" ou "Copied", no idioma da página (WEB-06, WEBNF-05).
-4. IF a área de transferência é negada ou não existe THEN a página SHALL selecionar o texto do comando e SHALL NOT anunciar "Copiado" (WEB-06).
+4. IF a área de transferência é negada ou não existe THEN a página SHALL selecionar o texto do comando, SHALL NOT anunciar "Copiado" e SHALL anunciar por `aria-live` "Não foi possível copiar; selecione o comando" (em inglês, "Could not copy; select the command"), de novo a cada clique (WEB-06, WEBNF-05; Tech Lead, 2026-12-24).
 5. WHILE não há JavaScript a página SHALL mostrar os comandos visíveis e selecionáveis e SHALL NOT mostrar botão `Copiar` (WEBNF-05).
 6. The bloco "Prefere ler antes de rodar?" SHALL vir aberto, com baixar, `less` e `sh`, e a conferência manual com `sha256sum -c --ignore-missing SHA256SUMS` (WEB-07).
 7. The seção Download SHALL listar os requisitos do WEB-10: sistema, ferramentas, widget, agente (Claude Code 2.1.326 ou mais novo) e distribuições testadas (WEB-10).
@@ -245,6 +245,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 3. The elementos focáveis SHALL ter foco visível nos dois temas (WEBNF-05).
 4. WHERE o sistema pede `prefers-reduced-motion` a página SHALL NOT animar nem rolar suavemente (WEBNF-05).
 5. The página SHALL NOT ter rolagem horizontal do documento a 360 px de largura; um comando longo rola dentro do próprio bloco (WEBNF-06).
+6. The links fora de texto corrido (navegação, seletor de idioma, rodapé), os botões e os `summary` SHALL ter área clicável de pelo menos 24×24 px; um link dentro de uma frase de parágrafo é isento (WEBNF-05, WCAG 2.2 AA 2.5.8; Tech Lead, 2026-12-24).
 
 **Independent Test**: Percorrer a página só com o teclado nos dois temas e a 360 px.
 
@@ -387,8 +388,8 @@ Os textos abaixo são a referência para os dois idiomas. O **português é a fo
 | Problema (texto) | Quem deixa agentes rodando em segundo plano perde tempo olhando o terminal para saber quem terminou, quem fez uma pergunta e quem está bloqueado. O Sentinel junta tudo num lugar que fica visível. | If you leave agents running in the background, you waste time checking terminals to see who finished, who asked a question and who is blocked. Sentinel puts it all in one place that stays visible. |
 | Como funciona (título) | Como funciona | How it works |
 | Passo 1 | Instale com um comando. Sem sudo e sem conta. Tudo vai para a sua pasta pessoal. | Install with one command. No sudo, no account. Everything goes into your home folder. |
-| Passo 2 | O agente pede permissão. Chega uma notificação, e o widget destaca o pedido com o comando inteiro. | The agent asks for permission. A notification arrives, and the widget highlights the request with the full command. |
-| Passo 3 | Você decide. Aprove, negue ou abra a sessão no lugar onde ela está rodando. | You decide. Approve, deny, or open the session where it is running. |
+| Passo 2 | O agente pede permissão. O Sentinel avisa: no widget, ou por notificação quando o widget está fechado. | The agent asks for permission. Sentinel alerts you: in the widget, or by notification when the widget is closed. |
+| Passo 3 | Você decide. Aprove, negue ou abra a sessão: no Orca, o Sentinel vai direto ao workspace. Fora dele, no X11, traz o terminal para a frente; se a sessão já fechou, abre um gnome-terminal com ela retomada. | You decide. Approve, deny, or open the session: in Orca, Sentinel goes straight to the workspace. Elsewhere, on X11, it brings the terminal to the front; if the session already closed, it opens gnome-terminal with it resumed. |
 | Sessões (título e abertura) | O que você vê em cada sessão. Quatro estados, sempre na mesma ordem de urgência. | What you see in each session. Four states, always in the same order of urgency. |
 | Estados | Pede permissão · Esperando você · Rodando · Terminou | Asking permission · Waiting for you · Running · Finished |
 | Recursos | Aprovar ou negar pela notificação ou pelo widget · Abrir a sessão com um clique · Widget sempre visível, que recolhe numa pílula · Atalhos: Enter aprova, Esc nega · Atualização com um comando: `sentinel update` · Tema claro e escuro do sistema | Approve or deny from the notification or the widget · Open the session with one click · An always-visible widget that collapses into a pill · Shortcuts: Enter approves, Esc denies · Update with one command: `sentinel update` · System light and dark theme |
