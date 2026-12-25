@@ -144,7 +144,7 @@ struct SessionView { /* campos de hoje */ symbol: Symbol, place: Option<String> 
 
 **Capturas**: nenhum teste de captura existente muda de corpo. `capture::tests::fixtures_match_the_mockups` e `v3_fixtures_exist_with_the_capture_sizes` continuam como estão; só os construtores das cenas (fora do `#[cfg(test)]`) ganham os campos novos. Os `.running.png` das features anteriores são históricos e não são refeitos. As capturas novas ficam em `.specs/features/origem-sessao/captures/`.
 
-**Mudança que a feature exige na suíte de `f5a276e`**, liberada em `dev/frozen-suite.sh` na própria task, no molde da AD-067: linhas acrescentadas `workspace:`, `symbol:` e `place:` em literais de struct (T1 e T4). Nenhum corpo de teste existente muda. Se a implementação achar outra mudança necessária, para e leva ao Tech Lead.
+**Mudança que a feature exige na suíte de `f5a276e`**, liberada em `dev/frozen-suite.sh` na própria task, no molde da AD-067: linhas acrescentadas em literais de struct (T1 e T4), só com o valor `None` e só nos arquivos que a feature toca: `workspace: None,` em `src/daemon/stream.rs`, `widget/src/model.rs` e `widget/src/ui.rs`; `symbol: None,` e `place: None,` em `widget/src/view.rs` (Tech Lead, 2026-12-25). Nenhum corpo de teste existente muda. Se a implementação achar outra mudança necessária, para e leva ao Tech Lead.
 
 ---
 
