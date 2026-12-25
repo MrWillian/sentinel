@@ -13,6 +13,10 @@ O passo 2 e o passo 3 do "Como funciona" diziam mais que o produto. O Tech Lead 
 - Antes: "Chega uma notificação, e o widget destaca o pedido com o comando inteiro." Com o widget aberto não há notificação.
 - Antes: "Aprove, negue ou abra a sessão no lugar onde ela está rodando." Nem sempre há como voltar ao lugar onde a sessão roda.
 
+## Limite conhecido do "abrir a sessão" no X11
+
+O foco escolhe uma janela pelo processo (`_NET_WM_PID`) e guarda só a primeira de cada um (`src/focus.rs:551-582`). As janelas do `gnome-terminal` são do mesmo processo, então com várias abertas o `Abrir` pode trazer para a frente a janela errada. A correção é do produto e vai em um PR separado.
+
 ## Frases
 
 | PT | EN | Prova | Resultado |
@@ -28,7 +32,7 @@ O passo 2 e o passo 3 do "Como funciona" diziam mais que o produto. O Tech Lead 
 | Quem deixa agentes rodando em segundo plano perde tempo olhando o terminal para saber quem terminou, quem fez uma pergunta e quem está bloqueado. O Sentinel junta tudo num lugar que fica visível. | If you leave agents running in the background, you waste time checking terminals to see who finished, who asked a question and who is blocked. Sentinel puts it all in one place that stays visible. | `widget/src/model.rs:594-597`; fixado por padrão em `widget/src/persist.rs:30` | ok |
 | Instale com um comando. Sem sudo e sem conta. Tudo vai para a sua pasta pessoal. | Install with one command. No sudo, no account. Everything goes into your home folder. | `install-release.sh:3-5`, `src/installer/binary.rs:91-92` | ok |
 | O Sentinel avisa: no widget, ou por notificação quando o widget está fechado. | Sentinel alerts you: in the widget, or by notification when the widget is closed. | `src/daemon/permission.rs:113-121`, `:148-153`, `src/daemon/events.rs:57-60` | ok |
-| Aprove, negue ou abra a sessão: o Sentinel leva você até ela, no workspace do Orca ou, no X11, na janela do terminal. Se ela já fechou, abre um terminal com a sessão retomada. | Approve, deny, or open the session: Sentinel takes you to it, in the Orca workspace or, on X11, in its terminal window. If it already closed, it opens a terminal with the session resumed. | `widget/src/ui.rs:340-341`, `src/daemon/session_actions.rs:17`, `src/focus.rs:150-215` (Orca; janela no X11; com o processo encerrado, `gnome-terminal` com `claude --resume`) | ok |
+| Aprove, negue ou abra a sessão: no Orca, o Sentinel vai direto ao workspace. Fora dele, no X11, traz o terminal para a frente; se a sessão já fechou, abre um gnome-terminal com ela retomada. | Approve, deny, or open the session: in Orca, Sentinel goes straight to the workspace. Elsewhere, on X11, it brings the terminal to the front; if the session already closed, it opens gnome-terminal with it resumed. | `widget/src/ui.rs:340-341`, `src/daemon/session_actions.rs:17`, `src/focus.rs:157-158` (Orca), `:165-172` e `:551-582` (X11), `:201-215` e `:75-78` (processo encerrado, `gnome-terminal`) | ok, com o limite abaixo |
 | Quatro estados, sempre na mesma ordem de urgência: Pede permissão, Esperando você, Rodando, Terminou. | Four states, always in the same order of urgency: Asking permission, Waiting for you, Running, Finished. | `widget/src/model.rs:594-597`, `:980-983`, `:218` | ok |
 | Aprovar ou negar pela notificação ou pelo widget | Approve or deny from the notification or the widget | `src/notifier/dbus.rs:230-232`, `widget/src/ui.rs:340-341` | ok |
 | Abrir a sessão com um clique | Open the session with one click | `widget/src/model.rs:963`, `src/daemon/session_actions.rs:17` | ok |
@@ -56,6 +60,7 @@ O passo 2 e o passo 3 do "Como funciona" diziam mais que o produto. O Tech Lead 
 | Instalação manual: baixe o tarball e o SHA256SUMS na página da versão e rode sha256sum -c --ignore-missing SHA256SUMS. | Manual install: download the tarball and SHA256SUMS from the release page and run sha256sum -c --ignore-missing SHA256SUMS. | `install-release.sh:52-65`, `:77-79` | ok |
 | Linux x86_64 com systemctl --user, sessão D-Bus e serviço de notificações | Linux x86_64 with systemctl --user, a D-Bus session and a notification service | `install-release.sh:19-20`, `src/installer/mod.rs:128`, `src/notifier/dbus.rs:32` | ok |
 | wget ou curl, tar, gzip, sha256sum | wget or curl, tar, gzip, sha256sum | `install-release.sh:21-29` | ok |
+| gnome-terminal (só para abrir uma sessão já fechada) | gnome-terminal (only to open a session that already closed) | `src/focus.rs:75-78`, `:201-215` | ok |
 | GTK 4.8 e libadwaita 1.2 (X11, ou Wayland via XWayland) | GTK 4.8 and libadwaita 1.2 (X11, or Wayland through XWayland) | `widget/Cargo.toml:15`, `:17`, `widget/src/env.rs:74`, `README.md:48` | ok |
 | Claude Code 2.1.326 ou mais novo | Claude Code 2.1.326 or newer | `src/installer/mod.rs:21` | ok |
 | Ubuntu 24.04 (completo) e Debian 12 (widget). Ubuntu 22.04 não é suportado. Fedora, Arch e KDE não foram testados | Ubuntu 24.04 (full) and Debian 12 (widget). Ubuntu 22.04 is not supported. Fedora, Arch and KDE have not been tested | `dev/accept.sh:419-421`, `:449-451`; Ubuntu 22.04 tem GTK 4.6, abaixo do mínimo (`.specs/STATE.md:283`) | ok |
