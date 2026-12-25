@@ -179,9 +179,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Recolhido ou sem cartão não há relógio; eventos não o rearmam
-- [ ] O `timeout` de 30 s só consulta as integrações
-- [ ] Uma linha de log por tick, para o walk contar
+- [x] Recolhido ou sem cartão não há relógio; eventos não o rearmam
+- [x] O `timeout` de 30 s só consulta as integrações
+- [x] Uma linha de log por tick, para o walk contar
 
 **Tests**: unit
 **Gate**: full

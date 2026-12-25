@@ -275,6 +275,9 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let last_pill = Rc::clone(&last_pill);
         let flush_size = Rc::clone(&flush_size);
         let animations = Rc::clone(&animations);
+        // The source of the once a minute redraw of the time in state, while
+        // there is one to show (ORINF-02).
+        let clock: RefCell<Option<gtk4::glib::SourceId>> = RefCell::new(None);
         Rc::new(move || {
             // The `Ref` from `borrow` lasts the whole statement. Drop it before
             // `paint`, which borrows the model again to mark requests seen.
@@ -302,6 +305,20 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 &last_mode,
                 &last_pill,
                 &flush_size,
+            );
+            // Read after the paint: the mode may just have changed. A tick asks
+            // for a redraw through the same flag every other change uses.
+            sync_clock(
+                &clock,
+                model::clock_interval(!collapsed.get(), view.sessions.len()),
+                {
+                    let refresh = Rc::clone(&refresh);
+                    let log = log.clone();
+                    move || {
+                        log.write("widget: clock tick");
+                        refresh.set(true);
+                    }
+                },
             );
         })
     };
@@ -611,8 +628,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             while let Ok(list) = integrations_rx.borrow().try_recv() {
                 integrations_in_flight.set(false);
                 if let Some(list) = list {
-                    model.borrow_mut().set_integrations(list);
-                    changed = true;
+                    changed |= model.borrow_mut().set_integrations(list);
                 }
             }
             if integrations_due.replace(false) && !integrations_in_flight.get() {
@@ -640,17 +656,40 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             gtk4::glib::ControlFlow::Continue
         }
     });
+    // Only asks for the integrations: a list that did not change redraws nothing.
     gtk4::glib::timeout_add_local(Duration::from_secs(30), {
-        let redraw = Rc::clone(&redraw);
         let integrations_due = Rc::clone(&integrations_due);
         move || {
             integrations_due.set(true);
-            redraw();
             gtk4::glib::ControlFlow::Continue
         }
     });
 
     window.present();
+}
+
+/// Arms or removes the clock. A clock already running is left alone, so stream
+/// events never push its next tick away.
+fn sync_clock(
+    slot: &RefCell<Option<gtk4::glib::SourceId>>,
+    interval: Option<Duration>,
+    tick: impl Fn() + 'static,
+) {
+    let mut slot = slot.borrow_mut();
+    match interval {
+        Some(interval) if slot.is_none() => {
+            *slot = Some(gtk4::glib::timeout_add_local(interval, move || {
+                tick();
+                gtk4::glib::ControlFlow::Continue
+            }));
+        }
+        Some(_) => {}
+        None => {
+            if let Some(source) = slot.take() {
+                source.remove();
+            }
+        }
+    }
 }
 
 /// Loads the palette of the theme into its provider: the `@define-color` lines
@@ -1363,5 +1402,23 @@ mod tests {
         );
         assert!(ended.get(), "the close must end the widget");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn the_clock_is_armed_once_and_removed_without_an_interval() {
+        let slot = RefCell::new(None);
+        let armed = || slot.borrow().as_ref().map(|source| format!("{source:?}"));
+        let minute = Some(Duration::from_secs(60));
+
+        sync_clock(&slot, None, || {});
+        assert_eq!(armed(), None);
+        sync_clock(&slot, minute, || {});
+        let first = armed();
+        assert!(first.is_some());
+        // Another redraw with a card on screen keeps the running clock.
+        sync_clock(&slot, minute, || {});
+        assert_eq!(armed(), first);
+        sync_clock(&slot, None, || {});
+        assert_eq!(armed(), None);
     }
 }
