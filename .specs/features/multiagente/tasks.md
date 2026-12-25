@@ -1056,6 +1056,12 @@ Proof: run unit | test plugin_does_not_reply_when_the_decision_is_null ... ok
 **C89** - Depois de uma resposta recusada pelo opencode, o widget não mostra botões no pedido (AGE-06, opencode AC 19)
 Proof: run unit | test model::tests::refused_reply_has_no_buttons_after_the_stream_events ... ok
 
+**C90** - `POST /v1/event` do Cursor com `PermissionRequest` ou `Notification` não cria sessão em `Esperando você` nem move uma sessão conhecida para lá; esses eventos de agente observe-only são ignorados (AGE-04, Cursor AC 3, ressalva 1 do QA)
+Proof: run unit | test cursor_unknown_permission_and_notification_events_create_no_session ... ok
+
+**C91** - `sentinel status` diz que um pedido sem decisão só se responde no terminal, mostrando o `observe_reason` quando houver (ressalva 2 do QA)
+Proof: run unit | test status_marks_pending_that_cannot_be_decided_as_terminal_only ... ok
+
 ---
 
 ## Handoff

@@ -347,6 +347,69 @@ async fn cursor_session_never_waits_or_asks() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn cursor_unknown_permission_and_notification_events_create_no_session() {
+    let d = Daemon::start("cursor-observe-events", config(3)).await;
+    for (n, event) in [
+        json!({
+            "session_id": "never-seen-permission",
+            "cwd": "/tmp/p",
+            "hook_event": "PermissionRequest",
+            "tool": "Bash",
+            "input": { "command": "ls" },
+            "agent": "cursor",
+        }),
+        json!({
+            "session_id": "never-seen-notification",
+            "cwd": "/tmp/p",
+            "hook_event": "Notification",
+            "notification_type": "idle_prompt",
+            "message": "oi",
+            "agent": "cursor",
+        }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (status, answer) = d.call("POST", "/v1/event", Some(&event.to_string())).await;
+        assert_eq!(status, 202, "case {n}: {answer}");
+    }
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    assert!(!raw.contains("never-seen"), "{raw}");
+    assert!(!raw.contains("esperando"), "{raw}");
+
+    let prompt = json!({
+        "session_id": "known",
+        "cwd": "/tmp/p",
+        "hook_event": "UserPromptSubmit",
+        "agent": "cursor",
+    });
+    assert_eq!(
+        d.call("POST", "/v1/event", Some(&prompt.to_string()))
+            .await
+            .0,
+        202
+    );
+    let notice = json!({
+        "session_id": "known",
+        "cwd": "/tmp/p",
+        "hook_event": "Notification",
+        "notification_type": "idle_prompt",
+        "message": "oi",
+        "agent": "cursor",
+    });
+    assert_eq!(
+        d.call("POST", "/v1/event", Some(&notice.to_string()))
+            .await
+            .0,
+        202
+    );
+    let sessions = get(&d, "/v1/sessions").await;
+    assert_eq!(sessions["sessions"][0]["state"], "rodando", "{sessions}");
+    assert_eq!(sessions["sessions"][0]["pending"], json!([]), "{sessions}");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn cursor_card_says_observe_only_with_the_reason() {
     let (d, paths) = observed("cursor-observe").await;
     hook(&paths, &CURSOR, fixture!("beforeSubmitPrompt")).await;
