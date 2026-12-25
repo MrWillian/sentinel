@@ -239,8 +239,8 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] README descreve o que aparece no cartão
-- [ ] Gate build passa
+- [x] README descreve o que aparece no cartão
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build

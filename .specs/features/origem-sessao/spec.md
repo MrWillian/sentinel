@@ -192,12 +192,12 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
-| ORI-01 | P1: Símbolo; P1: Segunda linha | Tasks | Pending |
+| ORI-01 | P1: Símbolo; P1: Segunda linha | Tasks | Done |
 | ORI-02 | P1: Símbolo | Tasks | Done |
 | ORI-03 | P1: Símbolo | Tasks | Done |
 | ORI-04 | P1: Símbolo | Tasks | Done |
 | ORI-05 | P1: Símbolo | Tasks | Done |
-| ORI-06 | P1: Segunda linha | Tasks | Pending |
+| ORI-06 | P1: Segunda linha | Tasks | Done |
 | ORI-07 | P1: Segunda linha; P1: Contrato | Tasks | Done |
 | ORI-08 | P1: Segunda linha | Tasks | Done |
 | ORI-09 | P1: Segunda linha | Tasks | Done |
@@ -210,8 +210,6 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 | ORINF-04 | P1: Contrato | Tasks | Done |
 
 **Coverage:** 16 total, 16 mapped to tasks, 0 unmapped.
-
-`ORI-01` e `ORI-06` seguem `Pending` só pelo README (T9, fase 3): o símbolo e a segunda linha do cartão já estão implementados e testados (T3 a T7).
 
 ---
 
