@@ -574,6 +574,14 @@
 - **Date**: 2026-12-24
 - **Status**: active (AD-069); domínio, medição, momento da publicação e GIF decididos pelo dono em 2026-12-24; spec aprovada pelo dono em 2026-12-24, com as diferenças do protótipo e o e-mail de contato do rodapé (WEB-13)
 
+### AD-070
+- **Decision**: O foco X11 continua escolhendo a janela pela `_NET_WM_PID` e, quando há mais de uma janela com o mesmo PID, usa a primeira da `_NET_CLIENT_LIST`. Para várias janelas do mesmo `gnome-terminal-server` não há caminho confiável e barato que identifique a janela da sessão; o limite fica registrado e nenhuma heurística de título é usada.
+- **Reason**: No X11, todas as janelas do gnome-terminal expõem o PID único do `gnome-terminal-server` em `_NET_WM_PID`; os processos do shell e do agente são filhos desse servidor, sem vínculo por janela. O `WM_WINDOW_ROLE` (UUID) e o `GNOME_TERMINAL_SCREEN` do ambiente do processo (outro UUID, no objeto D-Bus da tela) não têm mapeamento entre si nem expõem o XID da janela; o `org.gnome.Terminal` não publica o XID e o método `Exec` só executa na tela. O título (`_NET_WM_NAME`) é definido pelo shell ou pelo usuário, pode repetir entre janelas e mudar durante a sessão, então casar título ou nome da sessão escolheria a janela errada em silêncio.
+- **Trade-off**: Com duas ou mais janelas do gnome-terminal abertas, `Abrir` foca a primeira janela do servidor, mesmo que a sessão esteja em outra. O foco continua correto para xterm, para uma janela só do gnome-terminal e para qualquer aplicativo que publique um `_NET_WM_PID` por janela.
+- **Scope**: foco de janela X11 (`src/focus.rs`, `x11_focus`); investigação do item 2 do FAIL do QA no PR #107.
+- **Date**: 2026-12-25
+- **Status**: active (AD-070)
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)
