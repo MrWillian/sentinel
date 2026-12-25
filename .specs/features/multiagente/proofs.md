@@ -1,9 +1,9 @@
 # multiagente proofs
 
-**HEAD**: 4519f45
+**HEAD**: 5652524
 **Tree**: clean
 **Shell**: /bin/sh
-**Result**: 92 pass, 0 fail
+**Result**: 94 pass, 0 fail
 
 | Check | Proof | Result |
 | --- | --- | --- |
@@ -96,6 +96,8 @@
 | C87 | `run unit / test duplicate_state_event_id_notifies_once ... ok` | pass |
 | C88 | `run unit / test plugin_does_not_reply_when_the_decision_is_null ... ok` | pass |
 | C89 | `run unit / test model::tests::refused_reply_has_no_buttons_after_the_stream_events ... ok` | pass |
+| C90 | `run unit / test cursor_unknown_permission_and_notification_events_create_no_session ... ok` | pass |
+| C91 | `run unit / test status_marks_pending_that_cannot_be_decided_as_terminal_only ... ok` | pass |
 | Build | `dev/cargo build --workspace --all-targets` | pass |
 | Build | `dev/cargo clippy --workspace --all-targets -- -D warnings` | pass |
 | Build | `dev/cargo fmt --all --check` | pass |
@@ -107,7 +109,7 @@
 ```
 test sse::tests::retries_every_two_seconds_when_down ... ok
 
-test result: ok. 157 passed; 0 failed; 10 ignored; 0 measured; 0 filtered out; finished in 2.02s
+test result: ok. 157 passed; 0 failed; 10 ignored; 0 measured; 0 filtered out; finished in 2.14s
 
      Running unittests src/main.rs (target/debug/deps/sentinel_widget-85677aa988487b66)
 

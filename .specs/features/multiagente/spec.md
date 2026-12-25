@@ -247,30 +247,30 @@ IDs `AGE-01` a `AGE-14` são os do PRD; `AGE-15` a `AGE-19` são novos desta spe
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
-| AGE-15 | P1: Spike | Tasks | Pending |
-| AGE-16 | P1: Spike | Tasks | Pending |
-| AGE-17 | P1: Núcleo; P1: Instalação | Tasks | Pending |
-| AGE-01 | P1: Núcleo; P1: opencode | Tasks | Pending |
-| AGE-02 | P1: Núcleo | Tasks | Pending |
-| AGE-03 | P1: Núcleo; P2: Cursor | Tasks | Pending |
-| AGE-04 | P1: Núcleo; P2: Cursor | Tasks | Pending |
-| AGE-05 | P1: opencode | Tasks | Pending |
-| AGE-06 | P1: opencode | Tasks | Pending |
-| AGE-07 | P1: opencode | Tasks | Pending |
-| AGE-08 | P2: Cursor | Tasks | Pending |
-| AGE-09 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Pending |
-| AGE-10 | P1: Instalação; P1: opencode; P2: Cursor | Tasks | Pending |
-| AGE-11 | P1: Instalação | Tasks | Pending |
-| AGE-12 | P1: Núcleo; P1: opencode | Tasks | Pending |
-| AGE-13 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Pending |
-| AGE-14 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Pending |
-| AGE-18 | P1: Núcleo | Tasks | Pending |
-| AGE-19 | P2: Cursor | Tasks | Pending |
-| AGENF-01 | P1: Spike; P1: Núcleo; P1: opencode | Tasks | Pending |
-| AGENF-02 | P1: Núcleo | Tasks | Pending |
-| AGENF-03 | P2: Memória | Tasks | Pending |
-| AGENF-04 | P1: Instalação | Tasks | Pending |
-| AGENF-05 | P1: opencode; P2: Cursor | Tasks | Pending |
+| AGE-15 | P1: Spike | Tasks | Verified |
+| AGE-16 | P1: Spike | Tasks | Verified |
+| AGE-17 | P1: Núcleo; P1: Instalação | Tasks | Verified |
+| AGE-01 | P1: Núcleo; P1: opencode | Tasks | Verified |
+| AGE-02 | P1: Núcleo | Tasks | Verified |
+| AGE-03 | P1: Núcleo; P2: Cursor | Tasks | Verified |
+| AGE-04 | P1: Núcleo; P2: Cursor | Tasks | Verified |
+| AGE-05 | P1: opencode | Tasks | Verified |
+| AGE-06 | P1: opencode | Tasks | Verified |
+| AGE-07 | P1: opencode | Tasks | Verified |
+| AGE-08 | P2: Cursor | Tasks | Verified |
+| AGE-09 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Verified |
+| AGE-10 | P1: Instalação; P1: opencode; P2: Cursor | Tasks | Verified |
+| AGE-11 | P1: Instalação | Tasks | Verified |
+| AGE-12 | P1: Núcleo; P1: opencode | Tasks | Verified |
+| AGE-13 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Verified |
+| AGE-14 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Verified |
+| AGE-18 | P1: Núcleo | Tasks | Verified |
+| AGE-19 | P2: Cursor | Tasks | Verified |
+| AGENF-01 | P1: Spike; P1: Núcleo; P1: opencode | Tasks | Verified |
+| AGENF-02 | P1: Núcleo | Tasks | Verified |
+| AGENF-03 | P2: Memória | Tasks | Verified |
+| AGENF-04 | P1: Instalação | Tasks | Verified |
+| AGENF-05 | P1: opencode; P2: Cursor | Tasks | Verified |
 
 `AGE-18` é "sessão que morreu sai da lista no prazo de hoje" (objetivo "Nenhuma sessão fantasma" do PRD). `AGE-19` é "o hook do Claude não cria sessão com o payload do Cursor" (risco do PRD). `AGE-17` é "o Claude sem regressão" (objetivo do PRD).
 
