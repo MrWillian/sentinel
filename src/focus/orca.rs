@@ -49,6 +49,25 @@ pub(super) fn valid_worktree_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 512 && !id.chars().any(|c| c.is_control())
 }
 
+/// `result.worktree.displayName` of `worktree show`. `None` for an unusable id,
+/// a CLI that did not answer in time, or a reply without the name.
+pub(crate) fn worktree_display_name(cli: &Path, id: &str) -> Option<String> {
+    if !valid_worktree_id(id) {
+        return None;
+    }
+    let selector = format!("id:{id}");
+    let output = run_with_timeout_any(
+        cli,
+        &["worktree", "show", "--worktree", &selector, "--json"],
+    )?;
+    let json: serde_json::Value = serde_json::from_slice(&output).ok()?;
+    if json.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
+        return None;
+    }
+    let name = json.pointer("/result/worktree/displayName")?.as_str()?;
+    Some(name.to_string())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Probe {
     Exists,

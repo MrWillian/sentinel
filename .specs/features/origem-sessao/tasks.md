@@ -75,9 +75,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Ausente não é serializado; resposta antiga desserializa
-- [ ] Testes `protocol::tests::sessions_json_without_workspace_still_parses` e `protocol::tests::sessions_json_adds_only_the_workspace_field`
-- [ ] `dev/frozen-suite.sh` aceita `workspace:`, `symbol:` e `place:` como linha acrescentada em literal, com teste em `tests/frozen_suite_sh.rs`
+- [x] Ausente não é serializado; resposta antiga desserializa
+- [x] Testes `protocol::tests::sessions_json_without_workspace_still_parses` e `protocol::tests::sessions_json_adds_only_the_workspace_field`
+- [x] `dev/frozen-suite.sh` aceita `workspace:`, `symbol:` e `place:` como linha acrescentada em literal, com teste em `tests/frozen_suite_sh.rs`
 
 **Tests**: unit
 **Gate**: full
@@ -96,9 +96,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] `claim_workspace_lookup` grava antes de consultar; a consulta roda em `spawn_blocking`
-- [ ] `session_changed` compara `workspace`
-- [ ] Testes em `tests/workspace.rs`, com um CLI falso em `ORCA_CLI_BIN_DIR` que registra cada chamada: `workspace_is_listed_from_the_orca_origin`, `several_events_query_orca_once`, `session_without_origin_has_no_workspace_and_no_query`, `failed_lookup_leaves_the_field_absent_and_is_not_retried`, `events_do_not_wait_for_the_orca_cli`, `stream_publishes_the_workspace_when_it_arrives`, `changed_worktree_is_queried_again`, `workspace_name_is_escaped_like_the_session_name`, `workspace_name_is_capped_at_120_visible_chars`, `blank_workspace_name_is_absent` e `workspace_of_a_gone_session_is_discarded`
+- [x] `claim_workspace_lookup` grava antes de consultar; a consulta roda em `spawn_blocking`
+- [x] `session_changed` compara `workspace`
+- [x] Testes em `tests/workspace.rs`, com um CLI falso em `ORCA_CLI_BIN_DIR` que registra cada chamada: `workspace_is_listed_from_the_orca_origin`, `several_events_query_orca_once`, `session_without_origin_has_no_workspace_and_no_query`, `failed_lookup_leaves_the_field_absent_and_is_not_retried`, `events_do_not_wait_for_the_orca_cli`, `stream_publishes_the_workspace_when_it_arrives`, `changed_worktree_is_queried_again`, `workspace_name_is_escaped_like_the_session_name`, `workspace_name_is_capped_at_120_visible_chars`, `blank_workspace_name_is_absent` e `workspace_of_a_gone_session_is_discarded`
 
 **Tests**: integration
 **Gate**: full

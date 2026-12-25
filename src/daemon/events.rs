@@ -3,8 +3,8 @@
 use crate::agent::Agent;
 use crate::daemon::integrations::is_recognized_event;
 use crate::daemon::server::App;
-use crate::daemon::session_actions;
 use crate::daemon::state::State;
+use crate::daemon::{session_actions, workspace};
 use crate::eventlog::LogEntry;
 use crate::notifier::NotifierEvent;
 use crate::protocol::EventBody;
@@ -77,6 +77,7 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
             _ => {}
         }
     }
+    workspace::ensure(&app.ctx.state, &key).await;
     app.ctx.eventlog.append(&LogEntry::from_event(&body));
     tokio::spawn(async move {
         let fallback = deferred
