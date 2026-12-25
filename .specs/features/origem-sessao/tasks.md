@@ -388,4 +388,4 @@ Proof: run unit | test agents::tests::empty_agent_is_claude ... ok
 
 **Settled mid-build:** none
 **Dispatched:** none
-**Walked:** none
+**Walked:** parcial, na fase 2 (2026-12-25), em contêiner com Xvfb, sem a tela do dono. `--capture origem-*` (captures/): três formas distintas também em cinza, dois temas, 340 px, `origem-um-agente` sem nome em texto, `origem-nome-longo` corta nome e lugar e mantém o tempo. Widget ao vivo por 185 s: expandido, 3 linhas `widget: clock tick`, uma por minuto; recolhido, nenhuma. Não conferido ao vivo: a dica do símbolo com o ponteiro e a troca de tema com o widget aberto (coberta pelo teste `--ignored` `view::tests::the_symbol_follows_the_theme`).
