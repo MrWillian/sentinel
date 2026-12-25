@@ -1,5 +1,6 @@
 //! Fixed screens for `--capture`. The fixtures are pure; `run` needs a display.
 
+use crate::agents::Symbol;
 use crate::env;
 use crate::model::{
     ActionButton, ButtonAction, ButtonStyle, CardLayout, CodeLine, GroupView, HeaderView, Model,
@@ -856,6 +857,8 @@ fn session(
         agent: None,
         observe_only: false,
         observe_reason: None,
+        symbol: Some(Symbol::Claude),
+        place: None,
     }
 }
 

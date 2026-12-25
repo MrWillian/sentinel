@@ -849,6 +849,8 @@ mod tests {
             agent: None,
             observe_only: false,
             observe_reason: None,
+            symbol: None,
+            place: None,
         };
         if with_request {
             session.requests.push(model::RequestView {

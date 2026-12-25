@@ -137,9 +137,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] `SessionView` ganha `symbol` e `place`; `subtitle` continua no modelo
-- [ ] Testes `model::tests::` `every_card_has_a_symbol_even_with_one_agent`, `symbol_depends_only_on_the_agent`, `unknown_agent_shows_the_hexagon_and_its_name`, `symbol_name_is_the_agent_name`, `second_line_has_place_and_time`, `place_is_the_orca_workspace`, `place_falls_back_to_the_cwd_basename`, `second_line_without_cwd_is_only_the_time`, `elapsed_uses_the_short_format`, `elapsed_restarts_when_the_state_changes`, `done_time_counts_until_the_card_expires`, `second_line_is_only_place_and_time`, `done_card_has_symbol_and_second_line`, `request_card_has_symbol_and_place`, `pill_does_not_change_with_the_agent`, `clock_ticks_once_a_minute_with_a_visible_card`, `clock_stops_when_collapsed`, `clock_stops_without_cards`, `unchanged_integrations_ask_no_redraw` e `same_project_sessions_keep_the_suffix_and_show_each_workspace`
-- [ ] `label_shows_with_two_agents` e `label_hidden_with_one_agent` passam sem mudança
+- [x] `SessionView` ganha `symbol` e `place`; `subtitle` continua no modelo
+- [x] Testes `model::tests::` `every_card_has_a_symbol_even_with_one_agent`, `symbol_depends_only_on_the_agent`, `unknown_agent_shows_the_hexagon_and_its_name`, `symbol_name_is_the_agent_name`, `second_line_has_place_and_time`, `place_is_the_orca_workspace`, `place_falls_back_to_the_cwd_basename`, `second_line_without_cwd_is_only_the_time`, `elapsed_uses_the_short_format`, `elapsed_restarts_when_the_state_changes`, `done_time_counts_until_the_card_expires`, `second_line_is_only_place_and_time`, `done_card_has_symbol_and_second_line`, `request_card_has_symbol_and_place`, `pill_does_not_change_with_the_agent`, `clock_ticks_once_a_minute_with_a_visible_card`, `clock_stops_when_collapsed`, `clock_stops_without_cards`, `unchanged_integrations_ask_no_redraw` e `same_project_sessions_keep_the_suffix_and_show_each_workspace`
+- [x] `label_shows_with_two_agents` e `label_hidden_with_one_agent` passam sem mudança
 
 **Tests**: unit
 **Gate**: full
