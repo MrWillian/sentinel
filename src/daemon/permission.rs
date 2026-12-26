@@ -93,7 +93,7 @@ pub(crate) async fn decide(
             Some((id, rx, spec))
         }
     };
-    workspace::ensure(&app.ctx.state, &key).await;
+    workspace::ensure(&app.ctx.state, &key, &app.ctx.cancel).await;
     let Some((id, mut rx, spec)) = pending else {
         return Ok(Json(DecisionResponse::default()));
     };

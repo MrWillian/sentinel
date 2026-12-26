@@ -77,7 +77,7 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
             _ => {}
         }
     }
-    workspace::ensure(&app.ctx.state, &key).await;
+    workspace::ensure(&app.ctx.state, &key, &app.ctx.cancel).await;
     app.ctx.eventlog.append(&LogEntry::from_event(&body));
     tokio::spawn(async move {
         let fallback = deferred
