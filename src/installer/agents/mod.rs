@@ -127,6 +127,8 @@ pub fn resolve(detected: &[Agent], choice: &Choice) -> Vec<Agent> {
 
 /// Agents present on this machine besides the base Claude: opencode when its
 /// config folder or a binary is there, Cursor when `~/.cursor` or its CLI is there.
+/// When `cursor-agent`/`agent` on `PATH` resolve to Grok Build, they are not
+/// Cursor: Grok is not integrated yet and must not get Cursor's flat hooks.
 pub fn detect(paths: &Paths, path_var: Option<&OsStr>) -> Vec<Agent> {
     let mut detected = Vec::new();
     let opencode = paths.home.join(".config/opencode").exists()
@@ -134,12 +136,67 @@ pub fn detect(paths: &Paths, path_var: Option<&OsStr>) -> Vec<Agent> {
     if opencode {
         detected.push(Agent::Opencode);
     }
-    let cursor =
-        paths.home.join(".cursor").exists() || on_path(path_var, &["cursor-agent", "agent"]);
+    let (legacy_cursor, grok_on_path) = cursor_paths(path_var);
+    let cursor = legacy_cursor || (paths.home.join(".cursor").exists() && !grok_on_path);
     if cursor {
         detected.push(Agent::Cursor);
     }
     detected
+}
+
+/// Whether Grok Build is present as a config folder or as a `cursor-agent`/
+/// `agent` launcher on `PATH`. The installer only warns about it for now.
+pub fn grok_present(paths: &Paths, path_var: Option<&OsStr>) -> bool {
+    paths.home.join(".grok").exists() || cursor_paths(path_var).1
+}
+
+/// The only `cursor-agent`/`agent` on `PATH` is Grok Build: Cursor's flat
+/// hooks must not be written, even when a saved choice or `--agent cursor`
+/// asks for Cursor.
+pub fn grok_only_cursor_on_path(path_var: Option<&OsStr>) -> bool {
+    let (legacy, grok) = cursor_paths(path_var);
+    grok && !legacy
+}
+
+/// `(legacy Cursor on PATH, Grok on PATH)`. A path can hold both.
+fn cursor_paths(path_var: Option<&OsStr>) -> (bool, bool) {
+    let Some(path_var) = path_var else {
+        return (false, false);
+    };
+    let mut legacy = false;
+    let mut grok = false;
+    for dir in std::env::split_paths(path_var) {
+        for name in ["cursor-agent", "agent"] {
+            let path = dir.join(name);
+            if !is_executable(&path) {
+                continue;
+            }
+            if is_grok_binary(&path) {
+                grok = true;
+            } else {
+                legacy = true;
+            }
+        }
+    }
+    (legacy, grok)
+}
+
+/// Grok Build ships its launchers as links to `~/.grok/bin/agent-host` (or
+/// to its downloaded `agent-host-*` binary). Follow the links and look at the
+/// target, never executing the binary.
+fn is_grok_binary(file: &Path) -> bool {
+    let resolved = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    if resolved
+        .components()
+        .any(|component| component.as_os_str() == OsStr::new(".grok"))
+    {
+        return true;
+    }
+    let Some(name) = resolved.file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
+    let name = name.to_ascii_lowercase();
+    name.contains("grok") || name.starts_with("agent-host")
 }
 
 fn on_path(path_var: Option<&OsStr>, names: &[&str]) -> bool {

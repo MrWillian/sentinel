@@ -178,7 +178,7 @@ pub fn settings_file(paths: &Paths) -> PathBuf {
 }
 
 /// Where install records what uninstall must put back.
-fn install_record(paths: &Paths) -> PathBuf {
+pub(crate) fn install_record(paths: &Paths) -> PathBuf {
     paths.state_dir.join("install.json")
 }
 
@@ -303,9 +303,19 @@ fn integrate_agents(
     record: &mut Value,
     report: &mut Report,
 ) -> Result<(), String> {
+    let path_var = sys.path_var();
+    if agents::grok_present(paths, path_var.as_deref()) {
+        report.warnings.push(
+            "Grok Build detectado, mas ainda não é suportado pelo Sentinel; nenhuma integração foi criada para ele"
+                .to_string(),
+        );
+    }
     let mut detected = vec![Agent::Claude];
-    detected.extend(agents::detect(paths, sys.path_var().as_deref()));
-    let applied = agents::resolve(&detected, choice);
+    detected.extend(agents::detect(paths, path_var.as_deref()));
+    let mut applied = agents::resolve(&detected, choice);
+    if agents::grok_only_cursor_on_path(path_var.as_deref()) {
+        applied.retain(|agent| *agent != Agent::Cursor);
+    }
     let mut integrated = record
         .get("agents")
         .and_then(|agents| agents.get("integrated"))

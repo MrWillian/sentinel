@@ -724,6 +724,206 @@ fn update_unwritable_bin_dir_names_the_path() {
     assert!(fx.log().is_empty());
 }
 
+fn agent_record(paths: &Paths, cursor_created_file: bool) -> serde_json::Value {
+    serde_json::json!({
+        "created_settings": false,
+        "empty_keys": [],
+        "agents": {
+            "include": [],
+            "skip": [],
+            "integrated": {
+                "claude": { "file": paths.home.join(".claude/settings.json").display().to_string() },
+                "cursor": {
+                    "file": paths.home.join(".cursor/hooks.json").display().to_string(),
+                    "events": ["beforeSubmitPrompt", "stop"],
+                    "created_file": cursor_created_file,
+                    "created_events": ["beforeSubmitPrompt", "stop"],
+                },
+                "opencode": { "file": paths.home.join(".config/opencode/plugins/sentinel.js").display().to_string() },
+            }
+        }
+    })
+}
+
+fn write_agent_record(paths: &Paths, cursor_created_file: bool) {
+    std::fs::create_dir_all(&paths.state_dir).unwrap();
+    std::fs::write(
+        paths.state_dir.join("install.json"),
+        agent_record(paths, cursor_created_file).to_string(),
+    )
+    .unwrap();
+}
+
+fn sentinel_cursor_command(paths: &Paths) -> String {
+    format!("\"{}\" hook --agent cursor", paths.bin_file().display())
+}
+
+const ROLLBACK_THIRD_PARTY: &str = r#"{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [{ "command": "rtk hook cursor", "matcher": "Shell" }],
+    "beforeSubmitPrompt": [{ "command": "/opt/orca/cursor-hook.sh" }],
+    "stop": [{ "command": "rtk hook stop" }]
+  }
+}"#;
+
+fn write_rollback_agents(paths: &Paths, with_third_party: bool) {
+    let hooks_path = paths.home.join(".cursor/hooks.json");
+    std::fs::create_dir_all(hooks_path.parent().unwrap()).unwrap();
+    let command = sentinel_cursor_command(paths);
+    let value = if with_third_party {
+        let mut value: serde_json::Value = serde_json::from_str(ROLLBACK_THIRD_PARTY).unwrap();
+        for event in ["beforeSubmitPrompt", "stop"] {
+            value["hooks"][event]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({ "command": command }));
+        }
+        value
+    } else {
+        serde_json::json!({
+            "version": 1,
+            "hooks": {
+                "beforeSubmitPrompt": [{ "command": command }],
+                "stop": [{ "command": command }]
+            }
+        })
+    };
+    std::fs::write(hooks_path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+
+    let plugins = paths.home.join(".config/opencode/plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    std::fs::write(
+        plugins.join("sentinel.js"),
+        b"// @sentinel-plugin\n// sentinel\n",
+    )
+    .unwrap();
+    std::fs::write(plugins.join("third-party.js"), b"// third-party\n").unwrap();
+}
+
+#[test]
+fn update_rollback_removes_cursor_and_opencode_integrations() {
+    let fx = fixture(
+        "rollback-agents",
+        Version(0, 5, 0),
+        "v0.4.1",
+        Install::Copies,
+    );
+    write_agent_record(&fx.paths, false);
+    write_rollback_agents(&fx.paths, true);
+    let out = update(pinned("v0.4.1"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(
+        out.out,
+        "Revertido de v0.5.0 para v0.4.1.\n\
+         Integrações removidas antes do downgrade: Cursor, opencode.\n"
+    );
+    let third_party: serde_json::Value = serde_json::from_str(ROLLBACK_THIRD_PARTY).unwrap();
+    let hooks: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(fx.paths.home.join(".cursor/hooks.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(hooks, third_party);
+    let plugins = fx.paths.home.join(".config/opencode/plugins");
+    assert!(!plugins.join("sentinel.js").exists());
+    assert_eq!(
+        std::fs::read(plugins.join("third-party.js")).unwrap(),
+        b"// third-party\n"
+    );
+    assert!(fx.log().starts_with("install\n"));
+    assert!(fx.bin("sentinel").contains("sentinel 0.4.1"));
+}
+
+#[test]
+fn update_rollback_without_our_integrations_prints_no_removed_line() {
+    let fx = fixture("rollback-none", Version(0, 5, 0), "v0.4.1", Install::Copies);
+    let hooks_path = fx.paths.home.join(".cursor/hooks.json");
+    std::fs::create_dir_all(hooks_path.parent().unwrap()).unwrap();
+    std::fs::write(&hooks_path, ROLLBACK_THIRD_PARTY).unwrap();
+    let plugins = fx.paths.home.join(".config/opencode/plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    std::fs::write(plugins.join("sentinel.js"), b"// not ours\n").unwrap();
+    let out = update(pinned("v0.4.1"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(out.out, "Revertido de v0.5.0 para v0.4.1.\n");
+    assert_eq!(
+        std::fs::read_to_string(&hooks_path).unwrap(),
+        ROLLBACK_THIRD_PARTY
+    );
+    assert_eq!(
+        std::fs::read(plugins.join("sentinel.js")).unwrap(),
+        b"// not ours\n"
+    );
+}
+
+#[test]
+fn update_rollback_removes_a_cursor_hooks_file_created_by_sentinel() {
+    let fx = fixture(
+        "rollback-created",
+        Version(0, 5, 0),
+        "v0.4.1",
+        Install::Copies,
+    );
+    write_agent_record(&fx.paths, true);
+    write_rollback_agents(&fx.paths, false);
+    // Keep no third-party plugin: only the marked one exists.
+    let plugins = fx.paths.home.join(".config/opencode/plugins");
+    std::fs::remove_file(plugins.join("third-party.js")).unwrap();
+    let out = update(pinned("v0.4.1"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert!(
+        out.out
+            .contains("Integrações removidas antes do downgrade: Cursor, opencode."),
+        "{}",
+        out.out
+    );
+    assert!(!fx.paths.home.join(".cursor/hooks.json").exists());
+    assert!(!plugins.join("sentinel.js").exists());
+}
+
+#[test]
+fn update_rollback_cleanup_failure_aborts_before_replacing_the_binary() {
+    let fx = fixture("rollback-fail", Version(0, 5, 0), "v0.4.1", Install::Copies);
+    write_agent_record(&fx.paths, false);
+    let hooks_path = fx.paths.home.join(".cursor/hooks.json");
+    std::fs::create_dir_all(hooks_path.parent().unwrap()).unwrap();
+    let invalid = b"{ \"version\": 1, \"hooks\": { ";
+    std::fs::write(&hooks_path, invalid).unwrap();
+    let plugin = fx.paths.home.join(".config/opencode/plugins/sentinel.js");
+    std::fs::create_dir_all(plugin.parent().unwrap()).unwrap();
+    std::fs::write(&plugin, b"// @sentinel-plugin\n").unwrap();
+    let out = update(pinned("v0.4.1"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 1);
+    assert!(out.err.contains("Cursor"), "{}", out.err);
+    assert!(out.err.contains("o binário não foi trocado"), "{}", out.err);
+    assert_eq!(fx.bin("sentinel"), "old-sentinel");
+    assert!(fx.log().is_empty(), "the old package install ran");
+    assert_eq!(std::fs::read(&hooks_path).unwrap(), invalid);
+    assert!(plugin.exists());
+}
+
+#[test]
+fn update_to_0_5_0_keeps_the_agent_integrations() {
+    let fx = fixture(
+        "rollback-keeps",
+        Version(0, 4, 1),
+        "v0.5.0",
+        Install::Copies,
+    );
+    write_agent_record(&fx.paths, false);
+    write_rollback_agents(&fx.paths, true);
+    let out = update(pinned("v0.5.0"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(out.out, "Atualizado de v0.4.1 para v0.5.0.\n");
+    let hooks = std::fs::read_to_string(fx.paths.home.join(".cursor/hooks.json")).unwrap();
+    assert!(hooks.contains("--agent cursor"), "{hooks}");
+    assert!(fx
+        .paths
+        .home
+        .join(".config/opencode/plugins/sentinel.js")
+        .is_file());
+}
+
 const WGET_NOTE: &str = "Aviso: a v0.3.0 não tem sentinel update; para atualizar de novo use: wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | sh\n";
 
 #[test]

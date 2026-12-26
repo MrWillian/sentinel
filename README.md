@@ -78,6 +78,8 @@ sentinel update --version v0.3.0   # installs that release, older ones included 
 
 `--check` and `--version` cannot be used together. Releases before `v0.4.0` have no `sentinel update`: going back to one of them prints the `wget` command above to update again. The `wget` command is also how you make the first install.
 
+When rolling back to a version before 0.5.0, `sentinel update --version` removes the Cursor and opencode integrations that the destination does not know before running the old installer; the old version's `sentinel uninstall` does not know them either, so it does not need to be run beforehand.
+
 `SENTINEL_RELEASE_BASE` points the download somewhere else and `SENTINEL_INSECURE_TEST=1` allows a plain-http base; both exist for the tests, and you never need them.
 
 ### Install from source (development)

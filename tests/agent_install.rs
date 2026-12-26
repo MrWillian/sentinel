@@ -1148,3 +1148,107 @@ fn cursor_install_keeps_third_party_hooks_in_order() {
     );
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+fn executable(path: &Path, body: &[u8]) {
+    std::fs::write(path, body).unwrap();
+    let mut perms = std::fs::metadata(path).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o755);
+    std::fs::set_permissions(path, perms).unwrap();
+}
+
+fn fake_grok_launcher(paths: &Paths) -> (PathBuf, PathBuf) {
+    let grok = paths.home.join(".grok/bin/agent-host");
+    std::fs::create_dir_all(grok.parent().unwrap()).unwrap();
+    executable(&grok, b"#!/bin/sh\n");
+    let bin = paths.home.join("grok-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["cursor-agent", "agent"] {
+        std::os::unix::fs::symlink(&grok, bin.join(name)).unwrap();
+    }
+    (grok, bin)
+}
+
+fn install_with_path(paths: &Paths, path: PathBuf) -> installer::Report {
+    let sys = FakeSystem {
+        path: Some(path.into_os_string()),
+    };
+    installer::install_with_choice(
+        paths,
+        &Config::default(),
+        &source_bin(paths),
+        &sys,
+        &Choice::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn grok_only_cursor_on_path_is_not_integrated_and_warns() {
+    let paths = temp_paths("agent-grok-only");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    let (_grok, bin) = fake_grok_launcher(&paths);
+
+    assert!(agents::detect(&paths, Some(bin.as_os_str())).is_empty());
+    assert!(agents::grok_present(&paths, Some(bin.as_os_str())));
+    assert!(agents::grok_only_cursor_on_path(Some(bin.as_os_str())));
+
+    let report = install_with_path(&paths, bin.clone());
+    assert!(!cursor_file(&paths).exists(), "Cursor hooks were created");
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains("Grok"), "{warning}");
+    assert!(warning.contains("suportado"), "{warning}");
+    let rec = record(&paths);
+    assert!(rec["agents"]["integrated"].get("cursor").is_none(), "{rec}");
+    assert!(rec["agents"]["integrated"].get("claude").is_some(), "{rec}");
+    assert!(!report.summary.join("\n").contains("Cursor"));
+
+    // Even an explicit --agent cursor does not write Cursor hooks over Grok.
+    let sys = FakeSystem {
+        path: Some(bin.into_os_string()),
+    };
+    let report = installer::install_with_choice(
+        &paths,
+        &Config::default(),
+        &source_bin(&paths),
+        &sys,
+        &Choice {
+            include: vec![Agent::Cursor],
+            skip: Vec::new(),
+        },
+    )
+    .unwrap();
+    assert!(!cursor_file(&paths).exists(), "Cursor hooks were created");
+    assert!(report.warnings.join("\n").contains("Grok"));
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn grok_only_cursor_on_path_leaves_existing_cursor_hooks_untouched() {
+    let paths = temp_paths("agent-grok-existing");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::write(cursor_file(&paths), CURSOR_THIRD_PARTY).unwrap();
+    let (_grok, bin) = fake_grok_launcher(&paths);
+    let before = std::fs::read(cursor_file(&paths)).unwrap();
+    let report = install_with_path(&paths, bin);
+    assert_eq!(std::fs::read(cursor_file(&paths)).unwrap(), before);
+    assert!(report.warnings.join("\n").contains("Grok"));
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn legacy_cursor_on_path_still_integrates_beside_grok() {
+    let paths = temp_paths("agent-grok-legacy");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    let (_grok, bin) = fake_grok_launcher(&paths);
+    // `cursor-agent` still points to the legacy Cursor while `agent` is Grok.
+    std::fs::remove_file(bin.join("cursor-agent")).unwrap();
+    executable(&bin.join("cursor-agent"), b"#!/bin/sh\n");
+    let detected = agents::detect(&paths, Some(bin.as_os_str()));
+    assert!(detected.contains(&Agent::Cursor), "{detected:?}");
+    let report = install_with_path(&paths, bin);
+    assert!(cursor_file(&paths).is_file());
+    assert!(report.warnings.join("\n").contains("Grok"));
+    let rec = record(&paths);
+    assert!(rec["agents"]["integrated"].get("cursor").is_some(), "{rec}");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}

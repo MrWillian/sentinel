@@ -1,0 +1,110 @@
+//! Grok Build imports `~/.claude/settings.json` and sends its native envelope
+//! there. The Claude hook ignores it silently (no session labeled Claude, no
+//! prompt blocked).
+
+mod common;
+
+use common::*;
+use sentinel::agents::claude::is_foreign_payload;
+use sentinel::config::Paths;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::net::TcpListener;
+use std::process::{Command, Output, Stdio};
+
+macro_rules! fixture {
+    ($name:literal) => {
+        include_str!(concat!("fixtures/agents/grok/2.0.25/", $name, ".json"))
+    };
+}
+
+const FIXTURES: [(&str, &str); 5] = [
+    ("UserPromptSubmit", fixture!("UserPromptSubmit")),
+    ("Stop", fixture!("Stop")),
+    ("StopFailure", fixture!("StopFailure")),
+    ("StopCancelled", fixture!("StopCancelled")),
+    ("Notification", fixture!("Notification")),
+];
+
+fn hook_home(tag: &str, port: u16) -> Paths {
+    let paths = temp_paths(tag);
+    std::fs::create_dir_all(&paths.config_dir).unwrap();
+    std::fs::write(
+        paths.config_file(),
+        json!({ "port": port, "timeout_secs": 3 }).to_string(),
+    )
+    .unwrap();
+    std::fs::write(paths.token_file(), TOKEN).unwrap();
+    paths
+}
+
+fn feed(mut command: Command, home: &std::path::Path, stdin: &str) -> Output {
+    let mut child = command
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn claude_hook_ignores_grok_native_payloads_silently() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let paths = hook_home("grok-import", listener.local_addr().unwrap().port());
+    let claude_hook = |payload: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sentinel"));
+        command.arg("hook");
+        feed(command, &paths.home, payload)
+    };
+
+    for (name, raw) in FIXTURES {
+        let payload: Value = serde_json::from_str(raw).unwrap();
+        assert!(is_foreign_payload(&payload), "{name}: {payload}");
+        let out = claude_hook(raw);
+        assert_eq!(out.status.code(), Some(0), "{name}: {:?}", out.status);
+        assert!(
+            out.stdout.is_empty(),
+            "{name}: hook printed {:?}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(
+            out.stderr.is_empty(),
+            "{name}: hook wrote {:?}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let error = listener.accept().expect_err("the hook connected");
+    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+
+    // Claude's own snake_case payload is not foreign.
+    let claude = json!({
+        "session_id": "s1",
+        "cwd": "/tmp/p",
+        "hook_event_name": "Stop",
+    });
+    assert!(!is_foreign_payload(&claude));
+
+    // A tool event from Grok carries the same camelCase keys.
+    let tool = json!({
+        "hookEventName": "pre_tool_use",
+        "hook_event_name": "PreToolUse",
+        "sessionId": "s1",
+        "cwd": "/tmp/p",
+        "workspaceRoot": "/tmp/p",
+        "toolName": "run_terminal_command",
+        "toolInput": { "command": "ls" },
+    });
+    assert!(is_foreign_payload(&tool));
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
