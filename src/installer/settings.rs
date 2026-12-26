@@ -170,7 +170,7 @@ mod tests {
                 "\"/opt/my tools/sentinel\" hook"
             );
             assert_eq!(pr[0]["hooks"][0]["timeout"], expected);
-            for event in ["Notification", "Stop", "UserPromptSubmit"] {
+            for event in ["Notification", "Stop", "StopFailure", "UserPromptSubmit"] {
                 assert_eq!(
                     s["hooks"][event],
                     json!([{ "hooks": [{

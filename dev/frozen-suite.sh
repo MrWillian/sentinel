@@ -21,12 +21,14 @@ tests/install.rs:install_without_widget_removes_the_icons
 tests/install.rs:unloadable_widget_is_skipped_and_install_succeeds
 tests/install.rs:uninstall_removes_both_binaries_and_restores_settings
 "
-# Focus tests whose exact notice text may follow AD-067 (ABR-45): only the
-# listed old line -> new line changes are accepted, in these functions.
+# Focus tests whose exact notice text may follow AD-067 (ABR-45), and the
+# settings test whose event list follows AD-072 (StopFailure): only the listed
+# old line -> new line changes are accepted, in these functions.
 NOTICE_EXCEPTIONS="
 src/focus.rs:missing_terminal_and_missing_cwd_fall_back_to_the_notice
 src/focus.rs:fallback_copies_dir_or_shows_session_path
 src/focus.rs:a_session_without_a_known_claude_only_shows_the_notice
+src/installer/settings.rs:permission_hook_timeout_is_timeout_plus_10
 "
 cd "$(git rev-parse --show-toplevel)"
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || {
@@ -96,9 +98,11 @@ function is_notice_exception(fn,    n, parts, i) {
   for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
   return 0
 }
-# Number of head lines that replace base[j] at head[i] under AD-067 (ABR-45),
-# or 0 when the pair is not one of the approved notice swaps.
+# Number of head lines that replace base[j] at head[i] under AD-067 (ABR-45)
+# or AD-072, or 0 when the pair is not one of the approved swaps.
 function notice_match(base, head, j, i, nb, nh) {
+  if (base[j] == "            for event in [\"Notification\", \"Stop\", \"UserPromptSubmit\"] {" &&
+      head[i] == "            for event in [\"Notification\", \"Stop\", \"StopFailure\", \"UserPromptSubmit\"] {") return 1
   if (base[j] == "            format!(\"Sessão em {}\", session.display())") {
     if (head[i] == "            format!(\"Não sei se o Claude ainda está rodando, então não retomo a sessão. {}\", session.display())") return 1
     if (i + 3 <= nh &&

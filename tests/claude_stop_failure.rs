@@ -122,6 +122,52 @@ async fn stop_failure_event_ends_the_turn_as_terminou_and_notifies() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn stop_failure_without_message_notifies_turno_encerrado_without_transcript() {
+    let d = Daemon::start("stop-failure-no-message", config(30)).await;
+    std::fs::create_dir_all(&d.paths.home).unwrap();
+    let transcript = d.paths.home.join("session.jsonl");
+    let previous = json!({
+        "type": "assistant",
+        "message": {
+            "role": "assistant",
+            "content": [{ "type": "text", "text": "resposta normal anterior" }]
+        }
+    });
+    std::fs::write(&transcript, format!("{previous}\n")).unwrap();
+
+    let input: HookInput = serde_json::from_str(STOP_FAILURE).unwrap();
+    let prompt = json!({
+        "session_id": input.session_id,
+        "cwd": input.cwd,
+        "hook_event": "UserPromptSubmit",
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&prompt)).await.0, 202);
+
+    let mut body = event_body(&input, None, None);
+    body.last_assistant_message = None;
+    body.transcript_path = Some(transcript.to_string_lossy().into_owned());
+    let raw = serde_json::to_string(&body).unwrap();
+    assert_eq!(d.call("POST", "/v1/event", Some(&raw)).await.0, 202);
+
+    let list = sessions(&d).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["state"], "terminou");
+    assert_eq!(list[0]["last_event"], "StopFailure");
+    assert!(list[0]["snippet"].is_null(), "{list:?}");
+
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    assert_eq!(shown[0].1.title, "demo");
+    assert_eq!(shown[0].1.body, "Turno encerrado.");
+    assert!(!shown[0].1.body.contains("resposta normal anterior"));
+
+    let (_, integrations) = d.call("GET", "/v1/integrations", None).await;
+    assert_eq!(integrations, "[]");
+    assert_eq!(d.log_lines().last().unwrap()["event"], "StopFailure");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn claude_hook_forwards_a_real_stop_failure_to_the_daemon() {
     let d = Daemon::start("stop-failure-hook", config(30)).await;
     let paths = hook_home("stop-failure-hook", d.addr.port());

@@ -360,9 +360,11 @@ fn excerpt(
         "Stop" | "StopFailure" => match stop_text(event, transcript_fallback) {
             Some(text) if text.trim() == NO_REPLY => None,
             Some(text) => Some(tail(&prepare(text), LIMIT)),
-            // Claude keeps its legacy line; the new agents send no summary
-            // when they have no text (AGE-12).
-            None if event.agent() == Some(Agent::Claude) => Some(END_WITHOUT_TEXT.to_string()),
+            // Claude keeps its legacy line for `Stop`; a `StopFailure` without
+            // the error text has no snippet, only the `Terminou` notification.
+            None if event.hook_event == "Stop" && event.agent() == Some(Agent::Claude) => {
+                Some(END_WITHOUT_TEXT.to_string())
+            }
             None => None,
         },
         "Notification"

@@ -432,6 +432,77 @@ fn frozen_suite_accepts_only_the_stop_failure_entry_in_install_helper() {
     );
 }
 
+const SETTINGS_EVENTS_BASE: &str = "#[cfg(test)]
+mod tests {
+    #[test]
+    fn permission_hook_timeout_is_timeout_plus_10() {
+        for pair in [(120, 130), (30, 40)] {
+            for event in [\"Notification\", \"Stop\", \"UserPromptSubmit\"] {
+                assert_eq!(event, event);
+            }
+        }
+    }
+}
+";
+const SETTINGS_EVENTS_LINE: &str =
+    "            for event in [\"Notification\", \"Stop\", \"UserPromptSubmit\"] {";
+const SETTINGS_EVENTS_HEAD: &str =
+    "            for event in [\"Notification\", \"Stop\", \"StopFailure\", \"UserPromptSubmit\"] {";
+
+fn with_settings_events_line(base: &str, line: &str) -> String {
+    base.replace(SETTINGS_EVENTS_LINE, line)
+}
+
+#[test]
+fn frozen_suite_accepts_only_the_stop_failure_event_in_settings_test() {
+    let accepted = with_settings_events_line(SETTINGS_EVENTS_BASE, SETTINGS_EVENTS_HEAD);
+    let repo = Repo::new("stop-failure-settings");
+    repo.write("src/installer/settings.rs", SETTINGS_EVENTS_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("src/installer/settings.rs", &accepted);
+    repo.commit();
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+
+    // Another event value is rejected.
+    let other_value = with_settings_events_line(
+        SETTINGS_EVENTS_BASE,
+        "            for event in [\"Notification\", \"Stop\", \"StopCancelled\", \"UserPromptSubmit\"] {",
+    );
+    let repo = Repo::new("stop-failure-settings-value");
+    repo.write("src/installer/settings.rs", SETTINGS_EVENTS_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("src/installer/settings.rs", &other_value);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn permission_hook_timeout_is_timeout_plus_10: corpo alterado"),
+        "{out:?}"
+    );
+
+    // The exact swap in another function is rejected.
+    let other_fn =
+        SETTINGS_EVENTS_BASE.replace("permission_hook_timeout_is_timeout_plus_10", "another_test");
+    let repo = Repo::new("stop-failure-settings-fn");
+    repo.write("src/installer/settings.rs", &other_fn);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write(
+        "src/installer/settings.rs",
+        &with_settings_events_line(&other_fn, SETTINGS_EVENTS_HEAD),
+    );
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn another_test: corpo alterado"),
+        "{out:?}"
+    );
+}
+
 #[test]
 fn frozen_suite_accepts_generation_id_none_only_in_the_two_listed_files() {
     let field = |line: &str| {
