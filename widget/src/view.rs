@@ -329,9 +329,23 @@ fn symbol_accessible_name(session: &model::SessionView) -> &str {
 /// with the state in a dot on its corner when `tone` is given. A system that
 /// cannot decode the drawing shows the name instead.
 fn symbol_widget(session: &model::SessionView, size: i32, tone: Option<Tone>) -> gtk4::Widget {
+    symbol_widget_on(session, size, tone, agents::Surface::Card)
+}
+
+/// The symbol drawn on the surface that holds it: the card or the amber
+/// request band, which needs the high-contrast tile in the dark theme.
+fn symbol_widget_on(
+    session: &model::SessionView,
+    size: i32,
+    tone: Option<Tone>,
+    surface: agents::Surface,
+) -> gtk4::Widget {
     let name = symbol_accessible_name(session);
     let dark = libadwaita::StyleManager::default().is_dark();
-    let drawing: gtk4::Widget = match session.symbol.and_then(|s| agents::texture(s, dark)) {
+    let drawing: gtk4::Widget = match session
+        .symbol
+        .and_then(|s| agents::texture_on(s, dark, surface))
+    {
         Some(texture) => {
             let image = gtk4::Image::from_paintable(Some(&texture));
             image.set_pixel_size(size);
@@ -668,7 +682,7 @@ fn request_card(
 
     let band = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     band.add_css_class("request-band");
-    let symbol = symbol_widget(session, 28, None);
+    let symbol = symbol_widget_on(session, 28, None, agents::Surface::Amber);
     symbol.set_valign(gtk4::Align::Center);
     band.append(&symbol);
     let label = gtk4::Label::new(Some("⚠ Pede permissão"));
