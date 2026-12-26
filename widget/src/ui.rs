@@ -627,9 +627,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             }
             while let Ok(list) = integrations_rx.borrow().try_recv() {
                 integrations_in_flight.set(false);
-                if let Some(list) = list {
-                    changed |= model.borrow_mut().set_integrations(list);
-                }
+                changed |= apply_integrations_answer(&mut model.borrow_mut(), list);
             }
             if integrations_due.replace(false) && !integrations_in_flight.get() {
                 integrations_in_flight.set(true);
@@ -666,6 +664,12 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     });
 
     window.present();
+}
+
+/// Applies one integrations answer from the 30 s poll: only a changed list
+/// asks the widget loop for a redraw (ORINF-02).
+fn apply_integrations_answer(model: &mut Model, list: Option<Vec<IntegrationInfo>>) -> bool {
+    list.is_some_and(|list| model.set_integrations(list))
 }
 
 /// Arms or removes the clock. A clock already running is left alone, so stream
@@ -1402,6 +1406,19 @@ mod tests {
         );
         assert!(ended.get(), "the close must end the widget");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn unchanged_integrations_do_not_redraw_in_the_widget_loop() {
+        let list = vec![IntegrationInfo {
+            agent: "opencode".into(),
+            since: "2026-11-29T12:00:00.000Z".into(),
+        }];
+        let mut model = Model::new();
+        assert!(!apply_integrations_answer(&mut model, None));
+        assert!(apply_integrations_answer(&mut model, Some(list.clone())));
+        assert!(!apply_integrations_answer(&mut model, Some(list)));
+        assert_eq!(model.integration_notice().len(), 1);
     }
 
     #[test]

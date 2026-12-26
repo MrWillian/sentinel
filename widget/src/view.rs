@@ -320,11 +320,16 @@ fn agent_label_widget(session: &model::SessionView) -> Option<gtk4::Label> {
     Some(label)
 }
 
+/// The name the symbol carries as its accessible label and tooltip (ORI-05).
+fn symbol_accessible_name(session: &model::SessionView) -> &str {
+    model::symbol_name(session).unwrap_or_default()
+}
+
 /// The agent's symbol (ORI-01), named for the tooltip and the screen reader,
 /// with the state in a dot on its corner when `tone` is given. A system that
 /// cannot decode the drawing shows the name instead.
 fn symbol_widget(session: &model::SessionView, size: i32, tone: Option<Tone>) -> gtk4::Widget {
-    let name = model::symbol_name(session).unwrap_or_default();
+    let name = symbol_accessible_name(session);
     let dark = libadwaita::StyleManager::default().is_dark();
     let drawing: gtk4::Widget = match session.symbol.and_then(|s| agents::texture(s, dark)) {
         Some(texture) => {
@@ -1198,6 +1203,53 @@ mod tests {
                 manager.set_color_scheme(scheme);
                 let expected = agents::texture(agents::Symbol::Claude, dark).expect("svg");
                 assert_eq!(drawn(), expected.upcast::<gtk4::gdk::Paintable>(), "{dark}");
+            }
+            manager.set_color_scheme(libadwaita::ColorScheme::Default);
+        });
+    }
+
+    #[test]
+    fn the_symbol_name_is_the_agent_name_on_the_card() {
+        for (symbol, agent, name) in [
+            (agents::Symbol::Claude, None, "Claude"),
+            (agents::Symbol::Cursor, None, "Cursor"),
+            (agents::Symbol::Opencode, None, "opencode"),
+            (agents::Symbol::Outro, Some("grok"), "grok"),
+        ] {
+            let mut session = view_of("a", false);
+            session.symbol = Some(symbol);
+            session.agent = agent.map(str::to_string);
+            assert_eq!(symbol_accessible_name(&session), name, "{symbol:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn the_symbol_has_the_agent_name_as_label_and_tooltip() {
+        crate::gtk_test::with_gtk(|| {
+            let manager = libadwaita::StyleManager::default();
+            manager.set_color_scheme(libadwaita::ColorScheme::ForceLight);
+            for (symbol, agent, name) in [
+                (agents::Symbol::Claude, None, "Claude"),
+                (agents::Symbol::Cursor, None, "Cursor"),
+                (agents::Symbol::Opencode, None, "opencode"),
+                (agents::Symbol::Outro, Some("grok"), "grok"),
+            ] {
+                let mut session = view_of("a", false);
+                session.symbol = Some(symbol);
+                session.agent = agent.map(str::to_string);
+                let widget = symbol_widget(&session, 32, None);
+                let overlay = widget.downcast::<gtk4::Overlay>().expect("overlay");
+                let child = overlay.child().expect("drawing");
+                assert_eq!(
+                    child.tooltip_text().as_deref(),
+                    Some(name),
+                    "tooltip {symbol:?}"
+                );
+                assert!(
+                    gtk4::test_accessible_has_property(&child, gtk4::AccessibleProperty::Label),
+                    "accessible label {symbol:?}"
+                );
             }
             manager.set_color_scheme(libadwaita::ColorScheme::Default);
         });

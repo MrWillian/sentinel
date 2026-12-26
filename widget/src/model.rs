@@ -972,9 +972,7 @@ pub fn show_agent_label(sessions: &[SessionInfo]) -> bool {
 }
 
 fn agent_display(wire: &str) -> String {
-    Agent::from_wire(wire)
-        .map(|agent| agent.label().to_string())
-        .unwrap_or_else(|| wire.to_string())
+    agents::look(wire).1
 }
 
 /// `Buttons` for an agent that can decide, `ObserveLine` for an observe-only agent.
@@ -2688,6 +2686,23 @@ mod tests {
             let card = card_after(agent_session("a", agent, "rodando"), 0);
             assert_eq!(symbol_name(&card), Some(name), "{agent:?}");
         }
+    }
+
+    #[test]
+    fn empty_agent_card_label_is_claude_in_a_mixed_list() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(agent_session("empty", "", "rodando")));
+        model.apply(StreamEvent::Session(agent_session(
+            "cursor", "cursor", "rodando",
+        )));
+        let view = model.view(at(T0));
+        let empty = view
+            .sessions
+            .iter()
+            .find(|session| session.id == "empty")
+            .expect("empty agent card");
+        assert_eq!(empty.agent.as_deref(), Some("Claude"));
+        assert_eq!(symbol_name(empty), Some("Claude"));
     }
 
     #[test]

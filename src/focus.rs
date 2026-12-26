@@ -1318,6 +1318,11 @@ mod tests {
         crate::procinfo::fake::drop_tree(&proc_root);
     }
 
+    #[test]
+    fn orca_worktree_query_timeout_is_five_seconds() {
+        assert_eq!(ORCA_TIMEOUT, Duration::from_secs(5));
+    }
+
     /// The workspace query opens nothing, so a CLI past its limit leaves no
     /// process behind: not the CLI, not what it was waiting on (AD-068).
     #[test]
