@@ -31,6 +31,9 @@ const SUMS_MAX_BYTES: u64 = 1024 * 1024;
 const TARBALL_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// The first release that has `sentinel update` (AD-046).
 const FIRST_WITH_UPDATE: Version = Version(0, 4, 0);
+/// The first release that integrates other agents (Cursor, opencode). Rolling
+/// back below it removes those integrations before the old install runs.
+const FIRST_WITH_AGENT_INTEGRATIONS: Version = Version(0, 5, 0);
 
 /// What the command line asked for.
 #[derive(Debug, Clone, Default)]
@@ -280,6 +283,47 @@ fn writable(dir: &Path) -> bool {
         .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
 }
 
+/// Removes the agent integrations that a release before 0.5.0 does not know,
+/// preserving third-party entries and files. Runs only after the target package
+/// is verified and before its install; any failure cancels the downgrade before
+/// the binary is replaced. Returns the names that were actually removed.
+fn remove_old_agent_integrations(paths: &Paths) -> Result<Vec<&'static str>, Stop> {
+    let record: serde_json::Value =
+        std::fs::read_to_string(crate::installer::install_record(paths))
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
+    let mut removed = Vec::new();
+
+    let hooks = crate::installer::agents::cursor::hooks_file(paths);
+    let before = std::fs::read(&hooks).ok();
+    crate::installer::agents::cursor::uninstall(paths, record.pointer("/agents/integrated/cursor"))
+        .map_err(|e| {
+            fail(format!(
+                "não foi possível remover a integração do Cursor antes do downgrade: {e}; o binário não foi trocado"
+            ))
+        })?;
+    if before != std::fs::read(&hooks).ok() {
+        removed.push("Cursor");
+    }
+
+    let plugin = crate::installer::agents::opencode::plugin_file(paths);
+    let before = std::fs::read(&plugin).ok();
+    let _ = crate::installer::agents::opencode::uninstall(paths).map_err(|e| {
+        fail(format!(
+            "não foi possível remover o plugin do opencode antes do downgrade: {e}; o binário não foi trocado"
+        ))
+    })?;
+    if before != std::fs::read(&plugin).ok() {
+        removed.push("opencode");
+    }
+
+    // Grok Build: when its installer/uninstaller exists, remove its hooks here
+    // too, under the same target-version cutoff, before the old package runs.
+
+    Ok(removed)
+}
+
 /// Puts back what was not running before the install, which starts the daemon and the widget.
 fn reconcile(paths: &Paths, sys: &dyn System, before: &Snapshot, err: &mut dyn Write) {
     let mut warn = |what: String| {
@@ -375,6 +419,12 @@ fn install(
     }
     stop_if_raised(interrupted)?;
 
+    let removed = if to < FIRST_WITH_AGENT_INTEGRATIONS {
+        remove_old_agent_integrations(paths)?
+    } else {
+        Vec::new()
+    };
+
     let before = Snapshot {
         unit: systemd::unit_file(paths).is_file(),
         active: sys.daemon_active(),
@@ -407,6 +457,13 @@ fn install(
                 paths.bin_file().parent().unwrap_or(Path::new(".")).display()
             );
         }
+        if !removed.is_empty() {
+            let _ = writeln!(
+                err,
+                "aviso: integrações removidas antes do downgrade: {}",
+                removed.join(", ")
+            );
+        }
         stop_if_raised(interrupted)?;
         return Err(fail(format!(
             "a instalação de {to} falhou; a {from} continua instalada"
@@ -414,6 +471,13 @@ fn install(
     }
     let verb = if to < from { "Revertido" } else { "Atualizado" };
     let _ = writeln!(out, "{verb} de {from} para {to}.");
+    if !removed.is_empty() {
+        let _ = writeln!(
+            out,
+            "Integrações removidas antes do downgrade: {}.",
+            removed.join(", ")
+        );
+    }
     if to < FIRST_WITH_UPDATE {
         let _ = writeln!(
             out,
