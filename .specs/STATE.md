@@ -565,6 +565,7 @@
 - **Scope**: origem-sessao; substitui a premissa 5 da multiagente (rótulo do agente escondido com um agente só) quanto à identificação do agente: o texto segue a regra antiga, o símbolo é sempre visível.
 - **Date**: 2026-12-23
 - **Status**: active (AD-068); posições no cartão a confirmar pelo dono no PR da spec
+- **Emenda (2026-12-25, Tech Lead)**: a consulta do workspace que passa dos 5 s mata o grupo de processos do CLI, não só o filho direto, para não sobrar processo. Vale só para `worktree show` da consulta; `activate`, `ps` e `terminal list` continuam na regra da AD-028.
 
 ### AD-069
 - **Decision**: A página pública do Sentinel é um site estático em Astro, em `site/` do próprio repositório, fora do build Rust e do tarball. Português (`pt-BR`) na raiz e inglês em `/en/`, sem redirecionar, com paridade de chaves que falha o build. Publica no GitHub Pages por Actions; a versão vem de `releases/latest` no build, sem valor de reserva. O `release.yml` dispara o `site.yml` na `main` depois de publicar, porque uma release criada com `GITHUB_TOKEN` não gera o evento `release`. O primeiro deploy público só acontece com o OK do dono: Pages desligado e job condicionado a `SITE_PUBLISH=true`. Sem cookies, sem scripts de terceiros, sem rastreamento nem medição de visitas. Decisões do dono de 24/12: um domínio curto próprio antes do lançamento e, até lá, GitHub Pages sem divulgação em massa, com a base `/sentinel` configurável para a troca; publicar antes dos convites da validação de preço; GIF no topo depois do lançamento, com imagem estática e o espaço pronto até lá. A imagem do widget é captura real, e a página tem tema escuro (protótipo v3) e claro (paleta clara do widget), sem o selo de domínio do protótipo.
@@ -581,6 +582,14 @@
 - **Scope**: foco de janela X11 (`src/focus.rs`, `x11_focus`); investigação do FAIL do QA no PR #107 — WEB-16 passo 3 ("na janela do terminal").
 - **Date**: 2026-12-25
 - **Status**: active (AD-070)
+
+### AD-071
+- **Decision**: O Grok Build é o agente `grok` (rótulo `Grok`), só de observação, separado do Cursor, que segue suportado sem prazo de remoção. Integra por hooks nativos num arquivo próprio, `~/.grok/hooks/sentinel.json` (ou em `GROK_HOME`), com `UserPromptSubmit`, `Stop`, `StopFailure` e `StopCancelled`; o comando termina em `|| true`; link simbólico nunca é seguido; `cursor_hook_entries` e a configuração do usuário não mudam. O fim de turno segue a regra do Cursor com o `promptId` no lugar do `generation_id`, e um prompt novo encerra o turno anterior. O processo só é identificado pela regra que o spike provar (AD-065); antes disso, sem `agent_pid`. A volta para versão sem suporte ao Grok remove o arquivo antes de instalar. Símbolo: hexágono neutro até o desenho do PD. O FAQ da página só cita o Grok quando ele entrar. Versão 0.6.0 se o spike der tempo, senão 0.7.0.
+- **Reason**: PRD "Grok Build como agente do Sentinel (depois do 0.5.0)" e decisões do dono de 26/12; decisões técnicas do Tech Lead. O Grok bloqueia o pedido do usuário quando um hook sai com código 2 e não ordena os relatos de fim de turno (guia de hooks do Grok 2.0.25).
+- **Trade-off**: O Grok não é protegido pelo Sentinel. Turno sem relato de fim fica `Rodando` até o próximo turno ou o prazo de inatividade. Em pasta sem confiança no Grok não há cartão.
+- **Scope**: grok-build (`.specs/features/grok-build/`); refina a AD-061, a AD-065 e a AD-068.
+- **Date**: 2026-12-26
+- **Status**: active (AD-071); decisões do dono de 26/12; spec a aprovar pelo dono no PR
 
 ## Handoff
 
