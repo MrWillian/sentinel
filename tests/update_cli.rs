@@ -1052,6 +1052,160 @@ fn update_rollback_failures_before_cleanup_keep_integrations_and_binary_intact()
     assert!(!log.exists());
 }
 
+fn package_with_script(_paths: &Paths, script: &str) -> (Vec<u8>, String) {
+    let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    for (name, body) in [("sentinel", script), ("sentinel-widget", "#!/bin/sh\n")] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(body.len() as u64);
+        header.set_mode(0o755);
+        builder
+            .append_data(&mut header, name, body.as_bytes())
+            .unwrap();
+    }
+    let bytes = builder.into_inner().unwrap().finish().unwrap();
+    let sha = hex::encode(sha2::Sha256::digest(&bytes));
+    (bytes, sha)
+}
+
+fn make_executable(path: &Path, body: &[u8]) {
+    std::fs::write(path, body).unwrap();
+    let mut perms = std::fs::metadata(path).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o755);
+    std::fs::set_permissions(path, perms).unwrap();
+}
+
+#[test]
+fn update_rollback_with_real_binary_restores_state_and_verifies_version() {
+    let fx = fixture(
+        "rollback-real",
+        Version(0, 5, 0),
+        "v0.4.1",
+        Install::FailsAfterCopy,
+    );
+    let real = std::fs::read(env!("CARGO_BIN_EXE_sentinel")).unwrap();
+    make_executable(&fx.paths.bin_file(), &real);
+    write_agent_record(&fx.paths, false);
+    write_rollback_agents(&fx.paths, true);
+    let hooks_before = std::fs::read(fx.paths.home.join(".cursor/hooks.json")).unwrap();
+    let plugin_before =
+        std::fs::read(fx.paths.home.join(".config/opencode/plugins/sentinel.js")).unwrap();
+    let sys = FakeSystem::new(&fx.paths).state(true, true);
+    let out = update_with(
+        pinned("v0.4.1"),
+        &fx.env,
+        &fx.paths,
+        &sys,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(out.code, 1, "{}", out.err);
+    assert_eq!(std::fs::read(fx.paths.bin_file()).unwrap(), real);
+    assert_eq!(fx.bin("sentinel-widget"), "old-widget");
+    assert_eq!(
+        std::fs::read(fx.paths.home.join(".cursor/hooks.json")).unwrap(),
+        hooks_before
+    );
+    assert_eq!(
+        std::fs::read(fx.paths.home.join(".config/opencode/plugins/sentinel.js")).unwrap(),
+        plugin_before
+    );
+    assert!(out.err.contains("restauração concluída"), "{}", out.err);
+    assert!(
+        out.err.contains("estado verificado: ficou a v0.4.1"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err
+            .contains("com os hooks do Cursor da 0.5.0 e o plugin do opencode"),
+        "{}",
+        out.err
+    );
+    assert!(
+        !out.err.contains("rode sentinel update para recuperar"),
+        "{}",
+        out.err
+    );
+    assert_eq!(
+        sys.calls(),
+        [
+            "systemctl stop sentinel.service",
+            "stop_widget installed",
+            "systemctl restart sentinel.service"
+        ]
+    );
+}
+
+#[test]
+fn update_rollback_binary_restore_failure_leaves_integrations_removed() {
+    let paths = home("rollback-binary-restore-fails");
+    write_agent_record(&paths, false);
+    write_rollback_agents(&paths, true);
+    make_executable(
+        &paths.bin_file(),
+        b"#!/bin/sh\ncase \"$1\" in --version) echo 'sentinel 0.5.0' ;; esac\n",
+    );
+    let log = scratch("rollback-binary-restore-log").join("install.log");
+    let bin = paths.bin_file().parent().unwrap().display().to_string();
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.4.1\" ;;\ninstall)\n  echo install >> \"{}\"\n  cp \"$0\" \"{bin}/sentinel\"\n  chmod 555 \"{bin}\"\n  exit 1\n  ;;\nesac\n",
+        log.display()
+    );
+    let (bytes, sha) = package_with_script(&paths, &script);
+    let server = Server::release("v0.4.1", &bytes, &sha);
+    let out = update(
+        pinned("v0.4.1"),
+        &env(&server.base, Version(0, 5, 0)),
+        &paths,
+    );
+    use std::os::unix::fs::PermissionsExt;
+    let mut perms = std::fs::metadata(paths.bin_file().parent().unwrap())
+        .unwrap()
+        .permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(paths.bin_file().parent().unwrap(), perms).unwrap();
+    assert_eq!(out.code, 1, "{}", out.err);
+    assert!(
+        out.err.contains("não foi possível restaurar os binários"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err
+            .contains("as integrações Cursor, opencode ficaram removidas"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err.contains("estado verificado: ficou a v0.4.1"),
+        "{}",
+        out.err
+    );
+    assert!(out.err.contains("sem os hooks do Cursor"), "{}", out.err);
+    assert!(
+        out.err.contains("rode sentinel update para recuperar"),
+        "{}",
+        out.err
+    );
+    let third_party: serde_json::Value = serde_json::from_str(ROLLBACK_THIRD_PARTY).unwrap();
+    let hooks: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(paths.home.join(".cursor/hooks.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(hooks, third_party);
+    assert!(!paths
+        .home
+        .join(".config/opencode/plugins/sentinel.js")
+        .exists());
+    assert_eq!(
+        std::fs::read(paths.home.join(".config/opencode/plugins/third-party.js")).unwrap(),
+        b"// third-party\n"
+    );
+    assert!(log.exists());
+}
+
 #[test]
 fn update_to_0_5_0_keeps_the_agent_integrations() {
     let fx = fixture(
