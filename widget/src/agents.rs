@@ -223,6 +223,25 @@ mod tests {
     }
 
     #[test]
+    fn every_surface_variant_decodes_in_both_themes() {
+        for symbol in ALL {
+            for dark in [true, false] {
+                for surface in [Surface::Card, Surface::Amber] {
+                    let texture = texture_on(symbol, dark, surface).unwrap_or_else(|| {
+                        panic!("{symbol:?} dark={dark} surface={surface:?} did not decode")
+                    });
+                    assert_eq!((texture.width(), texture.height()), (128, 128));
+                }
+            }
+        }
+        assert_ne!(
+            svg_on(Symbol::Claude, true, Surface::Amber),
+            svg(Symbol::Claude, true),
+            "the dark amber band has its own tile"
+        );
+    }
+
+    #[test]
     fn the_dark_band_variant_keeps_the_drawing() {
         for symbol in ALL {
             let card = std::str::from_utf8(svg(symbol, true)).unwrap();
