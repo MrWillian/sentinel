@@ -168,11 +168,6 @@
   color: @sentinel_cyan;
 }
 
-.tone-icon {
-  border-radius: 8px;
-  background-color: @sentinel_card;
-}
-
 .dot {
   min-width: 8px;
   min-height: 8px;
@@ -195,6 +190,16 @@
 
 .dot.dim {
   background-color: @sentinel_dim;
+}
+
+/* The state on the corner of the agent symbol: bigger than the header dot and
+   flush with the corner. */
+.symbol .dot {
+  min-width: 8px;
+  min-height: 8px;
+  margin: 0;
+  /* A ring keeps the dot apart from a symbol of the same colour. */
+  border: 2px solid @sentinel_solid;
 }
 
 /* A pinned pin keeps the accent colour, so the toggle is visible at a glance. */
@@ -244,7 +249,8 @@
 
 /* Agent label, observe-only line and integration notice (multi-agent). */
 .agent-label,
-.observe-line {
+.observe-line,
+.second-line {
   color: @sentinel_dim;
 }
 

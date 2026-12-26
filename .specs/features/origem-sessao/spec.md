@@ -1,6 +1,7 @@
 # Origem da sessão no widget Specification
 
 **Status**: Draft - aguarda a aprovação do dono no PR desta spec
+**Approved**: 2026-12-24 - user: "Aprovo; ja mergeei"
 **Versão alvo**: 0.6.0, depois da fase 5 da multiagente
 
 ## Problem Statement
@@ -191,21 +192,21 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
-| ORI-01 | P1: Símbolo; P1: Segunda linha | Tasks | Pending |
-| ORI-02 | P1: Símbolo | Tasks | Pending |
-| ORI-03 | P1: Símbolo | Tasks | Pending |
-| ORI-04 | P1: Símbolo | Tasks | Pending |
-| ORI-05 | P1: Símbolo | Tasks | Pending |
-| ORI-06 | P1: Segunda linha | Tasks | Pending |
-| ORI-07 | P1: Segunda linha; P1: Contrato | Tasks | Pending |
-| ORI-08 | P1: Segunda linha | Tasks | Pending |
-| ORI-09 | P1: Segunda linha | Tasks | Pending |
-| ORI-10 | P1: Segunda linha | Tasks | Pending |
-| ORI-11 | P1: Segunda linha | Tasks | Pending |
-| ORI-12 | P1: Pílula | Tasks | Pending |
-| ORINF-01 | P2: Memória; P1: Contrato | Tasks | Pending |
-| ORINF-02 | P1: Atualização do tempo | Tasks | Pending |
-| ORINF-03 | P1: Símbolo | Tasks | Pending |
+| ORI-01 | P1: Símbolo; P1: Segunda linha | Tasks | Done |
+| ORI-02 | P1: Símbolo | Tasks | Done |
+| ORI-03 | P1: Símbolo | Tasks | Done |
+| ORI-04 | P1: Símbolo | Tasks | Done |
+| ORI-05 | P1: Símbolo | Tasks | Done |
+| ORI-06 | P1: Segunda linha | Tasks | Done |
+| ORI-07 | P1: Segunda linha; P1: Contrato | Tasks | Done |
+| ORI-08 | P1: Segunda linha | Tasks | Done |
+| ORI-09 | P1: Segunda linha | Tasks | Done |
+| ORI-10 | P1: Segunda linha | Tasks | Done |
+| ORI-11 | P1: Segunda linha | Tasks | Done |
+| ORI-12 | P1: Pílula | Tasks | Done |
+| ORINF-01 | P2: Memória; P1: Contrato | Tasks | Done |
+| ORINF-02 | P1: Atualização do tempo | Tasks | Done |
+| ORINF-03 | P1: Símbolo | Tasks | Done |
 | ORINF-04 | P1: Contrato | Tasks | Done |
 
 **Coverage:** 16 total, 16 mapped to tasks, 0 unmapped.

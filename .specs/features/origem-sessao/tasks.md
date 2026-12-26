@@ -10,6 +10,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 **Design**: `.specs/features/origem-sessao/design.md`
 **Status**: Draft
+**Approved**: 2026-12-24 - user: "Aprovo; ja mergeei"
 **Build**: `dev/cargo build --workspace --all-targets; dev/cargo clippy --workspace --all-targets -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets 2>&1`
 
@@ -116,9 +117,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] `look` cobre `claude`, vazio, `cursor`, `opencode` e desconhecido; os nomes conhecidos são iguais a `Agent::label`
-- [ ] Os oito SVGs de `widget/assets/` decodificam no `dev/cargo test`; se faltar o loader, `librsvg2-common` entra em `dev/Dockerfile`
-- [ ] Testes `agents::tests::each_known_agent_has_its_shape`, `agents::tests::every_symbol_decodes_in_both_themes` e `agents::tests::empty_agent_is_claude`
+- [x] `look` cobre `claude`, vazio, `cursor`, `opencode` e desconhecido; os nomes conhecidos são iguais a `Agent::label`
+- [x] Os oito SVGs de `widget/assets/` decodificam no `dev/cargo test`; se faltar o loader, `librsvg2-common` entra em `dev/Dockerfile`
+- [x] Testes `agents::tests::each_known_agent_has_its_shape`, `agents::tests::every_symbol_decodes_in_both_themes` e `agents::tests::empty_agent_is_claude`
 
 **Tests**: unit
 **Gate**: quick
@@ -136,9 +137,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] `SessionView` ganha `symbol` e `place`; `subtitle` continua no modelo
-- [ ] Testes `model::tests::` `every_card_has_a_symbol_even_with_one_agent`, `symbol_depends_only_on_the_agent`, `unknown_agent_shows_the_hexagon_and_its_name`, `symbol_name_is_the_agent_name`, `second_line_has_place_and_time`, `place_is_the_orca_workspace`, `place_falls_back_to_the_cwd_basename`, `second_line_without_cwd_is_only_the_time`, `elapsed_uses_the_short_format`, `elapsed_restarts_when_the_state_changes`, `done_time_counts_until_the_card_expires`, `second_line_is_only_place_and_time`, `done_card_has_symbol_and_second_line`, `request_card_has_symbol_and_place`, `pill_does_not_change_with_the_agent`, `clock_ticks_once_a_minute_with_a_visible_card`, `clock_stops_when_collapsed`, `clock_stops_without_cards`, `unchanged_integrations_ask_no_redraw` e `same_project_sessions_keep_the_suffix_and_show_each_workspace`
-- [ ] `label_shows_with_two_agents` e `label_hidden_with_one_agent` passam sem mudança
+- [x] `SessionView` ganha `symbol` e `place`; `subtitle` continua no modelo
+- [x] Testes `model::tests::` `every_card_has_a_symbol_even_with_one_agent`, `symbol_depends_only_on_the_agent`, `unknown_agent_shows_the_hexagon_and_its_name`, `symbol_name_is_the_agent_name`, `second_line_has_place_and_time`, `place_is_the_orca_workspace`, `place_falls_back_to_the_cwd_basename`, `second_line_without_cwd_is_only_the_time`, `elapsed_uses_the_short_format`, `elapsed_restarts_when_the_state_changes`, `done_time_counts_until_the_card_expires`, `second_line_is_only_place_and_time`, `done_card_has_symbol_and_second_line`, `request_card_has_symbol_and_place`, `pill_does_not_change_with_the_agent`, `clock_ticks_once_a_minute_with_a_visible_card`, `clock_stops_when_collapsed`, `clock_stops_without_cards`, `unchanged_integrations_ask_no_redraw` e `same_project_sessions_keep_the_suffix_and_show_each_workspace`
+- [x] `label_shows_with_two_agents` e `label_hidden_with_one_agent` passam sem mudança
 
 **Tests**: unit
 **Gate**: full
@@ -156,11 +157,11 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Layout do design.md; a linha `<Estado> · <tempo>` não é mais desenhada
-- [ ] Símbolo com nome acessível e dica; ponto com o estado
-- [ ] `style.css` sem hex e em múltiplos de 4 px (testes de `style_tests` passam)
-- [ ] Teste `view::tests::cards_with_long_names_stay_within_340_px` (`--ignored`, no host)
-- [ ] Gate build passa
+- [x] Layout do design.md; a linha `<Estado> · <tempo>` não é mais desenhada
+- [x] Símbolo com nome acessível e dica; ponto com o estado
+- [x] `style.css` sem hex e em múltiplos de 4 px (testes de `style_tests` passam)
+- [x] Teste `view::tests::cards_with_long_names_stay_within_340_px` (`--ignored`, no host)
+- [x] Gate build passa
 
 **Tests**: unit
 **Gate**: full
@@ -178,9 +179,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Recolhido ou sem cartão não há relógio; eventos não o rearmam
-- [ ] O `timeout` de 30 s só consulta as integrações
-- [ ] Uma linha de log por tick, para o walk contar
+- [x] Recolhido ou sem cartão não há relógio; eventos não o rearmam
+- [x] O `timeout` de 30 s só consulta as integrações
+- [x] Uma linha de log por tick, para o walk contar
 
 **Tests**: unit
 **Gate**: full
@@ -198,9 +199,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Teste `capture::tests::origem_fixtures_have_three_agents_and_long_names`
-- [ ] PNGs `.running.png` em `captures/`, gerados sem tocar a tela do dono, e conferidos no walk (formas em cinza, dois temas, 340 px)
-- [ ] Troca de tema com o widget aberto troca o SVG (`connect_dark_notify` redesenha)
+- [x] Teste `capture::tests::origem_fixtures_have_three_agents_and_long_names`
+- [x] PNGs `.running.png` em `captures/`, gerados sem tocar a tela do dono, e conferidos no walk (formas em cinza, dois temas, 340 px)
+- [x] Troca de tema com o widget aberto troca o SVG (`connect_dark_notify` redesenha)
 
 **Tests**: unit
 **Gate**: build
@@ -218,9 +219,9 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] Tabela das cinco rodadas, mediana e mín-máx de Anonymous + Swap e de RSS, contra 25 MB e 80 MB
-- [ ] As sessões sintéticas incluem origem, para a segunda linha com workspace entrar na medição
-- [ ] Acima da meta: parar e levar ao Tech Lead
+- [x] Tabela das cinco rodadas, mediana e mín-máx de Anonymous + Swap e de RSS, contra 25 MB e 80 MB
+- [x] As sessões sintéticas incluem origem, para a segunda linha com workspace entrar na medição
+- [x] Acima da meta: parar e levar ao Tech Lead
 
 **Tests**: none
 **Gate**: build
@@ -238,8 +239,8 @@ T7 → T8 → T9
 
 **Done when**:
 
-- [ ] README descreve o que aparece no cartão
-- [ ] Gate build passa
+- [x] README descreve o que aparece no cartão
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -269,6 +270,8 @@ Proof: run unit | test model::tests::unknown_agent_shows_the_hexagon_and_its_nam
 
 **C7** - Nome acessível e dica são o nome do agente (ORI-05, Símbolo AC 7)
 Proof: run unit | test model::tests::symbol_name_is_the_agent_name ... ok
+Proof: run unit | test view::tests::the_symbol_name_is_the_agent_name_on_the_card ... ok
+Proof: walk - `view::tests::the_symbol_has_the_agent_name_as_label_and_tooltip` em Xvfb (2026-12-25): Label acessível e dica iguais ao nome do agente
 
 **C8** - Os agentes se distinguem pela forma, vista em cinza (ORI-05, Símbolo AC 8)
 Proof: walk - capturas `origem-expandido-*` em escala de cinza mostram três formas diferentes
@@ -326,6 +329,8 @@ Proof: run unit | test session_without_origin_has_no_workspace_and_no_query ... 
 
 **C26** - Falha deixa o campo ausente e não repete (ORI-07, Contrato AC 4)
 Proof: run unit | test failed_lookup_leaves_the_field_absent_and_is_not_retried ... ok
+Proof: run unit | test timed_out_lookup_leaves_the_field_absent_and_is_not_retried ... ok
+Proof: run unit | test orca_worktree_query_timeout_is_five_seconds ... ok
 
 **C27** - O hook não espera o CLI (ORI-07, Contrato AC 5)
 Proof: run unit | test events_do_not_wait_for_the_orca_cli ... ok
@@ -353,6 +358,7 @@ Proof: run unit | test model::tests::clock_stops_without_cards ... ok
 
 **C35** - Integrações iguais não redesenham (ORINF-02, Tempo AC 4)
 Proof: run unit | test model::tests::unchanged_integrations_ask_no_redraw ... ok
+Proof: run unit | test ui::tests::unchanged_integrations_do_not_redraw_in_the_widget_loop ... ok
 
 **C36** - A pílula continua como no v3, âmbar só com pendente (ORI-12, Pílula AC 1)
 Proof: run unit | test model::tests::pill_is_amber_only_with_a_pending_request ... ok
@@ -380,11 +386,16 @@ Proof: run unit | test workspace_of_a_gone_session_is_discarded ... ok
 
 **C44** - `agent` vazio é `claude` (ORI-04, Edge Cases)
 Proof: run unit | test agents::tests::empty_agent_is_claude ... ok
+Proof: run unit | test model::tests::empty_agent_card_label_is_claude_in_a_mixed_list ... ok
 
 ---
 
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** none
-**Walked:** none
+**Dispatched:** 2026-12-25, screens sub-agent round 1 (independent), `HEAD` f9d3aa5, returned PASS (0 differing rows); Verifier independente (rodada 1), `HEAD` f9d3aa5, returned FAIL (5 achados, fechados em 0652362)
+**Walked:** parcial, na fase 2 (2026-12-25), em contêiner com Xvfb, sem a tela do dono. `--capture origem-*` (captures/): três formas distintas também em cinza, dois temas, 340 px, `origem-um-agente` sem nome em texto, `origem-nome-longo` corta nome e lugar e mantém o tempo. Widget ao vivo por 185 s: expandido, 3 linhas `widget: clock tick`, uma por minuto; recolhido, nenhuma. Validação final (2026-12-25, Xvfb, `view::tests` `--ignored`): `the_symbol_has_the_agent_name_as_label_and_tooltip` passou com Label acessível e dica iguais ao nome do agente; as quatro capturas foram julgadas por `screens.md` (round 1, todas `matches`) e o Verifier independente está em `verification.md`. A dica do símbolo com o ponteiro não foi conferida.
+
+**Review do PR 110 (delta 0492964):** o wrapper `claude` do `dev/perf/measure.sh` agora mata o `sentinel hook` filho no `stop_sessions` (trap de TERM/INT no wrapper, em vez de deixar o filho órfão até o daemon morrer); conferido com `bash -n` e teste direto do wrapper (TERM no wrapper derruba o filho em menos de 1 s). `measurements.md` fica no binário de `b5853f6`; a delta não muda código compilado e o QA repete a medição no head final. Validação final da feature: `check_proofs.py`, Verifier independente e `screens.md`.
+
+**Review do PR 110 (2026-12-25):** troca de tema conferida ao vivo em Xvfb, sem a variável `ADW_DEBUG_COLOR_SCHEME` da imagem: com `color-scheme` trocado por GSettings (claro, escuro, claro) e o widget aberto, o mesmo processo trocou a paleta e o SVG do símbolo. `view::tests::cards_with_long_names_stay_within_340_px` rodado em Xvfb: passou (`view::` `--ignored`: 6 de 6). A segunda linha usava `.dim-label` do libadwaita, que aplica opacidade 0,55 e ficava abaixo do token aprovado; passou para a classe `.second-line` (`Dim` opaco, pares `card subtitle and state` e `request card: place` de `palette::PAIRS`) e as capturas foram refeitas. O trecho de saída e os títulos de grupo seguem com `.dim-label`, como antes da feature.

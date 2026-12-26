@@ -3,8 +3,10 @@
 use sentinel::agent::Agent;
 use sentinel::protocol::{IntegrationInfo, PendingInfo, RequestEvent, SessionInfo, StreamEvent};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::agents::{self, Symbol};
 use crate::expiry::Expiry;
 use crate::pulse;
 
@@ -69,8 +71,14 @@ impl Model {
         Model::default()
     }
 
-    pub fn set_integrations(&mut self, integrations: Vec<IntegrationInfo>) {
+    /// `false` when the list is the one already held, so there is nothing to
+    /// redraw.
+    pub fn set_integrations(&mut self, integrations: Vec<IntegrationInfo>) -> bool {
+        if self.integrations == integrations {
+            return false;
+        }
         self.integrations = integrations;
+        true
     }
 
     pub fn integration_notice(&self) -> Vec<String> {
@@ -639,6 +647,51 @@ pub struct SessionView {
     pub agent: Option<String>,
     pub observe_only: bool,
     pub observe_reason: Option<String>,
+    // SPEC_DEVIATION: design.md types this `Symbol`.
+    // Reason: the frozen suite accepts only `symbol: None,` in the test literal
+    // of `view.rs` (Tech Lead, 2026-12-25). The model always sets `Some`.
+    pub symbol: Option<Symbol>,
+    /// `workspace <nome>` or `projeto <nome>`; `None` without either (ORI-07).
+    pub place: Option<String>,
+}
+
+/// The agent's name, for the symbol's tooltip and the screen reader (ORI-05).
+pub fn symbol_name(session: &SessionView) -> Option<&str> {
+    match session.symbol? {
+        // An unknown agent is always labelled, with what the session sent.
+        Symbol::Outro => session.agent.as_deref(),
+        known => known.name(),
+    }
+}
+
+/// The second line of a card in two parts, so the view can cut the place and
+/// never the time: the place, and `· <tempo>` (the time alone without a place).
+pub fn second_line(session: &SessionView) -> (Option<&str>, String) {
+    match session.place.as_deref() {
+        Some(place) => (Some(place), format!("· {}", session.elapsed)),
+        None => (None, session.elapsed.clone()),
+    }
+}
+
+/// Where the session runs: its Orca workspace, else the folder of its `cwd`.
+fn place(session: &SessionInfo) -> Option<String> {
+    if let Some(workspace) = &session.workspace {
+        return Some(format!("workspace {workspace}"));
+    }
+    if session.cwd.is_empty() {
+        return None;
+    }
+    let project = Path::new(&session.cwd)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| session.cwd.clone());
+    Some(format!("projeto {project}"))
+}
+
+/// How often the time on the cards is redrawn: once a minute while the widget
+/// is expanded with a card on it, never otherwise (ORINF-02).
+pub fn clock_interval(expanded: bool, cards: usize) -> Option<Duration> {
+    (expanded && cards > 0).then_some(Duration::from_secs(60))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -754,7 +807,11 @@ impl Model {
                 request.subtitle.clear();
             }
         }
+        let (symbol, _) = agents::look(&session.agent);
+        let labelled = show_agent_label(&self.sessions) || symbol == Symbol::Outro;
         Some(SessionView {
+            symbol: Some(symbol),
+            place: place(session),
             id: session.id.clone(),
             name: session.name.clone(),
             label,
@@ -772,7 +829,7 @@ impl Model {
             running: state == "rodando",
             rank: state_rank(state),
             since,
-            agent: show_agent_label(&self.sessions).then(|| agent_display(&session.agent)),
+            agent: labelled.then(|| agent_display(&session.agent)),
             observe_only: show_observe,
             observe_reason: agent_tooltip(session).map(str::to_string),
         })
@@ -915,9 +972,7 @@ pub fn show_agent_label(sessions: &[SessionInfo]) -> bool {
 }
 
 fn agent_display(wire: &str) -> String {
-    Agent::from_wire(wire)
-        .map(|agent| agent.label().to_string())
-        .unwrap_or_else(|| wire.to_string())
+    agents::look(wire).1
 }
 
 /// `Buttons` for an agent that can decide, `ObserveLine` for an observe-only agent.
@@ -2548,5 +2603,312 @@ mod tests {
         let mut model = Model::new();
         model.set_integrations(list[..2].to_vec());
         assert_eq!(model.integration_notice().len(), 2);
+    }
+
+    const T0: &str = "2026-11-29T12:00:00.000Z";
+
+    fn agent_session(id: &str, agent: &str, state: &str) -> SessionInfo {
+        SessionInfo {
+            agent: agent.into(),
+            ..session(id, id, state, T0)
+        }
+    }
+
+    fn model_of(sessions: Vec<SessionInfo>) -> Model {
+        let mut model = Model::new();
+        for info in sessions {
+            model.apply(StreamEvent::Session(info));
+        }
+        model
+    }
+
+    /// The single card of a model holding `info`, `secs` after its `state_since`.
+    fn card_after(info: SessionInfo, secs: u64) -> SessionView {
+        let view = model_of(vec![info]).view(at(T0) + Duration::from_secs(secs));
+        assert_eq!(view.sessions.len(), 1);
+        view.sessions[0].clone()
+    }
+
+    fn line(card: &SessionView) -> String {
+        let (place, time) = second_line(card);
+        match place {
+            Some(place) => format!("{place} {time}"),
+            None => time,
+        }
+    }
+
+    #[test]
+    fn every_card_has_a_symbol_even_with_one_agent() {
+        for state in ["esperando", "rodando", "terminou"] {
+            let card = card_after(agent_session("a", "claude", state), 0);
+            assert_eq!(card.symbol, Some(Symbol::Claude), "{state}");
+            assert_eq!(card.agent, None, "{state}: the name stays hidden");
+        }
+    }
+
+    #[test]
+    fn symbol_depends_only_on_the_agent() {
+        for (agent, symbol) in [
+            ("claude", Symbol::Claude),
+            ("cursor", Symbol::Cursor),
+            ("opencode", Symbol::Opencode),
+        ] {
+            let outside = card_after(agent_session("a", agent, "rodando"), 0);
+            let inside = card_after(
+                SessionInfo {
+                    workspace: Some("danio".into()),
+                    cwd: "/elsewhere".into(),
+                    ..agent_session("b", agent, "terminou")
+                },
+                0,
+            );
+            assert_eq!(outside.symbol, Some(symbol), "{agent}");
+            assert_eq!(inside.symbol, Some(symbol), "{agent}");
+        }
+    }
+
+    #[test]
+    fn unknown_agent_shows_the_hexagon_and_its_name() {
+        let card = card_after(agent_session("a", "grok", "rodando"), 0);
+        assert_eq!(card.symbol, Some(Symbol::Outro));
+        assert_eq!(card.agent.as_deref(), Some("grok"));
+        assert_eq!(symbol_name(&card), Some("grok"));
+    }
+
+    #[test]
+    fn symbol_name_is_the_agent_name() {
+        for (agent, name) in [
+            ("claude", "Claude"),
+            ("cursor", "Cursor"),
+            ("opencode", "opencode"),
+            ("", "Claude"),
+        ] {
+            let card = card_after(agent_session("a", agent, "rodando"), 0);
+            assert_eq!(symbol_name(&card), Some(name), "{agent:?}");
+        }
+    }
+
+    #[test]
+    fn empty_agent_card_label_is_claude_in_a_mixed_list() {
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(agent_session("empty", "", "rodando")));
+        model.apply(StreamEvent::Session(agent_session(
+            "cursor", "cursor", "rodando",
+        )));
+        let view = model.view(at(T0));
+        let empty = view
+            .sessions
+            .iter()
+            .find(|session| session.id == "empty")
+            .expect("empty agent card");
+        assert_eq!(empty.agent.as_deref(), Some("Claude"));
+        assert_eq!(symbol_name(empty), Some("Claude"));
+    }
+
+    #[test]
+    fn second_line_has_place_and_time() {
+        let card = card_after(session("a", "api", "rodando", T0), 120);
+        assert_eq!(line(&card), "projeto api · 2 min");
+    }
+
+    #[test]
+    fn place_is_the_orca_workspace() {
+        let info = SessionInfo {
+            workspace: Some("danio".into()),
+            ..session("a", "api", "rodando", T0)
+        };
+        let card = card_after(info, 300);
+        assert_eq!(card.place.as_deref(), Some("workspace danio"));
+        assert_eq!(line(&card), "workspace danio · 5 min");
+    }
+
+    #[test]
+    fn place_falls_back_to_the_cwd_basename() {
+        for (cwd, place) in [
+            ("/home/u/api-server", "projeto api-server"),
+            ("/home/u/api-server/", "projeto api-server"),
+            ("/", "projeto /"),
+        ] {
+            let info = SessionInfo {
+                cwd: cwd.into(),
+                ..session("a", "x", "rodando", T0)
+            };
+            assert_eq!(card_after(info, 0).place.as_deref(), Some(place), "{cwd}");
+        }
+    }
+
+    #[test]
+    fn second_line_without_cwd_is_only_the_time() {
+        let info = SessionInfo {
+            cwd: String::new(),
+            ..session("a", "x", "rodando", T0)
+        };
+        let card = card_after(info, 60);
+        assert_eq!(card.place, None);
+        assert_eq!(second_line(&card), (None, "1 min".to_string()));
+    }
+
+    #[test]
+    fn elapsed_uses_the_short_format() {
+        for (secs, text) in [
+            (59, "agora"),
+            (120, "2 min"),
+            (3600, "1 h"),
+            (3900, "1 h 5 min"),
+        ] {
+            let card = card_after(session("a", "api", "rodando", T0), secs);
+            assert_eq!(line(&card), format!("projeto api · {text}"), "{secs}");
+        }
+    }
+
+    #[test]
+    fn elapsed_restarts_when_the_state_changes() {
+        let mut model = model_of(vec![session("a", "api", "rodando", T0)]);
+        let now = at(T0) + Duration::from_secs(600);
+        assert_eq!(model.view(now).sessions[0].elapsed, "10 min");
+        model.apply(StreamEvent::Session(session(
+            "a",
+            "api",
+            "esperando",
+            "2026-11-29T12:09:00.000Z",
+        )));
+        assert_eq!(model.view(now).sessions[0].elapsed, "1 min");
+    }
+
+    #[test]
+    fn done_time_counts_until_the_card_expires() {
+        let mut model = model_of(vec![session("a", "api", "terminou", T0)]);
+        let start = Instant::now();
+        model.advance(start, true);
+        let view = model.view(at(T0) + Duration::from_secs(60));
+        assert_eq!(line(&view.sessions[0]), "projeto api · 1 min");
+        assert!(model.advance(start + Duration::from_secs(121), true));
+        assert!(model
+            .view(at(T0) + Duration::from_secs(121))
+            .sessions
+            .is_empty());
+    }
+
+    #[test]
+    fn second_line_is_only_place_and_time() {
+        let info = SessionInfo {
+            workspace: Some("danio".into()),
+            snippet: Some("main opus".into()),
+            ..session("a", "api", "esperando", T0)
+        };
+        assert_eq!(
+            second_line(&card_after(info, 120)),
+            (Some("workspace danio"), "· 2 min".to_string())
+        );
+    }
+
+    #[test]
+    fn done_card_has_symbol_and_second_line() {
+        let card = card_after(agent_session("api", "opencode", "terminou"), 60);
+        assert_eq!(card.layout, CardLayout::Compact);
+        assert_eq!(card.symbol, Some(Symbol::Opencode));
+        assert_eq!(line(&card), "projeto api · 1 min");
+    }
+
+    #[test]
+    fn request_card_has_symbol_and_place() {
+        let info = SessionInfo {
+            pending: vec![pending("r-1", false)],
+            workspace: Some("app-mobile".into()),
+            ..agent_session("a", "claude", "pede_permissao")
+        };
+        let card = card_after(info, 40);
+        assert_eq!(card.requests.len(), 1);
+        assert_eq!(card.symbol, Some(Symbol::Claude));
+        assert_eq!(card.place.as_deref(), Some("workspace app-mobile"));
+        // The time stays in the band.
+        assert_eq!(card.requests[0].request_time, "agora");
+    }
+
+    #[test]
+    fn pill_does_not_change_with_the_agent() {
+        let states = [
+            ("pede_permissao", true),
+            ("rodando", false),
+            ("esperando", false),
+        ];
+        let pill = |agents: [&str; 3]| {
+            let sessions = states
+                .iter()
+                .zip(agents)
+                .enumerate()
+                .map(|(i, ((state, asks), agent))| {
+                    let mut info = agent_session(&format!("s{i}"), agent, state);
+                    if *asks {
+                        info.pending = vec![pending("r-1", false)];
+                    }
+                    info
+                })
+                .collect();
+            model_of(sessions).view(at(T0)).pill
+        };
+        let one = pill(["claude"; 3]);
+        assert_eq!(one.tone, Tone::Warning);
+        assert_eq!(pill(["claude", "cursor", "opencode"]), one);
+        assert_eq!(pill(["grok", "cursor", "opencode"]), one);
+    }
+
+    #[test]
+    fn clock_ticks_once_a_minute_with_a_visible_card() {
+        for cards in [1, 10] {
+            assert_eq!(clock_interval(true, cards), Some(Duration::from_secs(60)));
+        }
+    }
+
+    #[test]
+    fn clock_stops_when_collapsed() {
+        assert_eq!(clock_interval(false, 3), None);
+    }
+
+    #[test]
+    fn clock_stops_without_cards() {
+        assert_eq!(clock_interval(true, 0), None);
+    }
+
+    #[test]
+    fn unchanged_integrations_ask_no_redraw() {
+        let list = |agent: &str| {
+            vec![IntegrationInfo {
+                agent: agent.into(),
+                since: T0.into(),
+            }]
+        };
+        let mut model = Model::new();
+        assert!(!model.set_integrations(Vec::new()));
+        assert!(model.set_integrations(list("opencode")));
+        assert!(!model.set_integrations(list("opencode")));
+        assert!(model.set_integrations(list("cursor")));
+        assert!(model.set_integrations(Vec::new()));
+    }
+
+    #[test]
+    fn same_project_sessions_keep_the_suffix_and_show_each_workspace() {
+        let one = |id: &str, name: &str, workspace: &str| SessionInfo {
+            cwd: "/work/app".into(),
+            workspace: Some(workspace.into()),
+            ..session(id, name, "rodando", T0)
+        };
+        let view = model_of(vec![
+            one("a", "app (ab12)", "danio"),
+            one("b", "app (cd34)", "tern"),
+        ])
+        .view(at(T0));
+        let cards: Vec<(&str, Option<&str>)> = view
+            .sessions
+            .iter()
+            .map(|s| (s.name.as_str(), s.place.as_deref()))
+            .collect();
+        assert_eq!(
+            cards,
+            [
+                ("app (ab12)", Some("workspace danio")),
+                ("app (cd34)", Some("workspace tern")),
+            ]
+        );
     }
 }
