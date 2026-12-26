@@ -329,6 +329,7 @@ fn one_line(s: &str) -> String {
 }
 
 /// The final reply of a `Stop`: its own message, else the transcript text.
+/// For a `StopFailure` it is the API error text Claude puts in the same field.
 fn stop_text<'a>(event: &'a EventBody, transcript_fallback: Option<&'a str>) -> Option<&'a str> {
     let non_blank = |s: &&str| !s.trim().is_empty();
     event
@@ -346,16 +347,17 @@ pub fn is_no_reply(event: &EventBody, transcript_fallback: Option<&str>) -> bool
 
 const END_WITHOUT_TEXT: &str = "Turno encerrado.";
 
-/// Text of a `Stop` or waiting `Notification`, passed through `prepare`, before
-/// any escape. `Stop` then keeps the last [`LIMIT`] characters. `None` for every
-/// other event and for a `Stop` whose reply is [`NO_REPLY`].
+/// Text of a `Stop`, `StopFailure` or waiting `Notification`, passed through
+/// `prepare`, before any escape. `Stop`/`StopFailure` then keep the last
+/// [`LIMIT`] characters. `None` for every other event and for a `Stop` whose
+/// reply is [`NO_REPLY`].
 fn excerpt(
     event: &EventBody,
     transcript_fallback: Option<&str>,
     prepare: fn(&str) -> String,
 ) -> Option<String> {
     match event.hook_event.as_str() {
-        "Stop" => match stop_text(event, transcript_fallback) {
+        "Stop" | "StopFailure" => match stop_text(event, transcript_fallback) {
             Some(text) if text.trim() == NO_REPLY => None,
             Some(text) => Some(tail(&prepare(text), LIMIT)),
             // Claude keeps its legacy line; the new agents send no summary
@@ -377,18 +379,19 @@ fn excerpt(
     }
 }
 
-/// Session snippet for `Stop` and the waiting `Notification` types.
-/// `None` for every other event and for a `NO_REPLY` reply. Spaces, line breaks
-/// and tabs collapse before the cut (AD-047); the other AD-006 escapes apply.
-/// Markup escape stays on the status notification body.
+/// Session snippet for `Stop`, `StopFailure` and the waiting `Notification`
+/// types. `None` for every other event and for a `NO_REPLY` reply. Spaces, line
+/// breaks and tabs collapse before the cut (AD-047); the other AD-006 escapes
+/// apply. Markup escape stays on the status notification body.
 pub fn snippet(event: &EventBody, transcript_fallback: Option<&str>) -> Option<String> {
     excerpt(event, transcript_fallback, one_line).map(|text| visible(&text).concat())
 }
 
-/// Status notification for `Stop` and the waiting `Notification` types; `None`
-/// for every other event and for a `NO_REPLY` reply. `transcript_fallback` is the last assistant text from
-/// the session JSONL, used when the event has no `last_assistant_message`.
-/// The body is markup-escaped only, so a newline stays a newline.
+/// Status notification for `Stop`, `StopFailure` and the waiting
+/// `Notification` types; `None` for every other event and for a `NO_REPLY`
+/// reply. `transcript_fallback` is the last assistant text from the session
+/// JSONL, used when the event has no `last_assistant_message`. The body is
+/// markup-escaped only, so a newline stays a newline.
 pub fn status(
     event: &EventBody,
     display_name: &str,
@@ -418,7 +421,8 @@ pub fn end_without_text(
     display_name: &str,
     agent_label: Option<&str>,
 ) -> Option<NotificationSpec> {
-    let applies = event.hook_event == "Stop" && stop_text(event, None).is_none();
+    let applies = matches!(event.hook_event.as_str(), "Stop" | "StopFailure")
+        && stop_text(event, None).is_none();
     applies.then(|| status_spec(display_name, END_WITHOUT_TEXT.to_string(), agent_label))
 }
 

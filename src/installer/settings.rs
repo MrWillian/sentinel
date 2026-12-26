@@ -4,10 +4,11 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 
 /// Hook events Sentinel listens to.
-pub const EVENTS: [&str; 4] = [
+pub const EVENTS: [&str; 5] = [
     "PermissionRequest",
     "Notification",
     "Stop",
+    "StopFailure",
     "UserPromptSubmit",
 ];
 

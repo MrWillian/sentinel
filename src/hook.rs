@@ -188,7 +188,7 @@ fn forward(
             writeln!(stdout, "{out}").ok()?;
             stdout.flush().ok()
         }
-        "Stop" | "Notification" | "UserPromptSubmit" => {
+        "Stop" | "StopFailure" | "Notification" | "UserPromptSubmit" => {
             let body = serde_json::to_string(&translate::event_body_with_origin(
                 &input,
                 claude_pid,

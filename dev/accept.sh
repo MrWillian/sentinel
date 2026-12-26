@@ -228,7 +228,7 @@ cmp -s /tmp/config.json "$HOME/.config/sentinel/config.json" || die "config.json
 cmp -s /tmp/token "$HOME/.config/sentinel/token" || die "token mudou"
 cmp -s /tmp/widget.json "$HOME/.local/state/sentinel/widget.json" || die "widget.json mudou"
 grep -qxF -- "--user restart sentinel.service" /tmp/systemctl.log || die "sem restart na atualização"
-[ "$(grep -c 'sentinel\\" hook' "$HOME/.claude/settings.json")" = 4 ] || die "hooks duplicados"
+[ "$(grep -c 'sentinel\\" hook' "$HOME/.claude/settings.json")" = 5 ] || die "hooks duplicados"
 echo "CASE-OK atualiza"
 
 "$BIN/sentinel" uninstall

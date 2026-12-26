@@ -255,6 +255,7 @@ fn sentinel_entries(paths: &Paths) -> Value {
         }],
         "Notification": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }],
         "Stop": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }],
+        "StopFailure": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }],
         "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }]
     })
 }

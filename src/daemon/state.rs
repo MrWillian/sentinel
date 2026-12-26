@@ -31,7 +31,7 @@ impl Phase {
     /// `None` leaves the previous phase in place.
     pub fn after_event(hook_event: &str, notification_type: Option<&str>) -> Option<Phase> {
         match hook_event {
-            "Stop" => Some(Phase::Terminou),
+            "Stop" | "StopFailure" => Some(Phase::Terminou),
             "UserPromptSubmit" => Some(Phase::Rodando),
             "Notification" if WAITING_TYPES.contains(&notification_type.unwrap_or("")) => {
                 Some(Phase::Esperando)

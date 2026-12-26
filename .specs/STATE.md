@@ -574,6 +574,14 @@
 - **Date**: 2026-12-24
 - **Status**: active (AD-069); domínio, medição, momento da publicação e GIF decididos pelo dono em 2026-12-24; spec aprovada pelo dono em 2026-12-24, com as diferenças do protótipo e o e-mail de contato do rodapé (WEB-13)
 
+### AD-072
+- **Decision**: O instalador do Claude passa a assinar também `StopFailure`, e o hook e o daemon tratam esse evento como fim de turno: `Phase::after_event` leva `StopFailure` a `Terminou`; o `HookInput` continua ignorando os campos desconhecidos do payload (`error`, `error_details`, `prompt_id`, `effort`, `model`, `context_window`), e o `EventBody` leva `hook_event = "StopFailure"` e `last_assistant_message` (o texto do erro) como o `Stop`. A notificação de status e o `snippet` seguem a regra do `Stop`. Como exceção explícita e estreita à suíte congelada (AD-058, AGE-17), `dev/frozen-suite.sh` aceita só a linha exata `"StopFailure": [{ "hooks": [{ "type": "command", "command": command.as_str() }] }],` no helper `tests/install.rs:sentinel_entries`, para o instalador cobrir o quinto hook.
+- **Reason**: Problema pré-existente desde a v0.4.1: sem o hook `StopFailure`, um turno do Claude que termina com erro de API não gerava `Terminou` e o cartão ficava no último evento (Rodando). O Tech Lead pediu a correção fora do PR #112, sem bloquear o 0.5.0, com exceção da frozen-suite por arquivo e valor exato. O payload real do Claude 2.1.358 foi capturado contra uma API falsa local, com HOME temporário; a fixture sanitizada está em `tests/fixtures/agents/claude/2.1.358/StopFailure.json`.
+- **Trade-off**: O Claude muda num ponto (o evento novo vira `Terminou`), contra a premissa da multiagente de não mudar o Claude; a suíte congelada aceita uma linha nova nesse helper de teste, e o teste de aceite passa a esperar cinco hooks do Sentinel no Claude. Quem usa uma versão do Claude Code anterior ao `StopFailure` não é afetado; o hook extra é ignorado ou nunca dispara.
+- **Scope**: instalação do Claude (`src/installer/settings.rs`), hook (`src/hook.rs`), daemon (`src/daemon/state.rs`, `src/daemon/integrations.rs`, `src/daemon/events.rs`, `src/render.rs`), `dev/frozen-suite.sh` e `tests/install.rs:sentinel_entries`; `tests/claude_stop_failure.rs`, `dev/accept.sh`, `docs/widget.md` e a fixture nova. Sem bump de versão; fora do PR #112.
+- **Date**: 2026-12-26
+- **Status**: active (AD-072)
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)

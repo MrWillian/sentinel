@@ -77,6 +77,8 @@ function added_field(s) {
   # The Cursor `stop` dedup (2026-12-24): only `None`, only in these literals.
   if (s ~ /^ *generation_id: None,$/) return file == "src/eventlog.rs" || file == "src/render.rs"
   # AD-068 (2026-12-24): workspace/symbol/place, from origem-sessao.
+  # AD-072 (2026-12-26): StopFailure hook entry in tests/install.rs.
+  if (file == "tests/install.rs" && s == "        \"StopFailure\": [{ \"hooks\": [{ \"type\": \"command\", \"command\": command.as_str() }] }],") return 1
   return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason|origin|workspace|symbol|place): [^;{}]*,$/
 }
 function is_exception(fn,    n, parts, i) {
