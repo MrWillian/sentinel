@@ -336,6 +336,23 @@ fn summary_lists_each_integrated_agent_and_omits_the_others() {
     assert!(!stdout.contains("opencode"), "{stdout}");
     assert!(!cursor_file(&paths).exists());
     assert!(!opencode_file(&paths).exists());
+
+    // The other two, integrated: each line says where and what `uninstall` removes.
+    let (code, stdout, stderr) = cli_install(&paths, &["--agent", "cursor", "--agent", "opencode"]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    for line in [
+        claude_line,
+        format!(
+            "Cursor: hooks beforeSubmitPrompt e stop em {}; o uninstall remove só as entradas do Sentinel",
+            cursor_file(&paths).display()
+        ),
+        format!(
+            "opencode: plugin em {}; o uninstall remove o plugin do Sentinel",
+            opencode_file(&paths).display()
+        ),
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
