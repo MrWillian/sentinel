@@ -28,6 +28,13 @@ src/focus.rs:missing_terminal_and_missing_cwd_fall_back_to_the_notice
 src/focus.rs:fallback_copies_dir_or_shows_session_path
 src/focus.rs:a_session_without_a_known_claude_only_shows_the_notice
 "
+# The two update_cli tests whose dropped-listener port could be reused by
+# another test: only the exact closed TcpListener block -> refusing_base() call
+# swap, in this file and these two functions.
+FLAKE_EXCEPTIONS="
+tests/update_cli.rs:check_without_network_exits_1
+tests/update_cli.rs:update_no_connection_says_sem_rede
+"
 cd "$(git rev-parse --show-toplevel)"
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || {
   echo "frozen-suite: commit base $BASE não encontrado" >&2
@@ -94,6 +101,12 @@ function is_notice_exception(fn,    n, parts, i) {
   for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
   return 0
 }
+function is_flake_exception(fn,    n, parts, i) {
+  if (flake_exceptions == "") return 0
+  n = split(flake_exceptions, parts, " ")
+  for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
+  return 0
+}
 # Number of head lines that replace base[j] at head[i] under AD-067 (ABR-45),
 # or 0 when the pair is not one of the approved notice swaps.
 function notice_match(base, head, j, i, nb, nh) {
@@ -111,9 +124,20 @@ function notice_match(base, head, j, i, nb, nh) {
       head[i] == "                \"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\",") return 1
   return 0
 }
+# Number of base lines replaced at base[j] under the update_cli flake
+# exception, or 0 when the pair is not the exact swap.
+function refusing_base_match(base, head, j, i, nb, nh) {
+  if (i > nh || head[i] != "    let (closed, _held) = refusing_base();") return 0
+  if (j + 3 > nb) return 0
+  if (base[j] != "    let closed = {") return 0
+  if (base[j + 1] != "        let l = TcpListener::bind(\"127.0.0.1:0\").unwrap();") return 0
+  if (base[j + 2] != "        format!(\"http://{}\", l.local_addr().unwrap())") return 0
+  if (base[j + 3] != "    };") return 0
+  return 4
+}
 # 1 when `head` is `base` plus, at most, added struct fields and, in the
-# listed notice tests, the exact ABR-45 text swap.
-function same(base, head, allow_notice,    b, h, nb, nh, i, j, n) {
+# listed tests, the exact ABR-45 text swap or the update_cli flake swap.
+function same(base, head, allow_notice, allow_flake,    b, h, nb, nh, i, j, n) {
   nb = split(base, b, "\n")
   nh = split(head, h, "\n")
   i = 1
@@ -129,6 +153,14 @@ function same(base, head, allow_notice,    b, h, nb, nh, i, j, n) {
       if (n > 0) {
         j++
         i += n
+        continue
+      }
+    }
+    if (allow_flake && j <= nb) {
+      n = refusing_base_match(b, h, j, i, nb, nh)
+      if (n > 0) {
+        j += n
+        i++
         continue
       }
     }
@@ -157,7 +189,7 @@ END {
     for (j = 1; j <= nh; j++) {
       if (j in taken || bname[i] != hname[j]) continue
       named = 1
-      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]))) { taken[j] = 1; done[i] = 1; break }
+      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]), is_flake_exception(bname[i]))) { taken[j] = 1; done[i] = 1; break }
     }
     if (!(i in done) && is_exception(bname[i])) {
       for (j = 1; j <= nh; j++) {
@@ -227,6 +259,14 @@ while IFS= read -r file; do
       notice_allowed="$notice_allowed $efn"
     fi
   done
+  flake_allowed=""
+  for entry in $FLAKE_EXCEPTIONS; do
+    efile=${entry%%:*}
+    efn=${entry#*:}
+    if [ "$efile" = "$file" ]; then
+      flake_allowed="$flake_allowed $efn"
+    fi
+  done
   : >"$TMP/ref"
   if [ -n "$allowed" ]; then
     git rev-parse --verify -q "$EXCEPTION_REF^{commit}" >/dev/null || {
@@ -237,7 +277,7 @@ while IFS= read -r file; do
   fi
   case $file in
     *.rs)
-      if ! awk -v file="$file" -v exceptions="$allowed" -v notice_exceptions="$notice_allowed" -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" "$TMP/ref" >"$TMP/out"; then
+      if ! awk -v file="$file" -v exceptions="$allowed" -v notice_exceptions="$notice_allowed" -v flake_exceptions="$flake_allowed" -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" "$TMP/ref" >"$TMP/out"; then
         echo "$file:"
         cat "$TMP/out"
         failed=1
