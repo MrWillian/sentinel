@@ -121,6 +121,12 @@ Both flags can be repeated and take `claude`, `opencode` or `cursor`. Claude Cod
 
 Your own entries stay as they are: third-party hooks in `~/.cursor/hooks.json` keep their content and order, and other opencode plugins are not touched. A `sentinel.js` that is your symlink is never changed, and one that is not Sentinel's is backed up before the plugin is written. An agent file that is not valid JSON is left alone, with a warning, and the other agents are still integrated.
 
+## Widget
+
+`sentinel-widget` lists each session as a card. Every card starts with the agent's symbol: a ring for Claude Code, a triangle for Cursor CLI, brackets for opencode and a hexagon for an unknown agent. With two or more agents in the list, or an unknown agent, the agent name also appears in text.
+
+The second line shows where the session runs and how long it has been in its current state, as `<place> · <time>`: `workspace <name>` when the session runs in an Orca worktree, otherwise `projeto <directory name>`, with the time as `agora`, `2 min`, `1 h` or `1 h 5 min`. Long names are cut with `…`, and the time is never cut. A `Terminou` card keeps the symbol and the second line on its single line; a permission request shows the symbol in the amber strip and the place under the session name. The collapsed pill keeps the app icon and has no agent symbol.
+
 ## Uninstall
 
 ```sh

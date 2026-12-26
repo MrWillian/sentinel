@@ -14,6 +14,8 @@
 # The first three sessions are Claude Code's. From the fourth on they cycle through Claude
 # (Terminou, long message), opencode (running, permission, Terminou, waiting) and Cursor
 # (running, Terminou), so N=10 is 4 claude, 4 opencode and 2 cursor (AGENF-03).
+# Claude sessions carry an Orca origin and a fake Orca CLI answers each worktree's displayName,
+# so the second line draws `workspace <name>`; opencode and Cursor have no origin (AD-067).
 # --finished N adds N sessions in `Terminou` whose last message is several paragraphs long, so the
 # card draws its two-line excerpt (AJU-02, AJU-09). It starts the daemon too, so it needs
 # --sentinel like --sessions.
@@ -56,6 +58,35 @@ sentinel=${sentinel:-$(dirname "$bin")/sentinel}
 fixtures=$HERE/../../tests/fixtures
 
 work=$(mktemp -d)
+# Fake Orca CLI: every worktree id resolves to a workspace name (ORI-07).
+orca_dir=$work/orca
+mkdir -p "$orca_dir" "$work/bin"
+cat >"$orca_dir/orca" <<'SH'
+#!/bin/sh
+id=
+for arg in "$@"; do
+  case $arg in id:*) id=${arg#id:} ;; esac
+done
+[ -n "$id" ] || exit 1
+printf '{"ok":true,"result":{"worktree":{"displayName":"origem-%s"}}}\n' "$id"
+SH
+chmod 755 "$orca_dir/orca"
+# Runs a hook under a parent process named `claude` and keeps that parent
+# alive, so origin_from_chain reads the fake Orca environment from it (AD-048).
+# A TERM to the wrapper kills the hook child too, instead of leaving it behind.
+# The child gets fd 3 as stdin because dash gives /dev/null to a background `&`.
+cat >"$work/bin/claude" <<'SH'
+#!/bin/sh
+shift
+exec 3<&0
+"$@" <&3 &
+child=$!
+trap 'kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; exit 143' TERM INT
+wait "$child"
+status=$?
+exit $status
+SH
+chmod 755 "$work/bin/claude"
 pid="" daemon_pid=""
 # Hooks and requests left in the background: a permission request blocks until it ends.
 bg_pids=()
@@ -108,7 +139,7 @@ open_sessions() {
     esac
     # The permission hook blocks until the request ends, so every hook runs in the background.
     sed -e "s/\"session_id\": *\"[^\"]*\"/\"session_id\": \"$id\"/" -e "s#\"cwd\": *\"[^\"]*\"#\"cwd\": \"/home/user/$id\"#" "$src" |
-      env "$@" "$sentinel" hook >/dev/null 2>&1 &
+      env "$@" ORCA_WORKTREE_ID="$id" ORCA_PANE_KEY="ab-1:2f" "$work/bin/claude" "$id" "$sentinel" hook >/dev/null 2>&1 &
     bg_pids+=($!)
     sleep 0.5
   done
@@ -119,7 +150,7 @@ claude_finished() {
   shift 2
   printf '{"session_id": "%s", "transcript_path": "/home/user/.claude/projects/%s/t.jsonl", "cwd": "/home/user/%s", "permission_mode": "default", "hook_event_name": "Stop", "stop_hook_active": true, "last_assistant_message": "%s", "background_tasks": [], "session_crons": []}\n' \
     "$id" "$id" "$id" "$long_message" >"$sb/stop-$id.json"
-  env "$@" "$sentinel" hook <"$sb/stop-$id.json" >/dev/null 2>&1 || true
+  env "$@" ORCA_WORKTREE_ID="$id" ORCA_PANE_KEY="ab-1:2f" "$work/bin/claude" "$id" "$sentinel" hook <"$sb/stop-$id.json" >/dev/null 2>&1 || true
 }
 # opencode_event <sandbox> <id> <type> <text> <env...>: the plugin's envelope, from the
 # fixture of the real payload. A permission request blocks, so it stays in the background.
@@ -174,7 +205,8 @@ s=json.load(sys.stdin)["sessions"]
 def by(k):
     c=collections.Counter(x[k] for x in s)
     return ",".join(f"{v}={c[v]}" for v in sorted(c))
-print(len(s), sum(len(x["pending"]) for x in s), by("agent") + ";" + by("state"))'
+ws = sum(1 for x in s if x.get("workspace"))
+print(len(s), sum(len(x["pending"]) for x in s), by("agent") + ";" + by("state") + f";workspace={ws}")'
 }
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
@@ -190,7 +222,7 @@ declare -a RSS PSS PRIV SHR ANON SWAP ANONSWAP RENDERERS SCALES SIZES HELD
 for ((n = 1; n <= runs; n++)); do
   port=$(perf_free_port)
   perf_sandbox "$work/sb$n" "$port"
-  env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state" "${PERF_BUS_ENV[@]}")
+  env_args=(XDG_CONFIG_HOME="$work/sb$n/config" XDG_STATE_HOME="$work/sb$n/state" ORCA_CLI_BIN_DIR="$orca_dir" "${PERF_BUS_ENV[@]}")
   [ -n "$renderer" ] && env_args+=(GSK_RENDERER="$renderer")
   [ -n "$size" ] && env_args+=(SENTINEL_MINIMAL_SIZE="$size")
   [ ${#extra_env[@]} -gt 0 ] && env_args+=("${extra_env[@]}")

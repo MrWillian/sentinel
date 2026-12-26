@@ -9,6 +9,15 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use tokio::sync::{Mutex, MutexGuard};
+
+/// Tests share one fake CLI directory and `calls.log`, so they run one at a
+/// time; otherwise a no-call assertion could see another test's CLI call.
+static SERIAL: Mutex<()> = Mutex::const_new(());
+
+async fn serial() -> MutexGuard<'static, ()> {
+    SERIAL.lock().await
+}
 
 /// One fake CLI for the whole binary, because the variable is process wide.
 /// Each worktree id answers with `<id>.json` and waits while `<id>.hold` exists.
@@ -26,7 +35,7 @@ fn cli_dir() -> &'static PathBuf {
              printf '%s\\n' \"$*\" >> \"$dir/calls.log\"\n\
              id=${4#id:}\n\
              n=0\n\
-             while [ -e \"$dir/$id.hold\" ] && [ $n -lt 200 ]; do sleep 0.02; n=$((n+1)); done\n\
+             while [ -e \"$dir/$id.hold\" ] && [ $n -lt 400 ]; do sleep 0.02; n=$((n+1)); done\n\
              cat \"$dir/$id.json\"\n",
         )
         .unwrap();
@@ -58,12 +67,18 @@ fn release(id: &str) {
     std::fs::remove_file(cli_dir().join(format!("{id}.hold"))).unwrap();
 }
 
-fn calls(id: &str) -> Vec<String> {
+fn all_calls() -> Vec<String> {
     std::fs::read_to_string(cli_dir().join("calls.log"))
         .unwrap_or_default()
         .lines()
-        .filter(|line| line.split(' ').any(|arg| arg == format!("id:{id}")))
         .map(str::to_string)
+        .collect()
+}
+
+fn calls(id: &str) -> Vec<String> {
+    all_calls()
+        .into_iter()
+        .filter(|line| line.split(' ').any(|arg| arg == format!("id:{id}")))
         .collect()
 }
 
@@ -85,6 +100,7 @@ async fn settle() {
 
 async fn start(tag: &str) -> Daemon {
     cli_dir();
+    let _ = std::fs::remove_file(cli_dir().join("calls.log"));
     Daemon::start(tag, config(30)).await
 }
 
@@ -139,6 +155,7 @@ fn has_workspace(session: &Value) -> bool {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_is_listed_from_the_orca_origin() {
+    let _serial = serial().await;
     let d = start("ws-listed").await;
     reply("w-listed", "danio");
     send(&d, "s1", Some("w-listed")).await;
@@ -152,6 +169,7 @@ async fn workspace_is_listed_from_the_orca_origin() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn several_events_query_orca_once() {
+    let _serial = serial().await;
     let d = start("ws-once").await;
     reply("w-once", "danio");
     hold("w-once");
@@ -170,6 +188,7 @@ async fn several_events_query_orca_once() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn session_without_origin_has_no_workspace_and_no_query() {
+    let _serial = serial().await;
     let d = start("ws-none").await;
     send(&d, "s1", None).await;
     send(&d, "s2", Some("")).await;
@@ -186,12 +205,13 @@ async fn session_without_origin_has_no_workspace_and_no_query() {
             .workspace
             .is_none());
     }
-    assert!(calls("").is_empty());
+    assert!(all_calls().is_empty(), "{:?}", all_calls());
     d.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn failed_lookup_leaves_the_field_absent_and_is_not_retried() {
+    let _serial = serial().await;
     let d = start("ws-failed").await;
     raw_reply(
         "w-refused",
@@ -218,7 +238,27 @@ async fn failed_lookup_leaves_the_field_absent_and_is_not_retried() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn timed_out_lookup_leaves_the_field_absent_and_is_not_retried() {
+    let _serial = serial().await;
+    let d = start("ws-timeout").await;
+    reply("w-timeout", "danio");
+    hold("w-timeout");
+    send(&d, "s1", Some("w-timeout")).await;
+    wait_call("w-timeout").await;
+    tokio::time::sleep(Duration::from_millis(5500)).await;
+    assert!(!has_workspace(&listed(&d, "s1").await));
+    release("w-timeout");
+    settle().await;
+    send(&d, "s1", Some("w-timeout")).await;
+    settle().await;
+    assert!(!has_workspace(&listed(&d, "s1").await));
+    assert_eq!(calls("w-timeout").len(), 1);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn events_do_not_wait_for_the_orca_cli() {
+    let _serial = serial().await;
     let d = start("ws-nowait").await;
     reply("w-nowait", "danio");
     reply("w-nowait-ask", "danio");
@@ -265,6 +305,7 @@ async fn events_do_not_wait_for_the_orca_cli() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn stream_publishes_the_workspace_when_it_arrives() {
+    let _serial = serial().await;
     let d = start("ws-stream").await;
     reply("w-stream", "danio");
     hold("w-stream");
@@ -292,6 +333,7 @@ async fn stream_publishes_the_workspace_when_it_arrives() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn changed_worktree_is_queried_again() {
+    let _serial = serial().await;
     let d = start("ws-changed").await;
     reply("w-first", "danio");
     reply("w-second", "tern");
@@ -321,6 +363,7 @@ async fn changed_worktree_is_queried_again() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_name_is_escaped_like_the_session_name() {
+    let _serial = serial().await;
     let d = start("ws-escaped").await;
     reply("w-escaped", "da\u{7}ni\u{200b}o\nx\u{202e}");
     send(&d, "s1", Some("w-escaped")).await;
@@ -330,6 +373,7 @@ async fn workspace_name_is_escaped_like_the_session_name() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_name_is_capped_at_120_visible_chars() {
+    let _serial = serial().await;
     let d = start("ws-capped").await;
     let cases = [
         ("w-exact", "a".repeat(120), "a".repeat(120)),
@@ -356,6 +400,7 @@ async fn workspace_name_is_capped_at_120_visible_chars() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn blank_workspace_name_is_absent() {
+    let _serial = serial().await;
     let d = start("ws-blank").await;
     for (id, name) in [("w-empty", ""), ("w-spaces", "  \t ")] {
         reply(id, name);
@@ -371,6 +416,7 @@ async fn blank_workspace_name_is_absent() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_of_a_gone_session_is_discarded() {
+    let _serial = serial().await;
     let d = start("ws-gone").await;
     reply("w-gone", "danio");
     hold("w-gone");

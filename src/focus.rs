@@ -327,7 +327,31 @@ fn run_with_timeout(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
 /// Keeps the stdout of a failed exit too: the Orca CLI exits 1 and still prints
 /// its JSON error (ABR-40, ABR-43), and the with-origin path reads that JSON.
 fn run_with_timeout_any(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    run_with_timeout_in_status(program, args, ORCA_TIMEOUT).map(|(_, stdout)| stdout)
+    run_with_timeout_in_status(program, args, ORCA_TIMEOUT, OnTimeout::KillChild)
+        .map(|(_, stdout)| stdout)
+}
+
+/// What a run that passes its limit takes down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnTimeout {
+    /// The direct child only: the CLI may have opened the Orca app (AD-028).
+    KillChild,
+    /// The child's whole process group, for a query that opens nothing: what
+    /// it spawned would otherwise stay behind (AD-068).
+    KillGroup,
+}
+
+/// Kills what [`OnTimeout`] says and waits for the child.
+fn stop(child: &mut std::process::Child, on_timeout: OnTimeout) {
+    if on_timeout == OnTimeout::KillGroup {
+        if let Ok(group) = libc::pid_t::try_from(child.id()) {
+            // SAFETY: a plain syscall. The child leads its group and is not
+            // reaped yet, so the id cannot name another group.
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// `execve` fails with `ETXTBSY` while the file is open for writing by some
@@ -357,7 +381,7 @@ fn spawn_retrying(command: &mut Command) -> std::io::Result<std::process::Child>
 /// child exits the daemon reads for 200 ms more and drops the reader thread: it
 /// kills nothing, so a lingering grandchild may outlive the call (AD-028).
 fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option<Vec<u8>> {
-    let (success, stdout) = run_with_timeout_in_status(program, args, limit)?;
+    let (success, stdout) = run_with_timeout_in_status(program, args, limit, OnTimeout::KillChild)?;
     success.then_some(stdout)
 }
 
@@ -365,6 +389,7 @@ fn run_with_timeout_in_status(
     program: &Path,
     args: &[&str],
     limit: Duration,
+    on_timeout: OnTimeout,
 ) -> Option<(bool, Vec<u8>)> {
     let mut command = Command::new(program);
     command
@@ -372,6 +397,9 @@ fn run_with_timeout_in_status(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    if on_timeout == OnTimeout::KillGroup {
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    }
     let mut child = match spawn_retrying(&mut command) {
         Ok(child) => child,
         // Never silent: a spawn that fails is why `Abrir` falls back to the
@@ -421,10 +449,7 @@ fn run_with_timeout_in_status(
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() > limit => {
-                // Only the direct child: the CLI may have opened the Orca app,
-                // and a group kill could take it down (AD-028).
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child, on_timeout);
                 return None;
             }
             Ok(None) => {}
@@ -435,8 +460,7 @@ fn run_with_timeout_in_status(
                     "sentinel focus: {} não pôde ser consultado: {e}",
                     program.display()
                 );
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child, on_timeout);
                 return None;
             }
         }
@@ -1292,6 +1316,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&bin);
         let _ = std::fs::remove_dir_all(&session);
         crate::procinfo::fake::drop_tree(&proc_root);
+    }
+
+    #[test]
+    fn orca_worktree_query_timeout_is_five_seconds() {
+        assert_eq!(ORCA_TIMEOUT, Duration::from_secs(5));
+    }
+
+    /// The workspace query opens nothing, so a CLI past its limit leaves no
+    /// process behind: not the CLI, not what it was waiting on (AD-068).
+    #[test]
+    fn a_workspace_query_past_its_limit_leaves_no_process_behind() {
+        let bin = bin_with("orca-slow-show", None);
+        write_tool(
+            &bin,
+            "orca",
+            "#!/bin/sh\n\
+             dir=$(dirname \"$0\")\n\
+             echo $$ > \"$dir/cli.pid\"\n\
+             sleep 3 &\n\
+             echo $! > \"$dir/child.pid\"\n\
+             wait\n\
+             printf '%s' '{\"ok\":true,\"result\":{\"worktree\":{\"displayName\":\"tarde\"}}}'\n",
+        );
+        let name = orca::display_name_within(&bin.join("orca"), "w", Duration::from_millis(500));
+        assert_eq!(name, None);
+        let pid = |file: &str| -> i32 {
+            std::fs::read_to_string(bin.join(file))
+                .expect("the CLI wrote its pid")
+                .trim()
+                .parse()
+                .unwrap()
+        };
+        // The CLI was waited for: not even a zombie is left.
+        assert_eq!(process_state(pid("cli.pid")), None);
+        // Its child dies with the group, well before its own 3 s end. It may stay
+        // a zombie until whoever inherits it reaps it.
+        let child = pid("child.pid");
+        let started = std::time::Instant::now();
+        while !matches!(process_state(child).as_deref(), None | Some("Z")) {
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "the CLI's child is still running: {:?}",
+                process_state(child)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = std::fs::remove_dir_all(&bin);
     }
 
     /// The grandchild that holds stdout must survive the call: the fix for the
