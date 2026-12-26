@@ -602,6 +602,11 @@ fn x11_focus(display: &str, pid: u32) -> Option<()> {
     )
     .ok()?;
     conn.flush().ok()?;
+    // Wait for the server to process the SendEvent before disconnecting:
+    // closing right after the write could drop the request before the WM sees it.
+    // The event is already sent; a failed round trip must not make `Abrir` fall
+    // through to opening another terminal.
+    let _ = x11rb::wrapper::ConnectionExt::sync(&conn);
     Some(())
 }
 
@@ -1817,5 +1822,119 @@ mod tests {
         assert!(cli_calls(&bin).lines().any(|l| l == "arg:activate"));
         let _ = std::fs::remove_dir_all(&bin);
         let _ = std::fs::remove_dir_all(&session);
+    }
+
+    /// A private X server on a free display, killed on drop.
+    struct Xvfb(std::process::Child, String);
+
+    impl Xvfb {
+        /// `None` when Xvfb is not installed; tests skip instead of failing
+        /// when run outside `dev/cargo` (whose image installs it).
+        fn start() -> Option<Xvfb> {
+            use std::io::BufRead;
+            let mut child = match Command::new("Xvfb")
+                .args(["-displayfd", "1", "-nolisten", "tcp"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                Ok(child) => child,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+                Err(error) => panic!("Xvfb: {error}"),
+            };
+            let mut number = String::new();
+            std::io::BufReader::new(child.stdout.take().unwrap())
+                .read_line(&mut number)
+                .unwrap();
+            assert!(!number.trim().is_empty(), "Xvfb did not start");
+            Some(Xvfb(child, format!(":{}", number.trim())))
+        }
+    }
+
+    impl Drop for Xvfb {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// The test is the window manager: every focus that reports success must
+    /// have reached it, although `x11_focus` disconnects as soon as it returns.
+    /// Requires Xvfb; run via `dev/cargo` if it is not installed.
+    #[test]
+    fn x11_focus_reaches_the_window_manager_60_times_out_of_60() {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{
+            AtomEnum, ChangeWindowAttributesAux, ConnectionExt, EventMask, PropMode, WindowClass,
+        };
+        use x11rb::protocol::Event;
+        use x11rb::wrapper::ConnectionExt as _;
+
+        let Some(server) = Xvfb::start() else {
+            eprintln!("skipping X11 focus test: Xvfb not found (run via dev/cargo)");
+            return;
+        };
+        let (wm, screen) = x11rb::connect(Some(&server.1)).unwrap();
+        let root = wm.setup().roots[screen].root;
+        let atom = |name: &[u8]| wm.intern_atom(false, name).unwrap().reply().unwrap().atom;
+        let active = atom(b"_NET_ACTIVE_WINDOW");
+        let redirect = ChangeWindowAttributesAux::new()
+            .event_mask(EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY);
+        wm.change_window_attributes(root, &redirect).unwrap();
+        let window = wm.generate_id().unwrap();
+        wm.create_window(
+            0,
+            window,
+            root,
+            0,
+            0,
+            10,
+            10,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            0,
+            &Default::default(),
+        )
+        .unwrap();
+        wm.change_property32(
+            PropMode::REPLACE,
+            window,
+            atom(b"_NET_WM_PID"),
+            AtomEnum::CARDINAL,
+            &[std::process::id()],
+        )
+        .unwrap();
+        wm.change_property32(
+            PropMode::REPLACE,
+            root,
+            atom(b"_NET_CLIENT_LIST"),
+            AtomEnum::WINDOW,
+            &[window],
+        )
+        .unwrap();
+        wm.sync().unwrap();
+
+        let mut lost = Vec::new();
+        for attempt in 1..=60 {
+            assert!(x11_focus(&server.1, std::process::id()).is_some());
+            let deadline = std::time::Instant::now() + Duration::from_millis(500);
+            loop {
+                match wm.poll_for_event().unwrap() {
+                    Some(Event::ClientMessage(m)) if m.type_ == active && m.window == window => {
+                        break
+                    }
+                    Some(_) => {}
+                    None if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(1))
+                    }
+                    None => {
+                        lost.push(attempt);
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(lost.is_empty(), "lost {} of 60: {lost:?}", lost.len());
     }
 }
