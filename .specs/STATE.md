@@ -574,6 +574,14 @@
 - **Date**: 2026-12-24
 - **Status**: active (AD-069); domínio, medição, momento da publicação e GIF decididos pelo dono em 2026-12-24; spec aprovada pelo dono em 2026-12-24, com as diferenças do protótipo e o e-mail de contato do rodapé (WEB-13)
 
+### AD-071
+- **Decision**: O Grok Build é o agente `grok` (rótulo `Grok`), só de observação, separado do Cursor, que segue suportado sem prazo de remoção. Integra por hooks nativos num arquivo próprio, `~/.grok/hooks/sentinel.json` (ou em `GROK_HOME`), com `UserPromptSubmit`, `Stop`, `StopFailure` e `StopCancelled`; o comando termina em `|| true`; link simbólico nunca é seguido; `cursor_hook_entries` e a configuração do usuário não mudam. O fim de turno segue a regra do Cursor com o `promptId` no lugar do `generation_id`, e um prompt novo encerra o turno anterior. O processo só é identificado pela regra que o spike provar (AD-065); antes disso, sem `agent_pid`. A volta para versão sem suporte ao Grok remove o arquivo antes de instalar. Símbolo: hexágono neutro até o desenho do PD. O FAQ da página só cita o Grok quando ele entrar. Versão 0.6.0 se o spike der tempo, senão 0.7.0.
+- **Reason**: PRD "Grok Build como agente do Sentinel (depois do 0.5.0)" e decisões do dono de 26/12; decisões técnicas do Tech Lead. O Grok bloqueia o pedido do usuário quando um hook sai com código 2 e não ordena os relatos de fim de turno (guia de hooks do Grok 2.0.25).
+- **Trade-off**: O Grok não é protegido pelo Sentinel. Turno sem relato de fim fica `Rodando` até o próximo turno ou o prazo de inatividade. Em pasta sem confiança no Grok não há cartão.
+- **Scope**: grok-build (`.specs/features/grok-build/`); refina a AD-061, a AD-065 e a AD-068.
+- **Date**: 2026-12-26
+- **Status**: active (AD-071); decisões do dono de 26/12; spec a aprovar pelo dono no PR
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)
