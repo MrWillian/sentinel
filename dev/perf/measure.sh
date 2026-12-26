@@ -73,10 +73,14 @@ SH
 chmod 755 "$orca_dir/orca"
 # Runs a hook under a parent process named `claude` and keeps that parent
 # alive, so origin_from_chain reads the fake Orca environment from it (AD-048).
+# A TERM to the wrapper kills the hook child too, instead of leaving it behind.
 cat >"$work/bin/claude" <<'SH'
 #!/bin/sh
 shift
-"$@"
+"$@" &
+child=$!
+trap 'kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; exit 143' TERM INT
+wait "$child"
 status=$?
 exit $status
 SH
