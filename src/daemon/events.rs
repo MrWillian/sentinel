@@ -33,6 +33,23 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
         return StatusCode::ACCEPTED;
     }
     app.ctx.integrations.lock().await.note_recognized(agent);
+    // An observe-only agent never waits or asks; these events cannot create a
+    // session in `esperando` or move one there (Cursor AC 3, AGE-04).
+    if !agent.can_decide()
+        && matches!(
+            body.hook_event.as_str(),
+            "PermissionRequest" | "Notification"
+        )
+    {
+        if cfg!(debug_assertions) {
+            eprintln!(
+                "sentinel daemon: evento {} de {} ignorado (só observação)",
+                body.hook_event,
+                agent.label()
+            );
+        }
+        return StatusCode::ACCEPTED;
+    }
     let now = Instant::now();
     let deferred = deferred_transcript(&body);
     let (pid, starttime) = body.process();
