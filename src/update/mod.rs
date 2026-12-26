@@ -18,7 +18,7 @@ use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -283,42 +283,210 @@ fn writable(dir: &Path) -> bool {
         .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
 }
 
-/// Removes the agent integrations that a release before 0.5.0 does not know,
-/// preserving third-party entries and files. Runs only after the target package
-/// is verified and before its install; any failure cancels the downgrade before
-/// the binary is replaced. Returns the names that were actually removed.
-fn remove_old_agent_integrations(paths: &Paths) -> Result<Vec<&'static str>, Stop> {
-    let record: serde_json::Value =
-        std::fs::read_to_string(crate::installer::install_record(paths))
-            .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_else(|| serde_json::json!({}));
-    let mut removed = Vec::new();
+#[derive(Debug)]
+enum SavedState {
+    Missing,
+    File { bytes: Vec<u8>, mode: u32 },
+    Other,
+}
 
-    let hooks = crate::installer::agents::cursor::hooks_file(paths);
-    let before = std::fs::read(&hooks).ok();
-    crate::installer::agents::cursor::uninstall(paths, record.pointer("/agents/integrated/cursor"))
-        .map_err(|e| {
-            fail(format!(
-                "não foi possível remover a integração do Cursor antes do downgrade: {e}; o binário não foi trocado"
-            ))
-        })?;
-    if before != std::fs::read(&hooks).ok() {
-        removed.push("Cursor");
+#[derive(Debug)]
+struct SavedFile {
+    label: &'static str,
+    path: PathBuf,
+    state: SavedState,
+}
+
+impl SavedFile {
+    fn capture(label: &'static str, path: PathBuf) -> Result<Self, Stop> {
+        let state = match std::fs::symlink_metadata(&path) {
+            Ok(_) => match std::fs::read(&path) {
+                Ok(bytes) => {
+                    let mode = std::fs::metadata(&path)
+                        .map(|meta| meta.permissions().mode() & 0o777)
+                        .unwrap_or(0o644);
+                    SavedState::File { bytes, mode }
+                }
+                Err(_) => SavedState::Other,
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => SavedState::Missing,
+            Err(e) => {
+                return Err(fail(format!(
+                    "não foi possível ler {}: {e}",
+                    path.display()
+                )))
+            }
+        };
+        Ok(Self { label, path, state })
     }
 
-    let plugin = crate::installer::agents::opencode::plugin_file(paths);
-    let before = std::fs::read(&plugin).ok();
-    let _ = crate::installer::agents::opencode::uninstall(paths).map_err(|e| {
-        fail(format!(
-            "não foi possível remover o plugin do opencode antes do downgrade: {e}; o binário não foi trocado"
-        ))
-    })?;
-    if before != std::fs::read(&plugin).ok() {
-        removed.push("opencode");
+    fn changed_since_capture(&self) -> bool {
+        match &self.state {
+            SavedState::Missing => std::fs::symlink_metadata(&self.path).is_ok(),
+            SavedState::File { bytes, .. } => {
+                std::fs::read(&self.path).ok().as_deref() != Some(bytes.as_slice())
+            }
+            SavedState::Other => false,
+        }
     }
 
-    Ok(removed)
+    fn restore(&self) -> Result<(), String> {
+        match &self.state {
+            SavedState::Missing => match std::fs::remove_file(&self.path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!(
+                    "não foi possível remover {}: {e}",
+                    self.path.display()
+                )),
+            },
+            SavedState::File { bytes, mode } => {
+                let err = |e: std::io::Error| {
+                    format!("não foi possível restaurar {}: {e}", self.path.display())
+                };
+                if let Some(parent) = self.path.parent() {
+                    std::fs::create_dir_all(parent).map_err(err)?;
+                }
+                std::fs::write(&self.path, bytes).map_err(err)?;
+                let mut perms = std::fs::metadata(&self.path).map_err(err)?.permissions();
+                perms.set_mode(*mode);
+                std::fs::set_permissions(&self.path, perms).map_err(err)?;
+                Ok(())
+            }
+            SavedState::Other => Ok(()),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct RestoreReport {
+    restored: Vec<&'static str>,
+    failed: Vec<String>,
+}
+
+fn restore_clause(removed: &[&'static str], report: &RestoreReport) -> String {
+    if report.failed.is_empty() && removed == report.restored.as_slice() {
+        if removed.is_empty() {
+            return String::new();
+        }
+        return format!(
+            "; integrações removidas e restauradas: {}",
+            removed.join(", ")
+        );
+    }
+    let mut parts = Vec::new();
+    if !removed.is_empty() {
+        parts.push(format!("integrações removidas: {}", removed.join(", ")));
+    }
+    if !report.restored.is_empty() {
+        parts.push(format!(
+            "integrações restauradas: {}",
+            report.restored.join(", ")
+        ));
+    }
+    if !report.failed.is_empty() {
+        parts.push(format!("falha ao restaurar: {}", report.failed.join("; ")));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("; {}", parts.join("; "))
+    }
+}
+
+/// Backup of the agent integrations and binaries a rollback can remove.
+struct Rollback {
+    cursor: SavedFile,
+    opencode: SavedFile,
+    binaries: [SavedFile; 2],
+    removed: Vec<&'static str>,
+}
+
+impl Rollback {
+    fn capture(paths: &Paths) -> Result<Self, Stop> {
+        let bin = paths.bin_file();
+        let widget = bin.with_file_name("sentinel-widget");
+        Ok(Self {
+            cursor: SavedFile::capture(
+                "Cursor",
+                crate::installer::agents::cursor::hooks_file(paths),
+            )?,
+            opencode: SavedFile::capture(
+                "opencode",
+                crate::installer::agents::opencode::plugin_file(paths),
+            )?,
+            binaries: [
+                SavedFile::capture("sentinel", bin)?,
+                SavedFile::capture("sentinel-widget", widget)?,
+            ],
+            removed: Vec::new(),
+        })
+    }
+
+    /// Removes only the integrations a release before 0.5.0 does not know.
+    /// On failure restores whatever had already been removed and reports it.
+    fn remove_integrations(&mut self, paths: &Paths) -> Result<(), Stop> {
+        let record: serde_json::Value =
+            std::fs::read_to_string(crate::installer::install_record(paths))
+                .ok()
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_else(|| serde_json::json!({}));
+
+        let cursor = crate::installer::agents::cursor::uninstall(
+            paths,
+            record.pointer("/agents/integrated/cursor"),
+        );
+        if self.cursor.changed_since_capture() {
+            self.removed.push("Cursor");
+        }
+        if let Err(e) = cursor {
+            let report = self.restore_integrations();
+            return Err(fail(format!(
+                "não foi possível remover a integração do Cursor antes do downgrade: {e}{}; o binário não foi trocado",
+                restore_clause(&self.removed, &report)
+            )));
+        }
+
+        let opencode = crate::installer::agents::opencode::uninstall(paths);
+        if self.opencode.changed_since_capture() {
+            self.removed.push("opencode");
+        }
+        if let Err(e) = opencode {
+            let report = self.restore_integrations();
+            return Err(fail(format!(
+                "não foi possível remover o plugin do opencode antes do downgrade: {e}{}; o binário não foi trocado",
+                restore_clause(&self.removed, &report)
+            )));
+        }
+        Ok(())
+    }
+
+    fn restore_integrations(&self) -> RestoreReport {
+        let mut report = RestoreReport::default();
+        for saved in [&self.cursor, &self.opencode] {
+            if !saved.changed_since_capture() {
+                continue;
+            }
+            match saved.restore() {
+                Ok(()) => report.restored.push(saved.label),
+                Err(e) => report.failed.push(format!("{}: {e}", saved.label)),
+            }
+        }
+        report
+    }
+
+    fn restore_binaries(&self) -> Vec<String> {
+        let mut failed = Vec::new();
+        for saved in &self.binaries {
+            if !saved.changed_since_capture() {
+                continue;
+            }
+            if let Err(e) = saved.restore() {
+                failed.push(format!("{}: {e}", saved.label));
+            }
+        }
+        failed
+    }
 }
 
 /// Puts back what was not running before the install, which starts the daemon and the widget.
@@ -416,11 +584,12 @@ fn install(
     }
     stop_if_raised(interrupted)?;
 
-    let removed = if to < FIRST_WITH_AGENT_INTEGRATIONS {
-        remove_old_agent_integrations(paths)?
-    } else {
-        Vec::new()
-    };
+    let mut rollback = None;
+    if to < FIRST_WITH_AGENT_INTEGRATIONS {
+        let mut backup = Rollback::capture(paths)?;
+        backup.remove_integrations(paths)?;
+        rollback = Some(backup);
+    }
 
     let before = Snapshot {
         unit: systemd::unit_file(paths).is_file(),
@@ -454,26 +623,33 @@ fn install(
                 paths.bin_file().parent().unwrap_or(Path::new(".")).display()
             );
         }
-        if !removed.is_empty() {
-            let _ = writeln!(
-                err,
-                "aviso: integrações removidas antes do downgrade: {}",
-                removed.join(", ")
-            );
-        }
+        let restored = if let Some(backup) = &rollback {
+            let report = backup.restore_integrations();
+            for failure in backup.restore_binaries() {
+                let _ = writeln!(
+                    err,
+                    "aviso: não foi possível restaurar um binário: {failure}"
+                );
+            }
+            restore_clause(&backup.removed, &report)
+        } else {
+            String::new()
+        };
         stop_if_raised(interrupted)?;
         return Err(fail(format!(
-            "a instalação de {to} falhou; a {from} continua instalada"
+            "a instalação de {to} falhou; a {from} continua instalada{restored}"
         )));
     }
     let verb = if to < from { "Revertido" } else { "Atualizado" };
     let _ = writeln!(out, "{verb} de {from} para {to}.");
-    if !removed.is_empty() {
-        let _ = writeln!(
-            out,
-            "Integrações removidas antes do downgrade: {}.",
-            removed.join(", ")
-        );
+    if let Some(backup) = &rollback {
+        if !backup.removed.is_empty() {
+            let _ = writeln!(
+                out,
+                "Integrações removidas antes do downgrade: {}.",
+                backup.removed.join(", ")
+            );
+        }
     }
     if to < FIRST_WITH_UPDATE {
         let _ = writeln!(

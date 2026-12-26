@@ -127,8 +127,8 @@ pub fn resolve(detected: &[Agent], choice: &Choice) -> Vec<Agent> {
 
 /// Agents present on this machine besides the base Claude: opencode when its
 /// config folder or a binary is there, Cursor when `~/.cursor` or its CLI is there.
-/// When `cursor-agent`/`agent` on `PATH` resolve to Grok Build, they are not
-/// Cursor: Grok is not integrated yet and must not get Cursor's flat hooks.
+/// A Grok Build launcher on `PATH` only triggers a warning; `~/.cursor` alone
+/// still means Cursor (it can be the editor).
 pub fn detect(paths: &Paths, path_var: Option<&OsStr>) -> Vec<Agent> {
     let mut detected = Vec::new();
     let opencode = paths.home.join(".config/opencode").exists()
@@ -136,8 +136,8 @@ pub fn detect(paths: &Paths, path_var: Option<&OsStr>) -> Vec<Agent> {
     if opencode {
         detected.push(Agent::Opencode);
     }
-    let (legacy_cursor, grok_on_path) = cursor_paths(path_var);
-    let cursor = legacy_cursor || (paths.home.join(".cursor").exists() && !grok_on_path);
+    let legacy_cursor = cursor_paths(path_var).0;
+    let cursor = paths.home.join(".cursor").exists() || legacy_cursor;
     if cursor {
         detected.push(Agent::Cursor);
     }
@@ -148,14 +148,6 @@ pub fn detect(paths: &Paths, path_var: Option<&OsStr>) -> Vec<Agent> {
 /// `agent` launcher on `PATH`. The installer only warns about it for now.
 pub fn grok_present(paths: &Paths, path_var: Option<&OsStr>) -> bool {
     paths.home.join(".grok").exists() || cursor_paths(path_var).1
-}
-
-/// The only `cursor-agent`/`agent` on `PATH` is Grok Build: Cursor's flat
-/// hooks must not be written, even when a saved choice or `--agent cursor`
-/// asks for Cursor.
-pub fn grok_only_cursor_on_path(path_var: Option<&OsStr>) -> bool {
-    let (legacy, grok) = cursor_paths(path_var);
-    grok && !legacy
 }
 
 /// `(legacy Cursor on PATH, Grok on PATH)`. A path can hold both.

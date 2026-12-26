@@ -312,10 +312,7 @@ fn integrate_agents(
     }
     let mut detected = vec![Agent::Claude];
     detected.extend(agents::detect(paths, path_var.as_deref()));
-    let mut applied = agents::resolve(&detected, choice);
-    if agents::grok_only_cursor_on_path(path_var.as_deref()) {
-        applied.retain(|agent| *agent != Agent::Cursor);
-    }
+    let applied = agents::resolve(&detected, choice);
     let mut integrated = record
         .get("agents")
         .and_then(|agents| agents.get("integrated"))
