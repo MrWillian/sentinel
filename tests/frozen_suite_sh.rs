@@ -220,15 +220,32 @@ fn frozen_suite_accepts_the_origin_field_and_rejects_any_other_added_line() {
 }
 
 #[test]
-fn frozen_suite_accepts_the_session_origin_fields() {
-    for (tag, line) in [
-        ("workspace", "workspace: None,"),
-        ("symbol", "symbol: Symbol::Claude,"),
-        ("place", "place: None,"),
-    ] {
-        let repo = Repo::new(&format!("field-{tag}"));
+fn frozen_suite_accepts_the_session_origin_fields_only_as_none_in_their_files() {
+    let cases = [
+        ("src/daemon/stream.rs", "workspace: None,", true),
+        ("widget/src/model.rs", "workspace: None,", true),
+        ("widget/src/ui.rs", "workspace: None,", true),
+        ("widget/src/view.rs", "symbol: None,", true),
+        ("widget/src/view.rs", "place: None,", true),
+        // Mutations: another value, or a file the feature does not touch.
+        ("widget/src/view.rs", "symbol: Some(x),", false),
+        ("widget/src/view.rs", "place: Some(x),", false),
+        ("widget/src/model.rs", "workspace: Some(x),", false),
+        ("widget/src/view.rs", "workspace: None,", false),
+        ("widget/src/model.rs", "symbol: None,", false),
+        ("src/lib.rs", "workspace: None,", false),
+        ("src/lib.rs", "place: None,", false),
+    ];
+    for (n, (file, line, accepted)) in cases.into_iter().enumerate() {
+        let repo = Repo::new(&format!("origin-fields-{n}"));
+        // `src/lib.rs` is in the base already.
+        if file != "src/lib.rs" {
+            repo.write(file, LIB);
+            repo.commit();
+            repo.git(&["tag", "-f", "base"]);
+        }
         repo.write(
-            "src/lib.rs",
+            file,
             &LIB.replace(
                 "            id: 1,\n",
                 &format!("            id: 1,\n            {line}\n"),
@@ -236,7 +253,10 @@ fn frozen_suite_accepts_the_session_origin_fields() {
         );
         repo.commit();
         let out = repo.check();
-        assert!(out.status.success(), "{tag}: {out:?}");
+        assert_eq!(out.status.success(), accepted, "{file} {line}: {out:?}");
+        if !accepted {
+            assert!(text(&out).contains("fn literal: corpo alterado"), "{out:?}");
+        }
     }
 }
 

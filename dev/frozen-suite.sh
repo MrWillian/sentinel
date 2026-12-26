@@ -76,10 +76,13 @@ function split_region(line, n, name, body, outside,    i, j, k, first, ind, bloc
 function added_field(s) {
   # The Cursor `stop` dedup (2026-12-24): only `None`, only in these literals.
   if (s ~ /^ *generation_id: None,$/) return file == "src/eventlog.rs" || file == "src/render.rs"
-  # AD-068 (2026-12-24): workspace/symbol/place, from origem-sessao.
+  # AD-068 (2026-12-25): the origem-sessao fields, only `None`, only in the
+  # test files the feature touches.
+  if (s ~ /^ *workspace: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/ui.rs"
+  if (s ~ /^ *(symbol|place): None,$/) return file == "widget/src/view.rs"
   # AD-072 (2026-12-26): StopFailure hook entry in tests/install.rs.
   if (file == "tests/install.rs" && s == "        \"StopFailure\": [{ \"hooks\": [{ \"type\": \"command\", \"command\": command.as_str() }] }],") return 1
-  return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason|origin|workspace|symbol|place): [^;{}]*,$/
+  return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason|origin): [^;{}]*,$/
 }
 function is_exception(fn,    n, parts, i) {
   if (exceptions == "") return 0
