@@ -388,6 +388,18 @@ Proof: run unit | test workspace_of_a_gone_session_is_discarded ... ok
 Proof: run unit | test agents::tests::empty_agent_is_claude ... ok
 Proof: run unit | test model::tests::empty_agent_card_label_is_claude_in_a_mixed_list ... ok
 
+**C45** - O símbolo contrasta 3:1 ou mais com todas as faixas nos dois temas, sem mudar o desenho (ORINF-05, Símbolo AC 11; WCAG 1.4.11)
+Proof: run unit | test agents::tests::every_symbol_contrasts_with_every_surface_in_both_themes ... ok
+Proof: run unit | test agents::tests::the_dark_band_variant_keeps_the_drawing ... ok
+
+**C46** - Ctrl+C durante uma consulta travada ao CLI do Orca encerra em menos de 1 s, cancela a consulta e mata o grupo de processos do filho (ORINF-06, Contrato AC 10)
+Proof: run unit | test ctrl_c_during_a_hung_orca_query_exits_under_one_second_and_kills_the_group ... ok
+Proof: run unit | test focus::tests::a_cancelled_workspace_query_kills_the_process_group ... ok
+
+**C47** - A consulta ao CLI do Orca não deixa filho em segundo plano no timeout nem no encerramento (ORINF-06, Contrato AC 11)
+Proof: run unit | test focus::tests::a_workspace_query_past_its_limit_leaves_no_process_behind ... ok
+Proof: run unit | test focus::tests::a_cancelled_workspace_query_kills_the_process_group ... ok
+
 ---
 
 ## Handoff
