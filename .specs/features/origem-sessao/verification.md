@@ -1,7 +1,7 @@
 # origem-sessao verification
 
 **Verdict**: PASS
-**Proofs**: `proofs.md` at 0652362
+**Proofs**: `proofs.md` at 4f6ae67
 **Verifier**: independent sub-agent (author != verifier); findings closed by the author in 0652362
 
 ## Checks
