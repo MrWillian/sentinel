@@ -318,9 +318,6 @@ fn remove_old_agent_integrations(paths: &Paths) -> Result<Vec<&'static str>, Sto
         removed.push("opencode");
     }
 
-    // Grok Build: when its installer/uninstaller exists, remove its hooks here
-    // too, under the same target-version cutoff, before the old package runs.
-
     Ok(removed)
 }
 

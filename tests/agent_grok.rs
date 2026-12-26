@@ -7,6 +7,7 @@ mod common;
 use common::*;
 use sentinel::agents::claude::is_foreign_payload;
 use sentinel::config::Paths;
+use sentinel::protocol::HookInput;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::net::TcpListener;
@@ -70,6 +71,11 @@ fn claude_hook_ignores_grok_native_payloads_silently() {
 
     for (name, raw) in FIXTURES {
         let payload: Value = serde_json::from_str(raw).unwrap();
+        assert!(payload.get("promptId").is_some(), "{name}: {payload}");
+        assert!(
+            payload.get("transcript_path").is_none(),
+            "{name}: {payload}"
+        );
         assert!(is_foreign_payload(&payload), "{name}: {payload}");
         let out = claude_hook(raw);
         assert_eq!(out.status.code(), Some(0), "{name}: {:?}", out.status);
@@ -107,4 +113,17 @@ fn claude_hook_ignores_grok_native_payloads_silently() {
     });
     assert!(is_foreign_payload(&tool));
     let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn claude_stop_failure_snake_case_stays_on_the_claude_path() {
+    let raw = include_str!("fixtures/stop_failure.json");
+    let payload: Value = serde_json::from_str(raw).unwrap();
+    assert_eq!(payload["hook_event_name"], "StopFailure");
+    assert!(payload.get("promptId").is_none());
+    assert!(!is_foreign_payload(&payload), "{payload}");
+    let input: HookInput = serde_json::from_str(raw).unwrap();
+    assert_eq!(input.session_id, "b8f2b6c0-7c1e-4d0d-9e43-3f4d4a6f8a01");
+    assert_eq!(input.hook_event_name, "StopFailure");
+    assert!(input.transcript_path.is_some());
 }

@@ -7,6 +7,7 @@
   "workspaceRoot": "/tmp/p",
   "permissionMode": "default",
   "timestamp": "2026-12-25T12:00:04Z",
+  "promptId": "0d6f2b8a-1c9c-4e4d-8c2c-5a7d9f3e6b10",
   "notificationType": "idle_prompt",
   "notification_type": "idle_prompt",
   "message": "Grok is waiting for your input",

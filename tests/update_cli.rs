@@ -903,6 +903,45 @@ fn update_rollback_cleanup_failure_aborts_before_replacing_the_binary() {
 }
 
 #[test]
+fn update_rollback_install_failure_after_cleanup_keeps_the_binary_and_warns() {
+    let fx = fixture(
+        "rollback-install-fails",
+        Version(0, 5, 0),
+        "v0.4.1",
+        Install::Fails,
+    );
+    write_agent_record(&fx.paths, false);
+    write_rollback_agents(&fx.paths, true);
+    let out = update(pinned("v0.4.1"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.err
+            .contains("aviso: integrações removidas antes do downgrade: Cursor, opencode"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err
+            .contains("a instalação de v0.4.1 falhou; a v0.5.0 continua instalada"),
+        "{}",
+        out.err
+    );
+    assert_eq!(fx.bin("sentinel"), "old-sentinel");
+    assert!(fx.log().starts_with("install\n"));
+    let third_party: serde_json::Value = serde_json::from_str(ROLLBACK_THIRD_PARTY).unwrap();
+    let hooks: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(fx.paths.home.join(".cursor/hooks.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(hooks, third_party);
+    assert!(!fx
+        .paths
+        .home
+        .join(".config/opencode/plugins/sentinel.js")
+        .exists());
+}
+
+#[test]
 fn update_to_0_5_0_keeps_the_agent_integrations() {
     let fx = fixture(
         "rollback-keeps",
