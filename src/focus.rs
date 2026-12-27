@@ -365,17 +365,101 @@ enum OnTimeout {
     KillGroup,
 }
 
+/// Kills the process group led by `id`, created by us with `process_group(0)`.
+fn kill_owned_group(id: u32) {
+    if let Ok(group) = libc::pid_t::try_from(id) {
+        // SAFETY: a plain syscall. Only a child we started as its own group
+        // leader reaches this; the group id is that child's pid, never the
+        // daemon's own group.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+    }
+}
+
 /// Kills what [`OnTimeout`] says and waits for the child.
 fn stop(child: &mut std::process::Child, on_timeout: OnTimeout) {
     if on_timeout == OnTimeout::KillGroup {
-        if let Ok(group) = libc::pid_t::try_from(child.id()) {
-            // SAFETY: a plain syscall. The child leads its group and is not
-            // reaped yet, so the id cannot name another group.
-            unsafe { libc::kill(-group, libc::SIGKILL) };
-        }
+        // The child leads its group and is not reaped yet, so the id cannot
+        // name another group.
+        kill_owned_group(child.id());
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// A keeper process for a CLI child that owns a process group. It blocks on
+/// the read end of a pipe whose write end only the daemon holds. If the daemon
+/// is killed with SIGKILL the kernel closes that end, the keeper wakes and
+/// kills the CLI's group, so no descendant of the CLI survives the daemon.
+/// On a normal return dropping the guard closes the write end and the keeper
+/// exits after the group was already killed or the CLI already exited.
+struct GroupGuard {
+    death: Option<std::fs::File>,
+    keeper: Option<std::process::Child>,
+}
+
+impl GroupGuard {
+    fn spawn(pgid: u32) -> Option<GroupGuard> {
+        use std::os::unix::io::FromRawFd;
+        let mut fds = [0; 2];
+        // SAFETY: plain pipe2 call with a two-element array.
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+            return None;
+        }
+        // SAFETY: both descriptors came from pipe2 and are owned here.
+        let read = unsafe { std::fs::File::from_raw_fd(fds[0]) };
+        let write = unsafe { std::fs::File::from_raw_fd(fds[1]) };
+        // `read` blocks until the daemon writes "done" on a normal return, or
+        // until EOF when the daemon dies (including SIGKILL). Only the EOF
+        // path kills the negative group id given as $1.
+        let script =
+            "if IFS= read -r _; then exit 0; fi\nkill -s KILL -- -\"$1\" 2>/dev/null || true\n";
+        let keeper = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .arg("sentinel-orca-group-keeper")
+            .arg(pgid.to_string())
+            .stdin(Stdio::from(read))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        Some(GroupGuard {
+            death: Some(write),
+            keeper: Some(keeper),
+        })
+    }
+}
+
+impl Drop for GroupGuard {
+    fn drop(&mut self) {
+        if let Some(mut death) = self.death.take() {
+            let _ = death.write_all(b"done\n");
+            drop(death);
+        }
+        if let Some(mut keeper) = self.keeper.take() {
+            let _ = keeper.wait();
+        }
+    }
+}
+
+/// Sets `PR_SET_PDEATHSIG` to SIGKILL so the child we start dies with the
+/// daemon even on SIGKILL. The ppid check closes the race where the daemon
+/// died between fork and `prctl`.
+fn die_with_parent(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: only async-signal-safe syscalls run in the forked child here.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                libc::raise(libc::SIGKILL);
+            }
+            Ok(())
+        });
+    }
 }
 
 /// `execve` fails with `ETXTBSY` while the file is open for writing by some
@@ -429,6 +513,7 @@ fn run_with_timeout_in_status(
     if on_timeout == OnTimeout::KillGroup {
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
     }
+    die_with_parent(&mut command);
     let mut child = match spawn_retrying(&mut command) {
         Ok(child) => child,
         // Never silent: a spawn that fails is why `Abrir` falls back to the
@@ -437,6 +522,14 @@ fn run_with_timeout_in_status(
             eprintln!("sentinel focus: {} não executou: {e}", program.display());
             return None;
         }
+    };
+    // Only the group created by `process_group(0)` gets a keeper. A child with
+    // no group of its own (AD-028: activate may open the Orca app) is left to
+    // `PR_SET_PDEATHSIG` alone.
+    let _group_guard = if on_timeout == OnTimeout::KillGroup {
+        GroupGuard::spawn(child.id())
+    } else {
+        None
     };
     // Read in chunks and stream them: waiting for end-of-stream never returns
     // while a descendant holds the write end, and the output already produced
@@ -505,8 +598,13 @@ fn run_with_timeout_in_status(
             }
         }
     };
-    // The child has exited. Collect what is still buffered in the pipe, but do
-    // not wait for EOF: a lingering grandchild may never close it.
+    // The child has exited. In the group-kill path, kill whatever it left in
+    // the group we created also on success, so no descendant survives the call.
+    if on_timeout == OnTimeout::KillGroup {
+        kill_owned_group(child.id());
+    }
+    // Collect what is still buffered in the pipe, but do not wait for EOF: a
+    // lingering grandchild may never close it.
     if !eof {
         let deadline = std::time::Instant::now() + Duration::from_millis(200);
         while let Ok(chunk) =
@@ -1987,5 +2085,43 @@ mod tests {
         assert!(cli_calls(&bin).lines().any(|l| l == "arg:activate"));
         let _ = std::fs::remove_dir_all(&bin);
         let _ = std::fs::remove_dir_all(&session);
+    }
+
+    /// The workspace query now kills the group it created also when the CLI
+    /// exits successfully: a child the CLI left behind must not survive.
+    #[test]
+    fn a_successful_workspace_query_kills_the_group_it_created() {
+        let bin = bin_with("orca-success-group", None);
+        write_tool(
+            &bin,
+            "orca",
+            "#!/bin/sh\n\
+             dir=$(dirname \"$0\")\n\
+             echo $$ > \"$dir/cli.pid\"\n\
+             sleep 60 >/dev/null 2>&1 &\n\
+             echo $! > \"$dir/child.pid\"\n\
+             printf '%s' '{\"ok\":true,\"result\":{\"worktree\":{\"displayName\":\"pronto\"}}}'\n",
+        );
+        let name = orca::display_name_within(&bin.join("orca"), "w", Duration::from_secs(5));
+        assert_eq!(name.as_deref(), Some("pronto"));
+        let pid = |file: &str| -> i32 {
+            std::fs::read_to_string(bin.join(file))
+                .expect("the CLI wrote its pid")
+                .trim()
+                .parse()
+                .unwrap()
+        };
+        assert_eq!(process_state(pid("cli.pid")), None);
+        let child = pid("child.pid");
+        let started = std::time::Instant::now();
+        while !matches!(process_state(child).as_deref(), None | Some("Z")) {
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "the CLI's child survived the successful query: {:?}",
+                process_state(child)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = std::fs::remove_dir_all(&bin);
     }
 }

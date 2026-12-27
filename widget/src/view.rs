@@ -767,22 +767,41 @@ fn code_block(lines: &[CodeLine]) -> gtk4::Box {
     block
 }
 
+/// The palette colour of the tool name in a code block. It has to be one of
+/// `sentinel_*` (so a theme switch resolves the other theme's cyan) and keep
+/// at least 4.5:1 as text on the code surface in both themes.
+const CODE_TOOL_COLOR: &str = "sentinel_cyan";
+
 /// One body line. Tool and text share a single wrapping label so the tool can
 /// never take room from the text: the label always gets the full block width,
 /// breaks on word (and on character when a word does not fit) and never
 /// ellipsizes (AD-020).
 fn code_line(line: &CodeLine) -> gtk4::Label {
+    let (tone, spans) = code_line_style(line);
+    let text = if line.warning || line.tool.is_none() {
+        line.text.clone()
+    } else {
+        match &line.tool {
+            Some(tool) if !line.text.is_empty() => format!("{tool} · {}", line.text),
+            Some(tool) => tool.clone(),
+            None => line.text.clone(),
+        }
+    };
+    let expand = line.warning || line.tool.is_none() || !line.text.is_empty();
+    mono_label(&text, tone, expand, &spans)
+}
+
+/// The CSS classes and Pango colour spans a code line uses. The tool name
+/// takes the palette cyan, both when it is alone (`tool` class, resolved by
+/// `style.css`) and when it shares the label with the command (`spans`).
+fn code_line_style(line: &CodeLine) -> (&'static str, Vec<(usize, usize, &'static str)>) {
     if line.warning {
-        return mono_label(&line.text, "warning", true, &[]);
+        return ("warning", Vec::new());
     }
     match &line.tool {
-        Some(tool) if !line.text.is_empty() => {
-            let text = format!("{tool} · {}", line.text);
-            let end = tool.len();
-            mono_label(&text, "monospace", true, &[(0, end, "accent_color")])
-        }
-        Some(tool) => mono_label(tool, "accent", false, &[]),
-        None => mono_label(&line.text, "monospace", true, &[]),
+        Some(tool) if !line.text.is_empty() => ("none", vec![(0, tool.len(), CODE_TOOL_COLOR)]),
+        Some(_) => ("tool", Vec::new()),
+        None => ("none", Vec::new()),
     }
 }
 
@@ -790,7 +809,8 @@ fn code_line(line: &CodeLine) -> gtk4::Label {
 fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str)]) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
     label.add_css_class("monospace");
-    if tone != "monospace" {
+    label.add_css_class("code-line");
+    if tone != "none" {
         label.add_css_class(tone);
     }
     label.set_valign(gtk4::Align::Start);
@@ -809,7 +829,7 @@ fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str
         // The theme colours only resolve once the label is attached to a
         // displayed tree, so the span attributes are applied on `map`. A theme
         // switch rebuilds the tree, which maps the label again, so the tool
-        // keeps its accent without a second hook here.
+        // takes the other theme's palette cyan without a second hook here.
         let spans: Vec<(u32, u32, String)> = spans
             .iter()
             .map(|(start, end, color)| (*start as u32, *end as u32, (*color).to_string()))
@@ -1356,5 +1376,40 @@ mod tests {
             }
             assert_eq!(labels, 2);
         });
+    }
+
+    #[test]
+    fn the_code_tool_uses_the_palette_cyan_at_4_5_to_1_in_both_themes() {
+        use crate::palette::{colors, contrast, define_colors, Theme};
+        let line = CodeLine {
+            tool: Some("Bash".into()),
+            text: "ls -la".into(),
+            warning: false,
+        };
+        let (_, spans) = code_line_style(&line);
+        assert_eq!(spans, vec![(0, 4, CODE_TOOL_COLOR)]);
+        let alone = code_line_style(&CodeLine {
+            tool: Some("Bash".into()),
+            text: String::new(),
+            warning: false,
+        });
+        assert_eq!(alone.0, "tool");
+        assert_eq!(spans[0].2, "sentinel_cyan");
+        for theme in [Theme::Light, Theme::Dark] {
+            let palette = colors(theme);
+            assert!(
+                define_colors(theme).contains(&format!(
+                    "@define-color sentinel_cyan {};",
+                    palette.cyan.to_hex()
+                )),
+                "{theme:?} does not define sentinel_cyan"
+            );
+            let ratio = contrast(palette.cyan, palette.code);
+            assert!(
+                ratio >= 4.5,
+                "{theme:?}: tool on code = {ratio:.2}, below 4.5:1"
+            );
+        }
+        assert_ne!(colors(Theme::Light).cyan, colors(Theme::Dark).cyan);
     }
 }
