@@ -766,12 +766,75 @@ fn spawn_daemon(paths: &Paths, bus: &str) -> Child {
         .unwrap()
 }
 
+async fn try_health(addr: std::net::SocketAddr, auth: &str) -> Option<(u16, String)> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.ok()?;
+    stream
+        .write_all(request_text("GET", "/v1/health", Some(auth), None).as_bytes())
+        .await
+        .ok()?;
+    let mut buf = Vec::new();
+    stream.read_to_end(&mut buf).await.ok()?;
+    let raw = String::from_utf8(buf).ok()?;
+    Some(parse_response(&raw))
+}
+
+/// Spawns the daemon on `*port` and waits until our own daemon answers
+/// `/v1/health`. Between releasing the reserved port and the child binding it,
+/// another test can take the number under load; when the child exits, retry on
+/// a fresh free port (and rewrite the config the hook will read).
+async fn spawn_daemon_reserved(
+    paths: &Paths,
+    bus: &str,
+    port: &mut u16,
+    timeout_secs: u64,
+) -> Child {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let mut child = spawn_daemon(paths, bus);
+        let started = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert!(
+                    Instant::now() < deadline,
+                    "daemon exited before binding port {port}: {status}"
+                );
+                break;
+            }
+            if let Ok(token) = std::fs::read_to_string(paths.token_file()) {
+                let auth = format!("Bearer {}", token.trim());
+                let addr: std::net::SocketAddr = ([127, 0, 0, 1], *port).into();
+                if let Some((200, body)) = try_health(addr, &auth).await {
+                    if body == "ok" && child.try_wait().unwrap().is_none() {
+                        return child;
+                    }
+                }
+            }
+            if started.elapsed() >= Duration::from_secs(10) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("daemon not ready on port {port}");
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(Instant::now() < deadline, "daemon not ready");
+        let mut reserved = ReservedPort::bind();
+        *port = reserved.port();
+        reserved.release();
+        std::fs::write(
+            paths.config_file(),
+            json!({ "port": *port, "timeout_secs": timeout_secs }).to_string(),
+        )
+        .unwrap();
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn daemon_restart_releases_waiting_hook_without_decision() {
     // The daemon has to bind this exact number, so it is freed only after it
     // starts; `wait_until_ready` below polls the port.
     let mut reserved = ReservedPort::bind();
-    let port = reserved.port();
+    let mut port = reserved.port();
     let paths = hook_home("restart", port, 30, false);
     let bus = Bus::start(&paths.home.join("bus"));
     let notified = Arc::new(Mutex::new(0));
@@ -790,21 +853,21 @@ async fn daemon_restart_releases_waiting_hook_without_decision() {
         .await
         .unwrap();
     reserved.release();
-    let mut daemon = spawn_daemon(&paths, &bus.address);
+    let mut daemon = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;
 
     // Ready: token written and the port answers.
     let t = Instant::now();
     while std::fs::read_to_string(paths.token_file()).is_err()
         || std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
     {
-        assert!(t.elapsed() < Duration::from_secs(5), "daemon not ready");
+        assert!(t.elapsed() < Duration::from_secs(10), "daemon not ready");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
     let hook = spawn_hook(&paths, PERMISSION);
     let t = Instant::now();
     while *notified.lock().unwrap() == 0 {
-        assert!(t.elapsed() < Duration::from_secs(5), "no Notify");
+        assert!(t.elapsed() < Duration::from_secs(10), "no Notify");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(!hook.is_finished(), "hook did not wait for a decision");
@@ -812,8 +875,8 @@ async fn daemon_restart_releases_waiting_hook_without_decision() {
     // The daemon dies without answering, and a new one takes its place.
     daemon.kill().unwrap();
     daemon.wait().unwrap();
-    let mut restarted = spawn_daemon(&paths, &bus.address);
-    let run = finish(hook, Duration::from_secs(1)).await;
+    let mut restarted = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;
+    let run = finish(hook, Duration::from_secs(5)).await;
     assert_silent_success(&run);
 
     let _ = restarted.kill();

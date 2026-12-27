@@ -501,3 +501,91 @@ fn frozen_suite_accepts_only_the_exact_widget_fallback_changes() {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(text(&out).contains("tests/other.rs"), "{out:?}");
 }
+
+const HOOK_CLI_BASE: &str = "#[tokio::test(flavor = \"multi_thread\")]
+async fn daemon_restart_releases_waiting_hook_without_decision() {
+    let port = reserved.port();
+    let mut daemon = spawn_daemon(&paths, &bus.address);
+    assert!(t.elapsed() < Duration::from_secs(5), \"daemon not ready\");
+    assert!(t.elapsed() < Duration::from_secs(5), \"no Notify\");
+    let mut restarted = spawn_daemon(&paths, &bus.address);
+    let run = finish(hook, Duration::from_secs(1)).await;
+}
+";
+
+fn hook_cli_head(base: &str) -> String {
+    base.replace(
+        "    let port = reserved.port();",
+        "    let mut port = reserved.port();",
+    )
+    .replace(
+        "    let mut daemon = spawn_daemon(&paths, &bus.address);",
+        "    let mut daemon = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;",
+    )
+    .replace(
+        "        assert!(t.elapsed() < Duration::from_secs(5), \"daemon not ready\");",
+        "        assert!(t.elapsed() < Duration::from_secs(10), \"daemon not ready\");",
+    )
+    .replace(
+        "        assert!(t.elapsed() < Duration::from_secs(5), \"no Notify\");",
+        "        assert!(t.elapsed() < Duration::from_secs(10), \"no Notify\");",
+    )
+    .replace(
+        "    let mut restarted = spawn_daemon(&paths, &bus.address);",
+        "    let mut restarted = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;",
+    )
+    .replace(
+        "    let run = finish(hook, Duration::from_secs(1)).await;",
+        "    let run = finish(hook, Duration::from_secs(5)).await;",
+    )
+}
+
+/// QA PR 109 follow-up: only the exact timeout and helper-line swaps in the
+/// daemon-restart test of tests/hook_cli.rs are accepted.
+#[test]
+fn frozen_suite_accepts_only_the_exact_hook_cli_restart_changes() {
+    let accepted = hook_cli_head(HOOK_CLI_BASE);
+    assert_ne!(accepted, HOOK_CLI_BASE);
+    let repo = Repo::new("hook-cli-ok");
+    repo.write("tests/hook_cli.rs", HOOK_CLI_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("tests/hook_cli.rs", &accepted);
+    repo.commit();
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+
+    // Another value in the same test is rejected.
+    let wrong = accepted.replace(
+        "    let run = finish(hook, Duration::from_secs(5)).await;",
+        "    let run = finish(hook, Duration::from_secs(3)).await;",
+    );
+    assert_ne!(wrong, accepted);
+    repo.write("tests/hook_cli.rs", &wrong);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out)
+            .contains("fn daemon_restart_releases_waiting_hook_without_decision: corpo alterado"),
+        "{out:?}"
+    );
+
+    // The same swap in another test of the file is rejected too.
+    let repo = Repo::new("hook-cli-other-test");
+    let other = HOOK_CLI_BASE.replace(
+        "fn daemon_restart_releases_waiting_hook_without_decision()",
+        "fn another_hook_case()",
+    );
+    repo.write("tests/hook_cli.rs", &other);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("tests/hook_cli.rs", &hook_cli_head(&other));
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn another_hook_case: corpo alterado"),
+        "{out:?}"
+    );
+}

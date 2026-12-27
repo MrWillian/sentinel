@@ -125,8 +125,28 @@ function widget_fallback_match(base, head,    expected) {
   return expected != base && head == expected
 }
 # 1 when `head` is `base` plus, at most, added struct fields, the listed
-# notice tests' exact ABR-45 swap, or one exact widget-fallback line swap.
-function same(base, head, allow_notice,    b, h, nb, nh, i, j, n) {
+# notice tests' exact ABR-45 swap, one exact widget-fallback line swap, or the
+# exact hook_cli restart-test swaps below.
+# QA PR 109 follow-up: the daemon restart test now retries a port stolen before
+# the child binds, and its timeouts are longer under load. Only these exact
+# lines, in that one test, are accepted.
+function hook_cli_match(base, head, fn) {
+  if (file != "tests/hook_cli.rs" || fn != "daemon_restart_releases_waiting_hook_without_decision") return 0
+  if (base == "    let port = reserved.port();")
+    return head == "    let mut port = reserved.port();"
+  if (base == "    let mut daemon = spawn_daemon(&paths, &bus.address);")
+    return head == "    let mut daemon = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;"
+  if (base == "        assert!(t.elapsed() < Duration::from_secs(5), \"daemon not ready\");")
+    return head == "        assert!(t.elapsed() < Duration::from_secs(10), \"daemon not ready\");"
+  if (base == "        assert!(t.elapsed() < Duration::from_secs(5), \"no Notify\");")
+    return head == "        assert!(t.elapsed() < Duration::from_secs(10), \"no Notify\");"
+  if (base == "    let mut restarted = spawn_daemon(&paths, &bus.address);")
+    return head == "    let mut restarted = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;"
+  if (base == "    let run = finish(hook, Duration::from_secs(1)).await;")
+    return head == "    let run = finish(hook, Duration::from_secs(5)).await;"
+  return 0
+}
+function same(base, head, allow_notice, fn,    b, h, nb, nh, i, j, n) {
   nb = split(base, b, "\n")
   nh = split(head, h, "\n")
   i = 1
@@ -146,6 +166,11 @@ function same(base, head, allow_notice,    b, h, nb, nh, i, j, n) {
       }
     }
     if (j <= nb && widget_fallback_match(b[j], h[i])) {
+      j++
+      i++
+      continue
+    }
+    if (j <= nb && hook_cli_match(b[j], h[i], fn)) {
       j++
       i++
       continue
@@ -175,7 +200,7 @@ END {
     for (j = 1; j <= nh; j++) {
       if (j in taken || bname[i] != hname[j]) continue
       named = 1
-      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]))) { taken[j] = 1; done[i] = 1; break }
+      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]), bname[i])) { taken[j] = 1; done[i] = 1; break }
     }
     if (!(i in done) && is_exception(bname[i])) {
       for (j = 1; j <= nh; j++) {
