@@ -287,8 +287,9 @@ impl Model {
         pulse::elapsed(*arrived, now, animations)
     }
 
-    /// Enter aprova, Esc nega, setas trocam o pedido selecionado.
-    /// Sem um pedido visível selecionado, nenhuma tecla faz nada (WID-18, WID-46).
+    /// Enter aprova, Esc nega, setas trocam o pedido selecionado, only for
+    /// actions the card actually offers. Without a visible selected request,
+    /// no key does anything (WID-18, WID-46).
     pub fn key(&mut self, key: Key, now: SystemTime) -> Option<Action> {
         self.key_with_expanded(key, now, true)
     }
@@ -305,17 +306,32 @@ impl Model {
             return None;
         }
         self.sweep(now);
-        let ids = self.visible_request_ids(now);
+        let view = self.view(now);
+        let requests: Vec<&RequestView> = view
+            .sessions
+            .iter()
+            .flat_map(|row| row.requests.iter())
+            .filter(|request| request.notice.is_none())
+            .collect();
         let current = self.selected.clone()?;
-        if !ids.iter().any(|id| id == &current) {
+        let Some(request) = requests.iter().find(|request| request.id == current) else {
             self.selected = None;
             return None;
-        }
+        };
+        let offers =
+            |wanted: ButtonAction| request.buttons.iter().any(|button| button.action == wanted);
         match key {
-            Key::Enter => Some(Action::Approve(current)),
-            Key::Escape => Some(Action::Deny(current)),
-            Key::Up => self.shift(&ids, &current, -1),
-            Key::Down => self.shift(&ids, &current, 1),
+            Key::Enter if offers(ButtonAction::Approve) => Some(Action::Approve(current)),
+            Key::Escape if offers(ButtonAction::Deny) => Some(Action::Deny(current)),
+            Key::Enter | Key::Escape => None,
+            Key::Up => {
+                let ids: Vec<String> = requests.iter().map(|r| r.id.clone()).collect();
+                self.shift(&ids, &current, -1)
+            }
+            Key::Down => {
+                let ids: Vec<String> = requests.iter().map(|r| r.id.clone()).collect();
+                self.shift(&ids, &current, 1)
+            }
         }
     }
 
@@ -379,16 +395,6 @@ impl Model {
         let id = ids[next as usize].clone();
         self.selected = Some(id.clone());
         Some(Action::Select(id))
-    }
-
-    fn visible_request_ids(&self, now: SystemTime) -> Vec<String> {
-        self.view(now)
-            .sessions
-            .into_iter()
-            .flat_map(|row| row.requests)
-            .filter(|request| request.notice.is_none())
-            .map(|request| request.id)
-            .collect()
     }
 }
 
@@ -3056,5 +3062,30 @@ mod tests {
             model.key_with_expanded(Key::Escape, now, true),
             Some(Action::Deny("r1".into()))
         );
+    }
+
+    #[test]
+    fn keys_only_trigger_actions_the_card_offers() {
+        let now = at("2026-11-29T12:00:00.000Z");
+        let mut info = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut no_approve = pending("r1", true);
+        no_approve.can_approve = false;
+        info.pending.push(no_approve);
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        model.select(Some("r1".into()));
+        assert_eq!(model.key(Key::Enter, now), None);
+        assert_eq!(model.key(Key::Escape, now), Some(Action::Deny("r1".into())));
+
+        // A refused opencode reply has no buttons at all: both keys are ignored.
+        let mut refused = session("s2", "b", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut req = pending("r2", false);
+        req.can_decide = false;
+        req.can_approve = false;
+        refused.pending.push(req);
+        model.apply(StreamEvent::Session(refused));
+        model.select(Some("r2".into()));
+        assert_eq!(model.key(Key::Enter, now), None);
+        assert_eq!(model.key(Key::Escape, now), None);
     }
 }

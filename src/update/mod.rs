@@ -261,7 +261,8 @@ fn run_package(binary: &Path, arg: &str) -> std::io::Result<std::process::Output
 /// Takes `update.lock` in the state folder; it goes away with the process.
 fn take_lock(paths: &Paths) -> Result<File, Stop> {
     let path = paths.state_dir.join("update.lock");
-    let file = fs::create_dir_all(&paths.state_dir)
+    let file = paths
+        .ensure_state_dir()
         .and_then(|()| {
             fs::OpenOptions::new()
                 .create(true)

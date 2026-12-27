@@ -137,7 +137,7 @@ pub fn subject(tool: &str, input: &Value) -> String {
 pub const TERMINAL_ONLY_LIMIT: usize = 4000;
 
 const CUT_NOTICE: &str = "Veja o comando inteiro no widget ou no terminal.";
-const TERMINAL_ONLY_LINE: &str = "Responda no terminal.";
+const TERMINAL_ONLY_LINE: &str = "Para aprovar, responda no terminal.";
 const CONTENT_NOT_INFORMED: &str = "Conteúdo não foi informado.";
 
 fn visible_len(s: &str) -> usize {
@@ -602,7 +602,7 @@ fn permission_text(body: &PermissionBody) -> String {
         text.push('\n');
         text.push_str(CUT_NOTICE);
     }
-    if terminal_only(body) {
+    if !can_approve(body) {
         text.push('\n');
         text.push_str(TERMINAL_ONLY_LINE);
     }
@@ -630,7 +630,7 @@ fn permission_widget_text(body: &PermissionBody) -> String {
         text.push('\n');
         text.push_str(&line);
     }
-    if terminal_only(body) {
+    if !can_approve(body) {
         text.push('\n');
         text.push_str(TERMINAL_ONLY_LINE);
     }
@@ -2113,7 +2113,10 @@ mod tests {
         assert_eq!(labels(&notification), ["Negar"]);
         let widget = permission_plain(&body);
         assert!(widget.contains(&"y".repeat(TERMINAL_ONLY_LIMIT + 1)));
-        assert!(widget.contains("Responda no terminal."), "{widget}");
+        assert!(
+            widget.contains("Para aprovar, responda no terminal."),
+            "{widget}"
+        );
     }
 
     #[test]
@@ -2131,7 +2134,10 @@ mod tests {
         assert_eq!(labels(&permission(&body, "demo")), ["Negar"]);
         let widget = permission_plain(&body);
         assert!(widget.contains(&over), "{widget}");
-        assert!(widget.contains("Responda no terminal."), "{widget}");
+        assert!(
+            widget.contains("Para aprovar, responda no terminal."),
+            "{widget}"
+        );
     }
 
     #[test]
@@ -2370,9 +2376,11 @@ mod tests {
             let notification = permission(&body, "demo");
             assert_eq!(labels(&notification), ["Negar"]);
             assert!(notification.body.contains(CONTENT_NOT_INFORMED));
+            assert!(notification.body.contains(TERMINAL_ONLY_LINE));
             assert!(!notification.body.contains("Sempre permitir:"));
             let widget = permission_plain(&body);
             assert!(widget.contains(CONTENT_NOT_INFORMED), "{widget}");
+            assert!(widget.contains(TERMINAL_ONLY_LINE), "{widget}");
             assert!(!widget.contains("Sempre permitir:"), "{widget}");
         }
 
