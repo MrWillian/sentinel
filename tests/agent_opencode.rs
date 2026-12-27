@@ -655,6 +655,7 @@ async fn opencode_edit_and_mcp_arguments_reach_the_daemon() {
     ))
     .unwrap();
     absent["data"].as_object_mut().unwrap().remove("metadata");
+    absent["data"]["id"] = json!("per_mcp_absent");
     absent["data"]["sessionID"] = json!("ses_b");
     absent["id"] = json!("evt_mcp_absent");
     let long = ask(&d, wrap(absent));
