@@ -1,0 +1,520 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Pedido de permissão: ida e volta",
+    "locale": "pt-BR",
+    "output": "permissao.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/MrWillian/sentinel",
+      "revision": "4fdd49c137117e6ed2a54a2cd7b8e613de63bac1"
+    },
+    "parentHref": "visao-geral.html",
+    "column_fit": "spread"
+  },
+  "participants": [
+    {
+      "id": "claude",
+      "type": "external",
+      "label": "Claude Code",
+      "sublabel": "agente",
+      "sources": [
+        {
+          "path": "src/installer/settings.rs",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "id": "opencode",
+      "type": "external",
+      "label": "opencode",
+      "sublabel": "agente + plugin",
+      "sources": [
+        {
+          "path": "src/installer/agents/opencode_plugin.js",
+          "line": 111,
+          "end_line": 114
+        }
+      ]
+    },
+    {
+      "id": "cursor",
+      "type": "external",
+      "label": "Cursor CLI",
+      "sublabel": "agente",
+      "sources": [
+        {
+          "path": "src/agent.rs",
+          "line": 70,
+          "end_line": 72
+        }
+      ]
+    },
+    {
+      "id": "hook",
+      "type": "backend",
+      "label": "sentinel hook",
+      "sublabel": "Claude e Cursor",
+      "sources": [
+        {
+          "path": "src/hook.rs",
+          "line": 34,
+          "end_line": 41
+        }
+      ]
+    },
+    {
+      "id": "daemon",
+      "type": "backend",
+      "label": "daemon",
+      "sublabel": "guarda o pedido",
+      "sources": [
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 35,
+          "end_line": 44
+        }
+      ]
+    },
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "Aviso / widget",
+      "sublabel": "quem decide é você",
+      "sources": [
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 208,
+          "end_line": 215
+        },
+        {
+          "path": "widget/src/api.rs",
+          "line": 22
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 144,
+      "to": 418,
+      "label": "Claude Code: caminho feliz"
+    },
+    {
+      "from": 454,
+      "to": 800,
+      "label": "Tamanho do pedido: Claude Code e opencode"
+    },
+    {
+      "from": 832,
+      "to": 936,
+      "label": "Claude Code: sem resposta no prazo"
+    },
+    {
+      "from": 972,
+      "to": 1076,
+      "label": "Claude Code: daemon fora do ar"
+    },
+    {
+      "from": 1112,
+      "to": 1284,
+      "label": "opencode v2"
+    },
+    {
+      "from": 1320,
+      "to": 1424,
+      "label": "Cursor CLI: só observa"
+    }
+  ],
+  "messages": [
+    {
+      "from": "claude",
+      "to": "hook",
+      "y": 170,
+      "label": "PermissionRequest",
+      "citations": [
+        {
+          "path": "src/installer/settings.rs",
+          "line": 8
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "hook",
+      "to": "daemon",
+      "y": 204,
+      "label": "GET /v1/health (200 ms)",
+      "citations": [
+        {
+          "path": "src/hook.rs",
+          "line": 165,
+          "end_line": 167
+        }
+      ]
+    },
+    {
+      "from": "hook",
+      "to": "daemon",
+      "y": 238,
+      "label": "POST /v1/permission",
+      "citations": [
+        {
+          "path": "src/hook.rs",
+          "line": 180
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "daemon",
+      "to": "ui",
+      "y": 272,
+      "label": "mostra o pedido",
+      "citations": [
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 121,
+          "end_line": 129
+        },
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 24
+        }
+      ],
+      "note": "Com widget conectado que confirma em 3 s, sem notificação"
+    },
+    {
+      "from": "ui",
+      "to": "daemon",
+      "y": 334,
+      "label": "aprovar, negar ou sempre",
+      "citations": [
+        {
+          "path": "src/daemon/decision.rs",
+          "line": 27,
+          "end_line": 29
+        },
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 429,
+          "end_line": 431
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "daemon",
+      "to": "hook",
+      "y": 368,
+      "label": "decisão allow ou deny",
+      "citations": [
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 380,
+          "end_line": 396
+        }
+      ],
+      "variant": "return"
+    },
+    {
+      "from": "hook",
+      "to": "claude",
+      "y": 402,
+      "label": "JSON no stdout, exit 0",
+      "citations": [
+        {
+          "path": "src/hook.rs",
+          "line": 187,
+          "end_line": 189
+        }
+      ],
+      "variant": "return"
+    },
+    {
+      "from": "daemon",
+      "to": "ui",
+      "y": 492,
+      "label": "até 200: três botões",
+      "note": "Aprovar, Negar e, com regra curta, Sempre permitir",
+      "citations": [
+        {
+          "path": "src/render.rs",
+          "line": 690,
+          "end_line": 701
+        },
+        {
+          "path": "src/render.rs",
+          "line": 360,
+          "end_line": 362
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "ui",
+      "y": 568,
+      "label": "acima de 200: só Negar",
+      "note": "Notificação cortada, com aviso, sem Aprovar nem Sempre permitir",
+      "citations": [
+        {
+          "path": "src/render.rs",
+          "line": 352,
+          "end_line": 358
+        },
+        {
+          "path": "src/render.rs",
+          "line": 690,
+          "end_line": 696
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "ui",
+      "y": 652,
+      "label": "widget: texto inteiro",
+      "note": "Até 4.000. Write e Edit do Claude: trecho, com botões",
+      "citations": [
+        {
+          "path": "src/render.rs",
+          "line": 668,
+          "end_line": 686
+        },
+        {
+          "path": "src/render.rs",
+          "line": 346,
+          "end_line": 349
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "ui",
+      "y": 736,
+      "label": "acima de 4.000: terminal",
+      "note": "Só se aprova no terminal; widget mostra um trecho. Negar vale",
+      "citations": [
+        {
+          "path": "src/render.rs",
+          "line": 371,
+          "end_line": 373
+        },
+        {
+          "path": "src/render.rs",
+          "line": 388,
+          "end_line": 395
+        },
+        {
+          "path": "src/daemon/state.rs",
+          "line": 646,
+          "end_line": 655
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "hook",
+      "y": 858,
+      "label": "sem decisão (120 s, padrão)",
+      "citations": [
+        {
+          "path": "src/config.rs",
+          "line": 98
+        },
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 396
+        }
+      ],
+      "variant": "return"
+    },
+    {
+      "from": "hook",
+      "to": "claude",
+      "y": 892,
+      "label": "nada no stdout, exit 0",
+      "citations": [
+        {
+          "path": "src/hook/translate.rs",
+          "line": 80
+        },
+        {
+          "path": "src/hook.rs",
+          "line": 70,
+          "end_line": 81
+        }
+      ],
+      "variant": "return",
+      "note": "O Claude Code mostra o próprio diálogo"
+    },
+    {
+      "from": "claude",
+      "to": "hook",
+      "y": 998,
+      "label": "PermissionRequest",
+      "citations": [
+        {
+          "path": "src/installer/settings.rs",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "from": "hook",
+      "to": "claude",
+      "y": 1032,
+      "label": "sai sem resposta, exit 0",
+      "citations": [
+        {
+          "path": "src/hook.rs",
+          "line": 143,
+          "end_line": 146
+        },
+        {
+          "path": "src/hook.rs",
+          "line": 165,
+          "end_line": 168
+        }
+      ],
+      "variant": "return",
+      "note": "Porta ausente ou de outro usuário, ou health falhou"
+    },
+    {
+      "from": "opencode",
+      "to": "daemon",
+      "y": 1138,
+      "label": "plugin: permission.asked",
+      "citations": [
+        {
+          "path": "src/installer/agents/opencode_plugin.js",
+          "line": 161,
+          "end_line": 168
+        },
+        {
+          "path": "src/daemon/agents.rs",
+          "line": 53,
+          "end_line": 57
+        },
+        {
+          "path": "src/installer/agents/opencode_plugin.js",
+          "line": 63,
+          "end_line": 69
+        }
+      ],
+      "variant": "emphasis",
+      "note": "Antes de ler o token, confere o dono da porta. Envia argumentos e patch"
+    },
+    {
+      "from": "daemon",
+      "to": "ui",
+      "y": 1172,
+      "label": "mesmo pedido e prazo",
+      "citations": [
+        {
+          "path": "src/daemon/agents.rs",
+          "line": 55
+        },
+        {
+          "path": "src/render.rs",
+          "line": 315,
+          "end_line": 343
+        }
+      ]
+    },
+    {
+      "from": "ui",
+      "to": "daemon",
+      "y": 1206,
+      "label": "decisão",
+      "citations": [
+        {
+          "path": "src/daemon/decision.rs",
+          "line": 39
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "opencode",
+      "y": 1240,
+      "label": "once, always ou reject",
+      "citations": [
+        {
+          "path": "src/daemon/opencode_client.rs",
+          "line": 25,
+          "end_line": 30
+        },
+        {
+          "path": "src/installer/agents/opencode_plugin.js",
+          "line": 171
+        }
+      ],
+      "variant": "return",
+      "note": "Sem decisão ou daemon fora: o plugin não responde; decide-se no opencode"
+    },
+    {
+      "from": "cursor",
+      "to": "hook",
+      "y": 1346,
+      "label": "beforeSubmitPrompt e stop",
+      "citations": [
+        {
+          "path": "src/installer/agents/cursor.rs",
+          "line": 8
+        },
+        {
+          "path": "src/agents/cursor.rs",
+          "line": 28,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "from": "hook",
+      "to": "daemon",
+      "y": 1380,
+      "label": "POST /v1/event, só estado",
+      "citations": [
+        {
+          "path": "src/hook/cursor.rs",
+          "line": 46
+        },
+        {
+          "path": "src/daemon/events.rs",
+          "line": 38,
+          "end_line": 43
+        }
+      ],
+      "note": "Nenhuma decisão volta ao Cursor: você responde no terminal dele"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Outros desfechos sem decisão",
+      "items": [
+        "Notificação fechada, hook desconectado, falha no D-Bus ou daemon encerrando: a resposta volta vazia e a sessão fica em Esperando."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Sempre permitir",
+      "items": [
+        "Só aparece quando o Claude Code sugere uma regra de permissão curta; o hook grava essa primeira regra em userSettings."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Tamanho do pedido",
+      "items": [
+        "Vale para o texto a ler de qualquer ferramenta: comando de shell, argumentos, lista de arquivos e patches do opencode. Negar funciona em qualquer tamanho.",
+        "No Write e Edit do Claude o trecho do conteúdo novo e os botões continuam.",
+        "No opencode, edit ou write sem conteúdo mostra \"Conteúdo não foi informado.\" e não oferece Aprovar."
+      ]
+    }
+  ]
+}

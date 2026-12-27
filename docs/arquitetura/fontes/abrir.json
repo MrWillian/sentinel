@@ -1,0 +1,389 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "layout": {
+    "mode": "auto"
+  },
+  "meta": {
+    "title": "\"Abrir\": para onde o Sentinel leva você",
+    "locale": "pt-BR",
+    "output": "abrir.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/MrWillian/sentinel",
+      "revision": "4fdd49c137117e6ed2a54a2cd7b8e613de63bac1"
+    },
+    "parentHref": "visao-geral.html",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "lanes": [
+    {
+      "id": "orca",
+      "label": "Sessão do Orca: qualquer falha vira aviso"
+    },
+    {
+      "id": "geral",
+      "label": "Outras sessões"
+    },
+    {
+      "id": "fim",
+      "label": "Não deu",
+      "variant": "exception"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "click",
+      "lane": "geral",
+      "col": 0,
+      "type": "frontend",
+      "label": "Abrir",
+      "sublabel": "widget ou aviso",
+      "sources": [
+        {
+          "path": "src/daemon/session_actions.rs",
+          "line": 17,
+          "end_line": 22
+        },
+        {
+          "path": "src/daemon/events.rs",
+          "line": 190,
+          "end_line": 192
+        }
+      ]
+    },
+    {
+      "id": "wt",
+      "lane": "orca",
+      "col": 1,
+      "type": "backend",
+      "label": "Achar worktree",
+      "sublabel": "id ou pasta",
+      "sources": [
+        {
+          "path": "src/focus/orca.rs",
+          "line": 279,
+          "end_line": 297
+        }
+      ]
+    },
+    {
+      "id": "show",
+      "lane": "orca",
+      "col": 2,
+      "type": "backend",
+      "label": "worktree show",
+      "sublabel": "ainda existe?",
+      "sources": [
+        {
+          "path": "src/focus/orca.rs",
+          "line": 109,
+          "end_line": 118
+        }
+      ]
+    },
+    {
+      "id": "act",
+      "lane": "orca",
+      "col": 3,
+      "type": "backend",
+      "label": "Foca o Orca",
+      "sublabel": "activate + painel",
+      "sources": [
+        {
+          "path": "src/focus/orca.rs",
+          "line": 313,
+          "end_line": 319
+        },
+        {
+          "path": "src/focus/orca.rs",
+          "line": 327
+        }
+      ]
+    },
+    {
+      "id": "x11",
+      "lane": "geral",
+      "col": 1,
+      "type": "backend",
+      "label": "Janela X11",
+      "sublabel": "menos opencode",
+      "sources": [
+        {
+          "path": "src/focus.rs",
+          "line": 189,
+          "end_line": 198
+        },
+        {
+          "path": "src/focus.rs",
+          "line": 719,
+          "end_line": 726
+        }
+      ]
+    },
+    {
+      "id": "cli",
+      "lane": "geral",
+      "col": 2,
+      "type": "backend",
+      "label": "Orca pelo processo",
+      "sublabel": "variável ou pasta",
+      "sources": [
+        {
+          "path": "src/focus.rs",
+          "line": 200,
+          "end_line": 213
+        },
+        {
+          "path": "src/focus.rs",
+          "line": 265,
+          "end_line": 273
+        }
+      ]
+    },
+    {
+      "id": "term",
+      "lane": "geral",
+      "col": 3,
+      "type": "backend",
+      "label": "Novo terminal",
+      "sublabel": "se o agente já saiu",
+      "sources": [
+        {
+          "path": "src/focus.rs",
+          "line": 238,
+          "end_line": 248
+        },
+        {
+          "path": "src/focus.rs",
+          "line": 634,
+          "end_line": 641
+        }
+      ]
+    },
+    {
+      "id": "ok",
+      "lane": "geral",
+      "col": 4,
+      "type": "external",
+      "label": "Sessão aberta",
+      "sublabel": "foco ou retomada",
+      "sources": [
+        {
+          "path": "src/focus.rs",
+          "line": 164,
+          "end_line": 174
+        }
+      ]
+    },
+    {
+      "id": "oc",
+      "lane": "fim",
+      "col": 2,
+      "type": "messagebus",
+      "label": "Comando na tela",
+      "sublabel": "só opencode",
+      "sources": [
+        {
+          "path": "src/focus.rs",
+          "line": 215,
+          "end_line": 229
+        }
+      ]
+    },
+    {
+      "id": "fail",
+      "lane": "fim",
+      "col": 3,
+      "type": "security",
+      "label": "Aviso com motivo",
+      "sublabel": "copia a pasta",
+      "sources": [
+        {
+          "path": "src/focus/orca.rs",
+          "line": 341,
+          "end_line": 360
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "click",
+      "to": "wt",
+      "label": "origem Orca",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 182,
+          "end_line": 183
+        }
+      ]
+    },
+    {
+      "from": "wt",
+      "to": "show",
+      "label": "achou",
+      "citations": [
+        {
+          "path": "src/focus/orca.rs",
+          "line": 289
+        }
+      ]
+    },
+    {
+      "from": "show",
+      "to": "act",
+      "label": "existe",
+      "citations": [
+        {
+          "path": "src/focus/orca.rs",
+          "line": 307
+        }
+      ]
+    },
+    {
+      "from": "click",
+      "to": "x11",
+      "label": "outra",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 187,
+          "end_line": 190
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "x11",
+      "to": "ok",
+      "label": "focou",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 195,
+          "end_line": 196
+        }
+      ]
+    },
+    {
+      "from": "cli",
+      "to": "ok",
+      "label": "ativou",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 210,
+          "end_line": 211
+        }
+      ]
+    },
+    {
+      "from": "x11",
+      "to": "cli",
+      "label": "não focou",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 200
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "cli",
+      "to": "term",
+      "label": "não ativou",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 238
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "term",
+      "to": "ok",
+      "label": "abriu",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 246
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "cli",
+      "to": "oc",
+      "label": "opencode",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 215,
+          "end_line": 216
+        }
+      ]
+    },
+    {
+      "from": "term",
+      "to": "fail",
+      "label": "não pode",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 250,
+          "end_line": 259
+        }
+      ],
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "from": "show",
+      "to": "fail",
+      "label": "falhou",
+      "citations": [
+        {
+          "path": "src/focus/orca.rs",
+          "line": 308,
+          "end_line": 312
+        }
+      ],
+      "variant": "security",
+      "role": "error"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "violet",
+      "title": "Regras de cada passo",
+      "items": [
+        "Sessão do Orca nunca cai para X11 nem abre terminal: sem CLI, sem worktree, sem resposta ou recusa, vira aviso.",
+        "X11 e Orca pelo processo param no primeiro que focar. opencode pula o X11."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Quando há terminal novo",
+      "items": [
+        "Um novo terminal só abre quando o processo do agente já terminou; a pasta precisa existir e o gnome-terminal estar instalado.",
+        "O comando é claude --resume ou agent --resume com o id da sessão. No X11 o terminal vem para a frente; no Wayland esse passo não roda."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Limites fora do Orca",
+      "items": [
+        "tmux e GNU screen (reanexado com screen -r): o terminal não vem à frente. Sem worktree do Orca que contenha a pasta, sai o aviso \"O Claude ainda está rodando fora do Orca e o Sentinel não consegue focar essa janela\".",
+        "Wayland: nenhuma janela é focada. Várias janelas do gnome-terminal: pode vir a errada.",
+        "Diretório com caractere de controle não é copiado."
+      ]
+    }
+  ]
+}

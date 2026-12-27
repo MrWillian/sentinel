@@ -1,0 +1,394 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "layout": {
+    "mode": "auto"
+  },
+  "meta": {
+    "title": "Instalação e integração com os agentes",
+    "locale": "pt-BR",
+    "output": "instalacao.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/MrWillian/sentinel",
+      "revision": "4fdd49c137117e6ed2a54a2cd7b8e613de63bac1"
+    },
+    "parentHref": "visao-geral.html",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "lanes": [
+    {
+      "id": "get",
+      "label": "Obter o pacote"
+    },
+    {
+      "id": "inst",
+      "label": "sentinel install"
+    },
+    {
+      "id": "ag",
+      "label": "Agentes"
+    },
+    {
+      "id": "ex",
+      "label": "Aborta",
+      "variant": "exception"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "script",
+      "lane": "get",
+      "col": 0,
+      "type": "external",
+      "label": "Script",
+      "sublabel": "install-release.sh",
+      "sources": [
+        {
+          "path": "install-release.sh",
+          "line": 15,
+          "end_line": 20
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "sha",
+      "lane": "get",
+      "col": 1,
+      "type": "security",
+      "label": "Confere SHA-256",
+      "sublabel": "antes de extrair",
+      "sources": [
+        {
+          "path": "install-release.sh",
+          "line": 78,
+          "end_line": 79
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "src",
+      "lane": "get",
+      "col": 2,
+      "type": "external",
+      "label": "install.sh",
+      "sublabel": "build em Docker",
+      "sources": [
+        {
+          "path": "install.sh",
+          "line": 5,
+          "end_line": 6
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "check",
+      "lane": "inst",
+      "col": 2,
+      "type": "security",
+      "label": "Valida settings",
+      "sublabel": "formato dos hooks",
+      "sources": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 217
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "bin",
+      "lane": "inst",
+      "col": 3,
+      "type": "backend",
+      "label": "Copia binários",
+      "sublabel": "~/.local/bin",
+      "sources": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 231,
+          "end_line": 239
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "hooks",
+      "lane": "inst",
+      "col": 4,
+      "type": "backend",
+      "label": "Token e hooks",
+      "sublabel": "com backup",
+      "sources": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 519
+        },
+        {
+          "path": "src/installer/mod.rs",
+          "line": 546
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "svc",
+      "lane": "inst",
+      "col": 5,
+      "type": "backend",
+      "label": "Serviço e widget",
+      "sublabel": "systemd + autostart",
+      "sources": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 245,
+          "end_line": 250
+        },
+        {
+          "path": "src/installer/systemd.rs",
+          "line": 36,
+          "end_line": 49
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "claude",
+      "lane": "ag",
+      "col": 3,
+      "type": "database",
+      "label": "Claude Code",
+      "sublabel": "settings.json",
+      "sources": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 176,
+          "end_line": 178
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "cursor",
+      "lane": "ag",
+      "col": 4,
+      "type": "database",
+      "label": "Cursor CLI",
+      "sublabel": "hooks.json",
+      "sources": [
+        {
+          "path": "src/installer/agents/cursor.rs",
+          "line": 10,
+          "end_line": 12
+        },
+        {
+          "path": "src/installer/agents/mod.rs",
+          "line": 140,
+          "end_line": 143
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "oc",
+      "lane": "ag",
+      "col": 5,
+      "type": "database",
+      "label": "opencode v2",
+      "sublabel": "plugin sentinel.js",
+      "sources": [
+        {
+          "path": "src/installer/agents/opencode.rs",
+          "line": 9,
+          "end_line": 11
+        },
+        {
+          "path": "src/installer/agents/mod.rs",
+          "line": 134,
+          "end_line": 138
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "abort",
+      "lane": "ex",
+      "col": 3,
+      "type": "security",
+      "label": "Sai com erro",
+      "sublabel": "nada fica trocado",
+      "sources": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 236
+        }
+      ],
+      "icon": "none"
+    }
+  ],
+  "edges": [
+    {
+      "from": "script",
+      "to": "sha",
+      "label": "baixado",
+      "citations": [
+        {
+          "path": "install-release.sh",
+          "line": 77,
+          "end_line": 79
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "sha",
+      "to": "check",
+      "label": "roda install",
+      "citations": [
+        {
+          "path": "install-release.sh",
+          "line": 88
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "src",
+      "to": "check",
+      "label": "roda install",
+      "citations": [
+        {
+          "path": "install.sh",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "from": "check",
+      "to": "bin",
+      "label": "ok",
+      "citations": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 219
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "bin",
+      "to": "hooks",
+      "label": "copiados",
+      "citations": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 242
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "hooks",
+      "to": "svc",
+      "label": "gravados",
+      "citations": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 244,
+          "end_line": 246
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "hooks",
+      "to": "claude",
+      "label": "escreve",
+      "citations": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 547
+        }
+      ]
+    },
+    {
+      "from": "svc",
+      "to": "cursor",
+      "label": "detectado",
+      "citations": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 336,
+          "end_line": 337
+        }
+      ]
+    },
+    {
+      "from": "svc",
+      "to": "oc",
+      "label": "detectado",
+      "citations": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 349
+        }
+      ]
+    },
+    {
+      "from": "check",
+      "to": "abort",
+      "label": "inválido",
+      "citations": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 217
+        }
+      ],
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "from": "hooks",
+      "to": "abort",
+      "label": "falhou",
+      "citations": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 235,
+          "end_line": 237
+        }
+      ],
+      "variant": "security",
+      "role": "error"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Widget",
+      "items": [
+        "Só é instalado se carregar nesta máquina; senão o Sentinel fica sem widget e diz o que falta. Sem sessão gráfica, ele sobe no próximo login."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Escolha de agentes",
+      "items": [
+        "Sem perguntas: Claude sempre; Cursor e opencode quando detectados. --agent e --skip-agent mudam e ficam gravados em install.json."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Desinstalar",
+      "items": [
+        "sentinel uninstall tira hooks, plugin, serviço, autostart, widget e binários de ~/.local/bin; os arquivos de terceiros ficam."
+      ]
+    }
+  ]
+}

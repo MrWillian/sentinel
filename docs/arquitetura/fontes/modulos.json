@@ -1,0 +1,429 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Módulos do código e dependências",
+    "locale": "pt-BR",
+    "output": "modulos.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/MrWillian/sentinel",
+      "revision": "4fdd49c137117e6ed2a54a2cd7b8e613de63bac1"
+    },
+    "parentHref": "visao-geral.html",
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "CLI e widget"
+        },
+        "backend": {
+          "label": "Módulos do sentinel"
+        },
+        "database": {
+          "label": "Base comum"
+        }
+      }
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 4,
+    "cellW": 180,
+    "gapX": 110,
+    "gapY": 82
+  },
+  "components": [
+    {
+      "id": "widget",
+      "type": "frontend",
+      "label": "widget/",
+      "sublabel": "crate sentinel-widget",
+      "row": 2,
+      "col": 0,
+      "sources": [
+        {
+          "path": "widget/src/lib.rs",
+          "line": 3,
+          "end_line": 23
+        }
+      ]
+    },
+    {
+      "id": "main",
+      "type": "frontend",
+      "label": "main.rs",
+      "sublabel": "CLI (clap)",
+      "row": 0,
+      "col": 1,
+      "sources": [
+        {
+          "path": "src/main.rs",
+          "line": 24,
+          "end_line": 57
+        }
+      ]
+    },
+    {
+      "id": "installer",
+      "type": "backend",
+      "label": "installer/",
+      "sublabel": "install, uninstall",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        {
+          "path": "src/installer/mod.rs",
+          "line": 197,
+          "end_line": 203
+        }
+      ]
+    },
+    {
+      "id": "update",
+      "type": "backend",
+      "label": "update/, version",
+      "sublabel": "releases e rollback",
+      "row": 0,
+      "col": 3,
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 105,
+          "end_line": 122
+        }
+      ]
+    },
+    {
+      "id": "hook",
+      "type": "backend",
+      "label": "hook/",
+      "sublabel": "ponte dos hooks",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        {
+          "path": "src/hook.rs",
+          "line": 34,
+          "end_line": 41
+        }
+      ]
+    },
+    {
+      "id": "daemon",
+      "type": "backend",
+      "label": "daemon/",
+      "sublabel": "HTTP e estado",
+      "row": 1,
+      "col": 1,
+      "sources": [
+        {
+          "path": "src/daemon/server.rs",
+          "line": 99,
+          "end_line": 111
+        }
+      ]
+    },
+    {
+      "id": "focus",
+      "type": "backend",
+      "label": "focus.rs",
+      "sublabel": "\"Abrir\"",
+      "row": 1,
+      "col": 2,
+      "sources": [
+        {
+          "path": "src/focus.rs",
+          "line": 176,
+          "end_line": 180
+        }
+      ]
+    },
+    {
+      "id": "status",
+      "type": "backend",
+      "label": "status.rs",
+      "sublabel": "sentinel status",
+      "row": 1,
+      "col": 3,
+      "sources": [
+        {
+          "path": "src/status.rs",
+          "line": 12,
+          "end_line": 13
+        }
+      ]
+    },
+    {
+      "id": "agents",
+      "type": "backend",
+      "label": "agents/",
+      "sublabel": "traduz payloads",
+      "row": 0,
+      "col": 0,
+      "sources": [
+        {
+          "path": "src/agents/mod.rs",
+          "line": 4,
+          "end_line": 6
+        }
+      ]
+    },
+    {
+      "id": "base",
+      "type": "database",
+      "label": "Base comum",
+      "sublabel": "protocol, config, token",
+      "row": 2,
+      "col": 1,
+      "sources": [
+        {
+          "path": "src/lib.rs",
+          "line": 2,
+          "end_line": 18
+        }
+      ]
+    },
+    {
+      "id": "notifier",
+      "type": "backend",
+      "label": "notifier/",
+      "sublabel": "D-Bus",
+      "row": 2,
+      "col": 2,
+      "sources": [
+        {
+          "path": "src/notifier/mod.rs",
+          "line": 46,
+          "end_line": 50
+        }
+      ]
+    },
+    {
+      "id": "render",
+      "type": "backend",
+      "label": "render.rs",
+      "sublabel": "texto dos avisos",
+      "row": 2,
+      "col": 3,
+      "sources": [
+        {
+          "path": "src/render.rs",
+          "line": 710,
+          "end_line": 711
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "main",
+      "to": "hook",
+      "label": "hook",
+      "citations": [
+        {
+          "path": "src/main.rs",
+          "line": 69
+        }
+      ]
+    },
+    {
+      "from": "main",
+      "to": "daemon",
+      "label": "daemon",
+      "citations": [
+        {
+          "path": "src/main.rs",
+          "line": 61
+        }
+      ]
+    },
+    {
+      "from": "main",
+      "to": "installer",
+      "label": "install",
+      "citations": [
+        {
+          "path": "src/main.rs",
+          "line": 92
+        }
+      ]
+    },
+    {
+      "from": "update",
+      "to": "installer",
+      "label": "usa",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 534
+        }
+      ]
+    },
+    {
+      "from": "widget",
+      "to": "base",
+      "label": "usa",
+      "citations": [
+        {
+          "path": "widget/src/api.rs",
+          "line": 4
+        },
+        {
+          "path": "widget/src/sse.rs",
+          "line": 147
+        }
+      ]
+    },
+    {
+      "from": "hook",
+      "to": "agents",
+      "label": "traduz",
+      "citations": [
+        {
+          "path": "src/hook/cursor.rs",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "from": "hook",
+      "to": "base",
+      "label": "usa",
+      "citations": [
+        {
+          "path": "src/hook.rs",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "base",
+      "label": "usa",
+      "citations": [
+        {
+          "path": "src/daemon/server.rs",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "focus",
+      "label": "Abrir",
+      "citations": [
+        {
+          "path": "src/daemon/session_actions.rs",
+          "line": 34
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "notifier",
+      "label": "avisa",
+      "citations": [
+        {
+          "path": "src/daemon/mod.rs",
+          "line": 56
+        }
+      ]
+    },
+    {
+      "from": "focus",
+      "to": "notifier",
+      "label": "avisa",
+      "citations": [
+        {
+          "path": "src/focus.rs",
+          "line": 221
+        }
+      ]
+    },
+    {
+      "from": "status",
+      "to": "render",
+      "label": "escapa",
+      "citations": [
+        {
+          "path": "src/status.rs",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "from": "main",
+      "to": "status",
+      "label": "status",
+      "citations": [
+        {
+          "path": "src/main.rs",
+          "line": 122
+        }
+      ]
+    },
+    {
+      "from": "main",
+      "to": "update",
+      "label": "update",
+      "citations": [
+        {
+          "path": "src/main.rs",
+          "line": 109
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "render",
+      "label": "texto",
+      "citations": [
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 13
+        },
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 81
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "agents",
+      "label": "traduz",
+      "citations": [
+        {
+          "path": "src/daemon/agents.rs",
+          "line": 5
+        }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "violet",
+      "title": "Dependências omitidas do desenho",
+      "items": [
+        "main.rs também chama version; daemon usa procinfo, eventlog, transcript e hook::translate.",
+        "focus usa procinfo e render; installer e update usam a base."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Por onde começar",
+      "items": [
+        "Contrato HTTP: src/protocol.rs. Estado e fases: src/daemon/state.rs. Novo agente: src/agent.rs, src/agents/ e src/installer/agents/.",
+        "Build e testes rodam em contêiner com dev/cargo; não há toolchain Rust no host."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Widget",
+      "items": [
+        "O crate do widget depende do crate sentinel e conversa com o daemon só por HTTP local."
+      ]
+    }
+  ]
+}

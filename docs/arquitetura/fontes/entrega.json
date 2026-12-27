@@ -1,0 +1,394 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "layout": {
+    "mode": "auto"
+  },
+  "meta": {
+    "title": "Entrega: PR, CI, release e site",
+    "locale": "pt-BR",
+    "output": "entrega.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/MrWillian/sentinel",
+      "revision": "4fdd49c137117e6ed2a54a2cd7b8e613de63bac1"
+    },
+    "parentHref": "visao-geral.html",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "lanes": [
+    {
+      "id": "pr",
+      "label": "Pull request (ci.yml)"
+    },
+    {
+      "id": "rel",
+      "label": "Tag (release.yml)"
+    },
+    {
+      "id": "use",
+      "label": "Quem consome"
+    },
+    {
+      "id": "ex",
+      "label": "Para",
+      "variant": "exception"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "open",
+      "lane": "pr",
+      "col": 0,
+      "type": "external",
+      "label": "PR para main",
+      "sublabel": "dispara o CI",
+      "sources": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 5,
+          "end_line": 6
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "build",
+      "lane": "pr",
+      "col": 1,
+      "type": "backend",
+      "label": "Build e testes",
+      "sublabel": "lint e testes",
+      "sources": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 20,
+          "end_line": 21
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 29,
+          "end_line": 30
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "pack",
+      "lane": "pr",
+      "col": 2,
+      "type": "backend",
+      "label": "Pacote e aceite",
+      "sublabel": "contêineres limpos",
+      "sources": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 31,
+          "end_line": 35
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "tag",
+      "lane": "rel",
+      "col": 1,
+      "type": "external",
+      "label": "Tag vX.Y.Z",
+      "sublabel": "na main, manual",
+      "sources": [
+        {
+          "path": "RELEASING.md",
+          "line": 4
+        },
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 9
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "ver",
+      "lane": "rel",
+      "col": 2,
+      "type": "security",
+      "label": "Confere versão",
+      "sublabel": "tag = Cargo.toml",
+      "sources": [
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 24
+        },
+        {
+          "path": "dev/check-version.sh",
+          "line": 1,
+          "end_line": 5
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "rpk",
+      "lane": "rel",
+      "col": 3,
+      "type": "backend",
+      "label": "Pacote e aceite",
+      "sublabel": "antes de publicar",
+      "sources": [
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 25,
+          "end_line": 29
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "pub",
+      "lane": "rel",
+      "col": 4,
+      "type": "cloud",
+      "label": "GitHub Release",
+      "sublabel": "tarball + SHA256SUMS",
+      "sources": [
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 35,
+          "end_line": 39
+        },
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 49
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "inst",
+      "lane": "use",
+      "col": 4,
+      "type": "external",
+      "label": "Usuários",
+      "sublabel": "install ou update",
+      "sources": [
+        {
+          "path": "install-release.sh",
+          "line": 16
+        },
+        {
+          "path": "src/version.rs",
+          "line": 12
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "site",
+      "lane": "use",
+      "col": 5,
+      "type": "frontend",
+      "label": "site.yml",
+      "sublabel": "Pages, se ativado",
+      "sources": [
+        {
+          "path": ".github/workflows/site.yml",
+          "line": 10,
+          "end_line": 18
+        },
+        {
+          "path": ".github/workflows/site.yml",
+          "line": 97,
+          "end_line": 99
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "red",
+      "lane": "ex",
+      "col": 2,
+      "type": "security",
+      "label": "CI vermelho",
+      "sublabel": "PR não pronto",
+      "sources": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 22,
+          "end_line": 25
+        }
+      ],
+      "icon": "none"
+    },
+    {
+      "id": "nopub",
+      "lane": "ex",
+      "col": 3,
+      "type": "security",
+      "label": "Não publica",
+      "sublabel": "job falhou",
+      "sources": [
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 36
+        }
+      ],
+      "icon": "none"
+    }
+  ],
+  "edges": [
+    {
+      "from": "open",
+      "to": "build",
+      "label": "dispara",
+      "citations": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 4,
+          "end_line": 6
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "build",
+      "to": "pack",
+      "label": "passou",
+      "citations": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 31,
+          "end_line": 32
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "pack",
+      "to": "tag",
+      "label": "merge e versão",
+      "citations": [
+        {
+          "path": "RELEASING.md",
+          "line": 3,
+          "end_line": 4
+        }
+      ],
+      "variant": "dashed"
+    },
+    {
+      "from": "tag",
+      "to": "ver",
+      "label": "dispara",
+      "citations": [
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 9
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "ver",
+      "to": "rpk",
+      "label": "igual",
+      "citations": [
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 25,
+          "end_line": 26
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "rpk",
+      "to": "pub",
+      "label": "passou",
+      "citations": [
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 36
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "pub",
+      "to": "inst",
+      "label": "baixa",
+      "citations": [
+        {
+          "path": "src/update/release.rs",
+          "line": 84
+        }
+      ]
+    },
+    {
+      "from": "pub",
+      "to": "site",
+      "label": "dispara",
+      "citations": [
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 51,
+          "end_line": 62
+        }
+      ]
+    },
+    {
+      "from": "build",
+      "to": "red",
+      "label": "falhou",
+      "citations": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 22,
+          "end_line": 25
+        }
+      ],
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "from": "rpk",
+      "to": "nopub",
+      "label": "falhou",
+      "citations": [
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 36
+        }
+      ],
+      "variant": "security",
+      "role": "error"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Site",
+      "items": [
+        "O site.yml testa o site nos PRs que mudam site/ (o check site-gate responde em todo PR) e publica no GitHub Pages depois de uma mudança em site/ na main ou de uma release. A publicação só roda com a variável SITE_PUBLISH ativada.",
+        "O build do site lê a última release."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Depois da release",
+      "items": [
+        "Se a aparência do widget mudou, a captura do site é refeita a partir do pacote publicado (npm run capture) e entra por PR."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Publicação",
+      "items": [
+        "Só o release.yml publica releases. O ci.yml apenas compila, testa e guarda o pacote como artefato."
+      ]
+    }
+  ]
+}
