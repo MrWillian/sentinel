@@ -287,6 +287,7 @@ fn writable(dir: &Path) -> bool {
 enum SavedState {
     Missing,
     File { bytes: Vec<u8>, mode: u32 },
+    Symlink { target: PathBuf },
     Other,
 }
 
@@ -301,6 +302,16 @@ struct SavedFile {
 impl SavedFile {
     fn capture(label: &'static str, path: PathBuf, atomic: bool) -> Result<Self, Stop> {
         let state = match std::fs::symlink_metadata(&path) {
+            // Binaries are replaced by rename, which turns a symlink into a regular file;
+            // remember the link itself so the rollback can recreate it without writing
+            // through it. Integration files are written through their link, so for them the
+            // old saved-content behavior stays.
+            Ok(meta) if atomic && meta.file_type().is_symlink() => {
+                match std::fs::read_link(&path) {
+                    Ok(target) => SavedState::Symlink { target },
+                    Err(_) => SavedState::Other,
+                }
+            }
             Ok(_) => match std::fs::read(&path) {
                 Ok(bytes) => {
                     let mode = std::fs::metadata(&path)
@@ -332,6 +343,9 @@ impl SavedFile {
             SavedState::File { bytes, .. } => {
                 std::fs::read(&self.path).ok().as_deref() != Some(bytes.as_slice())
             }
+            SavedState::Symlink { target } => {
+                std::fs::read_link(&self.path).ok().as_deref() != Some(target.as_path())
+            }
             SavedState::Other => false,
         }
     }
@@ -354,6 +368,7 @@ impl SavedFile {
                     restore_direct(&self.path, bytes, *mode).map(|()| true)
                 }
             }
+            SavedState::Symlink { target } => restore_symlink(&self.path, target).map(|()| true),
             SavedState::Other => Ok(false),
         }
     }
@@ -369,6 +384,40 @@ fn restore_direct(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     perms.set_mode(mode);
     std::fs::set_permissions(path, perms).map_err(err)?;
     Ok(())
+}
+
+/// Recreates a symlink with the same target through a temp link and an atomic
+/// rename, replacing whatever is at `path` without writing through the link.
+fn restore_symlink(path: &Path, target: &Path) -> Result<(), String> {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let err = |e: std::io::Error| format!("não foi possível restaurar {}: {e}", path.display());
+    let parent = path
+        .parent()
+        .ok_or_else(|| err(std::io::Error::other("sem pasta")))?;
+    std::fs::create_dir_all(parent).map_err(err)?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("arquivo");
+    let tmp = parent.join(format!(
+        ".{name}.sentinel-restore-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Flag::Relaxed)
+    ));
+    let restored = (|| -> Result<(), String> {
+        match std::fs::remove_file(&tmp) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(err(e)),
+        }
+        std::os::unix::fs::symlink(target, &tmp).map_err(err)?;
+        std::fs::rename(&tmp, path).map_err(err)?;
+        Ok(())
+    })();
+    if restored.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    restored
 }
 
 /// Restores a binary through a temp file in the same folder and an atomic
