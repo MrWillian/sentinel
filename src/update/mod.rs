@@ -336,11 +336,12 @@ impl SavedFile {
         }
     }
 
-    fn restore(&self) -> Result<(), String> {
+    /// Puts back what was there before; returns whether anything actually changed.
+    fn restore(&self) -> Result<bool, String> {
         match &self.state {
             SavedState::Missing => match std::fs::remove_file(&self.path) {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Ok(()) => Ok(true),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
                 Err(e) => Err(format!(
                     "não foi possível remover {}: {e}",
                     self.path.display()
@@ -348,12 +349,12 @@ impl SavedFile {
             },
             SavedState::File { bytes, mode } => {
                 if self.atomic {
-                    restore_atomic(&self.path, bytes, *mode)
+                    restore_atomic(&self.path, bytes, *mode).map(|()| true)
                 } else {
-                    restore_direct(&self.path, bytes, *mode)
+                    restore_direct(&self.path, bytes, *mode).map(|()| true)
                 }
             }
-            SavedState::Other => Ok(()),
+            SavedState::Other => Ok(false),
         }
     }
 }
@@ -521,24 +522,50 @@ impl Rollback {
                 continue;
             }
             match saved.restore() {
-                Ok(()) => report.restored.push(saved.label),
+                Ok(true) => report.restored.push(saved.label),
+                Ok(false) => {}
                 Err(e) => report.failed.push(format!("{}: {e}", saved.label)),
             }
         }
         report
     }
 
-    fn restore_binaries(&self) -> Vec<String> {
-        let mut failed = Vec::new();
+    fn restore_binaries(&self) -> BinaryRestoreReport {
+        let mut report = BinaryRestoreReport::default();
         for saved in &self.binaries {
             if !saved.changed_since_capture() {
                 continue;
             }
-            if let Err(e) = saved.restore() {
-                failed.push(format!("{}: {e}", saved.label));
+            match saved.restore() {
+                Ok(true) => report.restored.push(saved.label),
+                Ok(false) => {}
+                Err(e) => report.failed.push(format!("{}: {e}", saved.label)),
             }
         }
-        failed
+        report
+    }
+}
+
+#[derive(Debug, Default)]
+struct BinaryRestoreReport {
+    restored: Vec<&'static str>,
+    failed: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WidgetState {
+    Restored,
+    NotRestored,
+    Unchanged,
+}
+
+impl WidgetState {
+    fn status(self) -> &'static str {
+        match self {
+            WidgetState::Restored => "restaurado: sim",
+            WidgetState::NotRestored => "restaurado: não",
+            WidgetState::Unchanged => "restaurado: não precisou",
+        }
     }
 }
 
@@ -565,7 +592,7 @@ fn installed_version(paths: &Paths) -> Option<String> {
     }
 }
 
-fn actual_state_phrase(paths: &Paths, version: Option<&str>) -> String {
+fn actual_state_phrase(paths: &Paths, version: Option<&str>, widget: &str) -> String {
     let cursor = crate::installer::agents::cursor::has_sentinel_hooks(paths);
     let opencode = crate::installer::agents::opencode::has_sentinel_plugin(paths);
     let hooks = match (cursor, opencode) {
@@ -574,9 +601,20 @@ fn actual_state_phrase(paths: &Paths, version: Option<&str>) -> String {
         (false, true) => "sem os hooks do Cursor e com o plugin do opencode",
         (false, false) => "sem os hooks do Cursor e sem o plugin do opencode",
     };
-    match version {
+    let daemon = match version {
         Some(version) => format!("ficou a {version} {hooks}"),
         None => format!("não foi possível ler a versão do binário instalado ({hooks})"),
+    };
+    format!("{daemon}; {widget}")
+}
+
+/// The one command that reinstalls both binaries from a published release, including the
+/// widget, even when the restored version is already the latest.
+fn recovery_command(version: Option<&str>) -> String {
+    let command = crate::version::UPDATE_COMMAND;
+    match version {
+        Some(version) => command.replacen("| sh", &format!("| SENTINEL_VERSION={version} sh"), 1),
+        None => command.to_string(),
     }
 }
 
@@ -594,12 +632,6 @@ fn restore_after_failed_install(
     let mut warn = |what: String| {
         let _ = writeln!(err, "aviso: {what}");
     };
-    if binary_changed {
-        warn(format!(
-            "os binários em {} mudaram durante a instalação que falhou; confira com sentinel --version",
-            paths.bin_file().parent().unwrap_or(Path::new(".")).display()
-        ));
-    }
 
     let had_unit = before.unit || systemd::unit_file(paths).is_file();
     let may_run = had_unit || before.active || sys.daemon_active();
@@ -608,12 +640,32 @@ fn restore_after_failed_install(
             warn(format!("não foi possível parar o daemon: {e}"));
         }
     }
-    let widget = paths.bin_file().with_file_name("sentinel-widget");
-    if let Err(e) = sys.stop_widget(&widget, WidgetStop::Installed) {
+    let widget_path = paths.bin_file().with_file_name("sentinel-widget");
+    if let Err(e) = sys.stop_widget(&widget_path, WidgetStop::Installed) {
         warn(format!("não foi possível fechar o widget: {e}"));
     }
 
-    let binary_failures = backup.restore_binaries();
+    let binary_report = backup.restore_binaries();
+    let binary_failures = binary_report.failed;
+    let sentinel_failed = binary_failures
+        .iter()
+        .any(|failure| failure.starts_with("sentinel:"));
+    let widget_state = if binary_report.restored.contains(&"sentinel-widget") {
+        WidgetState::Restored
+    } else if binary_failures
+        .iter()
+        .any(|failure| failure.starts_with("sentinel-widget:"))
+    {
+        WidgetState::NotRestored
+    } else {
+        WidgetState::Unchanged
+    };
+    if !binary_failures.is_empty() {
+        warn(format!(
+            "os binários em {} mudaram durante a instalação que falhou; confira com sentinel --version",
+            paths.bin_file().parent().unwrap_or(Path::new(".")).display()
+        ));
+    }
     let integration_restore_skipped = !binary_failures.is_empty();
     let integration_report = if integration_restore_skipped {
         RestoreReport::default()
@@ -639,18 +691,40 @@ fn restore_after_failed_install(
         }
     }
     if before.widget {
-        if let Err(e) = sys.start_widget(&widget) {
+        if let Err(e) = sys.start_widget(&widget_path) {
             warn(format!("não foi possível reabrir o widget: {e}"));
         }
     }
 
     let no_changes = !binary_changed && backup.removed.is_empty();
     if no_changes && !restoration_failed {
-        return format!("a instalação de {to} falhou; a {from} continua instalada");
+        return format!(
+            "a instalação de {to} falhou; a {from} continua instalada{}",
+            if widget_path.is_file() {
+                ""
+            } else {
+                "; sem widget instalado"
+            }
+        );
     }
 
     let version = installed_version(paths);
-    let actual = actual_state_phrase(paths, version.as_deref());
+    let widget = if widget_path.is_file() {
+        let widget_version = match widget_state {
+            WidgetState::NotRestored => to.to_string(),
+            WidgetState::Restored | WidgetState::Unchanged => {
+                if sentinel_failed {
+                    from.to_string()
+                } else {
+                    version.clone().unwrap_or_else(|| from.to_string())
+                }
+            }
+        };
+        format!("widget: {widget_version} ({})", widget_state.status())
+    } else {
+        "sem widget instalado".to_string()
+    };
+    let actual = actual_state_phrase(paths, version.as_deref(), &widget);
     if restoration_failed {
         let mut parts = vec![format!("a instalação de {to} falhou")];
         if !binary_failures.is_empty() {
@@ -683,7 +757,15 @@ fn restore_after_failed_install(
             );
         }
         parts.push(format!("estado verificado: {actual}"));
-        parts.push("rode sentinel update para recuperar".to_string());
+        let to_text = to.to_string();
+        let pinned_to_target = version.as_deref() == Some(to_text.as_str());
+        parts.push(format!(
+            "para recuperar rode: {}",
+            recovery_command(version.as_deref())
+        ));
+        if pinned_to_target && to < from {
+            parts.push(format!("aviso: esse comando conclui o downgrade para {to}"));
+        }
         return parts.join("; ");
     }
     let clause = restore_clause(&backup.removed, &integration_report);

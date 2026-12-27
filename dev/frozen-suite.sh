@@ -21,12 +21,14 @@ tests/install.rs:install_without_widget_removes_the_icons
 tests/install.rs:unloadable_widget_is_skipped_and_install_succeeds
 tests/install.rs:uninstall_removes_both_binaries_and_restores_settings
 "
-# Focus tests whose exact notice text may follow AD-067 (ABR-45): only the
-# listed old line -> new line changes are accepted, in these functions.
+# Tests whose exact text may follow a listed old line -> new line swap: the
+# focus notice of AD-067 (ABR-45) and the update warning assertion that now
+# proves no warning when the rollback restore succeeds.
 NOTICE_EXCEPTIONS="
 src/focus.rs:missing_terminal_and_missing_cwd_fall_back_to_the_notice
 src/focus.rs:fallback_copies_dir_or_shows_session_path
 src/focus.rs:a_session_without_a_known_claude_only_shows_the_notice
+tests/update_cli.rs:update_failed_install_that_changed_a_binary_says_so
 "
 # The two update_cli tests whose dropped-listener port could be reused by
 # another test: only the exact closed TcpListener block -> refusing_base() call
@@ -124,6 +126,19 @@ function notice_match(base, head, j, i, nb, nh) {
       head[i] == "                \"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\",") return 1
   return 0
 }
+# 1 when head[i..i+4] is the exact update warning assertion swap at base[j..j+4].
+function warning_swap_match(base, head, j, i) {
+  return base[j] == "        out.err.contains(\"aviso: os binários em \")" &&
+    base[j + 1] == "            && out.err.contains(\"mudaram durante a instalação que falhou\")," &&
+    base[j + 2] == "        \"{}\"," &&
+    base[j + 3] == "        out.err" &&
+    base[j + 4] == "    );" &&
+    head[i] == "        !out.err.contains(\"aviso: os binários em \")" &&
+    head[i + 1] == "            && !out.err.contains(\"mudaram durante a instalação que falhou\")," &&
+    head[i + 2] == "        \"{}\"," &&
+    head[i + 3] == "        out.err" &&
+    head[i + 4] == "    );"
+}
 # Number of base lines replaced at base[j] under the update_cli flake
 # exception, or 0 when the pair is not the exact swap.
 function refusing_base_match(base, head, j, i, nb, nh) {
@@ -146,6 +161,11 @@ function same(base, head, allow_notice, allow_flake,    b, h, nb, nh, i, j, n) {
     if (j <= nb && h[i] == b[j]) {
       j++
       i++
+      continue
+    }
+    if (allow_notice && j + 4 <= nb && i + 4 <= nh && warning_swap_match(b, h, j, i)) {
+      j += 5
+      i += 5
       continue
     }
     if (allow_notice && j <= nb) {
