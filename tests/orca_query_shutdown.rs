@@ -130,7 +130,10 @@ async fn ctrl_c_during_a_hung_orca_query_exits_under_one_second_and_kills_the_gr
     let child_pid_file = cli_dir.join("child.pid");
     let started = Instant::now();
     loop {
-        if cli_dir.join("calls.log").exists() && cli_pid_file.exists() && child_pid_file.exists() {
+        if cli_dir.join("calls.log").exists()
+            && read_pid(&cli_pid_file).is_some()
+            && read_pid(&child_pid_file).is_some()
+        {
             break;
         }
         assert!(
@@ -139,8 +142,8 @@ async fn ctrl_c_during_a_hung_orca_query_exits_under_one_second_and_kills_the_gr
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let cli_pid = read_pid(&cli_pid_file).unwrap();
-    let child_pid = read_pid(&child_pid_file).unwrap();
+    let cli_pid = read_pid(&cli_pid_file).expect("cli.pid has the CLI pid");
+    let child_pid = read_pid(&child_pid_file).expect("child.pid has the child pid");
 
     let signal_at = Instant::now();
     unsafe { libc::kill(guard.child.id() as libc::pid_t, libc::SIGINT) };
