@@ -209,23 +209,31 @@ fn status_without_patch(status: &str) -> bool {
     matches!(status.to_ascii_lowercase().as_str(), "renamed" | "moved")
 }
 
-/// The unified diff without its `Index:`, `===`, `---` and `+++` headers.
+/// The unified diff without its file header (`Index:`, `===`, `---`, `+++`)
+/// before the first hunk; content lines after `@@` are never filtered, even
+/// when an added or removed line starts with `++` or `--`.
 fn opencode_clean_patch(file: &Value) -> String {
     let patch = file.get("patch").and_then(Value::as_str).unwrap_or("");
-    patch
-        .lines()
-        .filter(|line| {
-            !(line.starts_with("Index:")
+    let mut in_hunks = false;
+    let mut lines = Vec::new();
+    for line in patch.lines() {
+        if line.starts_with("@@") {
+            in_hunks = true;
+        }
+        if !in_hunks
+            && (line.starts_with("Index:")
                 || line.starts_with("===")
+                || line.starts_with("diff --git ")
                 || line.starts_with("--- ")
                 || line.starts_with("+++ ")
-                || *line == "---"
-                || *line == "+++")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim_end()
-        .to_string()
+                || line == "---"
+                || line == "+++")
+        {
+            continue;
+        }
+        lines.push(line);
+    }
+    lines.join("\n").trim_end().to_string()
 }
 
 fn opencode_edit_paths(body: &PermissionBody) -> String {
@@ -2232,6 +2240,31 @@ mod tests {
         assert!(patch_lines[1].contains('…'), "{}", patch_lines[1]);
         assert!(!text.contains("MIDDLE1"), "{text}");
         assert!(!text.contains("MIDDLE2"), "{text}");
+    }
+
+    #[test]
+    fn opencode_edit_patch_keeps_content_lines_that_look_like_headers() {
+        let body = opencode_perm(
+            "edit",
+            json!({
+                "resources": ["f"],
+                "metadata": { "files": [{
+                    "file": "f",
+                    "status": "modified",
+                    "additions": 1,
+                    "deletions": 1,
+                    "patch": "Index: f\n===\n--- f\n+++ f\n@@ -1 +1 @@\n--- removed-dash\n+++ added-plus\n"
+                }]}
+            }),
+            vec![],
+        );
+        let text = permission_plain(&body);
+        assert!(text.contains("--- removed-dash"), "{text}");
+        assert!(text.contains("+++ added-plus"), "{text}");
+        assert!(!text.contains("Index:"), "{text}");
+        assert!(!text.contains("--- f\\n"), "{text}");
+        assert!(!text.contains("+++ f\\n"), "{text}");
+        assert!(!text.contains("==="), "{text}");
     }
 
     #[test]
