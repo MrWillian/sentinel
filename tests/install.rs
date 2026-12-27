@@ -1536,6 +1536,20 @@ fn call(what: &'static str, paths: &Paths, content: &[u8]) -> WidgetCall {
     (what, widget_bin(paths), Some(content.to_vec()))
 }
 
+/// Spawns `path` with arg `60`, retrying a brief `ETXTBSY` when a concurrent fork
+/// inherited the just-written executable's writable descriptor.
+fn spawn_exec(path: &Path) -> std::process::Child {
+    for _ in 0..100 {
+        match Command::new(path).arg("60").spawn() {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => return other.unwrap(),
+        }
+    }
+    Command::new(path).arg("60").spawn().unwrap()
+}
+
 /// Waits up to five seconds for `done`.
 fn eventually(mut done: impl FnMut() -> bool) -> bool {
     let start = std::time::Instant::now();
@@ -1625,7 +1639,7 @@ fn uninstall_stops_only_the_installed_widget() {
     std::fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
     let spawn = |path: &Path| {
         std::fs::copy("/bin/sleep", path).unwrap();
-        Command::new(path).arg("60").spawn().unwrap()
+        spawn_exec(path)
     };
     let mut ours = spawn(&installed);
     let mut theirs = spawn(&elsewhere);

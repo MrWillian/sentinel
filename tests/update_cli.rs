@@ -1213,6 +1213,12 @@ fn update_rollback_binary_restore_failure_leaves_integrations_removed() {
         "{}",
         out.err
     );
+    assert!(
+        out.err
+            .contains("aviso: esse comando conclui o downgrade para v0.4.1"),
+        "{}",
+        out.err
+    );
     let third_party: serde_json::Value = serde_json::from_str(ROLLBACK_THIRD_PARTY).unwrap();
     let hooks: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(paths.home.join(".cursor/hooks.json")).unwrap(),
@@ -1267,11 +1273,8 @@ fn update_rollback_only_widget_failure_points_to_reinstall_not_update() {
         "{}",
         out.err
     );
-    assert!(
-        out.err.contains("widget: v0.4.1 (restaurado: não)"),
-        "{}",
-        out.err
-    );
+    assert!(out.err.contains("sem widget instalado"), "{}", out.err);
+    assert!(!out.err.contains("widget: v"), "{}", out.err);
     assert!(!out.err.contains("rode sentinel update"), "{}", out.err);
     let recovery = "wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | SENTINEL_VERSION=v0.5.0 sh";
     assert!(
@@ -1294,23 +1297,28 @@ fn update_disk_full_reports_widget_version_and_restore_state() {
         b"#!/bin/sh\ncase \"$1\" in --version) echo 'sentinel 0.5.0' ;; esac\n",
     );
     let log = scratch("disk-full-log").join("install.log");
-    let bin = paths.bin_file().parent().unwrap().display().to_string();
+    let bin_dir = paths.bin_file().parent().unwrap().to_path_buf();
+    let bin = bin_dir.display().to_string();
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.4.1\" ;;\ninstall)\n  echo install >> \"{}\"\n  cp \"$0\" \"{bin}/sentinel\"\n  cp \"$(dirname \"$0\")/sentinel-widget\" \"{bin}/sentinel-widget\"\n  chmod 555 \"{bin}\"\n  exit 1\n  ;;\nesac\n",
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.4.1\" ;;\ninstall)\n  echo install >> \"{}\"\n  cp \"$0\" \"{bin}/sentinel\"\n  cp \"$(dirname \"$0\")/sentinel-widget\" \"{bin}/sentinel-widget\"\n  exit 1\n  ;;\nesac\n",
         log.display()
     );
     let (bytes, sha) = package_with_script(&paths, &script);
+    // A directory at every temp path makes the restore write fail with EISDIR,
+    // independent of the uid running the test (as a full disk would).
+    let pid = std::process::id();
+    for seq in 0..256 {
+        for name in ["sentinel", "sentinel-widget"] {
+            std::fs::create_dir(bin_dir.join(format!(".{name}.sentinel-restore-{pid}-{seq}")))
+                .unwrap();
+        }
+    }
     let server = Server::release("v0.4.1", &bytes, &sha);
     let out = update(
         pinned("v0.4.1"),
         &env(&server.base, Version(0, 5, 0)),
         &paths,
     );
-    use std::os::unix::fs::PermissionsExt;
-    let dir = paths.bin_file().parent().unwrap().to_path_buf();
-    let mut perms = std::fs::metadata(&dir).unwrap().permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&dir, perms).unwrap();
     assert_eq!(out.code, 1, "{}", out.err);
     assert!(
         out.err
@@ -1347,6 +1355,94 @@ fn update_disk_full_reports_widget_version_and_restore_state() {
         "{}",
         out.err
     );
+    assert!(
+        out.err
+            .contains("aviso: esse comando conclui o downgrade para v0.4.1"),
+        "{}",
+        out.err
+    );
+}
+
+#[test]
+fn update_rollback_without_widget_says_there_is_no_widget() {
+    for (tag, copies_widget) in [("no-widget-created", true), ("no-widget-untouched", false)] {
+        let paths = home(tag);
+        make_executable(
+            &paths.bin_file(),
+            b"#!/bin/sh\ncase \"$1\" in --version) echo 'sentinel 0.5.0' ;; esac\n",
+        );
+        std::fs::remove_file(paths.bin_file().with_file_name("sentinel-widget")).unwrap();
+        let log = scratch(&format!("{tag}-log")).join("install.log");
+        let bin = paths.bin_file().parent().unwrap().display().to_string();
+        let copy_widget = if copies_widget {
+            format!("  cp \"$(dirname \"$0\")/sentinel-widget\" \"{bin}/sentinel-widget\"\n")
+        } else {
+            String::new()
+        };
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.4.1\" ;;\ninstall)\n  echo install >> \"{}\"\n  cp \"$0\" \"{bin}/sentinel\"\n{copy_widget}  exit 1\n  ;;\nesac\n",
+            log.display()
+        );
+        let (bytes, sha) = package_with_script(&paths, &script);
+        let server = Server::release("v0.4.1", &bytes, &sha);
+        let out = update(
+            pinned("v0.4.1"),
+            &env(&server.base, Version(0, 5, 0)),
+            &paths,
+        );
+        assert_eq!(out.code, 1, "{tag}: {}", out.err);
+        assert!(
+            out.err.contains("estado verificado: ficou a v0.5.0"),
+            "{tag}: {}",
+            out.err
+        );
+        assert!(
+            out.err.contains("sem widget instalado"),
+            "{tag}: {}",
+            out.err
+        );
+        assert!(!out.err.contains("widget: v"), "{tag}: {}", out.err);
+        assert!(
+            !out.err.contains("restaurado: sim") && !out.err.contains("não precisou"),
+            "{tag}: {}",
+            out.err
+        );
+        assert!(
+            !paths.bin_file().with_file_name("sentinel-widget").exists(),
+            "{tag}"
+        );
+    }
+}
+
+#[test]
+fn update_rollback_without_widget_and_no_changes_says_no_widget() {
+    let paths = home("no-widget-no-changes");
+    make_executable(
+        &paths.bin_file(),
+        b"#!/bin/sh\ncase \"$1\" in --version) echo 'sentinel 0.5.0' ;; esac\n",
+    );
+    std::fs::remove_file(paths.bin_file().with_file_name("sentinel-widget")).unwrap();
+    let log = scratch("no-widget-no-changes-log").join("install.log");
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.4.1\" ;;\ninstall) echo install >> \"{}\" ; exit 1 ;;\nesac\n",
+        log.display()
+    );
+    let (bytes, sha) = package_with_script(&paths, &script);
+    let server = Server::release("v0.4.1", &bytes, &sha);
+    let out = update(
+        pinned("v0.4.1"),
+        &env(&server.base, Version(0, 5, 0)),
+        &paths,
+    );
+    assert_eq!(out.code, 1, "{}", out.err);
+    assert!(
+        out.err.contains(
+            "a instalação de v0.4.1 falhou; a v0.5.0 continua instalada; sem widget instalado"
+        ),
+        "{}",
+        out.err
+    );
+    assert!(!out.err.contains("widget: v"), "{}", out.err);
 }
 
 #[test]

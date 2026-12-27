@@ -22,13 +22,15 @@ tests/install.rs:unloadable_widget_is_skipped_and_install_succeeds
 tests/install.rs:uninstall_removes_both_binaries_and_restores_settings
 "
 # Tests whose exact text may follow a listed old line -> new line swap: the
-# focus notice of AD-067 (ABR-45) and the update warning assertion that now
-# proves no warning when the rollback restore succeeds.
+# focus notice of AD-067 (ABR-45), the update warning assertion that now
+# proves no warning when the rollback restore succeeds, and the widget spawn
+# that retries ETXTBSY after a concurrent fork inherited the write descriptor.
 NOTICE_EXCEPTIONS="
 src/focus.rs:missing_terminal_and_missing_cwd_fall_back_to_the_notice
 src/focus.rs:fallback_copies_dir_or_shows_session_path
 src/focus.rs:a_session_without_a_known_claude_only_shows_the_notice
 tests/update_cli.rs:update_failed_install_that_changed_a_binary_says_so
+tests/install.rs:uninstall_stops_only_the_installed_widget
 "
 # The two update_cli tests whose dropped-listener port could be reused by
 # another test: only the exact closed TcpListener block -> refusing_base() call
@@ -124,6 +126,8 @@ function notice_match(base, head, j, i, nb, nh) {
       head[i] == "            \"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\"") return 1
   if (base[j] == "                \"Sessão em /p/alpha &amp; co\"," &&
       head[i] == "                \"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\",") return 1
+  if (base[j] == "        Command::new(path).arg(\"60\").spawn().unwrap()" &&
+      head[i] == "        spawn_exec(path)") return 1
   return 0
 }
 # 1 when head[i..i+4] is the exact update warning assertion swap at base[j..j+4].

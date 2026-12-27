@@ -336,11 +336,12 @@ impl SavedFile {
         }
     }
 
-    fn restore(&self) -> Result<(), String> {
+    /// Puts back what was there before; returns whether anything actually changed.
+    fn restore(&self) -> Result<bool, String> {
         match &self.state {
             SavedState::Missing => match std::fs::remove_file(&self.path) {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Ok(()) => Ok(true),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
                 Err(e) => Err(format!(
                     "não foi possível remover {}: {e}",
                     self.path.display()
@@ -348,12 +349,12 @@ impl SavedFile {
             },
             SavedState::File { bytes, mode } => {
                 if self.atomic {
-                    restore_atomic(&self.path, bytes, *mode)
+                    restore_atomic(&self.path, bytes, *mode).map(|()| true)
                 } else {
-                    restore_direct(&self.path, bytes, *mode)
+                    restore_direct(&self.path, bytes, *mode).map(|()| true)
                 }
             }
-            SavedState::Other => Ok(()),
+            SavedState::Other => Ok(false),
         }
     }
 }
@@ -521,7 +522,8 @@ impl Rollback {
                 continue;
             }
             match saved.restore() {
-                Ok(()) => report.restored.push(saved.label),
+                Ok(true) => report.restored.push(saved.label),
+                Ok(false) => {}
                 Err(e) => report.failed.push(format!("{}: {e}", saved.label)),
             }
         }
@@ -535,7 +537,8 @@ impl Rollback {
                 continue;
             }
             match saved.restore() {
-                Ok(()) => report.restored.push(saved.label),
+                Ok(true) => report.restored.push(saved.label),
+                Ok(false) => {}
                 Err(e) => report.failed.push(format!("{}: {e}", saved.label)),
             }
         }
@@ -637,8 +640,8 @@ fn restore_after_failed_install(
             warn(format!("não foi possível parar o daemon: {e}"));
         }
     }
-    let widget = paths.bin_file().with_file_name("sentinel-widget");
-    if let Err(e) = sys.stop_widget(&widget, WidgetStop::Installed) {
+    let widget_path = paths.bin_file().with_file_name("sentinel-widget");
+    if let Err(e) = sys.stop_widget(&widget_path, WidgetStop::Installed) {
         warn(format!("não foi possível fechar o widget: {e}"));
     }
 
@@ -688,28 +691,39 @@ fn restore_after_failed_install(
         }
     }
     if before.widget {
-        if let Err(e) = sys.start_widget(&widget) {
+        if let Err(e) = sys.start_widget(&widget_path) {
             warn(format!("não foi possível reabrir o widget: {e}"));
         }
     }
 
     let no_changes = !binary_changed && backup.removed.is_empty();
     if no_changes && !restoration_failed {
-        return format!("a instalação de {to} falhou; a {from} continua instalada");
+        return format!(
+            "a instalação de {to} falhou; a {from} continua instalada{}",
+            if widget_path.is_file() {
+                ""
+            } else {
+                "; sem widget instalado"
+            }
+        );
     }
 
     let version = installed_version(paths);
-    let widget_version = match widget_state {
-        WidgetState::NotRestored => to.to_string(),
-        WidgetState::Restored | WidgetState::Unchanged => {
-            if sentinel_failed {
-                from.to_string()
-            } else {
-                version.clone().unwrap_or_else(|| from.to_string())
+    let widget = if widget_path.is_file() {
+        let widget_version = match widget_state {
+            WidgetState::NotRestored => to.to_string(),
+            WidgetState::Restored | WidgetState::Unchanged => {
+                if sentinel_failed {
+                    from.to_string()
+                } else {
+                    version.clone().unwrap_or_else(|| from.to_string())
+                }
             }
-        }
+        };
+        format!("widget: {widget_version} ({})", widget_state.status())
+    } else {
+        "sem widget instalado".to_string()
     };
-    let widget = format!("widget: {widget_version} ({})", widget_state.status());
     let actual = actual_state_phrase(paths, version.as_deref(), &widget);
     if restoration_failed {
         let mut parts = vec![format!("a instalação de {to} falhou")];
@@ -743,10 +757,15 @@ fn restore_after_failed_install(
             );
         }
         parts.push(format!("estado verificado: {actual}"));
+        let to_text = to.to_string();
+        let pinned_to_target = version.as_deref() == Some(to_text.as_str());
         parts.push(format!(
             "para recuperar rode: {}",
             recovery_command(version.as_deref())
         ));
+        if pinned_to_target && to < from {
+            parts.push(format!("aviso: esse comando conclui o downgrade para {to}"));
+        }
         return parts.join("; ");
     }
     let clause = restore_clause(&backup.removed, &integration_report);
