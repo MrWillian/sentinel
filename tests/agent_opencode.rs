@@ -342,11 +342,23 @@ async fn opencode_credential_is_never_read_nor_logged() {
     let shown = d.wait_shown(1, Duration::from_secs(5)).await;
     let log = std::fs::read_to_string(d.paths.events_file()).unwrap();
     assert!(log.contains("PermissionRequest"), "{log}");
-    let status = d.call("GET", "/v1/integrations", None).await.1;
+    let integrations = d.call("GET", "/v1/integrations", None).await.1;
+    let mut status = Vec::new();
+    std::fs::create_dir_all(&d.paths.config_dir).unwrap();
+    std::fs::write(d.paths.token_file(), TOKEN).unwrap();
+    let (paths, mut cfg) = (d.paths.clone(), config(30));
+    cfg.port = d.addr.port();
+    let status = tokio::task::spawn_blocking(move || {
+        assert_eq!(sentinel::status::run(&paths, &cfg, &mut status), 0);
+        String::from_utf8(status).unwrap()
+    })
+    .await
+    .unwrap();
     for (place, text) in [
         ("cards", cards),
         ("events.jsonl", log),
-        ("integrations", status),
+        ("integrations", integrations),
+        ("status", status),
         ("notifications", format!("{shown:?}")),
     ] {
         assert!(!text.contains(SECRET), "{place}: {text}");
@@ -356,6 +368,7 @@ async fn opencode_credential_is_never_read_nor_logged() {
         include_str!("../src/daemon/agents.rs"),
         include_str!("../src/daemon/opencode_client.rs"),
         include_str!("../src/agents/opencode.rs"),
+        include_str!("../src/installer/agents/opencode_plugin.js"),
     ] {
         assert!(!source.contains("service.json") && !source.contains("OPENCODE_PASSWORD"));
     }

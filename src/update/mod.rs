@@ -18,12 +18,12 @@ use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering as Flag};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as Flag};
 
 /// Largest `SHA256SUMS` accepted.
 const SUMS_MAX_BYTES: u64 = 1024 * 1024;
@@ -31,6 +31,9 @@ const SUMS_MAX_BYTES: u64 = 1024 * 1024;
 const TARBALL_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// The first release that has `sentinel update` (AD-046).
 const FIRST_WITH_UPDATE: Version = Version(0, 4, 0);
+/// The first release that integrates other agents (Cursor, opencode). Rolling
+/// back below it removes those integrations before the old install runs.
+const FIRST_WITH_AGENT_INTEGRATIONS: Version = Version(0, 5, 0);
 
 /// What the command line asked for.
 #[derive(Debug, Clone, Default)]
@@ -280,6 +283,418 @@ fn writable(dir: &Path) -> bool {
         .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
 }
 
+#[derive(Debug)]
+enum SavedState {
+    Missing,
+    File { bytes: Vec<u8>, mode: u32 },
+    Other,
+}
+
+#[derive(Debug)]
+struct SavedFile {
+    label: &'static str,
+    path: PathBuf,
+    state: SavedState,
+    atomic: bool,
+}
+
+impl SavedFile {
+    fn capture(label: &'static str, path: PathBuf, atomic: bool) -> Result<Self, Stop> {
+        let state = match std::fs::symlink_metadata(&path) {
+            Ok(_) => match std::fs::read(&path) {
+                Ok(bytes) => {
+                    let mode = std::fs::metadata(&path)
+                        .map(|meta| meta.permissions().mode() & 0o777)
+                        .unwrap_or(0o644);
+                    SavedState::File { bytes, mode }
+                }
+                Err(_) => SavedState::Other,
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => SavedState::Missing,
+            Err(e) => {
+                return Err(fail(format!(
+                    "não foi possível ler {}: {e}",
+                    path.display()
+                )))
+            }
+        };
+        Ok(Self {
+            label,
+            path,
+            state,
+            atomic,
+        })
+    }
+
+    fn changed_since_capture(&self) -> bool {
+        match &self.state {
+            SavedState::Missing => std::fs::symlink_metadata(&self.path).is_ok(),
+            SavedState::File { bytes, .. } => {
+                std::fs::read(&self.path).ok().as_deref() != Some(bytes.as_slice())
+            }
+            SavedState::Other => false,
+        }
+    }
+
+    fn restore(&self) -> Result<(), String> {
+        match &self.state {
+            SavedState::Missing => match std::fs::remove_file(&self.path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!(
+                    "não foi possível remover {}: {e}",
+                    self.path.display()
+                )),
+            },
+            SavedState::File { bytes, mode } => {
+                if self.atomic {
+                    restore_atomic(&self.path, bytes, *mode)
+                } else {
+                    restore_direct(&self.path, bytes, *mode)
+                }
+            }
+            SavedState::Other => Ok(()),
+        }
+    }
+}
+
+fn restore_direct(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    let err = |e: std::io::Error| format!("não foi possível restaurar {}: {e}", path.display());
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(err)?;
+    }
+    std::fs::write(path, bytes).map_err(err)?;
+    let mut perms = std::fs::metadata(path).map_err(err)?.permissions();
+    perms.set_mode(mode);
+    std::fs::set_permissions(path, perms).map_err(err)?;
+    Ok(())
+}
+
+/// Restores a binary through a temp file in the same folder and an atomic
+/// rename, so replacing a running executable never fails with ETXTBSY.
+fn restore_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let target = crate::installer::agents::resolve_target(path)
+        .map_err(|e| format!("não foi possível restaurar {}: {e}", path.display()))?;
+    let err = |e: std::io::Error| format!("não foi possível restaurar {}: {e}", path.display());
+    let parent = target
+        .parent()
+        .ok_or_else(|| err(std::io::Error::other("sem pasta")))?;
+    let name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("arquivo");
+    let tmp = parent.join(format!(
+        ".{name}.sentinel-restore-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Flag::Relaxed)
+    ));
+    let restored = (|| -> Result<(), String> {
+        std::fs::write(&tmp, bytes).map_err(err)?;
+        let mut perms = std::fs::metadata(&tmp).map_err(err)?.permissions();
+        perms.set_mode(mode);
+        std::fs::set_permissions(&tmp, perms).map_err(err)?;
+        std::fs::rename(&tmp, &target).map_err(err)?;
+        Ok(())
+    })();
+    if restored.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    restored
+}
+
+#[derive(Debug, Default)]
+struct RestoreReport {
+    restored: Vec<&'static str>,
+    failed: Vec<String>,
+}
+
+fn restore_clause(removed: &[&'static str], report: &RestoreReport) -> String {
+    if report.failed.is_empty() && removed == report.restored.as_slice() {
+        if removed.is_empty() {
+            return String::new();
+        }
+        return format!(
+            "; integrações removidas e restauradas: {}",
+            removed.join(", ")
+        );
+    }
+    let mut parts = Vec::new();
+    if !removed.is_empty() {
+        parts.push(format!("integrações removidas: {}", removed.join(", ")));
+    }
+    if !report.restored.is_empty() {
+        parts.push(format!(
+            "integrações restauradas: {}",
+            report.restored.join(", ")
+        ));
+    }
+    if !report.failed.is_empty() {
+        parts.push(format!("falha ao restaurar: {}", report.failed.join("; ")));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("; {}", parts.join("; "))
+    }
+}
+
+/// Backup of the agent integrations and binaries a rollback can remove.
+struct Rollback {
+    cursor: SavedFile,
+    opencode: SavedFile,
+    binaries: [SavedFile; 2],
+    cursor_had_hooks: bool,
+    opencode_had_plugin: bool,
+    removed: Vec<&'static str>,
+}
+
+impl Rollback {
+    fn capture(paths: &Paths) -> Result<Self, Stop> {
+        let bin = paths.bin_file();
+        let widget = bin.with_file_name("sentinel-widget");
+        let cursor_had_hooks = crate::installer::agents::cursor::has_sentinel_hooks(paths);
+        let opencode_had_plugin = crate::installer::agents::opencode::has_sentinel_plugin(paths);
+        Ok(Self {
+            cursor: SavedFile::capture(
+                "Cursor",
+                crate::installer::agents::cursor::hooks_file(paths),
+                false,
+            )?,
+            opencode: SavedFile::capture(
+                "opencode",
+                crate::installer::agents::opencode::plugin_file(paths),
+                false,
+            )?,
+            binaries: [
+                SavedFile::capture("sentinel", bin, true)?,
+                SavedFile::capture("sentinel-widget", widget, true)?,
+            ],
+            cursor_had_hooks,
+            opencode_had_plugin,
+            removed: Vec::new(),
+        })
+    }
+
+    /// Removes only the integrations a release before 0.5.0 does not know.
+    /// On failure restores whatever had already been removed and reports it.
+    fn remove_integrations(&mut self, paths: &Paths) -> Result<(), Stop> {
+        let record: serde_json::Value =
+            std::fs::read_to_string(crate::installer::install_record(paths))
+                .ok()
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_else(|| serde_json::json!({}));
+
+        let cursor = crate::installer::agents::cursor::uninstall(
+            paths,
+            record.pointer("/agents/integrated/cursor"),
+        );
+        if self.cursor.changed_since_capture() {
+            self.removed.push("Cursor");
+        }
+        if let Err(e) = cursor {
+            let report = self.restore_integrations();
+            return Err(fail(format!(
+                "não foi possível remover a integração do Cursor antes do downgrade: {e}{}; o binário não foi trocado",
+                restore_clause(&self.removed, &report)
+            )));
+        }
+
+        let opencode = crate::installer::agents::opencode::uninstall(paths);
+        if self.opencode.changed_since_capture() {
+            self.removed.push("opencode");
+        }
+        if let Err(e) = opencode {
+            let report = self.restore_integrations();
+            return Err(fail(format!(
+                "não foi possível remover o plugin do opencode antes do downgrade: {e}{}; o binário não foi trocado",
+                restore_clause(&self.removed, &report)
+            )));
+        }
+        Ok(())
+    }
+
+    fn restore_integrations(&self) -> RestoreReport {
+        let mut report = RestoreReport::default();
+        for saved in [&self.cursor, &self.opencode] {
+            if !saved.changed_since_capture() {
+                continue;
+            }
+            match saved.restore() {
+                Ok(()) => report.restored.push(saved.label),
+                Err(e) => report.failed.push(format!("{}: {e}", saved.label)),
+            }
+        }
+        report
+    }
+
+    fn restore_binaries(&self) -> Vec<String> {
+        let mut failed = Vec::new();
+        for saved in &self.binaries {
+            if !saved.changed_since_capture() {
+                continue;
+            }
+            if let Err(e) = saved.restore() {
+                failed.push(format!("{}: {e}", saved.label));
+            }
+        }
+        failed
+    }
+}
+
+fn installed_version(paths: &Paths) -> Option<String> {
+    let output = Command::new(paths.bin_file())
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let shown = text.trim();
+    let raw = shown.strip_prefix("sentinel ").unwrap_or(shown).trim();
+    if raw.is_empty() {
+        None
+    } else if raw.starts_with('v') {
+        Some(raw.to_string())
+    } else {
+        Some(format!("v{raw}"))
+    }
+}
+
+fn actual_state_phrase(paths: &Paths, version: Option<&str>) -> String {
+    let cursor = crate::installer::agents::cursor::has_sentinel_hooks(paths);
+    let opencode = crate::installer::agents::opencode::has_sentinel_plugin(paths);
+    let hooks = match (cursor, opencode) {
+        (true, true) => "com os hooks do Cursor da 0.5.0 e o plugin do opencode",
+        (true, false) => "com os hooks do Cursor da 0.5.0 e sem o plugin do opencode",
+        (false, true) => "sem os hooks do Cursor e com o plugin do opencode",
+        (false, false) => "sem os hooks do Cursor e sem o plugin do opencode",
+    };
+    match version {
+        Some(version) => format!("ficou a {version} {hooks}"),
+        None => format!("não foi possível ler a versão do binário instalado ({hooks})"),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn restore_after_failed_install(
+    paths: &Paths,
+    sys: &dyn System,
+    before: &Snapshot,
+    backup: &Rollback,
+    binary_changed: bool,
+    to: Version,
+    from: Version,
+    err: &mut dyn Write,
+) -> String {
+    let mut warn = |what: String| {
+        let _ = writeln!(err, "aviso: {what}");
+    };
+    if binary_changed {
+        warn(format!(
+            "os binários em {} mudaram durante a instalação que falhou; confira com sentinel --version",
+            paths.bin_file().parent().unwrap_or(Path::new(".")).display()
+        ));
+    }
+
+    let had_unit = before.unit || systemd::unit_file(paths).is_file();
+    let may_run = had_unit || before.active || sys.daemon_active();
+    if let Err(e) = sys.systemctl(&["stop", systemd::UNIT]) {
+        if may_run {
+            warn(format!("não foi possível parar o daemon: {e}"));
+        }
+    }
+    let widget = paths.bin_file().with_file_name("sentinel-widget");
+    if let Err(e) = sys.stop_widget(&widget, WidgetStop::Installed) {
+        warn(format!("não foi possível fechar o widget: {e}"));
+    }
+
+    let binary_failures = backup.restore_binaries();
+    let integration_restore_skipped = !binary_failures.is_empty();
+    let integration_report = if integration_restore_skipped {
+        RestoreReport::default()
+    } else {
+        backup.restore_integrations()
+    };
+
+    let cursor_now = crate::installer::agents::cursor::has_sentinel_hooks(paths);
+    let opencode_now = crate::installer::agents::opencode::has_sentinel_plugin(paths);
+    let hooks_mismatch = !integration_restore_skipped
+        && (cursor_now != backup.cursor_had_hooks || opencode_now != backup.opencode_had_plugin);
+    let restoration_failed =
+        !binary_failures.is_empty() || !integration_report.failed.is_empty() || hooks_mismatch;
+
+    if before.unit && !before.enabled {
+        if let Err(e) = sys.systemctl(&["disable", systemd::UNIT]) {
+            warn(format!("não foi possível desabilitar o daemon: {e}"));
+        }
+    }
+    if before.active {
+        if let Err(e) = sys.systemctl(&["restart", systemd::UNIT]) {
+            warn(format!("não foi possível reiniciar o daemon: {e}"));
+        }
+    }
+    if before.widget {
+        if let Err(e) = sys.start_widget(&widget) {
+            warn(format!("não foi possível reabrir o widget: {e}"));
+        }
+    }
+
+    let no_changes = !binary_changed && backup.removed.is_empty();
+    if no_changes && !restoration_failed {
+        return format!("a instalação de {to} falhou; a {from} continua instalada");
+    }
+
+    let version = installed_version(paths);
+    let actual = actual_state_phrase(paths, version.as_deref());
+    if restoration_failed {
+        let mut parts = vec![format!("a instalação de {to} falhou")];
+        if !binary_failures.is_empty() {
+            parts.push(format!(
+                "não foi possível restaurar os binários: {}",
+                binary_failures.join("; ")
+            ));
+            if !backup.removed.is_empty() {
+                parts.push(format!(
+                    "as integrações {} ficaram removidas e não foram restauradas",
+                    backup.removed.join(", ")
+                ));
+            }
+        }
+        if !integration_report.failed.is_empty() {
+            parts.push(format!(
+                "não foi possível restaurar as integrações: {}",
+                integration_report.failed.join("; ")
+            ));
+            if !backup.removed.is_empty() {
+                parts.push(format!(
+                    "as integrações removidas foram: {}",
+                    backup.removed.join(", ")
+                ));
+            }
+        }
+        if hooks_mismatch {
+            parts.push(
+                "os hooks do Cursor e do opencode não conferem com o estado anterior".to_string(),
+            );
+        }
+        parts.push(format!("estado verificado: {actual}"));
+        parts.push("rode sentinel update para recuperar".to_string());
+        return parts.join("; ");
+    }
+    let clause = restore_clause(&backup.removed, &integration_report);
+    match version {
+        Some(_) => format!(
+            "a instalação de {to} falhou; restauração concluída; estado verificado: {actual}{clause}"
+        ),
+        None => format!("a instalação de {to} falhou; a {from} continua instalada{clause}"),
+    }
+}
+
 /// Puts back what was not running before the install, which starts the daemon and the widget.
 fn reconcile(paths: &Paths, sys: &dyn System, before: &Snapshot, err: &mut dyn Write) {
     let mut warn = |what: String| {
@@ -375,6 +790,13 @@ fn install(
     }
     stop_if_raised(interrupted)?;
 
+    let mut rollback = None;
+    if to < FIRST_WITH_AGENT_INTEGRATIONS {
+        let mut backup = Rollback::capture(paths)?;
+        backup.remove_integrations(paths)?;
+        rollback = Some(backup);
+    }
+
     let before = Snapshot {
         unit: systemd::unit_file(paths).is_file(),
         active: sys.daemon_active(),
@@ -383,7 +805,6 @@ fn install(
     };
     let digests_before = binary_digests(paths);
     let ran = run_package(&pkg.join("sentinel"), "install");
-    reconcile(paths, sys, &before, err);
 
     let installed = match ran {
         Ok(output) => {
@@ -400,6 +821,22 @@ fn install(
         }
     };
     if !installed {
+        if let Some(backup) = &rollback {
+            let binary_changed = binary_digests(paths) != digests_before;
+            let message = restore_after_failed_install(
+                paths,
+                sys,
+                &before,
+                backup,
+                binary_changed,
+                to,
+                from,
+                err,
+            );
+            stop_if_raised(interrupted)?;
+            return Err(fail(message));
+        }
+        reconcile(paths, sys, &before, err);
         if binary_digests(paths) != digests_before {
             let _ = writeln!(
                 err,
@@ -412,8 +849,18 @@ fn install(
             "a instalação de {to} falhou; a {from} continua instalada"
         )));
     }
+    reconcile(paths, sys, &before, err);
     let verb = if to < from { "Revertido" } else { "Atualizado" };
     let _ = writeln!(out, "{verb} de {from} para {to}.");
+    if let Some(backup) = &rollback {
+        if !backup.removed.is_empty() {
+            let _ = writeln!(
+                out,
+                "Integrações removidas antes do downgrade: {}.",
+                backup.removed.join(", ")
+            );
+        }
+    }
     if to < FIRST_WITH_UPDATE {
         let _ = writeln!(
             out,
@@ -430,4 +877,52 @@ fn install(
 fn binary_digests(paths: &Paths) -> [Option<String>; 2] {
     let bin = paths.bin_file();
     [bin.clone(), bin.with_file_name("sentinel-widget")].map(|path| package::sha256_hex(&path).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn restores_a_binary_over_an_executable_in_use_with_rename() {
+        let dir = std::env::temp_dir().join(format!(
+            "sentinel-update-atomic-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos())
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("running");
+        let shell = std::fs::read("/bin/sh").unwrap();
+        std::fs::write(&target, &shell).unwrap();
+        let mut perms = std::fs::metadata(&target).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&target, perms).unwrap();
+        let mut child = Command::new(&target)
+            .arg("-c")
+            .arg("sleep 30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "child did not stay alive"
+        );
+
+        let replacement = b"restored-bytes";
+        restore_atomic(&target, replacement, 0o755)
+            .expect("atomic rename must replace an executable in use");
+        assert_eq!(std::fs::read(&target).unwrap(), replacement);
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

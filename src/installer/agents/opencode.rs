@@ -19,6 +19,11 @@ fn is_ours(bytes: &[u8]) -> bool {
         .any(|line| line.starts_with(MARKER))
 }
 
+/// Whether the opencode plugin file currently carries Sentinel's marker.
+pub(crate) fn has_sentinel_plugin(paths: &Paths) -> bool {
+    std::fs::read(plugin_file(paths)).is_ok_and(|bytes| is_ours(&bytes))
+}
+
 /// A `sentinel.js` that is a symlink belongs to the user, whatever it points to:
 /// Sentinel never writes through it, replaces it, backs it up or removes it.
 fn is_link(file: &Path) -> bool {

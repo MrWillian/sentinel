@@ -421,6 +421,117 @@ fn frozen_suite_accepts_generation_id_none_only_in_the_two_listed_files() {
     }
 }
 
+const UPDATE_FLAKE_BASE: &str = "#[test]
+fn check_without_network_exits_1() {
+    let closed = {
+        let l = TcpListener::bind(\"127.0.0.1:0\").unwrap();
+        format!(\"http://{}\", l.local_addr().unwrap())
+    };
+    assert_eq!(closed, closed);
+}
+
+#[test]
+fn update_no_connection_says_sem_rede() {
+    let closed = {
+        let l = TcpListener::bind(\"127.0.0.1:0\").unwrap();
+        format!(\"http://{}\", l.local_addr().unwrap())
+    };
+    assert_eq!(closed, closed);
+}
+";
+
+const UPDATE_FLAKE_HELPER: &str = "fn refusing_base() -> (String, TcpSocket) {
+    unimplemented!()
+}
+
+";
+
+fn update_flake_head(base: &str) -> String {
+    base.replace(
+        "    let closed = {\n        let l = TcpListener::bind(\"127.0.0.1:0\").unwrap();\n        format!(\"http://{}\", l.local_addr().unwrap())\n    };\n",
+        "    let (closed, _held) = refusing_base();\n",
+    )
+}
+
+#[test]
+fn frozen_suite_accepts_only_the_refusing_base_swap_in_the_two_update_cli_tests() {
+    let repo = Repo::new("update-flake");
+    repo.write("tests/update_cli.rs", UPDATE_FLAKE_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    let accepted = update_flake_head(UPDATE_FLAKE_BASE);
+    assert_ne!(accepted, UPDATE_FLAKE_BASE);
+    let head = format!("{UPDATE_FLAKE_HELPER}{accepted}");
+    repo.write("tests/update_cli.rs", &head);
+    repo.commit();
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+
+    // Any other line added inside one of the listed tests is rejected.
+    let extra = accepted.replace(
+        "    assert_eq!(closed, closed);\n",
+        "    assert_eq!(closed, closed);\n    // outra linha\n",
+    );
+    repo.write(
+        "tests/update_cli.rs",
+        &format!("{UPDATE_FLAKE_HELPER}{extra}"),
+    );
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn check_without_network_exits_1: corpo alterado"),
+        "{out:?}"
+    );
+
+    // The replacement line has to be exactly the refusing_base() call.
+    let wrong = accepted.replacen(
+        "    let (closed, _held) = refusing_base();\n",
+        "    let (closed, _held) = refusing_base_now();\n",
+        1,
+    );
+    assert_ne!(wrong, accepted);
+    repo.write(
+        "tests/update_cli.rs",
+        &format!("{UPDATE_FLAKE_HELPER}{wrong}"),
+    );
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn check_without_network_exits_1: corpo alterado"),
+        "{out:?}"
+    );
+
+    // The same swap in an unlisted test is rejected.
+    let repo = Repo::new("update-flake-unlisted");
+    let unlisted = "#[test]\nfn another_test() {\n    let closed = {\n        let l = TcpListener::bind(\"127.0.0.1:0\").unwrap();\n        format!(\"http://{}\", l.local_addr().unwrap())\n    };\n    assert_eq!(closed, closed);\n}\n";
+    repo.write("tests/update_cli.rs", unlisted);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("tests/update_cli.rs", &update_flake_head(unlisted));
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn another_test: corpo alterado"),
+        "{out:?}"
+    );
+
+    // Nor is it accepted in another file with the same test names.
+    let repo = Repo::new("update-flake-other-file");
+    repo.write("tests/other.rs", UPDATE_FLAKE_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("tests/other.rs", &update_flake_head(UPDATE_FLAKE_BASE));
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn check_without_network_exits_1: corpo alterado"),
+        "{out:?}"
+    );
+}
 const WIDGET_FALLBACK_BASE: &str = "#[tokio::test(flavor = \"multi_thread\")]
 async fn quiet_case() {
     let d = Daemon::start(\"quiet-hold\", config(30)).await;

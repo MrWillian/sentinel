@@ -127,6 +127,8 @@ pub fn resolve(detected: &[Agent], choice: &Choice) -> Vec<Agent> {
 
 /// Agents present on this machine besides the base Claude: opencode when its
 /// config folder or a binary is there, Cursor when `~/.cursor` or its CLI is there.
+/// A Grok Build launcher on `PATH` only triggers a warning; `~/.cursor` alone
+/// still means Cursor (it can be the editor).
 pub fn detect(paths: &Paths, path_var: Option<&OsStr>) -> Vec<Agent> {
     let mut detected = Vec::new();
     let opencode = paths.home.join(".config/opencode").exists()
@@ -134,12 +136,59 @@ pub fn detect(paths: &Paths, path_var: Option<&OsStr>) -> Vec<Agent> {
     if opencode {
         detected.push(Agent::Opencode);
     }
-    let cursor =
-        paths.home.join(".cursor").exists() || on_path(path_var, &["cursor-agent", "agent"]);
+    let legacy_cursor = cursor_paths(path_var).0;
+    let cursor = paths.home.join(".cursor").exists() || legacy_cursor;
     if cursor {
         detected.push(Agent::Cursor);
     }
     detected
+}
+
+/// Whether Grok Build is present as a config folder or as a `cursor-agent`/
+/// `agent` launcher on `PATH`. The installer only warns about it for now.
+pub fn grok_present(paths: &Paths, path_var: Option<&OsStr>) -> bool {
+    paths.home.join(".grok").exists() || cursor_paths(path_var).1
+}
+
+/// `(legacy Cursor on PATH, Grok on PATH)`. A path can hold both.
+fn cursor_paths(path_var: Option<&OsStr>) -> (bool, bool) {
+    let Some(path_var) = path_var else {
+        return (false, false);
+    };
+    let mut legacy = false;
+    let mut grok = false;
+    for dir in std::env::split_paths(path_var) {
+        for name in ["cursor-agent", "agent"] {
+            let path = dir.join(name);
+            if !is_executable(&path) {
+                continue;
+            }
+            if is_grok_binary(&path) {
+                grok = true;
+            } else {
+                legacy = true;
+            }
+        }
+    }
+    (legacy, grok)
+}
+
+/// Grok Build ships its launchers as links to `~/.grok/bin/agent-host` (or
+/// to its downloaded `agent-host-*` binary). Follow the links and look at the
+/// target, never executing the binary.
+fn is_grok_binary(file: &Path) -> bool {
+    let resolved = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    if resolved
+        .components()
+        .any(|component| component.as_os_str() == OsStr::new(".grok"))
+    {
+        return true;
+    }
+    let Some(name) = resolved.file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
+    let name = name.to_ascii_lowercase();
+    name.contains("grok") || name.starts_with("agent-host")
 }
 
 fn on_path(path_var: Option<&OsStr>, names: &[&str]) -> bool {

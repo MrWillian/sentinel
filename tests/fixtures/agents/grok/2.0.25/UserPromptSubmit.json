@@ -1,0 +1,12 @@
+{
+  "hookEventName": "user_prompt_submit",
+  "hook_event_name": "UserPromptSubmit",
+  "sessionId": "b8f2b6c0-7c1e-4d0d-9e43-3f4d4a6f8a01",
+  "session_id": "b8f2b6c0-7c1e-4d0d-9e43-3f4d4a6f8a01",
+  "cwd": "/tmp/p",
+  "workspaceRoot": "/tmp/p",
+  "permissionMode": "default",
+  "timestamp": "2026-12-25T12:00:00Z",
+  "promptId": "0d6f2b8a-1c9c-4e4d-8c2c-5a7d9f3e6b10",
+  "prompt": "say hi"
+}

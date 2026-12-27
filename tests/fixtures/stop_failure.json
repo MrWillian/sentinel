@@ -1,0 +1,10 @@
+{
+  "session_id": "b8f2b6c0-7c1e-4d0d-9e43-3f4d4a6f8a01",
+  "transcript_path": "/home/user/.claude/projects/demo/b8f2b6c0-7c1e-4d0d-9e43-3f4d4a6f8a01.jsonl",
+  "cwd": "/home/user/demo",
+  "permission_mode": "default",
+  "hook_event_name": "StopFailure",
+  "error": "rate_limit",
+  "error_details": "rate limit exceeded",
+  "last_assistant_message": "rate limit exceeded"
+}
