@@ -794,3 +794,83 @@ fn frozen_suite_accepts_only_the_exact_hook_cli_restart_changes() {
         "{out:?}"
     );
 }
+
+const INSTALL_SPAWN_BASE: &str = "#[test]
+fn uninstall_stops_only_the_installed_widget() {
+    let spawn = |path: &Path| {
+        std::fs::copy(\"/bin/sleep\", path).unwrap();
+        Command::new(path).arg(\"60\").spawn().unwrap()
+    };
+}
+";
+
+/// QA PR 118 follow-up: only the exact ETXTBSY retry line in the one install
+/// test is accepted, with no added line in that function.
+#[test]
+fn frozen_suite_accepts_only_the_exact_install_spawn_retry() {
+    let accepted = INSTALL_SPAWN_BASE.replace(
+        "        Command::new(path).arg(\"60\").spawn().unwrap()",
+        "        spawn_retrying(Command::new(path).arg(\"60\")).unwrap()",
+    );
+    assert_ne!(accepted, INSTALL_SPAWN_BASE);
+    let repo = Repo::new("install-spawn-ok");
+    repo.write("tests/install.rs", INSTALL_SPAWN_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.git(&["tag", "-f", "ebe9101"]);
+    repo.write("tests/install.rs", &accepted);
+    repo.commit();
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+
+    let wrong = INSTALL_SPAWN_BASE.replace(
+        "        Command::new(path).arg(\"60\").spawn().unwrap()",
+        "        spawn_retrying_now(Command::new(path).arg(\"60\")).unwrap()",
+    );
+    repo.write("tests/install.rs", &wrong);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn uninstall_stops_only_the_installed_widget: corpo alterado"),
+        "{out:?}"
+    );
+
+    let extra = accepted.replace("    };\n", "    };\n    // outra linha\n");
+    repo.write("tests/install.rs", &extra);
+    repo.commit();
+    assert_eq!(repo.check().status.code(), Some(1));
+
+    let repo = Repo::new("install-spawn-other-test");
+    let other = INSTALL_SPAWN_BASE.replace(
+        "fn uninstall_stops_only_the_installed_widget()",
+        "fn another_install_test()",
+    );
+    repo.write("tests/install.rs", &other);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.git(&["tag", "-f", "ebe9101"]);
+    repo.write(
+        "tests/install.rs",
+        &other.replace(
+            "        Command::new(path).arg(\"60\").spawn().unwrap()",
+            "        spawn_retrying(Command::new(path).arg(\"60\")).unwrap()",
+        ),
+    );
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn another_install_test: corpo alterado"),
+        "{out:?}"
+    );
+
+    let repo = Repo::new("install-spawn-other-file");
+    repo.write("tests/other.rs", INSTALL_SPAWN_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("tests/other.rs", &accepted);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+}

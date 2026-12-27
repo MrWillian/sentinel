@@ -175,13 +175,23 @@ function update_newer_match(base, head, fn) {
     return head == "    let paths = home(\"installed-newer\");"
   return 0
 }
-# The update_cli exceptions accept only their exact swaps, no added lines.
-function update_cli_exact(fn, allow_flake) {
-  return allow_flake || fn == "update_installed_newer_than_latest_does_nothing"
+# QA PR 118 follow-up: the widget test spawns a freshly copied executable;
+# retry only transient ETXTBSY on that exact spawn line.
+function install_match(base, head, fn) {
+  if (file != "tests/install.rs" || fn != "uninstall_stops_only_the_installed_widget") return 0
+  if (base == "        Command::new(path).arg(\"60\").spawn().unwrap()")
+    return head == "        spawn_retrying(Command::new(path).arg(\"60\")).unwrap()"
+  return 0
+}
+# The update_cli and install exceptions accept only their exact swaps, no
+# added lines (not even a struct field like `agent: None,`).
+function exact_only(fn, allow_flake) {
+  if (allow_flake || fn == "update_installed_newer_than_latest_does_nothing") return 1
+  return file == "tests/install.rs" && fn == "uninstall_stops_only_the_installed_widget"
 }
 # 1 when `head` is `base` plus, at most, added struct fields and, in the
 # listed tests, the exact ABR-45 text swap, one exact widget-fallback swap,
-# the exact hook_cli restart swaps, or the update_cli flake swaps.
+# the exact hook_cli restart swaps, or the update_cli/install flake swaps.
 function same(base, head, allow_notice, allow_flake, fn,    b, h, nb, nh, i, j, n) {
   nb = split(base, b, "\n")
   nh = split(head, h, "\n")
@@ -216,9 +226,12 @@ function same(base, head, allow_notice, allow_flake, fn,    b, h, nb, nh, i, j, 
       i++
       continue
     }
-    # The update_cli exceptions accept only their exact swap: no extra line
-    # (not even a struct field like `agent: None,`).
-    if (update_cli_exact(fn, allow_flake)) {
+    if (j <= nb && install_match(b[j], h[i], fn)) {
+      j++
+      i++
+      continue
+    }
+    if (exact_only(fn, allow_flake)) {
       if (j <= nb) {
         n = refusing_base_match(b, h, j, i, nb, nh)
         if (n > 0) {
