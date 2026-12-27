@@ -329,9 +329,23 @@ fn symbol_accessible_name(session: &model::SessionView) -> &str {
 /// with the state in a dot on its corner when `tone` is given. A system that
 /// cannot decode the drawing shows the name instead.
 fn symbol_widget(session: &model::SessionView, size: i32, tone: Option<Tone>) -> gtk4::Widget {
+    symbol_widget_on(session, size, tone, agents::Surface::Card)
+}
+
+/// The symbol drawn on the surface that holds it: the card or the amber
+/// request band, which needs the high-contrast tile in the dark theme.
+fn symbol_widget_on(
+    session: &model::SessionView,
+    size: i32,
+    tone: Option<Tone>,
+    surface: agents::Surface,
+) -> gtk4::Widget {
     let name = symbol_accessible_name(session);
     let dark = libadwaita::StyleManager::default().is_dark();
-    let drawing: gtk4::Widget = match session.symbol.and_then(|s| agents::texture(s, dark)) {
+    let drawing: gtk4::Widget = match session
+        .symbol
+        .and_then(|s| agents::texture_on(s, dark, surface))
+    {
         Some(texture) => {
             let image = gtk4::Image::from_paintable(Some(&texture));
             image.set_pixel_size(size);
@@ -668,7 +682,7 @@ fn request_card(
 
     let band = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     band.add_css_class("request-band");
-    let symbol = symbol_widget(session, 28, None);
+    let symbol = symbol_widget_on(session, 28, None, agents::Surface::Amber);
     symbol.set_valign(gtk4::Align::Center);
     band.append(&symbol);
     let label = gtk4::Label::new(Some("⚠ Pede permissão"));
@@ -1223,6 +1237,30 @@ mod tests {
         }
     }
 
+    /// True when GTK's own accessibility check reports the Label value equals
+    /// `expected`; it fails with the actual value in the message otherwise.
+    fn accessible_label_is(widget: &gtk4::Widget, expected: &str) -> bool {
+        use gtk4::glib::translate::ToGlibPtr;
+        let accessible: &gtk4::Accessible = widget.upcast_ref();
+        let expected = std::ffi::CString::new(expected).unwrap();
+        // SAFETY: a plain GTK test query; the vararg is the expected string
+        // for an accessible property of type string. The returned string (on
+        // mismatch) is freed with g_free.
+        let mismatch = unsafe {
+            gtk4::ffi::gtk_test_accessible_check_property(
+                accessible.to_glib_none().0,
+                gtk4::ffi::GTK_ACCESSIBLE_PROPERTY_LABEL,
+                expected.as_ptr(),
+            )
+        };
+        if mismatch.is_null() {
+            true
+        } else {
+            unsafe { gtk4::glib::ffi::g_free(mismatch as *mut std::ffi::c_void) };
+            false
+        }
+    }
+
     #[test]
     #[ignore = "needs a display; run with --ignored on the host"]
     fn the_symbol_has_the_agent_name_as_label_and_tooltip() {
@@ -1247,10 +1285,56 @@ mod tests {
                     "tooltip {symbol:?}"
                 );
                 assert!(
-                    gtk4::test_accessible_has_property(&child, gtk4::AccessibleProperty::Label),
-                    "accessible label {symbol:?}"
+                    accessible_label_is(&child, name),
+                    "accessible label value is not {name:?} for {symbol:?}"
                 );
             }
+            manager.set_color_scheme(libadwaita::ColorScheme::Default);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn the_request_band_uses_the_amber_surface_texture_in_the_dark_theme() {
+        crate::gtk_test::with_gtk(|| {
+            let manager = libadwaita::StyleManager::default();
+            manager.set_color_scheme(libadwaita::ColorScheme::ForceDark);
+            let mut session = view_of("a", true);
+            session.symbol = Some(agents::Symbol::Claude);
+            let handlers = Handlers {
+                request: Rc::new(|_, _| {}),
+                session: Rc::new(|_, _| {}),
+                pin: Rc::new(|| {}),
+                collapse: Rc::new(|| {}),
+                expand: Rc::new(|| {}),
+                close: Rc::new(|| {}),
+                select: Rc::new(|_| {}),
+            };
+            let card = request_card(&session.requests[0], &session, &handlers, None);
+            let band = card
+                .first_child()
+                .and_downcast::<gtk4::Box>()
+                .expect("band");
+            let symbol = band
+                .first_child()
+                .and_downcast::<gtk4::Overlay>()
+                .expect("symbol");
+            let image = symbol.child().and_downcast::<gtk4::Image>().expect("image");
+            let drawn = image.paintable().expect("paintable");
+            let amber = agents::texture_on(agents::Symbol::Claude, true, agents::Surface::Amber)
+                .expect("amber svg");
+            let card = agents::texture_on(agents::Symbol::Claude, true, agents::Surface::Card)
+                .expect("card svg");
+            assert_eq!(
+                drawn,
+                amber.upcast::<gtk4::gdk::Paintable>(),
+                "the request band must draw the Surface::Amber texture"
+            );
+            assert_ne!(
+                drawn,
+                card.upcast::<gtk4::gdk::Paintable>(),
+                "the request band must not draw the card texture"
+            );
             manager.set_color_scheme(libadwaita::ColorScheme::Default);
         });
     }

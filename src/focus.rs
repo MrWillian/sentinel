@@ -13,13 +13,37 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 mod orca;
-pub(crate) use orca::worktree_display_name;
+pub(crate) use orca::worktree_display_name_cancellable;
 
 /// How long the Orca CLI may take to list or activate a worktree.
 const ORCA_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A flag shared with a running query: setting it stops the child and, for a
+/// query that opens nothing, its whole process group. The daemon sets it on
+/// SIGINT/SIGTERM so a hung lookup finishes well inside a second.
+#[derive(Debug, Clone, Default)]
+pub struct Cancel {
+    flag: Arc<AtomicBool>,
+}
+
+impl Cancel {
+    pub fn new() -> Cancel {
+        Cancel::default()
+    }
+
+    pub fn cancel(&self) {
+        self.flag.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.flag.load(Ordering::SeqCst)
+    }
+}
 
 /// The environment that decides the path, passed in so tests need no global env.
 #[derive(Debug, Clone, Default)]
@@ -327,7 +351,7 @@ fn run_with_timeout(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
 /// Keeps the stdout of a failed exit too: the Orca CLI exits 1 and still prints
 /// its JSON error (ABR-40, ABR-43), and the with-origin path reads that JSON.
 fn run_with_timeout_any(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    run_with_timeout_in_status(program, args, ORCA_TIMEOUT, OnTimeout::KillChild)
+    run_with_timeout_in_status(program, args, ORCA_TIMEOUT, OnTimeout::KillChild, None)
         .map(|(_, stdout)| stdout)
 }
 
@@ -381,7 +405,8 @@ fn spawn_retrying(command: &mut Command) -> std::io::Result<std::process::Child>
 /// child exits the daemon reads for 200 ms more and drops the reader thread: it
 /// kills nothing, so a lingering grandchild may outlive the call (AD-028).
 fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option<Vec<u8>> {
-    let (success, stdout) = run_with_timeout_in_status(program, args, limit, OnTimeout::KillChild)?;
+    let (success, stdout) =
+        run_with_timeout_in_status(program, args, limit, OnTimeout::KillChild, None)?;
     success.then_some(stdout)
 }
 
@@ -390,7 +415,11 @@ fn run_with_timeout_in_status(
     args: &[&str],
     limit: Duration,
     on_timeout: OnTimeout,
+    cancel: Option<&Cancel>,
 ) -> Option<(bool, Vec<u8>)> {
+    if cancel.is_some_and(|flag| flag.is_cancelled()) {
+        return None;
+    }
     let mut command = Command::new(program);
     command
         .args(args)
@@ -431,8 +460,15 @@ fn run_with_timeout_in_status(
     let mut stdout = Vec::new();
     let mut eof = false;
     let status = loop {
+        if cancel.is_some_and(|flag| flag.is_cancelled()) {
+            stop(&mut child, on_timeout);
+            return None;
+        }
         // Drain whatever has arrived, bounded by the deadline.
         loop {
+            if cancel.is_some_and(|flag| flag.is_cancelled()) {
+                break;
+            }
             let left = limit.saturating_sub(started.elapsed());
             if left.is_zero() {
                 break;
@@ -445,6 +481,10 @@ fn run_with_timeout_in_status(
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
             }
+        }
+        if cancel.is_some_and(|flag| flag.is_cancelled()) {
+            stop(&mut child, on_timeout);
+            return None;
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -1352,6 +1392,65 @@ mod tests {
         assert_eq!(process_state(pid("cli.pid")), None);
         // Its child dies with the group, well before its own 3 s end. It may stay
         // a zombie until whoever inherits it reaps it.
+        let child = pid("child.pid");
+        let started = std::time::Instant::now();
+        while !matches!(process_state(child).as_deref(), None | Some("Z")) {
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "the CLI's child is still running: {:?}",
+                process_state(child)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    /// Cancel (the daemon's SIGINT/SIGTERM path) stops a hung workspace query
+    /// and kills the CLI's process group well inside a second.
+    #[test]
+    fn a_cancelled_workspace_query_kills_the_process_group() {
+        let bin = bin_with("orca-cancel-show", None);
+        write_tool(
+            &bin,
+            "orca",
+            "#!/bin/sh\n\
+             dir=$(dirname \"$0\")\n\
+             echo $$ > \"$dir/cli.pid\"\n\
+             sleep 60 &\n\
+             echo $! > \"$dir/child.pid\"\n\
+             wait\n",
+        );
+        let cancel = Cancel::new();
+        let flag = cancel.clone();
+        let waiting = bin.clone();
+        let canceller = std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            while !waiting.join("child.pid").exists() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(3),
+                    "the CLI did not start its child"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            flag.cancel();
+        });
+        let started = std::time::Instant::now();
+        let name = orca::worktree_display_name_cancellable(&bin.join("orca"), "w", &cancel);
+        let elapsed = started.elapsed();
+        canceller.join().unwrap();
+        assert_eq!(name, None);
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "the cancelled query took {elapsed:?}"
+        );
+        let pid = |file: &str| -> i32 {
+            std::fs::read_to_string(bin.join(file))
+                .expect("the CLI wrote its pid")
+                .trim()
+                .parse()
+                .unwrap()
+        };
+        assert_eq!(process_state(pid("cli.pid")), None);
         let child = pid("child.pid");
         let started = std::time::Instant::now();
         while !matches!(process_state(child).as_deref(), None | Some("Z")) {

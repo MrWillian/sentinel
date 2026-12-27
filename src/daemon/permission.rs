@@ -94,7 +94,7 @@ pub(crate) async fn decide(
         }
         (id, rx, spec)
     };
-    workspace::ensure(&app.ctx.state, &key).await;
+    workspace::ensure(&app.ctx.state, &key, &app.ctx.cancel).await;
     let (id, mut rx, spec) = pending;
     let body = Arc::new(body);
     let notif_gen = app.ctx.state.lock().await.notif_generation();
