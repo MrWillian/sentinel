@@ -791,14 +791,13 @@ fn health_timeout(until: Instant) -> Result<Duration, &'static str> {
 /// overall deadline. A thief that listens and never answers times out; one
 /// that accepts and closes yields an empty response. Both are "not ready yet"
 /// errors, never a panic (the shared `parse_response` stays strict).
-async fn try_health_with(
+async fn try_health(
     addr: std::net::SocketAddr,
     auth: &str,
     deadline: Instant,
-    probe_limit: Duration,
 ) -> Result<String, &'static str> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let probe_deadline = deadline.min(Instant::now() + probe_limit);
+    let probe_deadline = deadline.min(Instant::now() + Duration::from_millis(250));
     let mut stream = tokio::time::timeout(
         health_timeout(probe_deadline)?,
         tokio::net::TcpStream::connect(addr),
@@ -828,14 +827,6 @@ async fn try_health_with(
         return Err("status diferente de 200");
     }
     Ok(body)
-}
-
-async fn try_health(
-    addr: std::net::SocketAddr,
-    auth: &str,
-    deadline: Instant,
-) -> Result<String, &'static str> {
-    try_health_with(addr, auth, deadline, Duration::from_millis(250)).await
 }
 
 /// Spawns the daemon on `*port` and waits until our own daemon answers
@@ -983,28 +974,24 @@ async fn try_health_times_out_against_a_listener_that_never_responds() {
     drop(listener);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn try_health_reports_an_empty_response_from_a_closing_thief() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (ready, opened) = std::sync::mpsc::channel();
-    let thief = std::thread::spawn(move || {
-        ready.send(()).unwrap();
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = [0u8; 1024];
-        let _ = stream.read(&mut buf);
-    });
-    opened.recv().unwrap();
-    let err = try_health_with(
-        addr,
-        &format!("Bearer {TOKEN}"),
-        Instant::now() + Duration::from_secs(10),
-        Duration::from_secs(5),
-    )
-    .await
-    .unwrap_err();
-    thief.join().unwrap();
-    assert_eq!(err, "resposta vazia ou incompleta");
+#[test]
+fn parse_response_result_rejects_empty_and_invalid_responses() {
+    assert_eq!(
+        parse_response_result(""),
+        Err("resposta vazia ou incompleta")
+    );
+    assert_eq!(
+        parse_response_result("sem status\r\n\r\n"),
+        Err("status inválido")
+    );
+    assert_eq!(
+        parse_response_result("HTTP/1.1 abc OK\r\n\r\n"),
+        Err("status inválido")
+    );
+    assert_eq!(
+        parse_response_result("HTTP/1.1 200 OK\r\n\r\nok"),
+        Ok((200, "ok".to_string()))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
