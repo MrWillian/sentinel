@@ -791,13 +791,14 @@ fn health_timeout(until: Instant) -> Result<Duration, &'static str> {
 /// overall deadline. A thief that listens and never answers times out; one
 /// that accepts and closes yields an empty response. Both are "not ready yet"
 /// errors, never a panic (the shared `parse_response` stays strict).
-async fn try_health(
+async fn try_health_with(
     addr: std::net::SocketAddr,
     auth: &str,
     deadline: Instant,
+    probe_limit: Duration,
 ) -> Result<String, &'static str> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let probe_deadline = deadline.min(Instant::now() + Duration::from_millis(250));
+    let probe_deadline = deadline.min(Instant::now() + probe_limit);
     let mut stream = tokio::time::timeout(
         health_timeout(probe_deadline)?,
         tokio::net::TcpStream::connect(addr),
@@ -829,6 +830,14 @@ async fn try_health(
     Ok(body)
 }
 
+async fn try_health(
+    addr: std::net::SocketAddr,
+    auth: &str,
+    deadline: Instant,
+) -> Result<String, &'static str> {
+    try_health_with(addr, auth, deadline, Duration::from_millis(250)).await
+}
+
 /// Spawns the daemon on `*port` and waits until our own daemon answers
 /// `/v1/health`. Between releasing the reserved port and the child binding it,
 /// another test can take the number under load; when the child exits, retry on
@@ -841,21 +850,11 @@ async fn spawn_daemon_reserved(
 ) -> Child {
     let overall = Instant::now();
     let deadline = overall + Duration::from_secs(20);
-    let mut last = "daemon ainda não tentou".to_string();
+    let mut last: String;
     loop {
         let mut child = spawn_daemon(paths, bus);
         let started = Instant::now();
         loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                if Instant::now() >= deadline {
-                    panic!(
-                        "daemon não ficou pronto em {:?} (porta {port}): saiu com {status}; último erro: {last}",
-                        overall.elapsed()
-                    );
-                }
-                last = format!("filho saiu com {status}");
-                break;
-            }
             match std::fs::read_to_string(paths.token_file()) {
                 Ok(token) => {
                     let auth = format!("Bearer {}", token.trim());
@@ -869,6 +868,16 @@ async fn spawn_daemon_reserved(
                     }
                 }
                 Err(_) => last = "token ainda não foi escrito".to_string(),
+            }
+            if let Some(status) = child.try_wait().unwrap() {
+                if Instant::now() >= deadline {
+                    panic!(
+                        "daemon não ficou pronto em {:?} (porta {port}): saiu com {status}; último erro: {last}",
+                        overall.elapsed()
+                    );
+                }
+                last = format!("filho saiu com {status}");
+                break;
             }
             if started.elapsed() >= Duration::from_secs(10) || Instant::now() >= deadline {
                 let _ = child.kill();
@@ -978,15 +987,19 @@ async fn try_health_times_out_against_a_listener_that_never_responds() {
 async fn try_health_reports_an_empty_response_from_a_closing_thief() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
+    let (ready, opened) = std::sync::mpsc::channel();
     let thief = std::thread::spawn(move || {
+        ready.send(()).unwrap();
         let (mut stream, _) = listener.accept().unwrap();
         let mut buf = [0u8; 1024];
         let _ = stream.read(&mut buf);
     });
-    let err = try_health(
+    opened.recv().unwrap();
+    let err = try_health_with(
         addr,
         &format!("Bearer {TOKEN}"),
-        Instant::now() + Duration::from_secs(2),
+        Instant::now() + Duration::from_secs(10),
+        Duration::from_secs(5),
     )
     .await
     .unwrap_err();
@@ -1000,8 +1013,9 @@ async fn spawn_daemon_reserved_retries_a_port_stolen_by_a_silent_listener() {
     let stolen = reserved.port();
     let mut port = stolen;
     let paths = hook_home("stolen-silent", port, 30, true);
-    reserved.release();
-    let thief = TcpListener::bind(("127.0.0.1", stolen)).unwrap();
+    // The reservation itself becomes the thief: the port never opens a window
+    // for another test of this binary to take it.
+    let thief = reserved.listener.take().unwrap();
     let mut daemon =
         spawn_daemon_reserved(&paths, "unix:path=/nonexistent/sentinel-bus", &mut port, 30).await;
     assert_ne!(port, stolen, "the daemon should take a fresh port");
@@ -1017,25 +1031,29 @@ async fn spawn_daemon_reserved_retries_a_port_stolen_by_a_closing_listener() {
     let stolen = reserved.port();
     let mut port = stolen;
     let paths = hook_home("stolen-close", port, 30, true);
-    reserved.release();
-    let thief = TcpListener::bind(("127.0.0.1", stolen)).unwrap();
-    thief.set_nonblocking(true).unwrap();
+    // Keep the reserved listener bound as the thief; the child must fail its
+    // bind while it is held, and only after the helper returns is the listener
+    // released. The closing thief answers the health probe with an empty
+    // connection close (accept, read, drop the stream) while still holding the
+    // listener, so the daemon has to retry on a fresh port deterministically.
+    let thief = reserved.listener.take().unwrap();
+    let (accepted, accepted_rx) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
     let reader = std::thread::spawn(move || {
-        let until = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < until {
-            if let Ok((mut stream, _)) = thief.accept() {
-                let mut buf = [0u8; 1024];
-                let _ = stream.read(&mut buf);
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        let (mut stream, _) = thief.accept().unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        drop(stream);
+        accepted.send(()).unwrap();
+        let _ = release_rx.recv();
     });
     let mut daemon =
         spawn_daemon_reserved(&paths, "unix:path=/nonexistent/sentinel-bus", &mut port, 30).await;
     assert_ne!(port, stolen, "the daemon should take a fresh port");
     let _ = daemon.kill();
     let _ = daemon.wait();
+    release.send(()).unwrap();
+    accepted_rx.recv().unwrap();
     reader.join().unwrap();
     let _ = std::fs::remove_dir_all(&paths.home);
 }
