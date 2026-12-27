@@ -1283,6 +1283,7 @@ fn update_rollback_only_widget_failure_points_to_reinstall_not_update() {
         "{}",
         out.err
     );
+    assert!(!out.err.contains("conclui o downgrade"), "{}", out.err);
     assert!(std::fs::read_to_string(paths.bin_file())
         .unwrap()
         .contains("sentinel 0.5.0"));
@@ -1361,6 +1362,123 @@ fn update_disk_full_reports_widget_version_and_restore_state() {
         "{}",
         out.err
     );
+}
+
+#[test]
+fn update_upgrade_restore_failure_does_not_warn_downgrade() {
+    let paths = home("upgrade-restore-failure");
+    make_executable(
+        &paths.bin_file(),
+        b"#!/bin/sh\ncase \"$1\" in --version) echo 'sentinel 0.4.0' ;; esac\n",
+    );
+    let log = scratch("upgrade-restore-failure-log").join("install.log");
+    let bin_dir = paths.bin_file().parent().unwrap().to_path_buf();
+    let bin = bin_dir.display().to_string();
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.4.1\" ;;\ninstall)\n  echo install >> \"{}\"\n  cp \"$0\" \"{bin}/.new-sentinel\"\n  mv -f \"{bin}/.new-sentinel\" \"{bin}/sentinel\"\n  exit 1\n  ;;\nesac\n",
+        log.display()
+    );
+    let (bytes, sha) = package_with_script(&paths, &script);
+    // The binary remains at the target version, so the recovery is pinned to it;
+    // only the upgrade direction keeps the downgrade warning out.
+    let pid = std::process::id();
+    for seq in 0..256 {
+        std::fs::create_dir(bin_dir.join(format!(".sentinel.sentinel-restore-{pid}-{seq}")))
+            .unwrap();
+    }
+    let server = Server::release("v0.4.1", &bytes, &sha);
+    let out = update(
+        pinned("v0.4.1"),
+        &env(&server.base, Version(0, 4, 0)),
+        &paths,
+    );
+    assert_eq!(out.code, 1, "{}", out.err);
+    assert!(
+        out.err
+            .contains("não foi possível restaurar os binários: sentinel:"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err.contains("estado verificado: ficou a v0.4.1"),
+        "{}",
+        out.err
+    );
+    let recovery = "wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | SENTINEL_VERSION=v0.4.1 sh";
+    assert!(
+        out.err
+            .contains(&format!("para recuperar rode: {recovery}")),
+        "{}",
+        out.err
+    );
+    assert!(!out.err.contains("conclui o downgrade"), "{}", out.err);
+}
+
+#[test]
+fn update_rollback_restores_binaries_that_were_symlinks() {
+    let paths = home("rollback-symlink");
+    let targets = paths.home.join("opt");
+    std::fs::create_dir_all(&targets).unwrap();
+    let real_sentinel = targets.join("sentinel-real");
+    let real_widget = targets.join("sentinel-widget-real");
+    make_executable(
+        &real_sentinel,
+        b"#!/bin/sh\ncase \"$1\" in --version) echo 'sentinel 0.5.0' ;; esac\n",
+    );
+    std::fs::write(&real_widget, b"target-widget").unwrap();
+    let sentinel_link = paths.bin_file();
+    let widget_link = sentinel_link.with_file_name("sentinel-widget");
+    std::fs::remove_file(&sentinel_link).unwrap();
+    std::fs::remove_file(&widget_link).unwrap();
+    let sentinel_target = PathBuf::from("../../opt/sentinel-real");
+    std::os::unix::fs::symlink(&sentinel_target, &sentinel_link).unwrap();
+    std::os::unix::fs::symlink(&real_widget, &widget_link).unwrap();
+
+    let log = scratch("rollback-symlink-log").join("install.log");
+    let bin = sentinel_link.parent().unwrap().display().to_string();
+    // Replaces each path by rename, as the real v0.4.1 package does.
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.4.1\" ;;\ninstall)\n  echo install >> \"{}\"\n  cp \"$0\" \"{bin}/.new-sentinel\"\n  mv -f \"{bin}/.new-sentinel\" \"{bin}/sentinel\"\n  cp \"$(dirname \"$0\")/sentinel-widget\" \"{bin}/.new-widget\"\n  mv -f \"{bin}/.new-widget\" \"{bin}/sentinel-widget\"\n  exit 1\n  ;;\nesac\n",
+        log.display()
+    );
+    let (bytes, sha) = package_with_script(&paths, &script);
+    let server = Server::release("v0.4.1", &bytes, &sha);
+    let out = update(
+        pinned("v0.4.1"),
+        &env(&server.base, Version(0, 5, 0)),
+        &paths,
+    );
+    assert_eq!(out.code, 1, "{}", out.err);
+    assert!(out.err.contains("restauração concluída"), "{}", out.err);
+    assert!(
+        out.err.contains("estado verificado: ficou a v0.5.0"),
+        "{}",
+        out.err
+    );
+    for (path, target) in [
+        (&sentinel_link, &sentinel_target),
+        (&widget_link, &real_widget),
+    ] {
+        let meta = std::fs::symlink_metadata(path).unwrap();
+        assert!(
+            meta.file_type().is_symlink(),
+            "{} virou arquivo comum",
+            path.display()
+        );
+        assert_eq!(std::fs::read_link(path).unwrap(), *target);
+    }
+    assert_eq!(
+        std::fs::read(&real_sentinel).unwrap(),
+        b"#!/bin/sh\ncase \"$1\" in --version) echo 'sentinel 0.5.0' ;; esac\n"
+    );
+    assert_eq!(std::fs::read(&real_widget).unwrap(), b"target-widget");
+    let leftovers: Vec<_> = std::fs::read_dir(sentinel_link.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains("sentinel-restore"))
+        .collect();
+    assert!(leftovers.is_empty(), "leftover temps: {leftovers:?}");
 }
 
 #[test]
