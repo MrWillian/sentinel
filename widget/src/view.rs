@@ -35,6 +35,34 @@ pub struct BuiltView {
     pub requests: Vec<RequestCardWidgets>,
 }
 
+fn ancestor_viewport(widget: &gtk4::Widget) -> Option<gtk4::Viewport> {
+    let mut parent = widget.parent();
+    while let Some(current) = parent {
+        if let Some(viewport) = current.downcast_ref::<gtk4::Viewport>() {
+            return Some(viewport.clone());
+        }
+        parent = current.parent();
+    }
+    None
+}
+
+/// Moves keyboard focus without letting the scrolled list jump to the widget.
+/// Clicking a partly visible card should not scroll the button away from the
+/// pointer before the release.
+pub fn grab_focus_without_scroll(widget: &gtk4::Widget) {
+    let viewport = ancestor_viewport(widget);
+    let previous = viewport
+        .as_ref()
+        .map(|viewport| viewport.is_scroll_to_focus());
+    if let Some(viewport) = &viewport {
+        viewport.set_scroll_to_focus(false);
+    }
+    widget.grab_focus();
+    if let (Some(viewport), Some(previous)) = (viewport, previous) {
+        viewport.set_scroll_to_focus(previous);
+    }
+}
+
 pub fn app_icon() -> gtk4::gdk::Texture {
     gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_static(include_bytes!(
         "../assets/sentinel-128.png"
@@ -714,7 +742,7 @@ fn request_card_with(
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     card.add_css_class("request-card");
     card.set_focusable(true);
-    card.set_focus_on_click(true);
+    card.set_focus_on_click(false);
     // Clip the band to the rounded corners.
     card.set_overflow(gtk4::Overflow::Hidden);
     let id = request.id.clone();
@@ -726,7 +754,8 @@ fn request_card_with(
     let on_select = Rc::clone(&handlers.select);
     let click = gtk4::GestureClick::new();
     click.connect_pressed(move |gesture, _, _, _| {
-        gesture.widget().grab_focus();
+        let card = gesture.widget();
+        grab_focus_without_scroll(&card);
         on_select(&id);
     });
     card.add_controller(click);
@@ -1306,6 +1335,40 @@ mod tests {
                 assert_eq!(drawn(), expected.upcast::<gtk4::gdk::Paintable>(), "{dark}");
             }
             manager.set_color_scheme(libadwaita::ColorScheme::Default);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn focusing_a_partial_card_without_scroll_keeps_the_list_in_place() {
+        crate::gtk_test::with_gtk(|| {
+            let window = gtk4::Window::builder()
+                .default_width(300)
+                .default_height(200)
+                .build();
+            let scroll = gtk4::ScrolledWindow::builder()
+                .vexpand(true)
+                .hexpand(true)
+                .build();
+            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            let top = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            top.set_size_request(-1, 180);
+            column.append(&top);
+            let target = gtk4::Button::with_label("target");
+            target.set_size_request(-1, 60);
+            column.append(&target);
+            scroll.set_child(Some(&column));
+            window.set_child(Some(&scroll));
+            window.present();
+            gtk4::test_widget_wait_for_draw(&window);
+            let before = scroll.vadjustment().value();
+            grab_focus_without_scroll(target.upcast_ref());
+            gtk4::test_widget_wait_for_draw(&window);
+            assert_eq!(scroll.vadjustment().value(), before);
+            assert_eq!(
+                window.focus_widget().as_ref(),
+                Some(target.upcast_ref::<gtk4::Widget>())
+            );
         });
     }
 

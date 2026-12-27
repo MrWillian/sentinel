@@ -50,17 +50,13 @@ struct ClickTarget {
 
 fn card_bounds(card: &gtk4::Widget, root: &gtk4::Widget) -> Option<guard::CardRect> {
     let bounds = card.compute_bounds(root)?;
-    let width = bounds.width().round() as i32;
-    let height = bounds.height().round() as i32;
-    if width <= 0 || height <= 0 {
-        return None;
-    }
-    Some(guard::CardRect {
+    let rect = guard::CardRect {
         x: bounds.x().round() as i32,
         y: bounds.y().round() as i32,
-        width,
-        height,
-    })
+        width: bounds.width().round() as i32,
+        height: bounds.height().round() as i32,
+    };
+    rect.is_settled().then_some(rect)
 }
 
 fn live_card_rect(live: &LiveCards, id: &str) -> Option<guard::CardRect> {
@@ -635,6 +631,18 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             let Some(target) = target else {
                 return;
             };
+            let card = live_press
+                .borrow()
+                .cards
+                .iter()
+                .find(|(id, _)| id == &target.id)
+                .map(|(_, card)| card.clone());
+            // Focus first, without scrolling the card away from the pointer.
+            if let Some(card) = &card {
+                view::grab_focus_without_scroll(card);
+            }
+            model.borrow_mut().select(Some(target.id.clone()));
+            // Reference geometry and scroll are taken after the focus change.
             sample_cards();
             let (allowed_at_press, card_version) = {
                 let guard = guard.borrow();
@@ -643,28 +651,18 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                     guard.version(&target.id),
                 )
             };
-            let (card, card_rect) = {
+            let card_rect = {
                 let live = live_press.borrow();
-                let card = live
-                    .cards
-                    .iter()
-                    .find(|(id, _)| id == &target.id)
-                    .map(|(_, card)| card.clone());
-                let rect = live_card_rect(&live, &target.id);
-                (card, rect)
+                live_card_rect(&live, &target.id)
             };
             *armed_press.borrow_mut() = Some(ArmedClick {
-                id: target.id.clone(),
+                id: target.id,
                 action: target.action,
                 card: card_rect,
                 card_version,
                 scroll_moves: scroll_press.get(),
                 allowed_at_press,
             });
-            if let Some(card) = card {
-                card.grab_focus();
-            }
-            model.borrow_mut().select(Some(target.id));
             gesture.set_state(gtk4::EventSequenceState::Claimed);
         });
         clicks.connect_released(move |gesture, _, x, y| {
@@ -2092,6 +2090,34 @@ mod tests {
             release_decision(&press, None, Some(card), 0, &guard, t0),
             None
         );
+    }
+
+    #[test]
+    fn normal_click_repeated_on_stationary_card_is_never_lost() {
+        let t0 = Instant::now();
+        let mut guard = guard::RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe(
+            "r1",
+            guard::CardRect {
+                x: -2,
+                y: -2,
+                width: 4,
+                height: 4,
+            },
+            t0 + Duration::from_millis(10),
+        );
+        let settled = test_card(20, 180);
+        guard.observe("r1", settled, t0 + Duration::from_millis(400));
+        let target = test_target("r1", model::ButtonAction::Approve);
+        let press = test_press(&guard, "r1", model::ButtonAction::Approve, settled, true);
+        let now = t0 + Duration::from_millis(600);
+        for _ in 0..150 {
+            assert_eq!(
+                release_decision(&press, Some(&target), Some(settled), 0, &guard, now),
+                Some("approve")
+            );
+        }
     }
 
     #[test]

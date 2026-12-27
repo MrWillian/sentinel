@@ -21,6 +21,14 @@ pub struct CardRect {
     pub height: i32,
 }
 
+impl CardRect {
+    /// A settled card has a real allocation. GTK can hand out a provisional
+    /// 4x4 at (-2, -2) before the first layout pass.
+    pub fn is_settled(&self) -> bool {
+        self.width > 4 && self.height > 4 && self.x >= 0 && self.y >= 0
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Tracked {
     rect: Option<CardRect>,
@@ -65,19 +73,12 @@ impl RequestGuard {
     /// the card appears or any part of its rectangle changes, including height
     /// when the whole command takes more lines.
     pub fn observe(&mut self, id: &str, rect: CardRect, now: Instant) {
-        let changed = self
-            .cards
-            .get(id)
-            .is_none_or(|tracked| tracked.rect != Some(rect));
-        if !changed {
+        if !rect.is_settled() {
             return;
         }
-        let version = self.fresh_version();
-        if let Some(tracked) = self.cards.get_mut(id) {
-            tracked.rect = Some(rect);
-            tracked.changed_at = now;
-            tracked.version = version;
-        } else {
+        let previous = self.cards.get(id).map(|tracked| tracked.rect);
+        let Some(previous) = previous else {
+            let version = self.fresh_version();
             self.cards.insert(
                 id.to_string(),
                 Tracked {
@@ -86,6 +87,21 @@ impl RequestGuard {
                     version,
                 },
             );
+            return;
+        };
+        if previous == Some(rect) {
+            return;
+        }
+        let first_settled = previous.is_none();
+        let version = self.fresh_version();
+        if let Some(tracked) = self.cards.get_mut(id) {
+            tracked.rect = Some(rect);
+            // The first settled measurement confirms the card that `begin_paint`
+            // already announced; only a later change restarts the wait.
+            if !first_settled {
+                tracked.changed_at = now;
+            }
+            tracked.version = version;
         }
     }
 
@@ -170,6 +186,29 @@ mod tests {
         guard.observe("r1", rect(0, 100), t0);
         guard.begin_paint(["r1"], t0 + Duration::from_millis(300));
         guard.observe("r1", rect(0, 100), t0 + Duration::from_millis(300));
+        assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn a_provisional_rectangle_is_ignored_until_the_card_settles() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        let initial_version = guard.version("r1");
+        guard.observe(
+            "r1",
+            CardRect {
+                x: -2,
+                y: -2,
+                width: 4,
+                height: 4,
+            },
+            t0 + Duration::from_millis(10),
+        );
+        assert_eq!(guard.version("r1"), initial_version);
+        guard.observe("r1", rect(20, 180), t0 + Duration::from_millis(400));
+        assert_ne!(guard.version("r1"), initial_version);
+        assert!(!guard.approval_allowed("r1", t0 + Duration::from_millis(499)));
         assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(500)));
     }
 
