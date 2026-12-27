@@ -674,3 +674,71 @@ async fn a_permission_request_stores_the_origin() {
     d.fake.click(shown[1].0, "deny");
     assert_eq!(req.await.unwrap().1["decision"], "deny");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notification_action_not_offered_is_ignored_and_request_stays_open() {
+    let d = Daemon::start("notif-no-approve", config(30)).await;
+    // opencode edit without its patch: the notification only offers Negar.
+    let body = json!({
+        "session_id": "no-approve",
+        "cwd": "/p/a",
+        "hook_event": "PermissionRequest",
+        "tool": "edit",
+        "agent": "opencode",
+        "input": { "resources": ["work/file.txt"] },
+    })
+    .to_string();
+    let req = ask(d.addr, body);
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    let labels: Vec<&str> = shown[0]
+        .1
+        .actions
+        .iter()
+        .map(|(_, label)| label.as_str())
+        .collect();
+    assert_eq!(labels, ["Negar"]);
+
+    d.fake.click(shown[0].0, "approve");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        !req.is_finished(),
+        "approve was not offered and must be ignored"
+    );
+    assert_eq!(pending_count(&d).await, 1);
+
+    d.fake.click(shown[0].0, "deny");
+    assert_eq!(req.await.unwrap().1["decision"], "deny");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cut_command_notification_accepts_only_its_remaining_actions() {
+    let d = Daemon::start("notif-cut", config(30)).await;
+    let cmd = "a".repeat(201);
+    let req = ask(d.addr, permission_json("cut", "/p/a", &cmd, true));
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    let labels: Vec<&str> = shown[0]
+        .1
+        .actions
+        .iter()
+        .map(|(_, label)| label.as_str())
+        .collect();
+    assert_eq!(labels, ["Negar"]);
+
+    for key in ["approve", "always"] {
+        d.fake.click(shown[0].0, key);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(
+            !req.is_finished(),
+            "{key} was not offered and must be ignored"
+        );
+        assert_eq!(pending_count(&d).await, 1, "{key}");
+    }
+
+    d.fake.click(shown[0].0, "deny");
+    assert_eq!(
+        req.await.unwrap().1,
+        json!({ "decision": "deny", "reason": DENY_REASON })
+    );
+    d.stop().await;
+}

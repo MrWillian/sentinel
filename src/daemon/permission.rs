@@ -75,6 +75,8 @@ pub(crate) async fn decide(
         let name = st.display_name(&key);
         let label = (st.agents_in_use() >= 2).then(|| agent.label());
         let spec = render::permission_with_label(&body, &name, label);
+        let notification_actions: Vec<String> =
+            spec.actions.iter().map(|(key, _)| key.clone()).collect();
         let subject = render::body_subject(&body);
         let (id, rx) = st.add_pending_rendered(
             &key,
@@ -91,6 +93,7 @@ pub(crate) async fn decide(
                 created_at: std::time::SystemTime::now(),
             },
         );
+        st.set_notification_actions(id, notification_actions);
         if let Some(external) = external {
             st.set_external(id, external);
         }
@@ -442,7 +445,11 @@ pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
     let mut st = app.ctx.state.lock().await;
     match st.request_by_notif(notif) {
         Some(req) => {
-            st.resolve(req, resolution);
+            // An action the notification did not offer is ignored and the
+            // request stays open, as on the decision route.
+            if st.allows_notification_action(req, resolution) {
+                st.resolve(req, resolution);
+            }
             true
         }
         None => {

@@ -144,6 +144,10 @@ pub struct PendingRequest {
     pub external: Option<String>,
     /// Shown, but a decision here no longer reaches the agent.
     pub terminal_only: bool,
+    /// Actions offered by the notification shown for this request. `None`
+    /// only for requests created without a notification spec (tests and the
+    /// agent-reply failure card), which carry no notification actions.
+    pub notification_actions: Option<Vec<String>>,
 }
 
 /// Rendered permission text stored with a request. Unit tests use the default.
@@ -472,6 +476,7 @@ impl State {
                 seen,
                 external: None,
                 terminal_only: false,
+                notification_actions: None,
             },
         );
         if let Some(s) = self.sessions.get_mut(session_id) {
@@ -629,6 +634,52 @@ impl State {
             .is_some_and(|p| p.can_approve && !p.terminal_only)
     }
 
+    /// Whether the request accepts this resolution. The decision route and
+    /// the notification actions share this rule.
+    pub fn allows_resolution(&self, id: RequestId, resolution: Resolution) -> bool {
+        if self.is_terminal_only(id) {
+            return false;
+        }
+        match resolution {
+            Resolution::Approve => self.allows_approve(id),
+            Resolution::Deny => true,
+            Resolution::Always => self.allows_approve(id) && self.allows_always(id),
+            _ => false,
+        }
+    }
+
+    /// Records the action keys the notification shown for `id` offered.
+    pub fn set_notification_actions(&mut self, id: RequestId, actions: Vec<String>) {
+        if let Some(p) = self.pending.get_mut(&id) {
+            p.notification_actions = Some(actions);
+        }
+    }
+
+    /// Whether `resolution` is both allowed for the request and offered by the
+    /// specific notification shown for it. Resolutions that are not actions
+    /// (a close or timeout) are not restricted by the action list.
+    pub fn allows_notification_action(&self, id: RequestId, resolution: Resolution) -> bool {
+        let Some(p) = self.pending.get(&id) else {
+            return false;
+        };
+        match (&p.notification_actions, resolution) {
+            (None, _) => true,
+            (Some(_), Resolution::Closed | Resolution::Timeout) => true,
+            (Some(actions), Resolution::Approve) => {
+                self.allows_resolution(id, Resolution::Approve)
+                    && actions.iter().any(|k| k == "approve")
+            }
+            (Some(actions), Resolution::Deny) => {
+                self.allows_resolution(id, Resolution::Deny) && actions.iter().any(|k| k == "deny")
+            }
+            (Some(actions), Resolution::Always) => {
+                self.allows_resolution(id, Resolution::Always)
+                    && actions.iter().any(|k| k == "always")
+            }
+            (Some(_), _) => false,
+        }
+    }
+
     pub fn remove_pending(&mut self, id: RequestId) {
         if let Some(p) = self.pending.remove(&id) {
             if let Some(s) = self.sessions.get_mut(&p.session_id) {
@@ -771,7 +822,9 @@ impl State {
         }
         if let Some(i) = self.early.iter().position(|(n, _, _)| *n == notif) {
             let (_, r, at) = self.early.remove(i).expect("index from position");
-            if now.saturating_duration_since(at) <= Duration::from_secs(5) {
+            if now.saturating_duration_since(at) <= Duration::from_secs(5)
+                && self.allows_notification_action(id, r)
+            {
                 self.resolve(id, r);
             }
         }
