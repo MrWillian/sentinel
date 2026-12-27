@@ -13,18 +13,11 @@ const DEFAULT_PORT = 7777
 const EVENT_TIMEOUT_MS = 2000
 const RETRY_MS = 1000
 
-// Test-only injection point for the port-owner table. It is never read from
-// configuration or environment variables; production uses /proc/net/tcp.
-let procNetTcp = "/proc/net/tcp"
-export function __setProcNetTcpForTests(path) {
-  procNetTcp = String(path)
-}
-
 // Only a LISTEN on 127.0.0.1:<port> owned by this process's effective uid may
 // receive the token; any failure to read the table is treated as not owned.
 function ownsPort(port) {
   try {
-    const table = readFileSync(procNetTcp, "utf8")
+    const table = readFileSync("/proc/net/tcp", "utf8")
     const status = readFileSync("/proc/self/status", "utf8")
     const match = status.match(/^Uid:\s+\d+\s+(\d+)/m)
     if (!match) return false

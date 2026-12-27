@@ -241,7 +241,7 @@ async fn plugin_checks_the_listener_owner_before_reading_the_token() {
     // A fake /proc/net/tcp naming the listener as ours: the plugin sends the token.
     let daemon = fake_daemon(|_| Some(json!({}))).await;
     let table = write_proc_table("proc-own-uid", &proc_table_line(daemon.port, uid));
-    let plugin = Plugin::start(
+    let plugin = Plugin::start_with_proc_table(
         "plugin-proc-own-uid",
         daemon.port,
         json!({ "streams": [[started("ses_a")]], "procNetTcp": table }),
