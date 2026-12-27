@@ -33,11 +33,7 @@ pub(crate) async fn handle(
     let Some(req) = st.find_public(&id) else {
         return StatusCode::CONFLICT.into_response();
     };
-    let needs_approval = matches!(resolution, Resolution::Approve | Resolution::Always);
-    if st.is_terminal_only(req)
-        || (needs_approval && !st.allows_approve(req))
-        || (resolution == Resolution::Always && !st.allows_always(req))
-    {
+    if !st.allows_resolution(req, resolution) {
         return StatusCode::CONFLICT.into_response();
     }
     if !st.resolve_from(req, resolution, Origin::Widget) {

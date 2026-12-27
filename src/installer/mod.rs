@@ -530,7 +530,8 @@ fn write_hooks(
             json!(settings::empty_hook_keys(&current)),
         );
     }
-    std::fs::create_dir_all(&paths.state_dir)
+    paths
+        .ensure_state_dir()
         .and_then(|_| std::fs::write(install_record(paths), record.to_string()))
         .map_err(|e| {
             format!(

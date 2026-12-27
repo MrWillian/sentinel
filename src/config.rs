@@ -1,7 +1,8 @@
 //! Config and XDG paths. Every path comes from `Paths` so tests can point to a temp dir.
 
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
@@ -61,6 +62,25 @@ impl Paths {
     pub fn bin_file(&self) -> PathBuf {
         self.home.join(".local/bin/sentinel")
     }
+
+    /// Creates the state directory when needed and tightens its mode to 0700,
+    /// including a directory that already existed with a wider mode.
+    pub fn ensure_state_dir(&self) -> std::io::Result<()> {
+        ensure_private_dir(&self.state_dir)
+    }
+}
+
+/// Creates `dir` already with mode 0700 (on creation), and repairs an existing
+/// directory whose mode is wider than that.
+pub(crate) fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true).mode(0o700);
+    builder.create(dir)?;
+    let mode = std::fs::metadata(dir)?.permissions().mode() & 0o777;
+    if mode != 0o700 {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -273,5 +293,35 @@ mod tests {
 
         let x = Paths::from_vars(Some("/home/u"), Some("/cfg"), Some("/st"));
         assert_eq!(x.bin_file(), PathBuf::from("/home/u/.local/bin/sentinel"));
+    }
+
+    #[test]
+    fn ensure_state_dir_creates_0700_and_tightens_an_existing_open_dir() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let paths = temp_paths("state-perms");
+        assert!(!paths.state_dir.exists());
+        paths.ensure_state_dir().unwrap();
+        assert_eq!(
+            std::fs::metadata(&paths.state_dir)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+
+        // An existing directory with open permissions is repaired.
+        std::fs::set_permissions(&paths.state_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        paths.ensure_state_dir().unwrap();
+        assert_eq!(
+            std::fs::metadata(&paths.state_dir)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        let _ = std::fs::remove_dir_all(&paths.home);
     }
 }
