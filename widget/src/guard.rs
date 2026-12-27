@@ -69,9 +69,10 @@ impl RequestGuard {
         }
     }
 
-    /// Records the current rectangle of a card. The settle window restarts when
-    /// the card appears or any part of its rectangle changes, including height
-    /// when the whole command takes more lines.
+    /// Records the current settled rectangle of a card. Provisional/degenerate
+    /// rectangles are ignored. The settle window starts at the first real
+    /// measurement and restarts when any part of the rectangle changes,
+    /// including height when the whole command takes more lines.
     pub fn observe(&mut self, id: &str, rect: CardRect, now: Instant) {
         if !rect.is_settled() {
             return;
@@ -92,15 +93,12 @@ impl RequestGuard {
         if previous == Some(rect) {
             return;
         }
-        let first_settled = previous.is_none();
         let version = self.fresh_version();
         if let Some(tracked) = self.cards.get_mut(id) {
             tracked.rect = Some(rect);
-            // The first settled measurement confirms the card that `begin_paint`
-            // already announced; only a later change restarts the wait.
-            if !first_settled {
-                tracked.changed_at = now;
-            }
+            // The 500 ms count starts at the first real measurement, when the
+            // layout is settled; a later change restarts it.
+            tracked.changed_at = now;
             tracked.version = version;
         }
     }
@@ -125,7 +123,8 @@ impl RequestGuard {
     /// A card not known to the guard is never approved.
     pub fn approval_allowed(&self, id: &str, now: Instant) -> bool {
         self.cards.get(id).is_some_and(|tracked| {
-            now.saturating_duration_since(tracked.changed_at) >= APPROVAL_DELAY
+            tracked.rect.is_some()
+                && now.saturating_duration_since(tracked.changed_at) >= APPROVAL_DELAY
         })
     }
 }
@@ -208,8 +207,8 @@ mod tests {
         assert_eq!(guard.version("r1"), initial_version);
         guard.observe("r1", rect(20, 180), t0 + Duration::from_millis(400));
         assert_ne!(guard.version("r1"), initial_version);
-        assert!(!guard.approval_allowed("r1", t0 + Duration::from_millis(499)));
-        assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(500)));
+        assert!(!guard.approval_allowed("r1", t0 + Duration::from_millis(899)));
+        assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(900)));
     }
 
     #[test]

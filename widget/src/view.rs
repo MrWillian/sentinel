@@ -1362,9 +1362,57 @@ mod tests {
             window.present();
             gtk4::test_widget_wait_for_draw(&window);
             let before = scroll.vadjustment().value();
+            let viewport = ancestor_viewport(target.upcast_ref::<gtk4::Widget>())
+                .expect("the scrolled window wraps its child in a viewport");
             grab_focus_without_scroll(target.upcast_ref());
             gtk4::test_widget_wait_for_draw(&window);
             assert_eq!(scroll.vadjustment().value(), before);
+            assert_eq!(
+                window.focus_widget().as_ref(),
+                Some(target.upcast_ref::<gtk4::Widget>())
+            );
+            assert!(
+                viewport.is_scroll_to_focus(),
+                "keyboard focus navigation still scrolls to the selected card"
+            );
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn keyboard_focus_scrolls_a_partly_visible_card_into_view() {
+        crate::gtk_test::with_gtk(|| {
+            let window = gtk4::Window::builder()
+                .default_width(300)
+                .default_height(200)
+                .build();
+            let scroll = gtk4::ScrolledWindow::builder()
+                .vexpand(true)
+                .hexpand(true)
+                .build();
+            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            let top = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            top.set_size_request(-1, 260);
+            column.append(&top);
+            let target = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            target.set_focusable(true);
+            target.set_size_request(-1, 60);
+            column.append(&target);
+            scroll.set_child(Some(&column));
+            window.set_child(Some(&scroll));
+            window.present();
+            gtk4::test_widget_wait_for_draw(&window);
+            let before = scroll.vadjustment().value();
+            target.grab_focus();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while scroll.vadjustment().value() <= before && std::time::Instant::now() < deadline {
+                gtk4::test_widget_wait_for_draw(&window);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(
+                scroll.vadjustment().value() > before,
+                "keyboard focus must still scroll the selected card into view"
+            );
             assert_eq!(
                 window.focus_widget().as_ref(),
                 Some(target.upcast_ref::<gtk4::Widget>())

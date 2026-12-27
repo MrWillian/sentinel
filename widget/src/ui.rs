@@ -269,23 +269,27 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     let live = Rc::new(RefCell::new(LiveCards::default()));
     let armed = Rc::new(RefCell::new(None::<ArmedClick>));
     let scroll_activity = Rc::new(Cell::new(0u64));
-    let sample_cards: Rc<dyn Fn()> = Rc::new({
+    let sample_cards: Rc<dyn Fn() -> bool> = Rc::new({
         let guard = Rc::clone(&guard);
         let live = Rc::clone(&live);
         move || {
             let (root, cards) = {
                 let live = live.borrow();
                 let Some(root) = live.root.clone() else {
-                    return;
+                    return true;
                 };
                 (root, live.cards.clone())
             };
             let now = Instant::now();
+            let mut all_settled = true;
             for (id, card) in cards {
                 if let Some(rect) = card_bounds(&card, &root) {
                     guard.borrow_mut().observe(&id, rect, now);
+                } else {
+                    all_settled = false;
                 }
             }
+            all_settled
         }
     });
     {
@@ -298,7 +302,9 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let sample_cards = Rc::clone(&sample_cards);
         scroll.vadjustment().connect_changed(move |_| {
             let sample_cards = Rc::clone(&sample_cards);
-            gtk4::glib::idle_add_local_once(move || sample_cards());
+            gtk4::glib::idle_add_local_once(move || {
+                let _ = sample_cards();
+            });
         });
     }
     let dispatch_request: RequestDecision = Rc::new({
@@ -1186,7 +1192,7 @@ fn paint(
     flush_size: &Rc<dyn Fn()>,
     guard_state: &Rc<RefCell<guard::RequestGuard>>,
     live: &Rc<RefCell<LiveCards>>,
-    sample_cards: &Rc<dyn Fn()>,
+    sample_cards: &Rc<dyn Fn() -> bool>,
     dispatch_request: &RequestDecision,
 ) {
     let collapsed = collapsed_flag.get();
@@ -1302,15 +1308,29 @@ fn paint(
         let upper = (adjustment.upper() - adjustment.page_size()).max(lower);
         adjustment.set_value(saved_scroll.clamp(lower, upper));
     }
-    schedule_sample(sample_cards);
+    schedule_sample(sample_cards, live);
     let _ = confirm_shown(paths, cfg, model, replies);
 }
 
-fn schedule_sample(sample_cards: &Rc<dyn Fn()>) {
+fn schedule_sample(sample_cards: &Rc<dyn Fn() -> bool>, live: &Rc<RefCell<LiveCards>>) {
     let idle = Rc::clone(sample_cards);
-    gtk4::glib::idle_add_local_once(move || idle());
-    let later = Rc::clone(sample_cards);
-    gtk4::glib::timeout_add_local_once(Duration::from_millis(16), move || later());
+    gtk4::glib::idle_add_local_once(move || {
+        let _ = idle();
+    });
+    poll_settled(sample_cards, live, 0);
+}
+
+fn poll_settled(sample_cards: &Rc<dyn Fn() -> bool>, live: &Rc<RefCell<LiveCards>>, attempts: u32) {
+    if attempts >= 120 {
+        return;
+    }
+    let sample = Rc::clone(sample_cards);
+    let live = Rc::clone(live);
+    gtk4::glib::timeout_add_local_once(Duration::from_millis(16), move || {
+        if !sample() {
+            poll_settled(&sample, &live, attempts + 1);
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2108,16 +2128,72 @@ mod tests {
             t0 + Duration::from_millis(10),
         );
         let settled = test_card(20, 180);
-        guard.observe("r1", settled, t0 + Duration::from_millis(400));
+        let real_measured_at = t0 + Duration::from_millis(400);
+        guard.observe("r1", settled, real_measured_at);
         let target = test_target("r1", model::ButtonAction::Approve);
         let press = test_press(&guard, "r1", model::ButtonAction::Approve, settled, true);
-        let now = t0 + Duration::from_millis(600);
+        assert_eq!(
+            release_decision(
+                &press,
+                Some(&target),
+                Some(settled),
+                0,
+                &guard,
+                real_measured_at + Duration::from_millis(499)
+            ),
+            None
+        );
+        let now = real_measured_at + Duration::from_millis(500);
         for _ in 0..150 {
             assert_eq!(
                 release_decision(&press, Some(&target), Some(settled), 0, &guard, now),
                 Some("approve")
             );
         }
+    }
+
+    #[test]
+    fn approval_before_a_real_card_measurement_is_ignored() {
+        let t0 = Instant::now();
+        let mut guard = guard::RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe(
+            "r1",
+            guard::CardRect {
+                x: -2,
+                y: -2,
+                width: 4,
+                height: 4,
+            },
+            t0 + Duration::from_millis(10),
+        );
+        assert_eq!(
+            decide_request(
+                &guard,
+                "r1",
+                model::ButtonAction::Approve,
+                t0 + Duration::from_secs(2)
+            ),
+            None
+        );
+        assert_eq!(
+            decide_request(
+                &guard,
+                "r1",
+                model::ButtonAction::Always,
+                t0 + Duration::from_secs(2)
+            ),
+            None
+        );
+        assert_eq!(
+            decide_request(
+                &guard,
+                "r1",
+                model::ButtonAction::Deny,
+                t0 + Duration::from_secs(2)
+            ),
+            Some("deny")
+        );
     }
 
     #[test]
