@@ -532,6 +532,100 @@ fn frozen_suite_accepts_only_the_refusing_base_swap_in_the_two_update_cli_tests(
         "{out:?}"
     );
 }
+
+/// QA PR 114 R1: the two update_cli tests whose exception is the refusing_base
+/// swap may not gain any added line, not even a struct field such as
+/// `agent: None,`.
+#[test]
+fn frozen_suite_rejects_agent_none_added_in_the_update_cli_tests() {
+    for name in [
+        "check_without_network_exits_1",
+        "update_no_connection_says_sem_rede",
+    ] {
+        let accepted = update_flake_head(UPDATE_FLAKE_BASE);
+        let fn_start = accepted.find(&format!("fn {name}()")).unwrap();
+        let call = "    let (closed, _held) = refusing_base();\n";
+        let pos = fn_start + accepted[fn_start..].find(call).unwrap() + call.len();
+        let mut head = accepted.clone();
+        head.insert_str(pos, "        agent: None,\n");
+        let repo = Repo::new(&format!("update-agent-{name}"));
+        repo.write("tests/update_cli.rs", UPDATE_FLAKE_BASE);
+        repo.commit();
+        repo.git(&["tag", "-f", "base"]);
+        repo.write(
+            "tests/update_cli.rs",
+            &format!("{UPDATE_FLAKE_HELPER}{head}"),
+        );
+        repo.commit();
+        let out = repo.check();
+        assert_eq!(out.status.code(), Some(1), "{name}: {out:?}");
+        assert!(
+            text(&out).contains(&format!("fn {name}: corpo alterado")),
+            "{name}: {out:?}"
+        );
+    }
+}
+
+const UPDATE_NEWER_BASE: &str = "#[test]
+fn update_installed_newer_than_latest_does_nothing() {
+    let paths = home(\"newer\");
+    assert_eq!(paths, paths);
+}
+";
+
+/// QA PR 114 F1: only the exact directory tag change in this one test is
+/// accepted; another value, an added field, or another test is rejected.
+#[test]
+fn frozen_suite_accepts_only_the_exact_newer_directory_change() {
+    let accepted = UPDATE_NEWER_BASE.replace("home(\"newer\")", "home(\"installed-newer\")");
+    assert_ne!(accepted, UPDATE_NEWER_BASE);
+    let repo = Repo::new("update-newer-ok");
+    repo.write("tests/update_cli.rs", UPDATE_NEWER_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("tests/update_cli.rs", &accepted);
+    repo.commit();
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+
+    let wrong = UPDATE_NEWER_BASE.replace("home(\"newer\")", "home(\"other\")");
+    repo.write("tests/update_cli.rs", &wrong);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn update_installed_newer_than_latest_does_nothing: corpo alterado"),
+        "{out:?}"
+    );
+
+    let with_field = accepted.replace(
+        "    assert_eq!(paths, paths);\n",
+        "    assert_eq!(paths, paths);\n        agent: None,\n",
+    );
+    repo.write("tests/update_cli.rs", &with_field);
+    repo.commit();
+    assert_eq!(repo.check().status.code(), Some(1));
+
+    let repo = Repo::new("update-newer-other-test");
+    let other = UPDATE_NEWER_BASE.replace(
+        "fn update_installed_newer_than_latest_does_nothing()",
+        "fn another_update_test()",
+    );
+    repo.write("tests/update_cli.rs", &other);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write(
+        "tests/update_cli.rs",
+        &other.replace("home(\"newer\")", "home(\"installed-newer\")"),
+    );
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn another_update_test: corpo alterado"),
+        "{out:?}"
+    );
+}
 const WIDGET_FALLBACK_BASE: &str = "#[tokio::test(flavor = \"multi_thread\")]
 async fn quiet_case() {
     let d = Daemon::start(\"quiet-hold\", config(30)).await;

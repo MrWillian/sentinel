@@ -285,7 +285,7 @@ fn update_latest_equal_says_ja_esta_and_downloads_no_tarball() {
 #[test]
 fn update_installed_newer_than_latest_does_nothing() {
     let server = sums_only("v0.4.0");
-    let paths = home("newer");
+    let paths = home("installed-newer");
     let before = tree(&paths.home);
     let out = update(
         Options::default(),

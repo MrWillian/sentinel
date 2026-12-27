@@ -167,9 +167,21 @@ function refusing_base_match(base, head, j, i, nb, nh) {
   if (base[j + 3] != "    };") return 0
   return 4
 }
+# QA PR 114 follow-up: the newer-installed test gets its own temp directory
+# instead of sharing "newer" with the fixture test.
+function update_newer_match(base, head, fn) {
+  if (file != "tests/update_cli.rs" || fn != "update_installed_newer_than_latest_does_nothing") return 0
+  if (base == "    let paths = home(\"newer\");")
+    return head == "    let paths = home(\"installed-newer\");"
+  return 0
+}
+# The update_cli exceptions accept only their exact swaps, no added lines.
+function update_cli_exact(fn, allow_flake) {
+  return allow_flake || fn == "update_installed_newer_than_latest_does_nothing"
+}
 # 1 when `head` is `base` plus, at most, added struct fields and, in the
 # listed tests, the exact ABR-45 text swap, one exact widget-fallback swap,
-# the exact hook_cli restart swaps, or the update_cli flake swap.
+# the exact hook_cli restart swaps, or the update_cli flake swaps.
 function same(base, head, allow_notice, allow_flake, fn,    b, h, nb, nh, i, j, n) {
   nb = split(base, b, "\n")
   nh = split(head, h, "\n")
@@ -199,13 +211,23 @@ function same(base, head, allow_notice, allow_flake, fn,    b, h, nb, nh, i, j, 
       i++
       continue
     }
-    if (allow_flake && j <= nb) {
-      n = refusing_base_match(b, h, j, i, nb, nh)
-      if (n > 0) {
-        j += n
-        i++
-        continue
+    if (j <= nb && update_newer_match(b[j], h[i], fn)) {
+      j++
+      i++
+      continue
+    }
+    # The update_cli exceptions accept only their exact swap: no extra line
+    # (not even a struct field like `agent: None,`).
+    if (update_cli_exact(fn, allow_flake)) {
+      if (j <= nb) {
+        n = refusing_base_match(b, h, j, i, nb, nh)
+        if (n > 0) {
+          j += n
+          i++
+          continue
+        }
       }
+      return 0
     }
     if (!added_field(h[i])) return 0
     i++
