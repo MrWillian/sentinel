@@ -1,7 +1,7 @@
 # origem-sessao verification
 
 **Verdict**: PASS
-**Proofs**: `proofs.md` at e770140
+**Proofs**: `proofs.md` at e054ca1
 **Verifier**: independent sub-agent (author != verifier); rodada 2 devolveu FAIL (2 achados), fechados pelo autor em e770140
 
 ## Checks
@@ -45,7 +45,7 @@
 | C35 | `widget/src/model.rs` `model::tests::unchanged_integrations_ask_no_redraw`; `widget/src/ui.rs` `ui::tests::unchanged_integrations_do_not_redraw_in_the_widget_loop` | yes |
 | C36 | `widget/src/model.rs` `model::tests::pill_is_amber_only_with_a_pending_request` | yes |
 | C37 | `widget/src/model.rs` `model::tests::pill_does_not_change_with_the_agent` | yes |
-| C38 | walk `measurements.md` (median of 5 rounds, Anonymous + Swap 15 996 KiB ≤ 25 MB, RSS 64 580 KiB ≤ 80 MB) | yes |
+| C38 | walk `measurements.md` (median of 5 rounds, Anonymous + Swap 16 224 KiB ≤ 25 MB, RSS 65 268 KiB ≤ 80 MB) | yes |
 | C39 | `widget/src/model.rs` `model::tests::same_project_sessions_keep_the_suffix_and_show_each_workspace` | yes |
 | C40 | `tests/workspace.rs` `workspace_name_is_escaped_like_the_session_name` | yes |
 | C41 | `tests/workspace.rs` `workspace_name_is_capped_at_120_visible_chars` | yes |

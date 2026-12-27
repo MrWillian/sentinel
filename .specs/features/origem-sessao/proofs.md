@@ -1,6 +1,6 @@
 # origem-sessao proofs
 
-**HEAD**: e770140
+**HEAD**: e054ca1
 **Tree**: clean
 **Shell**: /bin/sh
 **Result**: 61 pass, 0 fail
@@ -76,7 +76,7 @@
 ```
 test sse::tests::retries_every_two_seconds_when_down ... ok
 
-test result: ok. 189 passed; 0 failed; 15 ignored; 0 measured; 0 filtered out; finished in 2.04s
+test result: ok. 190 passed; 0 failed; 15 ignored; 0 measured; 0 filtered out; finished in 2.02s
 
      Running unittests src/main.rs (target/debug/deps/sentinel_widget-85677aa988487b66)
 
