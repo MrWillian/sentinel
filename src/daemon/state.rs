@@ -142,7 +142,9 @@ pub struct PendingRequest {
     pub seen: watch::Sender<bool>,
     /// The id the agent itself gave the request.
     pub external: Option<String>,
-    /// Shown, but a decision here no longer reaches the agent.
+    /// Unanswerable here: no decision reaches the agent (a refused opencode
+    /// reply waiting for the terminal). Content requests that lost approval
+    /// keep `false`; they still accept Deny.
     pub terminal_only: bool,
     /// Actions offered by the notification shown for this request. `None`
     /// only for requests created without a notification spec (tests and the
@@ -1700,5 +1702,23 @@ mod tests {
         assert!(st.turn_ended("s1", &ENDED_TURNS.to_string()));
         assert!(!st.turn_ended("s2", "1"));
         assert_eq!(st.session("s1").unwrap().ended_turns.len(), ENDED_TURNS);
+    }
+
+    #[test]
+    fn early_click_for_an_action_not_offered_is_dropped_when_linked() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
+        let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
+        st.set_notification_actions(id, vec!["deny".to_string()]);
+        // A click on Approve arrives before notification 7 is linked to `id`.
+        st.note_early(7, Resolution::Approve, t0);
+        st.set_notif_id(id, 7, t0);
+        assert!(
+            rx.try_recv().is_err(),
+            "an early action the notification did not offer must not resolve"
+        );
+        assert!(st.resolve(id, Resolution::Deny));
+        assert_eq!(rx.try_recv().unwrap(), Resolution::Deny);
     }
 }

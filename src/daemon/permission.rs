@@ -54,7 +54,6 @@ pub(crate) async fn decide(
     let started = Instant::now();
     let (pid, starttime) = body.process();
     let key = State::session_key(agent, &body.session_id);
-    let terminal_only = render::terminal_only(&body);
     let pending = {
         let mut st = app.ctx.state.lock().await;
         st.expire(started);
@@ -96,9 +95,6 @@ pub(crate) async fn decide(
         st.set_notification_actions(id, notification_actions);
         if let Some(external) = external {
             st.set_external(id, external);
-        }
-        if terminal_only {
-            st.set_terminal_only(id);
         }
         (id, rx, spec)
     };

@@ -532,7 +532,14 @@ async fn a_refused_reply_is_logged_and_the_card_keeps_asking() {
     assert_eq!(card["pending"][0]["can_always"], false);
     let again = card["pending"][0]["id"].as_str().unwrap();
     let decision = format!("/v1/requests/{again}/decision");
-    assert_eq!(d.call("POST", &decision, Some(&approve)).await.0, 409);
+    for action in ["approve", "deny", "always"] {
+        let body = json!({ "action": action }).to_string();
+        assert_eq!(
+            d.call("POST", &decision, Some(&body)).await.0,
+            409,
+            "{action} must be refused when there is no reply path"
+        );
+    }
     assert!(d
         .log_lines()
         .iter()
@@ -664,13 +671,13 @@ async fn opencode_edit_and_mcp_arguments_reach_the_daemon() {
     })
     .await;
     let p = &card["pending"][0];
-    assert_eq!(p["can_decide"], false);
+    assert_eq!(p["can_decide"], true);
     assert_eq!(p["can_approve"], false);
     assert_eq!(p["can_always"], false);
     assert!(p["body"]
         .as_str()
         .unwrap()
-        .contains("Responda no terminal."));
+        .contains("Para aprovar, responda no terminal."));
     long.abort();
     d.stop().await;
 }
@@ -698,6 +705,10 @@ async fn opencode_edit_without_patch_cannot_be_approved() {
     assert_eq!(p["can_always"], false);
     let body = p["body"].as_str().unwrap();
     assert!(body.contains("Conteúdo não foi informado."), "{body}");
+    assert!(
+        body.contains("Para aprovar, responda no terminal."),
+        "{body}"
+    );
     assert!(!body.contains("Sempre permitir:"), "{body}");
     let req_id = p["id"].as_str().unwrap().to_string();
     let route = format!("/v1/requests/{req_id}/decision");
@@ -707,4 +718,98 @@ async fn opencode_edit_without_patch_cannot_be_approved() {
     assert_eq!(d.call("POST", &route, Some(&deny)).await.0, 200);
     assert_eq!(finished(long).await.1, json!({ "decision": "reject" }));
     d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn content_requests_deny_by_notification_and_post_but_never_approve() {
+    let mut long: Value = serde_json::from_str(fixture!("permission.asked")).unwrap();
+    long["data"]["action"] = json!("shell");
+    long["data"]["resources"] = json!(["a".repeat(4001)]);
+    long["data"]["sessionID"] = json!("ses_limit_long");
+    let mut absent: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.mcp.json"
+    ))
+    .unwrap();
+    absent["data"].as_object_mut().unwrap().remove("metadata");
+    absent["data"]["sessionID"] = json!("ses_limit_absent");
+    let mut no_patch: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.edit.json"
+    ))
+    .unwrap();
+    no_patch["data"].as_object_mut().unwrap().remove("metadata");
+    no_patch["data"]["sessionID"] = json!("ses_limit_nopatch");
+
+    for (tag, session, event) in [
+        ("long", "ses_limit_long", long),
+        ("absent", "ses_limit_absent", absent),
+        ("nopatch", "ses_limit_nopatch", no_patch),
+    ] {
+        let d = Daemon::start(&format!("oc-limit-{tag}"), config(30)).await;
+        let key = format!("opencode:{session}");
+
+        // Notification path: only Negar is offered; Approve/Always are ignored.
+        let mut clicked = event.clone();
+        clicked["id"] = json!(format!("evt_{tag}_click"));
+        clicked["data"]["id"] = json!(format!("per_{tag}_click"));
+        let long = ask(&d, wrap(clicked));
+        let card = wait_session(&d, &key, |s| !s["pending"].as_array().unwrap().is_empty()).await;
+        let p = &card["pending"][0];
+        assert_eq!(p["can_decide"], true, "{tag}");
+        assert_eq!(p["can_approve"], false, "{tag}");
+        assert_eq!(p["can_always"], false, "{tag}");
+        assert!(
+            p["body"]
+                .as_str()
+                .unwrap()
+                .contains("Para aprovar, responda no terminal."),
+            "{tag}: {}",
+            p["body"]
+        );
+        let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+        let labels: Vec<&str> = shown[0]
+            .1
+            .actions
+            .iter()
+            .map(|(_, label)| label.as_str())
+            .collect();
+        assert_eq!(labels, ["Negar"], "{tag}");
+        d.fake.click(shown[0].0, "approve");
+        d.fake.click(shown[0].0, "always");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!long.is_finished(), "{tag}: unoffered action resolved");
+        d.fake.click(shown[0].0, "deny");
+        let (status, answer) = finished(long).await;
+        assert_eq!(status, 200, "{tag}");
+        assert_eq!(answer, json!({ "decision": "reject" }), "{tag}");
+
+        // POST path: Approve and Always are 409, Deny reaches the agent as reject.
+        let mut posted = event.clone();
+        posted["id"] = json!(format!("evt_{tag}_post"));
+        posted["data"]["id"] = json!(format!("per_{tag}_post"));
+        let long = ask(&d, wrap(posted));
+        let card = wait_session(&d, &key, |s| !s["pending"].as_array().unwrap().is_empty()).await;
+        let id = card["pending"][0]["id"].as_str().unwrap();
+        let route = format!("/v1/requests/{id}/decision");
+        for action in ["approve", "always"] {
+            let body = json!({ "action": action }).to_string();
+            assert_eq!(
+                d.call("POST", &route, Some(&body)).await.0,
+                409,
+                "{tag}: {action}"
+            );
+        }
+        assert_eq!(pending_count_for(&d, &key).await, 1, "{tag}");
+        let deny = json!({ "action": "deny" }).to_string();
+        assert_eq!(d.call("POST", &route, Some(&deny)).await.0, 200, "{tag}");
+        let (status, answer) = finished(long).await;
+        assert_eq!(status, 200, "{tag}");
+        assert_eq!(answer, json!({ "decision": "reject" }), "{tag}");
+        d.stop().await;
+    }
+}
+
+async fn pending_count_for(d: &Daemon, key: &str) -> usize {
+    session(d, key).await["pending"]
+        .as_array()
+        .map_or(0, Vec::len)
 }

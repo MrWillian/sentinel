@@ -14,7 +14,7 @@ A janela expandida abre em 340×620 px e o dono pode redimensioná-la a partir d
 
 Abaixo do cabeçalho há três contadores no lugar do antigo selo `N sessões` (AD-052): o âmbar soma as sessões em `Pede permissão` e em `Esperando você`, cada sessão uma vez, com o rótulo `precisam de você` (`precisa de você` com 1); `rodando`; e `terminaram` (`terminou` com 1), as sessões em `Terminou` que ainda estão na lista. Com o âmbar em 0, ele fica no estilo neutro dos outros e mostra `0`.
 
-Os grupos saem nesta ordem, e um grupo vazio não aparece: Pede permissão, Esperando você, Rodando, Terminou. O nome longo da sessão e o subtítulo cabem numa linha e terminam em `…`. O corpo do pedido sai inteiro no bloco mono, uma linha do corpo por linha do bloco, com a ferramenta em destaque e `⚠ fora do sandbox` na cor de aviso. Uma linha que não cabe quebra, não some atrás de reticências (AD-020). Comando de shell acima de 200 caracteres aparece inteiro no card, inclusive acima de 4000, quando o cartão só pede resposta no terminal (AD-072); a notificação continua cortada e perde `Aprovar` e `Sempre permitir`.
+Os grupos saem nesta ordem, e um grupo vazio não aparece: Pede permissão, Esperando você, Rodando, Terminou. O nome longo da sessão e o subtítulo cabem numa linha e terminam em `…`. O corpo do pedido sai inteiro no bloco mono, uma linha do corpo por linha do bloco, com a ferramenta em destaque e `⚠ fora do sandbox` na cor de aviso. Uma linha que não cabe quebra, não some atrás de reticências (AD-020). Comando de shell acima de 200 caracteres aparece inteiro no card, inclusive acima de 4000, quando o cartão só oferece `Negar` e diz que a aprovação é no terminal (AD-072); a notificação continua cortada e perde `Aprovar` e `Sempre permitir`.
 
 O cartão de `Esperando você` mostra o `Abrir` numa linha própria embaixo, na largura do cartão, sem `×` (AD-040 e AD-019). A saída aparece em **duas linhas sempre**, mesmo quando o texto caberia em uma (AD-045), para que um cartão curto não fique mais baixo que os vizinhos; quando não cabe, mostra o final, com `…` no começo (AD-041). As aspas ficam por fora do corte e contam na largura. Sem saída, o cartão mostra `<Estado> · <tempo>` em uma linha. A saída é texto puro, com os escapes que o daemon entrega, sem interpretar marcação (AJU-08).
 
@@ -107,7 +107,7 @@ O tamanho escolhido é gravado até 1 segundo depois da última mudança, num ar
 
 ## Teclado
 
-Com o widget focado e um pedido visível selecionado: Enter aprova, Esc nega, seta para cima e para baixo trocam o pedido. Sem essa seleção, as teclas não fazem nada.
+Com o widget focado e um pedido visível selecionado: Enter aprova quando o card oferece `Aprovar`, Esc nega quando oferece `Negar`, seta para cima e para baixo trocam o pedido. Sem essa seleção ou sem a ação oferecida, as teclas não fazem nada.
 
 ## Abrir sessão e Dispensar
 
