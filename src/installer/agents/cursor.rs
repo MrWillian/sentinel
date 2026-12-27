@@ -16,6 +16,25 @@ pub fn hook_command(exe: &Path) -> String {
     format!("\"{}\" hook --agent cursor", exe.display())
 }
 
+/// Whether `~/.cursor/hooks.json` currently carries Sentinel's entries.
+pub(crate) fn has_sentinel_hooks(paths: &Paths) -> bool {
+    let Ok(raw) = std::fs::read(hooks_file(paths)) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_slice::<Value>(&raw) else {
+        return false;
+    };
+    let Some(hooks) = value.get("hooks").and_then(Value::as_object) else {
+        return false;
+    };
+    EVENTS.iter().any(|event| {
+        hooks
+            .get(*event)
+            .and_then(Value::as_array)
+            .is_some_and(|entries| entries.iter().any(is_ours))
+    })
+}
+
 fn is_ours(handler: &Value) -> bool {
     let Some(cmd) = handler.get("command").and_then(Value::as_str) else {
         return false;

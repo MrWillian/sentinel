@@ -79,11 +79,21 @@ fn format(resp: &SessionsResponse) -> String {
             session.pending.len()
         ));
         for p in &session.pending {
-            s.push_str(&format!(
-                "  - {}: {}\n",
-                p.tool,
-                truncate(&p.subject, LIMIT)
-            ));
+            let subject = truncate(&p.subject, LIMIT);
+            if session.observe_only || !p.can_decide {
+                match session.observe_reason.as_deref() {
+                    Some(reason) => s.push_str(&format!(
+                        "  - {}: {} (só se responde no terminal: {})\n",
+                        p.tool, subject, reason
+                    )),
+                    None => s.push_str(&format!(
+                        "  - {}: {} (só se responde no terminal)\n",
+                        p.tool, subject
+                    )),
+                }
+            } else {
+                s.push_str(&format!("  - {}: {}\n", p.tool, subject));
+            }
         }
     }
     s
@@ -232,6 +242,73 @@ mod tests {
             format_with_integrations(&resp, &notes[..1]),
             "Nenhuma sessão ativa.\n\
              integração opencode: eventos não reconhecidos desde 2026-12-22T12:00:00.000Z\n"
+        );
+    }
+
+    #[test]
+    fn status_marks_pending_that_cannot_be_decided_as_terminal_only() {
+        let json = r#"{
+            "sessions": [
+                {
+                    "id": "cursor:c1",
+                    "name": "cursor-work",
+                    "cwd": "/p/c",
+                    "last_event": "UserPromptSubmit",
+                    "state": "pede_permissao",
+                    "agent": "cursor",
+                    "observe_only": true,
+                    "observe_reason": "o Cursor não avisa o Sentinel quando pede permissão",
+                    "pending": [{
+                        "tool": "Bash",
+                        "subject": "ls",
+                        "can_always": false,
+                        "can_decide": false
+                    }]
+                },
+                {
+                    "id": "opencode:s1",
+                    "name": "oc",
+                    "cwd": "/p/o",
+                    "last_event": "PermissionRequest",
+                    "state": "pede_permissao",
+                    "agent": "opencode",
+                    "observe_only": false,
+                    "pending": [{
+                        "tool": "shell",
+                        "subject": "touch per_1",
+                        "can_always": false,
+                        "can_decide": false
+                    }]
+                },
+                {
+                    "id": "s1",
+                    "name": "claude",
+                    "cwd": "/p/a",
+                    "last_event": "PermissionRequest",
+                    "pending": [{ "tool": "Bash", "subject": "npm test" }]
+                }
+            ]
+        }"#;
+        let resp: SessionsResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            format(&resp),
+            concat!(
+                "cursor-work\n",
+                "  diretório: /p/c\n",
+                "  último evento: UserPromptSubmit\n",
+                "  pendentes: 1\n",
+                "  - Bash: ls (só se responde no terminal: o Cursor não avisa o Sentinel quando pede permissão)\n",
+                "oc\n",
+                "  diretório: /p/o\n",
+                "  último evento: PermissionRequest\n",
+                "  pendentes: 1\n",
+                "  - shell: touch per_1 (só se responde no terminal)\n",
+                "claude\n",
+                "  diretório: /p/a\n",
+                "  último evento: PermissionRequest\n",
+                "  pendentes: 1\n",
+                "  - Bash: npm test\n",
+            )
         );
     }
 

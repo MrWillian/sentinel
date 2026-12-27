@@ -2,7 +2,7 @@
 //! outside the hook's request (AD-068).
 
 use crate::daemon::state::State;
-use crate::focus::{worktree_display_name, FocusEnv};
+use crate::focus::{worktree_display_name_cancellable, Cancel, FocusEnv};
 use crate::render;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -12,17 +12,18 @@ const NAME_MAX: usize = 120;
 
 /// Starts the lookup when the session has a worktree not asked about yet. It
 /// returns without waiting for the Orca CLI.
-pub async fn ensure(state: &Arc<Mutex<State>>, key: &str) {
+pub async fn ensure(state: &Arc<Mutex<State>>, key: &str, cancel: &Cancel) {
     let Some(id) = state.lock().await.claim_workspace_lookup(key) else {
         return;
     };
     let state = state.clone();
     let key = key.to_string();
+    let cancel = cancel.clone();
     tokio::spawn(async move {
         let asked = id.clone();
         let name = tokio::task::spawn_blocking(move || {
             let cli = FocusEnv::from_process().orca_cli?;
-            worktree_display_name(&cli, &asked)
+            worktree_display_name_cancellable(&cli, &asked, &cancel)
         })
         .await
         .ok()
