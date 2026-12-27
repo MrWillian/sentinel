@@ -528,17 +528,41 @@ impl Rollback {
         report
     }
 
-    fn restore_binaries(&self) -> Vec<String> {
-        let mut failed = Vec::new();
+    fn restore_binaries(&self) -> BinaryRestoreReport {
+        let mut report = BinaryRestoreReport::default();
         for saved in &self.binaries {
             if !saved.changed_since_capture() {
                 continue;
             }
-            if let Err(e) = saved.restore() {
-                failed.push(format!("{}: {e}", saved.label));
+            match saved.restore() {
+                Ok(()) => report.restored.push(saved.label),
+                Err(e) => report.failed.push(format!("{}: {e}", saved.label)),
             }
         }
-        failed
+        report
+    }
+}
+
+#[derive(Debug, Default)]
+struct BinaryRestoreReport {
+    restored: Vec<&'static str>,
+    failed: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WidgetState {
+    Restored,
+    NotRestored,
+    Unchanged,
+}
+
+impl WidgetState {
+    fn status(self) -> &'static str {
+        match self {
+            WidgetState::Restored => "restaurado: sim",
+            WidgetState::NotRestored => "restaurado: não",
+            WidgetState::Unchanged => "restaurado: não precisou",
+        }
     }
 }
 
@@ -565,7 +589,7 @@ fn installed_version(paths: &Paths) -> Option<String> {
     }
 }
 
-fn actual_state_phrase(paths: &Paths, version: Option<&str>) -> String {
+fn actual_state_phrase(paths: &Paths, version: Option<&str>, widget: &str) -> String {
     let cursor = crate::installer::agents::cursor::has_sentinel_hooks(paths);
     let opencode = crate::installer::agents::opencode::has_sentinel_plugin(paths);
     let hooks = match (cursor, opencode) {
@@ -574,9 +598,20 @@ fn actual_state_phrase(paths: &Paths, version: Option<&str>) -> String {
         (false, true) => "sem os hooks do Cursor e com o plugin do opencode",
         (false, false) => "sem os hooks do Cursor e sem o plugin do opencode",
     };
-    match version {
+    let daemon = match version {
         Some(version) => format!("ficou a {version} {hooks}"),
         None => format!("não foi possível ler a versão do binário instalado ({hooks})"),
+    };
+    format!("{daemon}; {widget}")
+}
+
+/// The one command that reinstalls both binaries from a published release, including the
+/// widget, even when the restored version is already the latest.
+fn recovery_command(version: Option<&str>) -> String {
+    let command = crate::version::UPDATE_COMMAND;
+    match version {
+        Some(version) => command.replacen("| sh", &format!("| SENTINEL_VERSION={version} sh"), 1),
+        None => command.to_string(),
     }
 }
 
@@ -594,12 +629,6 @@ fn restore_after_failed_install(
     let mut warn = |what: String| {
         let _ = writeln!(err, "aviso: {what}");
     };
-    if binary_changed {
-        warn(format!(
-            "os binários em {} mudaram durante a instalação que falhou; confira com sentinel --version",
-            paths.bin_file().parent().unwrap_or(Path::new(".")).display()
-        ));
-    }
 
     let had_unit = before.unit || systemd::unit_file(paths).is_file();
     let may_run = had_unit || before.active || sys.daemon_active();
@@ -613,7 +642,27 @@ fn restore_after_failed_install(
         warn(format!("não foi possível fechar o widget: {e}"));
     }
 
-    let binary_failures = backup.restore_binaries();
+    let binary_report = backup.restore_binaries();
+    let binary_failures = binary_report.failed;
+    let sentinel_failed = binary_failures
+        .iter()
+        .any(|failure| failure.starts_with("sentinel:"));
+    let widget_state = if binary_report.restored.contains(&"sentinel-widget") {
+        WidgetState::Restored
+    } else if binary_failures
+        .iter()
+        .any(|failure| failure.starts_with("sentinel-widget:"))
+    {
+        WidgetState::NotRestored
+    } else {
+        WidgetState::Unchanged
+    };
+    if !binary_failures.is_empty() {
+        warn(format!(
+            "os binários em {} mudaram durante a instalação que falhou; confira com sentinel --version",
+            paths.bin_file().parent().unwrap_or(Path::new(".")).display()
+        ));
+    }
     let integration_restore_skipped = !binary_failures.is_empty();
     let integration_report = if integration_restore_skipped {
         RestoreReport::default()
@@ -650,7 +699,18 @@ fn restore_after_failed_install(
     }
 
     let version = installed_version(paths);
-    let actual = actual_state_phrase(paths, version.as_deref());
+    let widget_version = match widget_state {
+        WidgetState::NotRestored => to.to_string(),
+        WidgetState::Restored | WidgetState::Unchanged => {
+            if sentinel_failed {
+                from.to_string()
+            } else {
+                version.clone().unwrap_or_else(|| from.to_string())
+            }
+        }
+    };
+    let widget = format!("widget: {widget_version} ({})", widget_state.status());
+    let actual = actual_state_phrase(paths, version.as_deref(), &widget);
     if restoration_failed {
         let mut parts = vec![format!("a instalação de {to} falhou")];
         if !binary_failures.is_empty() {
@@ -683,7 +743,10 @@ fn restore_after_failed_install(
             );
         }
         parts.push(format!("estado verificado: {actual}"));
-        parts.push("rode sentinel update para recuperar".to_string());
+        parts.push(format!(
+            "para recuperar rode: {}",
+            recovery_command(version.as_deref())
+        ));
         return parts.join("; ");
     }
     let clause = restore_clause(&backup.removed, &integration_report);

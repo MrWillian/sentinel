@@ -420,3 +420,60 @@ fn frozen_suite_accepts_generation_id_none_only_in_the_two_listed_files() {
         }
     }
 }
+
+const UPDATE_WARNING_BASE: &str = "#[test]\nfn update_failed_install_that_changed_a_binary_says_so() {\n    let fx = fixture(\"half\", V030, \"v0.4.0\", Install::FailsAfterCopy);\n    let out = update(Options::default(), &fx.env, &fx.paths);\n    assert!(\n        out.err.contains(\"aviso: os binários em \")\n            && out.err.contains(\"mudaram durante a instalação que falhou\"),\n        \"{}\",\n        out.err\n    );\n}\n";
+const UPDATE_WARNING_HEAD: &str = "#[test]\nfn update_failed_install_that_changed_a_binary_says_so() {\n    let fx = fixture(\"half\", V030, \"v0.4.0\", Install::FailsAfterCopy);\n    let out = update(Options::default(), &fx.env, &fx.paths);\n    assert!(\n        !out.err.contains(\"aviso: os binários em \")\n            && !out.err.contains(\"mudaram durante a instalação que falhou\"),\n        \"{}\",\n        out.err\n    );\n}\n";
+
+#[test]
+fn frozen_suite_accepts_only_the_update_warning_swap_in_its_listed_test() {
+    let repo = Repo::new("update-warning");
+    repo.write("tests/update_cli.rs", UPDATE_WARNING_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("tests/update_cli.rs", UPDATE_WARNING_HEAD);
+    repo.commit();
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+
+    // Any other changed line in the same test is refused.
+    let extra = UPDATE_WARNING_HEAD.replace(
+        "    let out = update(Options::default(), &fx.env, &fx.paths);",
+        "    let out = update(Options::default(), &fx.env, &fx.paths).clone();",
+    );
+    assert_ne!(extra, UPDATE_WARNING_HEAD);
+    repo.write("tests/update_cli.rs", &extra);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out)
+            .contains("fn update_failed_install_that_changed_a_binary_says_so: corpo alterado"),
+        "{out:?}"
+    );
+
+    // The same swap in a test not listed is refused too.
+    let repo = Repo::new("update-warning-wrong");
+    repo.write(
+        "tests/update_cli.rs",
+        &UPDATE_WARNING_BASE.replace(
+            "fn update_failed_install_that_changed_a_binary_says_so",
+            "fn another_update_warning_test",
+        ),
+    );
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write(
+        "tests/update_cli.rs",
+        &UPDATE_WARNING_HEAD.replace(
+            "fn update_failed_install_that_changed_a_binary_says_so",
+            "fn another_update_warning_test",
+        ),
+    );
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn another_update_warning_test: corpo alterado"),
+        "{out:?}"
+    );
+}

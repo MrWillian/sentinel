@@ -1124,6 +1124,12 @@ fn update_rollback_with_real_binary_restores_state_and_verifies_version() {
         out.err
     );
     assert!(
+        out.err
+            .contains("widget: v0.4.1 (restaurado: não precisou)"),
+        "{}",
+        out.err
+    );
+    assert!(
         !out.err.contains("rode sentinel update para recuperar"),
         "{}",
         out.err
@@ -1184,8 +1190,22 @@ fn update_rollback_binary_restore_failure_leaves_integrations_removed() {
         out.err
     );
     assert!(out.err.contains("sem os hooks do Cursor"), "{}", out.err);
+    assert!(out.err.contains("aviso: os binários em "), "{}", out.err);
     assert!(
-        out.err.contains("rode sentinel update para recuperar"),
+        out.err.contains("mudaram durante a instalação que falhou"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err
+            .contains("widget: v0.5.0 (restaurado: não precisou)"),
+        "{}",
+        out.err
+    );
+    let recovery = "wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | SENTINEL_VERSION=v0.4.1 sh";
+    assert!(
+        out.err
+            .contains(&format!("para recuperar rode: {recovery}")),
         "{}",
         out.err
     );
@@ -1204,6 +1224,125 @@ fn update_rollback_binary_restore_failure_leaves_integrations_removed() {
         b"// third-party\n"
     );
     assert!(log.exists());
+}
+
+#[test]
+fn update_rollback_only_widget_failure_points_to_reinstall_not_update() {
+    let paths = home("rollback-widget-only");
+    make_executable(
+        &paths.bin_file(),
+        b"#!/bin/sh\ncase \"$1\" in --version) echo 'sentinel 0.5.0' ;; esac\n",
+    );
+    let log = scratch("rollback-widget-only-log").join("install.log");
+    let bin = paths.bin_file().parent().unwrap().display().to_string();
+    let widget = paths
+        .bin_file()
+        .with_file_name("sentinel-widget")
+        .display()
+        .to_string();
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.4.1\" ;;\ninstall)\n  echo install >> \"{}\"\n  cp \"$0\" \"{bin}/sentinel\"\n  cp \"$(dirname \"$0\")/sentinel-widget\" \"{bin}/sentinel-widget\"\n  rm \"{widget}\"\n  mkdir \"{widget}\"\n  exit 1\n  ;;\nesac\n",
+        log.display()
+    );
+    let (bytes, sha) = package_with_script(&paths, &script);
+    let server = Server::release("v0.4.1", &bytes, &sha);
+    let out = update(
+        pinned("v0.4.1"),
+        &env(&server.base, Version(0, 5, 0)),
+        &paths,
+    );
+    assert_eq!(out.code, 1, "{}", out.err);
+    assert!(
+        out.err
+            .contains("não foi possível restaurar os binários: sentinel-widget:"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err.contains("estado verificado: ficou a v0.5.0"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err.contains("widget: v0.4.1 (restaurado: não)"),
+        "{}",
+        out.err
+    );
+    assert!(!out.err.contains("rode sentinel update"), "{}", out.err);
+    let recovery = "wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | SENTINEL_VERSION=v0.5.0 sh";
+    assert!(
+        out.err
+            .contains(&format!("para recuperar rode: {recovery}")),
+        "{}",
+        out.err
+    );
+    assert!(std::fs::read_to_string(paths.bin_file())
+        .unwrap()
+        .contains("sentinel 0.5.0"));
+    assert!(paths.bin_file().with_file_name("sentinel-widget").is_dir());
+}
+
+#[test]
+fn update_disk_full_reports_widget_version_and_restore_state() {
+    let paths = home("disk-full");
+    make_executable(
+        &paths.bin_file(),
+        b"#!/bin/sh\ncase \"$1\" in --version) echo 'sentinel 0.5.0' ;; esac\n",
+    );
+    let log = scratch("disk-full-log").join("install.log");
+    let bin = paths.bin_file().parent().unwrap().display().to_string();
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.4.1\" ;;\ninstall)\n  echo install >> \"{}\"\n  cp \"$0\" \"{bin}/sentinel\"\n  cp \"$(dirname \"$0\")/sentinel-widget\" \"{bin}/sentinel-widget\"\n  chmod 555 \"{bin}\"\n  exit 1\n  ;;\nesac\n",
+        log.display()
+    );
+    let (bytes, sha) = package_with_script(&paths, &script);
+    let server = Server::release("v0.4.1", &bytes, &sha);
+    let out = update(
+        pinned("v0.4.1"),
+        &env(&server.base, Version(0, 5, 0)),
+        &paths,
+    );
+    use std::os::unix::fs::PermissionsExt;
+    let dir = paths.bin_file().parent().unwrap().to_path_buf();
+    let mut perms = std::fs::metadata(&dir).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&dir, perms).unwrap();
+    assert_eq!(out.code, 1, "{}", out.err);
+    assert!(
+        out.err
+            .contains("não foi possível restaurar os binários: sentinel:"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err
+            .contains("sentinel-widget: não foi possível restaurar"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err.contains("estado verificado: ficou a v0.4.1"),
+        "{}",
+        out.err
+    );
+    assert!(
+        out.err.contains("widget: v0.4.1 (restaurado: não)"),
+        "{}",
+        out.err
+    );
+    assert!(out.err.contains("aviso: os binários em "), "{}", out.err);
+    assert!(
+        out.err.contains("mudaram durante a instalação que falhou"),
+        "{}",
+        out.err
+    );
+    let recovery = "wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-release.sh | SENTINEL_VERSION=v0.4.1 sh";
+    assert!(
+        out.err
+            .contains(&format!("para recuperar rode: {recovery}")),
+        "{}",
+        out.err
+    );
 }
 
 #[test]
@@ -1507,8 +1646,8 @@ fn update_failed_install_that_changed_a_binary_says_so() {
         out.err
     );
     assert!(
-        out.err.contains("aviso: os binários em ")
-            && out.err.contains("mudaram durante a instalação que falhou"),
+        !out.err.contains("aviso: os binários em ")
+            && !out.err.contains("mudaram durante a instalação que falhou"),
         "{}",
         out.err
     );
