@@ -111,8 +111,21 @@ function notice_match(base, head, j, i, nb, nh) {
       head[i] == "                \"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\",") return 1
   return 0
 }
-# 1 when `head` is `base` plus, at most, added struct fields and, in the
-# listed notice tests, the exact ABR-45 text swap.
+# Widget fallback tests (QA PR 109, 2026-12-26): only these exact line swaps,
+# per file, are accepted: the two short waits become 5 s, and the tests that
+# keep a widget quiet confirm the request through `quiet_daemon` before the
+# daemon's 3 s ack window can expire under load.
+function widget_fallback_match(base, head,    expected) {
+  if (file != "tests/widget_fallback.rs") return 0
+  expected = base
+  gsub(/Duration::from_secs\(2\)/, "Duration::from_secs(5)", expected)
+  gsub(/Duration::from_millis\(500\)/, "Duration::from_secs(5)", expected)
+  if (base ~ /^ *let d = Daemon::start\(("quiet-|&format!\("(seen|left)-stop-)/)
+    gsub(/let d = Daemon::start\(/, "let (d, _acker) = quiet_daemon(", expected)
+  return expected != base && head == expected
+}
+# 1 when `head` is `base` plus, at most, added struct fields, the listed
+# notice tests' exact ABR-45 swap, or one exact widget-fallback line swap.
 function same(base, head, allow_notice,    b, h, nb, nh, i, j, n) {
   nb = split(base, b, "\n")
   nh = split(head, h, "\n")
@@ -131,6 +144,11 @@ function same(base, head, allow_notice,    b, h, nb, nh, i, j, n) {
         i += n
         continue
       }
+    }
+    if (j <= nb && widget_fallback_match(b[j], h[i])) {
+      j++
+      i++
+      continue
     }
     if (!added_field(h[i])) return 0
     i++

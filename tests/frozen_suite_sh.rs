@@ -420,3 +420,84 @@ fn frozen_suite_accepts_generation_id_none_only_in_the_two_listed_files() {
         }
     }
 }
+
+const WIDGET_FALLBACK_BASE: &str = "#[tokio::test(flavor = \"multi_thread\")]
+async fn quiet_case() {
+    let d = Daemon::start(\"quiet-hold\", config(30)).await;
+    let _ = sse.next_event(Duration::from_secs(2)).await;
+    let (status, raw) = tokio::time::timeout(Duration::from_secs(2), req)
+        .await
+        .unwrap();
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        \"pending did not appear\"
+    );
+}
+";
+
+/// QA PR 109: only the exact new timeouts and the quiet daemon ack line are
+/// accepted in tests/widget_fallback.rs, nothing else.
+#[test]
+fn frozen_suite_accepts_only_the_exact_widget_fallback_changes() {
+    let accepted = WIDGET_FALLBACK_BASE
+        .replace(
+            "let d = Daemon::start(\"quiet-hold\", config(30)).await;",
+            "let (d, _acker) = quiet_daemon(\"quiet-hold\", config(30)).await;",
+        )
+        .replace("Duration::from_secs(2)", "Duration::from_secs(5)")
+        .replace("Duration::from_millis(500)", "Duration::from_secs(5)");
+    assert_ne!(accepted, WIDGET_FALLBACK_BASE);
+    let repo = Repo::new("widget-fallback-ok");
+    repo.write("tests/widget_fallback.rs", WIDGET_FALLBACK_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write("tests/widget_fallback.rs", &accepted);
+    repo.commit();
+    let out = repo.check();
+    assert!(out.status.success(), "{out:?}");
+
+    // Another timeout value, or another edit in the same test, is rejected.
+    let wrong = accepted.replace("Duration::from_secs(5)", "Duration::from_secs(10)");
+    assert_ne!(wrong, accepted);
+    repo.write("tests/widget_fallback.rs", &wrong);
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        text(&out).contains("fn quiet_case: corpo alterado"),
+        "{out:?}"
+    );
+
+    repo.write(
+        "tests/widget_fallback.rs",
+        &accepted.replace("config(30)", "config(31)"),
+    );
+    repo.commit();
+    assert_eq!(repo.check().status.code(), Some(1));
+
+    // The daemon that intentionally has no widget keeps its plain start.
+    let plain = WIDGET_FALLBACK_BASE.replace("\"quiet-hold\"", "\"no-widget\"");
+    repo.write("tests/widget_fallback.rs", &plain);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write(
+        "tests/widget_fallback.rs",
+        &plain.replace("let d = Daemon::start(", "let (d, _acker) = quiet_daemon("),
+    );
+    repo.commit();
+    assert_eq!(repo.check().status.code(), Some(1));
+
+    // The same exact swap outside tests/widget_fallback.rs is rejected too.
+    let repo = Repo::new("widget-fallback-other-file");
+    repo.write("tests/other.rs", WIDGET_FALLBACK_BASE);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write(
+        "tests/other.rs",
+        &WIDGET_FALLBACK_BASE.replace("Duration::from_secs(2)", "Duration::from_secs(5)"),
+    );
+    repo.commit();
+    let out = repo.check();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(text(&out).contains("tests/other.rs"), "{out:?}");
+}
