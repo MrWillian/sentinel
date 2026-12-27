@@ -591,3 +591,56 @@ async fn every_opencode_stop_without_text_notifies() {
     }
     d.stop().await;
 }
+
+/// The real 2.6.7 edit and MCP events: arguments reach the card, and an MCP
+/// request with only `*` and no arguments can only be answered in the terminal.
+#[tokio::test(flavor = "multi_thread")]
+async fn opencode_edit_and_mcp_arguments_reach_the_daemon() {
+    let d = Daemon::start("oc-args", config(30)).await;
+    let edit = include_str!("fixtures/agents/opencode/2.6.7/permission.asked.edit.json");
+    let long = ask(&d, envelope(edit));
+    let key = "opencode:ses_d481b0f81ffe7KS63trX0w643e";
+    let card = wait_session(&d, key, |s| !s["pending"].as_array().unwrap().is_empty()).await;
+    let p = &card["pending"][0];
+    assert_eq!(p["tool"], "edit");
+    assert_eq!(p["subject"], "work/file.txt");
+    assert_eq!(p["can_decide"], true);
+    assert!(p["body"]
+        .as_str()
+        .unwrap()
+        .contains("Novo conteúdo: new line"));
+    assert!(!p["body"].as_str().unwrap().contains("old line"));
+    let req_id = p["id"].as_str().unwrap().to_string();
+    let (status, _) = d
+        .call(
+            "POST",
+            &format!("/v1/requests/{req_id}/decision"),
+            Some(&json!({ "action": "approve" }).to_string()),
+        )
+        .await;
+    assert_eq!(status, 200);
+    finished(long).await;
+
+    let mut mcp: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.mcp.json"
+    ))
+    .unwrap();
+    mcp["data"]["metadata"]["input"] = json!({});
+    mcp["data"]["sessionID"] = json!("ses_a");
+    mcp["id"] = json!("evt_mcp");
+    let long = ask(&d, wrap(mcp));
+    let card = wait_session(&d, "opencode:ses_a", |s| {
+        !s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    let p = &card["pending"][0];
+    assert_eq!(p["tool"], "demo_echo");
+    assert_eq!(p["can_decide"], false);
+    assert_eq!(p["can_always"], false);
+    assert!(p["body"]
+        .as_str()
+        .unwrap()
+        .contains("Responda no terminal."));
+    long.abort();
+    d.stop().await;
+}

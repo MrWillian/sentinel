@@ -37,6 +37,15 @@ FLAKE_EXCEPTIONS="
 tests/update_cli.rs:check_without_network_exits_1
 tests/update_cli.rs:update_no_connection_says_sem_rede
 "
+# The four render tests that asserted the cut body ended at the ellipsis: only
+# the exact swap adding the long-command notice of AD-072, in this file and
+# these four functions.
+LONG_EXCEPTIONS="
+src/render.rs:permission_cuts_long_subject_to_120_head_ellipsis_79_tail
+src/render.rs:permission_body_escapes_markup_after_cut
+src/render.rs:permission_counts_new_escapes_in_cut
+src/render.rs:permission_cut_never_splits_new_escape
+"
 cd "$(git rev-parse --show-toplevel)"
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || {
   echo "frozen-suite: commit base $BASE não encontrado" >&2
@@ -109,6 +118,43 @@ function is_flake_exception(fn,    n, parts, i) {
   for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
   return 0
 }
+function is_long_exception(fn,    n, parts, i) {
+  if (long_exceptions == "") return 0
+  n = split(long_exceptions, parts, " ")
+  for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
+  return 0
+}
+# 1 when head[i..i+4] is the exact cut assertion of AD-072.
+function long_cut_assert(head, i, nh) {
+  return i + 4 <= nh &&
+    head[i] == "        assert!(" &&
+    head[i + 1] == "            n.body.ends_with(&format!(\"{cut}\\n{CUT_NOTICE}\"))," &&
+    head[i + 2] == "            \"{}\"," &&
+    head[i + 3] == "            n.body" &&
+    head[i + 4] == "        );"
+}
+# 1 when head[i..i+5] is the exact y-tail assertion of AD-072.
+function long_tail_assert(head, i, nh) {
+  return i + 5 <= nh &&
+    head[i] == "        assert!(" &&
+    head[i + 1] == "            n.body" &&
+    head[i + 2] == "                .ends_with(&format!(\"{}\\n{CUT_NOTICE}\", \"y\".repeat(79)))," &&
+    head[i + 3] == "            \"{}\"," &&
+    head[i + 4] == "            n.body" &&
+    head[i + 5] == "        );"
+}
+# 1 when head[i..i+7] is the exact escaped-markup assertion of AD-072.
+function long_markup_assert(head, i, nh) {
+  return i + 7 <= nh &&
+    head[i] == "                format!(" &&
+    head[i + 1] == "                    \"Bash: {}{escaped}…{}\\n{CUT_NOTICE}\"," &&
+    head[i + 2] == "                    \"c\".repeat(119)," &&
+    head[i + 3] == "                    \"d\".repeat(79)" &&
+    head[i + 4] == "                )," &&
+    head[i + 5] == "                \"{}\"," &&
+    head[i + 6] == "                n.body" &&
+    head[i + 7] == "            );"
+}
 # Number of head lines that replace base[j] at head[i] under AD-067 (ABR-45),
 # or 0 when the pair is not one of the approved notice swaps.
 function notice_match(base, head, j, i, nb, nh) {
@@ -151,8 +197,9 @@ function refusing_base_match(base, head, j, i, nb, nh) {
   return 4
 }
 # 1 when `head` is `base` plus, at most, added struct fields and, in the
-# listed tests, the exact ABR-45 text swap or the update_cli flake swap.
-function same(base, head, allow_notice, allow_flake,    b, h, nb, nh, i, j, n) {
+# listed tests, the exact ABR-45 text swap, the update_cli flake swap or the
+# exact long-command notice swap of AD-072.
+function same(base, head, allow_notice, allow_flake, allow_long,    b, h, nb, nh, i, j, n) {
   nb = split(base, b, "\n")
   nh = split(head, h, "\n")
   i = 1
@@ -184,6 +231,30 @@ function same(base, head, allow_notice, allow_flake,    b, h, nb, nh, i, j, n) {
         continue
       }
     }
+    if (allow_long) {
+      if (j <= nb && b[j] == "        assert!(n.body.ends_with(&cut), \"{}\", n.body);" &&
+          long_cut_assert(h, i, nh)) {
+        j++
+        i += 5
+        continue
+      }
+      if (j <= nb && b[j] == "        assert!(n.body.ends_with(&\"y\".repeat(79)), \"{}\", n.body);" &&
+          long_tail_assert(h, i, nh)) {
+        j++
+        i += 6
+        continue
+      }
+      if (j + 3 <= nb &&
+          b[j] == "                format!(\"Bash: {}{escaped}…{}\", \"c\".repeat(119), \"d\".repeat(79))," &&
+          b[j + 1] == "                \"{}\"," &&
+          b[j + 2] == "                n.body" &&
+          b[j + 3] == "            );" &&
+          long_markup_assert(h, i, nh)) {
+        j += 4
+        i += 8
+        continue
+      }
+    }
     if (!added_field(h[i])) return 0
     i++
   }
@@ -209,7 +280,7 @@ END {
     for (j = 1; j <= nh; j++) {
       if (j in taken || bname[i] != hname[j]) continue
       named = 1
-      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]), is_flake_exception(bname[i]))) { taken[j] = 1; done[i] = 1; break }
+      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]), is_flake_exception(bname[i]), is_long_exception(bname[i]))) { taken[j] = 1; done[i] = 1; break }
     }
     if (!(i in done) && is_exception(bname[i])) {
       for (j = 1; j <= nh; j++) {
@@ -287,6 +358,14 @@ while IFS= read -r file; do
       flake_allowed="$flake_allowed $efn"
     fi
   done
+  long_allowed=""
+  for entry in $LONG_EXCEPTIONS; do
+    efile=${entry%%:*}
+    efn=${entry#*:}
+    if [ "$efile" = "$file" ]; then
+      long_allowed="$long_allowed $efn"
+    fi
+  done
   : >"$TMP/ref"
   if [ -n "$allowed" ]; then
     git rev-parse --verify -q "$EXCEPTION_REF^{commit}" >/dev/null || {
@@ -297,7 +376,7 @@ while IFS= read -r file; do
   fi
   case $file in
     *.rs)
-      if ! awk -v file="$file" -v exceptions="$allowed" -v notice_exceptions="$notice_allowed" -v flake_exceptions="$flake_allowed" -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" "$TMP/ref" >"$TMP/out"; then
+      if ! awk -v file="$file" -v exceptions="$allowed" -v notice_exceptions="$notice_allowed" -v flake_exceptions="$flake_allowed" -v long_exceptions="$long_allowed" -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" "$TMP/ref" >"$TMP/out"; then
         echo "$file:"
         cat "$TMP/out"
         failed=1

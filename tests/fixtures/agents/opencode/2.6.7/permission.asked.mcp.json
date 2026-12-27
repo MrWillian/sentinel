@@ -1,0 +1,29 @@
+{
+  "id": "evt_2b7e5009b002RpvXh94eaEMzM8",
+  "created": 1798381568155,
+  "type": "permission.asked",
+  "location": {
+    "directory": "/tmp/opencode-capture"
+  },
+  "data": {
+    "id": "per_2b7e5009b001LYnmKZIYimdYI1",
+    "sessionID": "ses_d481b01e4ffeXLVdKQGuMYOc7x",
+    "action": "demo_echo",
+    "resources": [
+      "*"
+    ],
+    "save": [
+      "*"
+    ],
+    "metadata": {
+      "input": {
+        "text": "hello from model"
+      }
+    },
+    "source": {
+      "type": "tool",
+      "messageID": "msg_2b7e50038001a1oOkN1hb92rQD",
+      "id": "call_mcp_1"
+    }
+  }
+}

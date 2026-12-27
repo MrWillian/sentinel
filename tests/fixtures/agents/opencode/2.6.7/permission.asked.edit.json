@@ -1,0 +1,35 @@
+{
+  "id": "evt_2b7e4f26e002llLyCZFsbM07aQ",
+  "created": 1798381564526,
+  "type": "permission.asked",
+  "location": {
+    "directory": "/tmp/opencode-capture"
+  },
+  "data": {
+    "id": "per_2b7e4f26e001quhKT251P2d3IV",
+    "sessionID": "ses_d481b0f81ffe7KS63trX0w643e",
+    "action": "edit",
+    "resources": [
+      "work/file.txt"
+    ],
+    "save": [
+      "*"
+    ],
+    "metadata": {
+      "files": [
+        {
+          "file": "work/file.txt",
+          "patch": "Index: work/file.txt\n===================================================================\n--- work/file.txt\n+++ work/file.txt\n@@ -1,1 +1,1 @@\n-old line\n+new line\n",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 1
+        }
+      ]
+    },
+    "source": {
+      "type": "tool",
+      "messageID": "msg_2b7e4f23d00190MOT59UAWbB0I",
+      "id": "call_edit_1"
+    }
+  }
+}

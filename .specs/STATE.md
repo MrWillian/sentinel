@@ -584,6 +584,14 @@
 - **Date**: 2026-12-26
 - **Status**: active (AD-071); decisões do dono de 26/12; spec a aprovar pelo dono no PR
 
+### AD-072
+- **Decision**: Emenda a AD-006. "Mostrar o comando inteiro no widget e tirar o botao Aprovar da notificacao cortada quando o comando passa de 200 caracteres." Para comandos de shell acima de 200 caracteres visíveis, o widget mostra o comando inteiro no card, com quebra de linha e sem rolagem interna; a notificação continua cortada como na AD-006, perde os botões "Aprovar" e "Sempre permitir", mantém "Negar" e "Abrir" se já existissem antes, e passa a dizer para ver o comando inteiro no widget ou no terminal. Acima de 4000 caracteres, nem o widget oferece aprovação: só no terminal. O corte do conteúdo novo de Edit e Write e a ocultação de `old_string`/`replace_all` continuam como hoje. No opencode, os argumentos da chamada chegam ao daemon e aparecem no texto de aprovação; sem argumentos e com `resources` genérico (só `*`), o pedido só pode ser respondido no terminal.
+- **Reason**: Decisão do dono de 2026-12-27; a AD-006 mantinha os botões de aprovar numa notificação que mostrava só o início e o fim do comando. O dono pediu o comando inteiro no widget e a retirada do botão de aprovar da notificação cortada; para comandos muito longos, a aprovação fica só no terminal.
+- **Trade-off**: A notificação de um comando longo deixa de aprovar; o usuário precisa do widget ou do terminal. O widget cresce para mostrar o comando inteiro até 4000 caracteres visíveis; acima disso o cartão mostra o comando mas só permite responder no terminal.
+- **Scope**: `src/render.rs`, `src/daemon/permission.rs`, `widget/src/model.rs` e o caminho de aprovação do opencode (`src/agents/opencode.rs`); emenda a AD-006 e complementa a AD-009.
+- **Date**: 2026-12-27
+- **Status**: active (AD-072); decisão do dono
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)

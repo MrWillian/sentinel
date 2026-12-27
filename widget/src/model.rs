@@ -2094,6 +2094,21 @@ mod tests {
     }
 
     #[test]
+    fn long_command_body_reaches_the_card_whole() {
+        let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut long = pending("long", false);
+        let command = "x".repeat(5000);
+        long.body = format!("Bash: {command}");
+        info.pending = vec![long];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let line = &view.sessions[0].requests[0].lines[0];
+        assert_eq!(line.tool.as_deref(), Some("Bash"));
+        assert_eq!(line.text, command);
+    }
+
+    #[test]
     fn request_card_lines_buttons_and_order() {
         let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
         let mut single = pending("one", false);
