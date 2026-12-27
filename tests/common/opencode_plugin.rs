@@ -16,6 +16,8 @@ const HARNESS: &str = r#"
 import { readFileSync } from "node:fs"
 const plugin = (await import("./sentinel.mjs")).default
 const scenario = JSON.parse(readFileSync("./scenario.json", "utf8"))
+const loaded = await import("./sentinel.mjs")
+if (scenario.procNetTcp) loaded.__setProcNetTcpForTests(scenario.procNetTcp)
 const say = (line) => console.log(JSON.stringify(line))
 let consumed = 0
 setInterval(() => {}, 1000)
@@ -113,6 +115,51 @@ impl Plugin {
         Plugin { child, lines, home }
     }
 
+    /// Like `start`, but the token file is a FIFO with no writer: any open of
+    /// the token blocks, proving the check returned before reading it.
+    pub async fn start_with_fifo_token(tag: &str, port: u16, scenario: Value) -> Plugin {
+        let home = temp_paths(tag).home;
+        let config = home.join(".config/sentinel");
+        std::fs::create_dir_all(&config).unwrap();
+        let token = config.join("token");
+        let path = std::ffi::CString::new(token.to_str().unwrap()).unwrap();
+        let rc = unsafe { libc::mkfifo(path.as_ptr(), 0o600) };
+        assert_eq!(rc, 0, "mkfifo: {}", std::io::Error::last_os_error());
+        std::fs::write(
+            config.join("config.json"),
+            json!({ "port": port }).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            home.join("sentinel.mjs"),
+            include_str!("../../src/installer/agents/opencode_plugin.js"),
+        )
+        .unwrap();
+        std::fs::write(home.join("harness.mjs"), HARNESS).unwrap();
+        std::fs::write(home.join("scenario.json"), scenario.to_string()).unwrap();
+        let mut child = Command::new("node")
+            .arg("harness.mjs")
+            .current_dir(&home)
+            .env("HOME", &home)
+            .env_remove("XDG_CONFIG_HOME")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("node is in the development image");
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+        let sink = lines.clone();
+        tokio::spawn(async move {
+            while let Ok(Some(line)) = stdout.next_line().await {
+                let line = serde_json::from_str(&line).unwrap_or(Value::String(line));
+                sink.lock().await.push(line);
+            }
+        });
+        Plugin { child, lines, home }
+    }
+
     pub async fn wait_line(&self, wanted: Value) {
         let start = Instant::now();
         loop {
@@ -123,6 +170,21 @@ impl Plugin {
             assert!(
                 start.elapsed() < Duration::from_secs(10),
                 "no {wanted} in {lines:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    pub async fn wait_line_within(&self, wanted: Value, within: Duration) {
+        let start = Instant::now();
+        loop {
+            let lines = self.lines.lock().await.clone();
+            if lines.contains(&wanted) {
+                return;
+            }
+            assert!(
+                start.elapsed() < within,
+                "no {wanted} within {within:?} in {lines:?}"
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
