@@ -94,8 +94,7 @@ impl EventLog {
 
     fn try_append(&self, entry: &LogEntry) -> std::io::Result<()> {
         if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir)?;
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+            crate::config::ensure_private_dir(dir)?;
         }
         let mut line = serde_json::to_string(entry)?;
         line.push('\n');
