@@ -409,12 +409,19 @@ fn check_leaves_home_tree_identical() {
     assert!(!paths.state_dir.exists());
 }
 
+/// A base URL that refuses every connection for as long as the socket is held. It is bound and
+/// never listens, so no other listener of this run can be given its port, unlike the port of a
+/// listener that was already dropped.
+fn refusing_base() -> (String, tokio::net::TcpSocket) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let base = format!("http://{}", socket.local_addr().unwrap());
+    (base, socket)
+}
+
 #[test]
 fn check_without_network_exits_1() {
-    let closed = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", l.local_addr().unwrap())
-    };
+    let (closed, _held) = refusing_base();
     let out = update(check(), &env(&closed, V030), &home("check-down"));
     assert_eq!(out.code, 1);
     assert!(
@@ -427,10 +434,7 @@ fn check_without_network_exits_1() {
 
 #[test]
 fn update_no_connection_says_sem_rede() {
-    let closed = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", l.local_addr().unwrap())
-    };
+    let (closed, _held) = refusing_base();
     let paths = home("down");
     let before = tree(&paths.home);
     let out = update(Options::default(), &env(&closed, V030), &paths);
