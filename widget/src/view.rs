@@ -66,18 +66,18 @@ pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
     window.connect_realize(apply);
 }
 
-pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
-    build_with_notices(vm, handlers, selected, &[])
+pub fn build(vm: &ViewModel, handlers: &Handlers, _selected: Option<&str>) -> gtk4::Widget {
+    build_with_notices(vm, handlers, _selected, &[])
 }
 
 /// [`Self::build`] with the integration notice lines of the expanded header.
 pub fn build_with_notices(
     vm: &ViewModel,
     handlers: &Handlers,
-    selected: Option<&str>,
+    _selected: Option<&str>,
     integration_notices: &[String],
 ) -> gtk4::Widget {
-    build_with_cards(vm, handlers, selected, integration_notices).root
+    build_with_cards(vm, handlers, integration_notices).root
 }
 
 /// Builds the expanded view and returns its permission cards for hit testing
@@ -85,7 +85,6 @@ pub fn build_with_notices(
 pub fn build_with_cards(
     vm: &ViewModel,
     handlers: &Handlers,
-    selected: Option<&str>,
     integration_notices: &[String],
 ) -> BuiltView {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -100,7 +99,7 @@ pub fn build_with_cards(
         root.append(&empty_page(title));
     } else {
         for group in &vm.groups {
-            root.append(&group_block_with(group, handlers, selected, &mut requests));
+            root.append(&group_block_with(group, handlers, &mut requests));
         }
     }
     BuiltView {
@@ -513,16 +512,20 @@ fn group_has_title(group: &model::GroupView) -> bool {
         .any(|session| !request_only(session, group.tone))
 }
 
+// Frozen tests still call the old signatures; production uses the `_with` forms.
 #[cfg(test)]
-fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
+fn group_block(
+    group: &model::GroupView,
+    handlers: &Handlers,
+    _selected: Option<&str>,
+) -> gtk4::Box {
     let mut requests = Vec::new();
-    group_block_with(group, handlers, selected, &mut requests)
+    group_block_with(group, handlers, &mut requests)
 }
 
 fn group_block_with(
     group: &model::GroupView,
     handlers: &Handlers,
-    selected: Option<&str>,
     requests: &mut Vec<RequestCardWidgets>,
 ) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -535,9 +538,7 @@ fn group_block_with(
         block.append(&title);
     }
     for session in &group.sessions {
-        block.append(&session_card_with(
-            session, group.tone, handlers, selected, requests,
-        ));
+        block.append(&session_card_with(session, group.tone, handlers, requests));
     }
     block
 }
@@ -546,7 +547,6 @@ fn session_card_with(
     session: &model::SessionView,
     tone: Tone,
     handlers: &Handlers,
-    selected: Option<&str>,
     requests: &mut Vec<RequestCardWidgets>,
 ) -> gtk4::Box {
     if session.layout == model::CardLayout::Compact {
@@ -566,9 +566,7 @@ fn session_card_with(
             stack.append(&line);
         }
         for request in &session.requests {
-            stack.append(&request_card_with(
-                request, session, handlers, selected, requests,
-            ));
+            stack.append(&request_card_with(request, session, handlers, requests));
         }
         return stack;
     }
@@ -637,9 +635,7 @@ fn session_card_with(
         card.append(&button);
     }
     for request in &session.requests {
-        card.append(&request_card_with(
-            request, session, handlers, selected, requests,
-        ));
+        card.append(&request_card_with(request, session, handlers, requests));
     }
     card
 }
@@ -697,22 +693,22 @@ fn done_name_label(session: &model::SessionView) -> gtk4::Label {
 /// The permission card (V3-04): an amber band with `Pede permissão` and the
 /// time, the session name, the whole body in a mono block (AD-020) and the three
 /// buttons. The border and glow come from `.request-card` in the stylesheet.
+// Frozen tests still call the old signature; production uses `request_card_with`.
 #[cfg(test)]
 fn request_card(
     request: &model::RequestView,
     session: &model::SessionView,
     handlers: &Handlers,
-    selected: Option<&str>,
+    _selected: Option<&str>,
 ) -> gtk4::Box {
     let mut requests = Vec::new();
-    request_card_with(request, session, handlers, selected, &mut requests)
+    request_card_with(request, session, handlers, &mut requests)
 }
 
 fn request_card_with(
     request: &model::RequestView,
     session: &model::SessionView,
     handlers: &Handlers,
-    selected: Option<&str>,
     requests: &mut Vec<RequestCardWidgets>,
 ) -> gtk4::Box {
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -734,7 +730,6 @@ fn request_card_with(
         on_select(&id);
     });
     card.add_controller(click);
-    let _ = selected;
     if let Some(ms) = request.pulse_ms {
         arriving(&card, ms);
     }
