@@ -1,7 +1,7 @@
 //! GTK window (WID-42 to WID-47, WID-49). Tests of the list stay in `model`.
 
 use crate::{
-    api, env, geometry,
+    api, env, geometry, guard,
     log::Log,
     model, palette, persist, sse, view,
     x11::{self, PinAction, X11},
@@ -14,9 +14,31 @@ use sentinel::config::{Config, Paths, WidgetRenderer};
 use sentinel::portcheck;
 use sentinel::protocol::IntegrationInfo;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
+
+type RequestDecision = Rc<dyn Fn(&str, model::ButtonAction)>;
+
+struct ActionTarget {
+    id: String,
+    action: model::ButtonAction,
+    button: gtk4::Button,
+}
+
+#[derive(Default)]
+struct LiveCards {
+    root: Option<gtk4::Widget>,
+    cards: Vec<(String, gtk4::Widget)>,
+    buttons: HashMap<usize, ActionTarget>,
+}
+
+struct ArmedClick {
+    id: String,
+    action: model::ButtonAction,
+    bounds: Option<(f64, f64, f64, f64)>,
+}
 
 pub fn run(renderer: WidgetRenderer) {
     let app = libadwaita::Application::builder()
@@ -138,6 +160,91 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // whole width, which swallowed clicks meant for the header buttons. The
     // header itself provides a handle for the empty gap between its widgets.
     window.set_content(Some(&body));
+    let scroll = gtk4::ScrolledWindow::builder()
+        .vexpand(true)
+        .hexpand(true)
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .build();
+    scroll.add_css_class("sentinel-scroll");
+    let guard = Rc::new(RefCell::new(guard::RequestGuard::new()));
+    let live = Rc::new(RefCell::new(LiveCards::default()));
+    let armed = Rc::new(RefCell::new(None::<ArmedClick>));
+    let scroll_target = Rc::new(Cell::new(None::<f64>));
+    let scroll_generation = Rc::new(Cell::new(0u64));
+    let sample_cards: Rc<dyn Fn()> = Rc::new({
+        let guard = Rc::clone(&guard);
+        let live = Rc::clone(&live);
+        move || {
+            let (root, cards) = {
+                let live = live.borrow();
+                let Some(root) = live.root.clone() else {
+                    return;
+                };
+                (root, live.cards.clone())
+            };
+            let now = Instant::now();
+            for (id, card) in cards {
+                let Some(bounds) = card.compute_bounds(&root) else {
+                    continue;
+                };
+                let width = bounds.width().round() as i32;
+                let height = bounds.height().round() as i32;
+                if width <= 0 || height <= 0 {
+                    continue;
+                }
+                guard.borrow_mut().observe(
+                    &id,
+                    guard::CardRect {
+                        x: bounds.x().round() as i32,
+                        y: bounds.y().round() as i32,
+                        width,
+                        height,
+                    },
+                    now,
+                );
+            }
+        }
+    });
+    {
+        let sample_cards = Rc::clone(&sample_cards);
+        let scroll_target = Rc::clone(&scroll_target);
+        scroll.vadjustment().connect_changed(move |adjustment| {
+            if let Some(target) = scroll_target.get() {
+                let lower = adjustment.lower();
+                let upper = (adjustment.upper() - adjustment.page_size()).max(lower);
+                let wanted = target.clamp(lower, upper);
+                if (adjustment.value() - wanted).abs() > f64::EPSILON {
+                    adjustment.set_value(wanted);
+                }
+            }
+            let sample_cards = Rc::clone(&sample_cards);
+            gtk4::glib::idle_add_local_once(move || sample_cards());
+        });
+    }
+    let decide_request: RequestDecision = Rc::new({
+        let paths = paths.clone();
+        let cfg = cfg.clone();
+        let replies_tx = replies_tx.clone();
+        let guard = Rc::clone(&guard);
+        let sample_cards = Rc::clone(&sample_cards);
+        move |id, action| {
+            let decision = match action {
+                model::ButtonAction::Approve => "approve",
+                model::ButtonAction::Deny => "deny",
+                model::ButtonAction::Always => "always",
+                model::ButtonAction::Open | model::ButtonAction::Dismiss => return,
+            };
+            sample_cards();
+            if matches!(
+                action,
+                model::ButtonAction::Approve | model::ButtonAction::Always
+            ) && !guard.borrow().approval_allowed(id, Instant::now())
+            {
+                return;
+            }
+            send_decision(&paths, &cfg, &replies_tx, id.to_string(), decision);
+        }
+    });
 
     // Dragging an edge changes the size; write it once the drag stops, and
     // never while collapsed, where the size belongs to the pill (AJU-07 AC 13).
@@ -275,6 +382,13 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let last_pill = Rc::clone(&last_pill);
         let flush_size = Rc::clone(&flush_size);
         let animations = Rc::clone(&animations);
+        let scroll = scroll.clone();
+        let guard_state = Rc::clone(&guard);
+        let live = Rc::clone(&live);
+        let sample_cards = Rc::clone(&sample_cards);
+        let decide_request = Rc::clone(&decide_request);
+        let scroll_target = Rc::clone(&scroll_target);
+        let scroll_generation = Rc::clone(&scroll_generation);
         // The source of the once a minute redraw of the time in state, while
         // there is one to show (ORINF-02).
         let clock: RefCell<Option<gtk4::glib::SourceId>> = RefCell::new(None);
@@ -290,6 +404,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             paint(
                 &body,
                 &window,
+                &scroll,
                 &view,
                 &collapsed,
                 &pinned,
@@ -305,6 +420,12 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 &last_mode,
                 &last_pill,
                 &flush_size,
+                &guard_state,
+                &live,
+                &sample_cards,
+                &decide_request,
+                &scroll_target,
+                &scroll_generation,
             );
             // Read after the paint: the mode may just have changed. A tick asks
             // for a redraw through the same flag every other change uses.
@@ -352,6 +473,10 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let cfg = cfg.clone();
         let redraw = Rc::clone(&redraw);
         let replies_tx = replies_tx.clone();
+        let collapsed = Rc::clone(&collapsed);
+        let guard = Rc::clone(&guard);
+        let sample_cards = Rc::clone(&sample_cards);
+        let live = Rc::clone(&live);
         keys.connect_key_pressed(move |_, key, _, _| {
             let mapped = match key.name().as_deref() {
                 Some("Return") | Some("KP_Enter") => Some(Key::Enter),
@@ -363,17 +488,133 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             let Some(mapped) = mapped else {
                 return gtk4::glib::Propagation::Proceed;
             };
-            let action = model.borrow_mut().key(mapped, SystemTime::now());
+            let expanded = !collapsed.get();
+            if !expanded && matches!(mapped, Key::Enter | Key::Escape) {
+                return gtk4::glib::Propagation::Stop;
+            }
+            sample_cards();
+            let action = model
+                .borrow_mut()
+                .key_with_expanded(mapped, SystemTime::now(), expanded);
             if let Some(action) = action {
+                if let Action::Approve(id) = &action {
+                    if !guard.borrow().approval_allowed(id, Instant::now()) {
+                        return gtk4::glib::Propagation::Stop;
+                    }
+                }
+                let selecting = matches!(action, Action::Select(_));
                 if !act(&paths, &cfg, &replies_tx, action) {
                     return gtk4::glib::Propagation::Stop;
                 }
                 redraw();
+                if selecting {
+                    let selected = model.borrow().selected_id();
+                    if let Some(id) = selected {
+                        let card = live
+                            .borrow()
+                            .cards
+                            .iter()
+                            .find(|(card_id, _)| card_id == &id)
+                            .map(|(_, card)| card.clone());
+                        if let Some(card) = card {
+                            card.grab_focus();
+                        }
+                    }
+                }
             }
             gtk4::glib::Propagation::Stop
         });
     }
     window.add_controller(keys);
+
+    // A pointer press on a permission action is bound to the request under the
+    // pointer at that moment. The action runs on release only if it is still
+    // inside the pressed button's rectangle, so a list update between press and
+    // release cannot move the decision to another request. Keyboard activation
+    // still goes through the button's own `clicked` handler.
+    {
+        let window_for_click = window.clone();
+        let live = Rc::clone(&live);
+        let armed_press = Rc::clone(&armed);
+        let armed_release = Rc::clone(&armed);
+        let model = Rc::clone(&model);
+        let decide_request = Rc::clone(&decide_request);
+        let sample_cards = Rc::clone(&sample_cards);
+        let clicks = gtk4::GestureClick::new();
+        clicks.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        clicks.connect_pressed(move |gesture, _, x, y| {
+            if gesture.current_button() != 1 {
+                return;
+            }
+            *armed_press.borrow_mut() = None;
+            let Some(picked) = window_for_click.pick(x, y, gtk4::PickFlags::DEFAULT) else {
+                return;
+            };
+            let target = {
+                let live = live.borrow();
+                let mut found = None;
+                let mut cursor = Some(picked);
+                while let Some(widget) = cursor {
+                    if let Some(target) = live.buttons.get(&(widget.as_ptr() as usize)) {
+                        let card = live
+                            .cards
+                            .iter()
+                            .find(|(id, _)| id == &target.id)
+                            .map(|(_, card)| card.clone());
+                        found = Some((
+                            target.id.clone(),
+                            target.action,
+                            target.button.clone(),
+                            card,
+                        ));
+                        break;
+                    }
+                    cursor = widget.parent();
+                }
+                found
+            };
+            let Some((id, action, button, card)) = target else {
+                return;
+            };
+            let bounds = button.compute_bounds(&window_for_click).map(|bounds| {
+                (
+                    f64::from(bounds.x()),
+                    f64::from(bounds.y()),
+                    f64::from(bounds.width()),
+                    f64::from(bounds.height()),
+                )
+            });
+            *armed_press.borrow_mut() = Some(ArmedClick {
+                id: id.clone(),
+                action,
+                bounds,
+            });
+            if let Some(card) = card {
+                card.grab_focus();
+            }
+            model.borrow_mut().select(Some(id));
+            gesture.set_state(gtk4::EventSequenceState::Claimed);
+        });
+        clicks.connect_released(move |gesture, _, x, y| {
+            if gesture.current_button() != 1 {
+                return;
+            }
+            let armed = armed_release.borrow_mut().take();
+            let Some(armed) = armed else {
+                return;
+            };
+            let inside = armed
+                .bounds
+                .is_none_or(|(bx, by, bw, bh)| x >= bx && x <= bx + bw && y >= by && y <= by + bh);
+            if !inside {
+                return;
+            }
+            sample_cards();
+            decide_request(&armed.id, armed.action);
+            gesture.set_state(gtk4::EventSequenceState::Claimed);
+        });
+        window.add_controller(clicks);
+    }
 
     // Resizing from the edges (AJU-06). The window is undecorated, so there is
     // no system border to grab: a press that starts in the 8 px margin around
@@ -846,6 +1087,7 @@ fn send_decision(
 fn paint(
     body: &gtk4::Box,
     window: &libadwaita::ApplicationWindow,
+    scroll: &gtk4::ScrolledWindow,
     view_model: &model::ViewModel,
     collapsed_flag: &Rc<Cell<bool>>,
     pinned_flag: &Rc<Cell<bool>>,
@@ -861,14 +1103,21 @@ fn paint(
     last_mode: &Rc<Cell<Option<bool>>>,
     last_pill: &Rc<Cell<Option<(i32, i32)>>>,
     flush_size: &Rc<dyn Fn()>,
+    guard_state: &Rc<RefCell<guard::RequestGuard>>,
+    live: &Rc<RefCell<LiveCards>>,
+    sample_cards: &Rc<dyn Fn()>,
+    decide_request: &RequestDecision,
+    scroll_target: &Rc<Cell<Option<f64>>>,
+    scroll_generation: &Rc<Cell<u64>>,
 ) {
     let collapsed = collapsed_flag.get();
+    let saved_scroll = scroll.vadjustment().value();
+    let generation = scroll_generation.get().wrapping_add(1);
+    scroll_generation.set(generation);
+    scroll_target.set(Some(saved_scroll));
     // Only a change of mode resizes the window: doing it on every redraw undid
     // the size the owner chose (AJU-06, T11).
     let mode_changed = last_mode.replace(Some(collapsed)) != Some(collapsed);
-    while let Some(child) = body.first_child() {
-        body.remove(&child);
-    }
     let handlers = handlers_for(
         window,
         collapsed_flag,
@@ -882,8 +1131,20 @@ fn paint(
         x11,
         log,
         flush_size,
+        decide_request,
     );
     if collapsed {
+        scroll_target.set(None);
+        while let Some(child) = body.first_child() {
+            body.remove(&child);
+        }
+        guard_state.borrow_mut().clear();
+        {
+            let mut live = live.borrow_mut();
+            live.root = None;
+            live.cards.clear();
+            live.buttons.clear();
+        }
         let pill = view::build_pill(view_model, &handlers);
         // The collapsed window has no header, so the pill itself is the drag
         // area (WID-42). Its click gesture still expands on release. The rule
@@ -915,6 +1176,11 @@ fn paint(
     }
     // Expanded, the content may not be squeezed below the minimum that keeps
     // the card buttons whole; collapsed, the pill sets its own size (AJU-10).
+    if mode_changed || scroll.parent().is_none() {
+        while let Some(child) = body.first_child() {
+            body.remove(&child);
+        }
+    }
     window.set_size_request(geometry::MIN.width, geometry::MIN.height);
     if mode_changed {
         let size = expanded_size.get();
@@ -923,20 +1189,69 @@ fn paint(
     }
     let selected = model.borrow().selected_id();
     let integration_notices = model.borrow().integration_notice();
-    let scroll = gtk4::ScrolledWindow::builder()
-        .child(&view::build_with_notices(
-            view_model,
-            &handlers,
-            selected.as_deref(),
-            &integration_notices,
-        ))
-        .vexpand(true)
-        .hexpand(true)
-        .hscrollbar_policy(gtk4::PolicyType::Never)
-        .build();
-    scroll.add_css_class("sentinel-scroll");
-    body.append(&scroll);
+    let built = view::build_with_cards(
+        view_model,
+        &handlers,
+        selected.as_deref(),
+        &integration_notices,
+    );
+    guard_state.borrow_mut().begin_paint(
+        built.requests.iter().map(|request| request.id.as_str()),
+        Instant::now(),
+    );
+    {
+        let mut live = live.borrow_mut();
+        live.root = Some(built.root.clone());
+        live.cards = built
+            .requests
+            .iter()
+            .map(|request| (request.id.clone(), request.card.clone()))
+            .collect();
+        live.buttons.clear();
+        for request in &built.requests {
+            for (action, button) in &request.buttons {
+                live.buttons.insert(
+                    button.as_ptr() as usize,
+                    ActionTarget {
+                        id: request.id.clone(),
+                        action: *action,
+                        button: button.clone(),
+                    },
+                );
+            }
+        }
+    }
+    if scroll.parent().is_none() {
+        body.append(scroll);
+    }
+    // Clearing focus before replacing the tree keeps the header button from
+    // taking focus again (and scrolling the list back to it).
+    gtk4::prelude::GtkWindowExt::set_focus(window, None::<&gtk4::Widget>);
+    scroll.set_child(Some(&built.root));
+    let adjustment = scroll.vadjustment();
+    if adjustment.page_size() > 0.0 {
+        let lower = adjustment.lower();
+        let upper = (adjustment.upper() - adjustment.page_size()).max(lower);
+        adjustment.set_value(saved_scroll.clamp(lower, upper));
+    }
+    {
+        let scroll_target = Rc::clone(scroll_target);
+        let scroll_generation = Rc::clone(scroll_generation);
+        gtk4::glib::timeout_add_local_once(Duration::from_millis(100), move || {
+            if scroll_generation.get() == generation {
+                scroll_target.set(None);
+            }
+        });
+    }
+    schedule_sample(sample_cards);
     let _ = confirm_shown(paths, cfg, model, replies);
+}
+
+fn schedule_sample(sample_cards: &Rc<dyn Fn()>) {
+    let idle = Rc::clone(sample_cards);
+    gtk4::glib::idle_add_local_once(move || idle());
+    let later = Rc::clone(sample_cards);
+    gtk4::glib::timeout_add_local_once(Duration::from_millis(16), move || later());
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -953,29 +1268,14 @@ fn handlers_for(
     x11: &Rc<X11>,
     log: &Log,
     flush_size: &Rc<dyn Fn()>,
+    decide_request: &RequestDecision,
 ) -> view::Handlers {
-    let request_paths = paths.clone();
-    let request_cfg = cfg.clone();
-    let request_replies = replies.clone();
+    let request_decide = Rc::clone(decide_request);
     let session_paths = paths.clone();
     let session_cfg = cfg.clone();
     let session_replies = replies.clone();
     view::Handlers {
-        request: Rc::new(move |id, action| {
-            let decision = match action.action {
-                model::ButtonAction::Approve => "approve",
-                model::ButtonAction::Deny => "deny",
-                model::ButtonAction::Always => "always",
-                model::ButtonAction::Open | model::ButtonAction::Dismiss => return,
-            };
-            send_decision(
-                &request_paths,
-                &request_cfg,
-                &request_replies,
-                id.to_string(),
-                decision,
-            );
-        }),
+        request: Rc::new(move |id, action| request_decide(id, action.action)),
         session: Rc::new(move |id, action| {
             let open = match action.action {
                 model::ButtonAction::Open => true,

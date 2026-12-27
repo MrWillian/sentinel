@@ -8,6 +8,7 @@ pub mod expiry;
 pub mod geometry;
 #[cfg(test)]
 mod gtk_test;
+pub mod guard;
 pub mod log;
 pub mod model;
 pub mod palette;

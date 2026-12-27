@@ -21,6 +21,20 @@ pub struct Handlers {
     pub select: Pick,
 }
 
+/// The permission card and its action buttons, kept so the window can track
+/// where each card sits and which request a pointer press belongs to.
+pub struct RequestCardWidgets {
+    pub id: String,
+    pub card: gtk4::Widget,
+    pub buttons: Vec<(model::ButtonAction, gtk4::Button)>,
+}
+
+/// The expanded view tree and its permission cards.
+pub struct BuiltView {
+    pub root: gtk4::Widget,
+    pub requests: Vec<RequestCardWidgets>,
+}
+
 pub fn app_icon() -> gtk4::gdk::Texture {
     gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_static(include_bytes!(
         "../assets/sentinel-128.png"
@@ -63,6 +77,17 @@ pub fn build_with_notices(
     selected: Option<&str>,
     integration_notices: &[String],
 ) -> gtk4::Widget {
+    build_with_cards(vm, handlers, selected, integration_notices).root
+}
+
+/// Builds the expanded view and returns its permission cards for hit testing
+/// and position tracking.
+pub fn build_with_cards(
+    vm: &ViewModel,
+    handlers: &Handlers,
+    selected: Option<&str>,
+    integration_notices: &[String],
+) -> BuiltView {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     root.add_css_class("sentinel");
     root.set_hexpand(true);
@@ -70,14 +95,18 @@ pub fn build_with_notices(
     append_integration_notices(&header_block, integration_notices);
     root.append(&header_block);
     root.append(&summary_row(&vm.header.summary));
+    let mut requests = Vec::new();
     if let Some(title) = vm.empty {
         root.append(&empty_page(title));
     } else {
         for group in &vm.groups {
-            root.append(&group_block(group, handlers, selected));
+            root.append(&group_block_with(group, handlers, selected, &mut requests));
         }
     }
-    root.upcast()
+    BuiltView {
+        root: root.upcast(),
+        requests,
+    }
 }
 
 /// Widest the collapsed pill may be: the expanded window's width (AD-024,
@@ -484,7 +513,18 @@ fn group_has_title(group: &model::GroupView) -> bool {
         .any(|session| !request_only(session, group.tone))
 }
 
+#[cfg(test)]
 fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
+    let mut requests = Vec::new();
+    group_block_with(group, handlers, selected, &mut requests)
+}
+
+fn group_block_with(
+    group: &model::GroupView,
+    handlers: &Handlers,
+    selected: Option<&str>,
+    requests: &mut Vec<RequestCardWidgets>,
+) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("group");
     if group_has_title(group) {
@@ -495,16 +535,19 @@ fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&
         block.append(&title);
     }
     for session in &group.sessions {
-        block.append(&session_card(session, group.tone, handlers, selected));
+        block.append(&session_card_with(
+            session, group.tone, handlers, selected, requests,
+        ));
     }
     block
 }
 
-fn session_card(
+fn session_card_with(
     session: &model::SessionView,
     tone: Tone,
     handlers: &Handlers,
     selected: Option<&str>,
+    requests: &mut Vec<RequestCardWidgets>,
 ) -> gtk4::Box {
     if session.layout == model::CardLayout::Compact {
         // A finished session never holds a pending request (the model puts it
@@ -523,7 +566,9 @@ fn session_card(
             stack.append(&line);
         }
         for request in &session.requests {
-            stack.append(&request_card(request, session, handlers, selected));
+            stack.append(&request_card_with(
+                request, session, handlers, selected, requests,
+            ));
         }
         return stack;
     }
@@ -592,7 +637,9 @@ fn session_card(
         card.append(&button);
     }
     for request in &session.requests {
-        card.append(&request_card(request, session, handlers, selected));
+        card.append(&request_card_with(
+            request, session, handlers, selected, requests,
+        ));
     }
     card
 }
@@ -650,15 +697,28 @@ fn done_name_label(session: &model::SessionView) -> gtk4::Label {
 /// The permission card (V3-04): an amber band with `Pede permissão` and the
 /// time, the session name, the whole body in a mono block (AD-020) and the three
 /// buttons. The border and glow come from `.request-card` in the stylesheet.
+#[cfg(test)]
 fn request_card(
     request: &model::RequestView,
     session: &model::SessionView,
     handlers: &Handlers,
     selected: Option<&str>,
 ) -> gtk4::Box {
+    let mut requests = Vec::new();
+    request_card_with(request, session, handlers, selected, &mut requests)
+}
+
+fn request_card_with(
+    request: &model::RequestView,
+    session: &model::SessionView,
+    handlers: &Handlers,
+    selected: Option<&str>,
+    requests: &mut Vec<RequestCardWidgets>,
+) -> gtk4::Box {
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     card.add_css_class("request-card");
     card.set_focusable(true);
+    card.set_focus_on_click(true);
     // Clip the band to the rounded corners.
     card.set_overflow(gtk4::Overflow::Hidden);
     let id = request.id.clone();
@@ -669,13 +729,12 @@ fn request_card(
     let id = request.id.clone();
     let on_select = Rc::clone(&handlers.select);
     let click = gtk4::GestureClick::new();
-    click.connect_released(move |_, _, _, _| on_select(&id));
+    click.connect_pressed(move |gesture, _, _, _| {
+        gesture.widget().grab_focus();
+        on_select(&id);
+    });
     card.add_controller(click);
-    if selected == Some(request.id.as_str()) {
-        card.connect_map(|card| {
-            card.grab_focus();
-        });
-    }
+    let _ = selected;
     if let Some(ms) = request.pulse_ms {
         arriving(&card, ms);
     }
@@ -723,6 +782,7 @@ fn request_card(
     if !request.lines.is_empty() {
         body.append(&code_block(&request.lines));
     }
+    let mut button_widgets = Vec::new();
     if !request.buttons.is_empty() {
         let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         row.set_homogeneous(true);
@@ -730,14 +790,26 @@ fn request_card(
         for action in &request.buttons {
             let button = action_button(action);
             let request_id = request.id.clone();
+            let focus_id = request.id.clone();
+            let on_select = Rc::clone(&handlers.select);
+            let button_focus = gtk4::EventControllerFocus::new();
+            button_focus.connect_enter(move |_| on_select(&focus_id));
+            button.add_controller(button_focus);
+            let action_kind = action.action;
             let action = action.clone();
             let on_request = Rc::clone(&handlers.request);
             button.connect_clicked(move |_| on_request(&request_id, &action));
+            button_widgets.push((action_kind, button.clone()));
             row.append(&button);
         }
         body.append(&row);
     }
     card.append(&body);
+    requests.push(RequestCardWidgets {
+        id: request.id.clone(),
+        card: card.clone().upcast(),
+        buttons: button_widgets,
+    });
     card
 }
 
