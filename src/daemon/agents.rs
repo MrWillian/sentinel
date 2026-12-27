@@ -123,6 +123,7 @@ async fn reply_failed(
                     render::permission_plain(&request)
                 ),
                 can_always: false,
+                can_approve: false,
                 created_at: SystemTime::now(),
             },
         );

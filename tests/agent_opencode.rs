@@ -591,3 +591,120 @@ async fn every_opencode_stop_without_text_notifies() {
     }
     d.stop().await;
 }
+
+/// The real 2.6.7 edit and MCP events: metadata reaches the card, empty input
+/// keeps the buttons, and absent input with only `*` is terminal-only.
+#[tokio::test(flavor = "multi_thread")]
+async fn opencode_edit_and_mcp_arguments_reach_the_daemon() {
+    let d = Daemon::start("oc-args", config(30)).await;
+    let edit = include_str!("fixtures/agents/opencode/2.6.7/permission.asked.edit.json");
+    let long = ask(&d, envelope(edit));
+    let key = "opencode:ses_d481b0f81ffe7KS63trX0w643e";
+    let card = wait_session(&d, key, |s| !s["pending"].as_array().unwrap().is_empty()).await;
+    let p = &card["pending"][0];
+    assert_eq!(p["tool"], "edit");
+    assert_eq!(p["subject"], "work/file.txt (modified +1/-1)");
+    assert_eq!(p["can_decide"], true);
+    assert_eq!(p["can_approve"], true);
+    let body = p["body"].as_str().unwrap();
+    assert!(
+        body.contains("@@ -1,1 +1,1 @@\\n-old line\\n+new line"),
+        "{body}"
+    );
+    assert!(!body.contains("Index:"), "{body}");
+    assert!(
+        body.contains("Sempre permitir: edit em qualquer arquivo"),
+        "{body}"
+    );
+    let req_id = p["id"].as_str().unwrap().to_string();
+    let (status, _) = d
+        .call(
+            "POST",
+            &format!("/v1/requests/{req_id}/decision"),
+            Some(&json!({ "action": "approve" }).to_string()),
+        )
+        .await;
+    assert_eq!(status, 200);
+    finished(long).await;
+
+    let mut mcp: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.mcp.json"
+    ))
+    .unwrap();
+    mcp["data"]["metadata"]["input"] = json!({});
+    mcp["data"]["sessionID"] = json!("ses_a");
+    mcp["id"] = json!("evt_mcp");
+    let long = ask(&d, wrap(mcp));
+    let card = wait_session(&d, "opencode:ses_a", |s| {
+        !s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    let p = &card["pending"][0];
+    assert_eq!(p["tool"], "demo_echo");
+    assert_eq!(p["can_decide"], true);
+    assert_eq!(p["can_approve"], true);
+    assert_eq!(p["subject"], "sem argumentos");
+    assert!(p["body"]
+        .as_str()
+        .unwrap()
+        .contains("Sempre permitir: demo_echo com quaisquer argumentos"));
+    long.abort();
+
+    let mut absent: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.mcp.json"
+    ))
+    .unwrap();
+    absent["data"].as_object_mut().unwrap().remove("metadata");
+    absent["data"]["id"] = json!("per_mcp_absent");
+    absent["data"]["sessionID"] = json!("ses_b");
+    absent["id"] = json!("evt_mcp_absent");
+    let long = ask(&d, wrap(absent));
+    let card = wait_session(&d, "opencode:ses_b", |s| {
+        !s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    let p = &card["pending"][0];
+    assert_eq!(p["can_decide"], false);
+    assert_eq!(p["can_approve"], false);
+    assert_eq!(p["can_always"], false);
+    assert!(p["body"]
+        .as_str()
+        .unwrap()
+        .contains("Responda no terminal."));
+    long.abort();
+    d.stop().await;
+}
+
+/// An edit event without the file patch says the content was not informed and
+/// still lets the user deny, but refuses approve/always.
+#[tokio::test(flavor = "multi_thread")]
+async fn opencode_edit_without_patch_cannot_be_approved() {
+    let d = Daemon::start("oc-no-patch", config(30)).await;
+    let mut edit: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.edit.json"
+    ))
+    .unwrap();
+    edit["data"].as_object_mut().unwrap().remove("metadata");
+    edit["data"]["sessionID"] = json!("ses_a");
+    edit["id"] = json!("evt_no_patch");
+    let long = ask(&d, wrap(edit));
+    let card = wait_session(&d, "opencode:ses_a", |s| {
+        !s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    let p = &card["pending"][0];
+    assert_eq!(p["can_decide"], true);
+    assert_eq!(p["can_approve"], false);
+    assert_eq!(p["can_always"], false);
+    let body = p["body"].as_str().unwrap();
+    assert!(body.contains("Conteúdo não foi informado."), "{body}");
+    assert!(!body.contains("Sempre permitir:"), "{body}");
+    let req_id = p["id"].as_str().unwrap().to_string();
+    let route = format!("/v1/requests/{req_id}/decision");
+    let approve = json!({ "action": "approve" }).to_string();
+    assert_eq!(d.call("POST", &route, Some(&approve)).await.0, 409);
+    let deny = json!({ "action": "deny" }).to_string();
+    assert_eq!(d.call("POST", &route, Some(&deny)).await.0, 200);
+    assert_eq!(finished(long).await.1, json!({ "decision": "reject" }));
+    d.stop().await;
+}

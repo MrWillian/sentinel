@@ -54,6 +54,7 @@ pub(crate) async fn decide(
     let started = Instant::now();
     let (pid, starttime) = body.process();
     let key = State::session_key(agent, &body.session_id);
+    let terminal_only = render::terminal_only(&body);
     let pending = {
         let mut st = app.ctx.state.lock().await;
         st.expire(started);
@@ -86,11 +87,15 @@ pub(crate) async fn decide(
                 // unescaped body; `spec.body` stays escaped for the notification.
                 body: render::permission_plain(&body),
                 can_always: render::can_always(&body),
+                can_approve: render::can_approve(&body),
                 created_at: std::time::SystemTime::now(),
             },
         );
         if let Some(external) = external {
             st.set_external(id, external);
+        }
+        if terminal_only {
+            st.set_terminal_only(id);
         }
         (id, rx, spec)
     };

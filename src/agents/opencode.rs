@@ -123,9 +123,10 @@ fn state(envelope: &Value, session_id: &str, hook_event: &str) -> EventBody {
     }
 }
 
-/// The tool is the `action`, the input the `resources`. The `save` patterns are
-/// what "always" would store, so they are the rule the notification shows; with
-/// none there is no "Sempre permitir" (AD-027).
+/// The tool is the `action`, the input the `resources` plus the call's
+/// `metadata` when opencode sends it (the MCP arguments and the edit/write file
+/// patches). The `save` patterns are what "always" would store, so they are the
+/// rule the notification shows; with none there is no "Sempre permitir" (AD-027).
 fn permission(envelope: &Value) -> Option<PermissionBody> {
     let data = &envelope["event"]["data"];
     let session_id = data["sessionID"].as_str()?;
@@ -145,12 +146,16 @@ fn permission(envelope: &Value) -> Option<PermissionBody> {
             "rules": [{ "toolName": action, "ruleContent": save.join(", ") }],
         })]
     };
+    let mut input = json!({ "resources": resources });
+    if let Some(metadata) = data.get("metadata") {
+        input["metadata"] = metadata.clone();
+    }
     Some(PermissionBody {
         session_id: session_id.to_string(),
         cwd: directory(envelope),
         hook_event: "PermissionRequest".to_string(),
         tool: action.to_string(),
-        input: json!({ "resources": resources }),
+        input,
         transcript_path: None,
         permission_suggestions,
         claude_pid: None,
@@ -317,5 +322,75 @@ mod tests {
             let event = format!(r#"{{"type":"{known}","data":{{}}}}"#);
             assert!(matches!(translate(&envelope(&event)), Translated::Ignore));
         }
+    }
+
+    macro_rules! fixture_267 {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../tests/fixtures/agents/opencode/2.6.7/",
+                $name,
+                ".json"
+            ))
+        };
+    }
+
+    #[test]
+    fn opencode_edit_and_write_carry_metadata_patch_to_the_render() {
+        for (name, body, expected) in [
+            (
+                "edit",
+                fixture_267!("permission.asked.edit"),
+                "Alterações em work/file.txt: @@ -1,1 +1,1 @@\\n-old line\\n+new line",
+            ),
+            (
+                "write",
+                fixture_267!("permission.asked.write"),
+                "Alterações em work/new.txt: @@ -0,0 +1,2 @@\\n+hello\\n+world",
+            ),
+        ] {
+            let Translated::Permission(ask) = translate(&envelope(body)) else {
+                panic!("{name} must be a request");
+            };
+            assert_eq!(ask.tool, "edit");
+            assert!(ask.input.get("metadata").is_some(), "{name}");
+            let text = render::permission_plain(&ask);
+            assert!(text.contains(expected), "{name}: {text}");
+            assert!(!text.contains("Index:"), "{name}: {text}");
+            assert!(!text.contains("--- work/"), "{name}: {text}");
+            assert!(!text.contains("+++ work/"), "{name}: {text}");
+            assert!(text.contains("em qualquer arquivo"), "{name}: {text}");
+            assert!(render::can_approve(&ask), "{name}");
+        }
+    }
+
+    #[test]
+    fn opencode_mcp_arguments_reach_the_render_and_generic_input_rules_apply() {
+        let Translated::Permission(ask) =
+            translate(&envelope(fixture_267!("permission.asked.mcp")))
+        else {
+            panic!("permission.asked.mcp must be a request");
+        };
+        assert_eq!(ask.tool, "demo_echo");
+        assert_eq!(render::body_subject(&ask), r#"{"text":"hello from model"}"#);
+        assert!(render::permission_plain(&ask)
+            .contains("Sempre permitir: demo_echo com quaisquer argumentos"));
+        assert!(!render::terminal_only(&ask));
+
+        let mut empty = envelope(fixture_267!("permission.asked.mcp"));
+        empty["event"]["data"]["metadata"]["input"] = json!({});
+        let Translated::Permission(empty_args) = translate(&empty) else {
+            panic!("must still be a request");
+        };
+        assert!(!render::terminal_only(&empty_args));
+        assert!(render::can_approve(&empty_args));
+        assert_eq!(render::body_subject(&empty_args), "sem argumentos");
+
+        let mut missing = envelope(fixture_267!("permission.asked.mcp"));
+        missing["event"]["data"]["metadata"] = json!({});
+        let Translated::Permission(absent) = translate(&missing) else {
+            panic!("must still be a request");
+        };
+        assert!(render::terminal_only(&absent));
+        assert!(!render::can_approve(&absent));
     }
 }

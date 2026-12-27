@@ -1329,6 +1329,7 @@ mod tests {
                 title: "Bash".into(),
                 body: "ls".into(),
                 can_decide: true,
+                can_approve: true,
                 can_always: false,
                 created_at: "2026-11-29T12:00:00.000Z".into(),
             }],
