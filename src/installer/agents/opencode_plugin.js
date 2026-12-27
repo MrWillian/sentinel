@@ -13,15 +13,36 @@ const DEFAULT_PORT = 7777
 const EVENT_TIMEOUT_MS = 2000
 const RETRY_MS = 1000
 
-// Read on every send and never kept: the token may be rotated, and must not leak.
+// Only a LISTEN on 127.0.0.1:<port> owned by this process's effective uid may
+// receive the token; any failure to read the table is treated as not owned.
+function ownsPort(port) {
+  try {
+    const table = readFileSync("/proc/net/tcp", "utf8")
+    const status = readFileSync("/proc/self/status", "utf8")
+    const match = status.match(/^Uid:\s+\d+\s+(\d+)/m)
+    if (!match) return false
+    const uid = Number(match[1])
+    const want = `0100007F:${Number(port).toString(16).toUpperCase().padStart(4, "0")}`
+    for (const line of table.split("\n")) {
+      const cols = line.trim().split(/\s+/)
+      if (cols.length < 8) continue
+      if (cols[1].toUpperCase() !== want || cols[3].toUpperCase() !== "0A") continue
+      if (Number(cols[7]) === uid) return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+// The config directory and port, read on every send.
 function endpoint() {
   const dir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "sentinel")
-  const token = readFileSync(join(dir, "token"), "utf8").trim()
   let port = DEFAULT_PORT
   try {
     port = JSON.parse(readFileSync(join(dir, "config.json"), "utf8")).port ?? DEFAULT_PORT
   } catch {}
-  return { port, token }
+  return { dir, port }
 }
 
 // Start time of this process (field 22 of its stat), which the daemon re-reads.
@@ -39,7 +60,13 @@ function startTime() {
 function post(envelope, timeout) {
   return new Promise((resolve) => {
     try {
-      const { port, token } = endpoint()
+      const { dir, port } = endpoint()
+      if (!ownsPort(port)) {
+        resolve(null)
+        return
+      }
+      // Read on every send and never kept: the token may be rotated, and must not leak.
+      const token = readFileSync(join(dir, "token"), "utf8").trim()
       const body = JSON.stringify(envelope)
       const req = request(
         {
