@@ -24,7 +24,6 @@ type RequestDecision = Rc<dyn Fn(&str, model::ButtonAction)>;
 struct ActionTarget {
     id: String,
     action: model::ButtonAction,
-    button: gtk4::Button,
 }
 
 #[derive(Default)]
@@ -37,14 +36,57 @@ struct LiveCards {
 struct ArmedClick {
     id: String,
     action: model::ButtonAction,
-    bounds: Option<(f64, f64, f64, f64)>,
+    card: Option<guard::CardRect>,
+    card_version: Option<u64>,
+    scroll_moves: u64,
     allowed_at_press: bool,
 }
 
-impl ArmedClick {
-    fn allows_release(&self, guard: &guard::RequestGuard, now: Instant) -> bool {
-        self.allowed_at_press && decide_request(guard, &self.id, self.action, now).is_some()
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ClickTarget {
+    id: String,
+    action: model::ButtonAction,
+}
+
+fn card_bounds(card: &gtk4::Widget, root: &gtk4::Widget) -> Option<guard::CardRect> {
+    let bounds = card.compute_bounds(root)?;
+    let width = bounds.width().round() as i32;
+    let height = bounds.height().round() as i32;
+    if width <= 0 || height <= 0 {
+        return None;
     }
+    Some(guard::CardRect {
+        x: bounds.x().round() as i32,
+        y: bounds.y().round() as i32,
+        width,
+        height,
+    })
+}
+
+fn live_card_rect(live: &LiveCards, id: &str) -> Option<guard::CardRect> {
+    let root = live.root.as_ref()?;
+    let (_, card) = live.cards.iter().find(|(card_id, _)| card_id == id)?;
+    card_bounds(card, root)
+}
+
+fn hit_target(
+    window: &libadwaita::ApplicationWindow,
+    live: &LiveCards,
+    x: f64,
+    y: f64,
+) -> Option<ClickTarget> {
+    let picked = window.pick(x, y, gtk4::PickFlags::DEFAULT)?;
+    let mut cursor = Some(picked);
+    while let Some(widget) = cursor {
+        if let Some(target) = live.buttons.get(&(widget.as_ptr() as usize)) {
+            return Some(ClickTarget {
+                id: target.id.clone(),
+                action: target.action,
+            });
+        }
+        cursor = widget.parent();
+    }
+    None
 }
 
 fn decide_request(
@@ -67,6 +109,38 @@ fn decide_request(
         return None;
     }
     Some(decision)
+}
+
+fn release_decision(
+    press: &ArmedClick,
+    release_target: Option<&ClickTarget>,
+    release_card: Option<guard::CardRect>,
+    release_scroll_moves: u64,
+    guard: &guard::RequestGuard,
+    now: Instant,
+) -> Option<&'static str> {
+    let target = release_target?;
+    if target.id != press.id || target.action != press.action {
+        return None;
+    }
+    if matches!(
+        press.action,
+        model::ButtonAction::Approve | model::ButtonAction::Always
+    ) {
+        if press.card.is_none() || press.card != release_card {
+            return None;
+        }
+        if press.card_version.is_none() || press.card_version != guard.version(&press.id) {
+            return None;
+        }
+        if press.scroll_moves != release_scroll_moves {
+            return None;
+        }
+    }
+    if !press.allowed_at_press {
+        return None;
+    }
+    decide_request(guard, &press.id, press.action, now)
 }
 
 pub fn run(renderer: WidgetRenderer) {
@@ -198,6 +272,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     let guard = Rc::new(RefCell::new(guard::RequestGuard::new()));
     let live = Rc::new(RefCell::new(LiveCards::default()));
     let armed = Rc::new(RefCell::new(None::<ArmedClick>));
+    let scroll_activity = Rc::new(Cell::new(0u64));
     let sample_cards: Rc<dyn Fn()> = Rc::new({
         let guard = Rc::clone(&guard);
         let live = Rc::clone(&live);
@@ -211,27 +286,18 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             };
             let now = Instant::now();
             for (id, card) in cards {
-                let Some(bounds) = card.compute_bounds(&root) else {
-                    continue;
-                };
-                let width = bounds.width().round() as i32;
-                let height = bounds.height().round() as i32;
-                if width <= 0 || height <= 0 {
-                    continue;
+                if let Some(rect) = card_bounds(&card, &root) {
+                    guard.borrow_mut().observe(&id, rect, now);
                 }
-                guard.borrow_mut().observe(
-                    &id,
-                    guard::CardRect {
-                        x: bounds.x().round() as i32,
-                        y: bounds.y().round() as i32,
-                        width,
-                        height,
-                    },
-                    now,
-                );
             }
         }
     });
+    {
+        let activity = Rc::clone(&scroll_activity);
+        scroll.vadjustment().connect_value_changed(move |_| {
+            activity.set(activity.get().wrapping_add(1));
+        });
+    }
     {
         let sample_cards = Rc::clone(&sample_cards);
         scroll.vadjustment().connect_changed(move |_| {
@@ -536,13 +602,15 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     window.add_controller(keys);
 
     // A pointer press on a permission action is bound to the request under the
-    // pointer at that moment. The action runs on release only if it is still
-    // inside the pressed button's rectangle, so a list update between press and
-    // release cannot move the decision to another request. Keyboard activation
-    // still goes through the button's own `clicked` handler.
+    // pointer at that moment. On release the hit-test is redone against the
+    // current layout: the action only runs on the same request and button, and
+    // Approve/Always also require the card rectangle and scroll to be unchanged.
+    // Keyboard activation still goes through the button's own `clicked` handler.
     {
         let window_for_click = window.clone();
-        let live = Rc::clone(&live);
+        let window_for_release = window.clone();
+        let live_press = Rc::clone(&live);
+        let live_release = Rc::clone(&live);
         let armed_press = Rc::clone(&armed);
         let armed_release = Rc::clone(&armed);
         let model = Rc::clone(&model);
@@ -551,6 +619,8 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let sample_cards_release = Rc::clone(&sample_cards);
         let guard = Rc::clone(&guard);
         let guard_release = Rc::clone(&guard);
+        let scroll_press = Rc::clone(&scroll_activity);
+        let scroll_release = Rc::clone(&scroll_activity);
         let clicks = gtk4::GestureClick::new();
         clicks.set_propagation_phase(gtk4::PropagationPhase::Capture);
         clicks.connect_pressed(move |gesture, _, x, y| {
@@ -558,56 +628,43 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 return;
             }
             *armed_press.borrow_mut() = None;
-            let Some(picked) = window_for_click.pick(x, y, gtk4::PickFlags::DEFAULT) else {
-                return;
-            };
             let target = {
-                let live = live.borrow();
-                let mut found = None;
-                let mut cursor = Some(picked);
-                while let Some(widget) = cursor {
-                    if let Some(target) = live.buttons.get(&(widget.as_ptr() as usize)) {
-                        let card = live
-                            .cards
-                            .iter()
-                            .find(|(id, _)| id == &target.id)
-                            .map(|(_, card)| card.clone());
-                        found = Some((
-                            target.id.clone(),
-                            target.action,
-                            target.button.clone(),
-                            card,
-                        ));
-                        break;
-                    }
-                    cursor = widget.parent();
-                }
-                found
+                let live = live_press.borrow();
+                hit_target(&window_for_click, &live, x, y)
             };
-            let Some((id, action, button, card)) = target else {
+            let Some(target) = target else {
                 return;
             };
             sample_cards();
-            let allowed_at_press =
-                decide_request(&guard.borrow(), &id, action, Instant::now()).is_some();
-            let bounds = button.compute_bounds(&window_for_click).map(|bounds| {
+            let (allowed_at_press, card_version) = {
+                let guard = guard.borrow();
                 (
-                    f64::from(bounds.x()),
-                    f64::from(bounds.y()),
-                    f64::from(bounds.width()),
-                    f64::from(bounds.height()),
+                    decide_request(&guard, &target.id, target.action, Instant::now()).is_some(),
+                    guard.version(&target.id),
                 )
-            });
+            };
+            let (card, card_rect) = {
+                let live = live_press.borrow();
+                let card = live
+                    .cards
+                    .iter()
+                    .find(|(id, _)| id == &target.id)
+                    .map(|(_, card)| card.clone());
+                let rect = live_card_rect(&live, &target.id);
+                (card, rect)
+            };
             *armed_press.borrow_mut() = Some(ArmedClick {
-                id: id.clone(),
-                action,
-                bounds,
+                id: target.id.clone(),
+                action: target.action,
+                card: card_rect,
+                card_version,
+                scroll_moves: scroll_press.get(),
                 allowed_at_press,
             });
             if let Some(card) = card {
                 card.grab_focus();
             }
-            model.borrow_mut().select(Some(id));
+            model.borrow_mut().select(Some(target.id));
             gesture.set_state(gtk4::EventSequenceState::Claimed);
         });
         clicks.connect_released(move |gesture, _, x, y| {
@@ -618,14 +675,23 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             let Some(armed) = armed else {
                 return;
             };
-            let inside = armed
-                .bounds
-                .is_none_or(|(bx, by, bw, bh)| x >= bx && x <= bx + bw && y >= by && y <= by + bh);
-            if !inside {
-                return;
-            }
             sample_cards_release();
-            if armed.allows_release(&guard_release.borrow(), Instant::now()) {
+            let (target, card) = {
+                let live = live_release.borrow();
+                (
+                    hit_target(&window_for_release, &live, x, y),
+                    live_card_rect(&live, &armed.id),
+                )
+            };
+            let decision = release_decision(
+                &armed,
+                target.as_ref(),
+                card,
+                scroll_release.get(),
+                &guard_release.borrow(),
+                Instant::now(),
+            );
+            if decision.is_some() {
                 dispatch_request(&armed.id, armed.action);
             }
             gesture.set_state(gtk4::EventSequenceState::Claimed);
@@ -1220,7 +1286,6 @@ fn paint(
                     ActionTarget {
                         id: request.id.clone(),
                         action: *action,
-                        button: button.clone(),
                     },
                 );
             }
@@ -1795,42 +1860,258 @@ mod tests {
         );
     }
 
+    fn test_guard(t0: Instant) -> guard::RequestGuard {
+        let mut guard = guard::RequestGuard::new();
+        guard.begin_paint(["r1", "r2", "r3"], t0);
+        for id in ["r1", "r2", "r3"] {
+            guard.observe(
+                id,
+                guard::CardRect {
+                    x: 0,
+                    y: 0,
+                    width: 300,
+                    height: 180,
+                },
+                t0,
+            );
+        }
+        guard
+    }
+
+    fn test_card(y: i32, height: i32) -> guard::CardRect {
+        guard::CardRect {
+            x: 0,
+            y,
+            width: 300,
+            height,
+        }
+    }
+
+    fn test_press(
+        guard: &guard::RequestGuard,
+        id: &str,
+        action: model::ButtonAction,
+        card: guard::CardRect,
+        allowed_at_press: bool,
+    ) -> ArmedClick {
+        ArmedClick {
+            id: id.into(),
+            action,
+            card: Some(card),
+            card_version: guard.version(id),
+            scroll_moves: 0,
+            allowed_at_press,
+        }
+    }
+
+    fn test_target(id: &str, action: model::ButtonAction) -> ClickTarget {
+        ClickTarget {
+            id: id.into(),
+            action,
+        }
+    }
+
     #[test]
     fn armed_click_requires_both_press_and_release_to_be_settled() {
         let t0 = Instant::now();
-        let mut guard = guard::RequestGuard::new();
-        guard.begin_paint(["r1"], t0);
-        guard.observe(
-            "r1",
-            guard::CardRect {
-                x: 0,
-                y: 0,
-                width: 300,
-                height: 180,
-            },
-            t0,
-        );
+        let guard = test_guard(t0);
+        let target = test_target("r1", model::ButtonAction::Approve);
+        let card = test_card(0, 180);
         let early_press = ArmedClick {
             id: "r1".into(),
             action: model::ButtonAction::Approve,
-            bounds: None,
+            card: Some(card),
+            card_version: guard.version("r1"),
+            scroll_moves: 0,
             allowed_at_press: decide_request(&guard, "r1", model::ButtonAction::Approve, t0)
                 .is_some(),
         };
-        assert!(!early_press.allows_release(&guard, t0 + Duration::from_secs(1)));
+        assert_eq!(
+            release_decision(
+                &early_press,
+                Some(&target),
+                Some(card),
+                0,
+                &guard,
+                t0 + Duration::from_secs(1)
+            ),
+            None
+        );
         let settled_press = ArmedClick {
             allowed_at_press: true,
             ..early_press
         };
-        assert!(!settled_press.allows_release(&guard, t0 + Duration::from_millis(499)));
-        assert!(settled_press.allows_release(&guard, t0 + Duration::from_millis(500)));
+        assert_eq!(
+            release_decision(
+                &settled_press,
+                Some(&target),
+                Some(card),
+                0,
+                &guard,
+                t0 + Duration::from_millis(499)
+            ),
+            None
+        );
+        assert_eq!(
+            release_decision(
+                &settled_press,
+                Some(&target),
+                Some(card),
+                0,
+                &guard,
+                t0 + Duration::from_millis(500)
+            ),
+            Some("approve")
+        );
         let deny = ArmedClick {
             id: "r1".into(),
             action: model::ButtonAction::Deny,
-            bounds: None,
+            card: Some(card),
+            card_version: guard.version("r1"),
+            scroll_moves: 0,
             allowed_at_press: true,
         };
-        assert!(deny.allows_release(&guard, t0));
+        let deny_target = test_target("r1", model::ButtonAction::Deny);
+        assert_eq!(
+            release_decision(&deny, Some(&deny_target), Some(card), 0, &guard, t0),
+            Some("deny")
+        );
+    }
+
+    #[test]
+    fn release_cancels_approval_when_card_grows_and_pointer_ends_on_text() {
+        let t0 = Instant::now();
+        let guard = test_guard(t0);
+        let card = test_card(0, 180);
+        let press = test_press(&guard, "r1", model::ButtonAction::Approve, card, true);
+        let grown = test_card(0, 360);
+        assert_eq!(
+            release_decision(
+                &press,
+                None,
+                Some(grown),
+                0,
+                &guard,
+                t0 + Duration::from_secs(1)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn release_cancels_approval_when_list_scrolls_during_press() {
+        let t0 = Instant::now();
+        let guard = test_guard(t0);
+        let card = test_card(0, 180);
+        let target = test_target("r1", model::ButtonAction::Approve);
+        let press = test_press(&guard, "r1", model::ButtonAction::Approve, card, true);
+        assert_eq!(
+            release_decision(
+                &press,
+                Some(&target),
+                Some(card),
+                1,
+                &guard,
+                t0 + Duration::from_secs(1)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn release_with_top_request_removed_neither_approves_second_nor_third() {
+        let t0 = Instant::now();
+        let guard = test_guard(t0);
+        let second_card = test_card(200, 180);
+        let press = test_press(
+            &guard,
+            "r2",
+            model::ButtonAction::Approve,
+            second_card,
+            true,
+        );
+        // The top request left; the release is over the third request's Approve.
+        let third = test_target("r3", model::ButtonAction::Approve);
+        assert_eq!(
+            release_decision(
+                &press,
+                Some(&third),
+                Some(test_card(0, 180)),
+                0,
+                &guard,
+                t0 + Duration::from_secs(1)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn release_cancels_approval_when_card_moves_even_over_same_button() {
+        let t0 = Instant::now();
+        let guard = test_guard(t0);
+        let card = test_card(0, 180);
+        let moved = test_card(40, 180);
+        let target = test_target("r1", model::ButtonAction::Approve);
+        let press = test_press(&guard, "r1", model::ButtonAction::Approve, card, true);
+        assert_eq!(
+            release_decision(
+                &press,
+                Some(&target),
+                Some(moved),
+                0,
+                &guard,
+                t0 + Duration::from_secs(1)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn deny_requires_the_same_current_button_without_the_approval_wait() {
+        let t0 = Instant::now();
+        let guard = test_guard(t0);
+        let card = test_card(0, 180);
+        let moved = test_card(20, 180);
+        let deny = test_target("r1", model::ButtonAction::Deny);
+        let press = test_press(&guard, "r1", model::ButtonAction::Deny, card, true);
+        assert_eq!(
+            release_decision(&press, Some(&deny), Some(moved), 3, &guard, t0),
+            Some("deny")
+        );
+        let other = test_target("r2", model::ButtonAction::Deny);
+        assert_eq!(
+            release_decision(&press, Some(&other), Some(moved), 3, &guard, t0),
+            None
+        );
+        let approve = test_target("r1", model::ButtonAction::Approve);
+        assert_eq!(
+            release_decision(&press, Some(&approve), Some(card), 0, &guard, t0),
+            None
+        );
+        assert_eq!(
+            release_decision(&press, None, Some(card), 0, &guard, t0),
+            None
+        );
+    }
+
+    #[test]
+    fn normal_press_and_release_works_for_approve_always_and_deny() {
+        let t0 = Instant::now();
+        let guard = test_guard(t0);
+        let card = test_card(0, 180);
+        let now = t0 + Duration::from_secs(1);
+        for (action, expected) in [
+            (model::ButtonAction::Approve, "approve"),
+            (model::ButtonAction::Always, "always"),
+            (model::ButtonAction::Deny, "deny"),
+        ] {
+            let target = test_target("r1", action);
+            let press = test_press(&guard, "r1", action, card, true);
+            assert_eq!(
+                release_decision(&press, Some(&target), Some(card), 0, &guard, now),
+                Some(expected)
+            );
+        }
     }
 
     #[test]

@@ -25,12 +25,14 @@ pub struct CardRect {
 struct Tracked {
     rect: Option<CardRect>,
     changed_at: Instant,
+    version: u64,
 }
 
 /// Tracks the last rectangle and settle deadline of each request card.
 #[derive(Debug, Default)]
 pub struct RequestGuard {
     cards: HashMap<String, Tracked>,
+    next_version: u64,
 }
 
 impl RequestGuard {
@@ -45,10 +47,17 @@ impl RequestGuard {
         let present: HashSet<&str> = ids.into_iter().collect();
         self.cards.retain(|id, _| present.contains(id.as_str()));
         for id in present {
-            self.cards.entry(id.to_string()).or_insert(Tracked {
-                rect: None,
-                changed_at: now,
-            });
+            if !self.cards.contains_key(id) {
+                let version = self.fresh_version();
+                self.cards.insert(
+                    id.to_string(),
+                    Tracked {
+                        rect: None,
+                        changed_at: now,
+                        version,
+                    },
+                );
+            }
         }
     }
 
@@ -56,23 +65,39 @@ impl RequestGuard {
     /// the card appears or any part of its rectangle changes, including height
     /// when the whole command takes more lines.
     pub fn observe(&mut self, id: &str, rect: CardRect, now: Instant) {
-        match self.cards.get_mut(id) {
-            Some(tracked) => {
-                if tracked.rect != Some(rect) {
-                    tracked.rect = Some(rect);
-                    tracked.changed_at = now;
-                }
-            }
-            None => {
-                self.cards.insert(
-                    id.to_string(),
-                    Tracked {
-                        rect: Some(rect),
-                        changed_at: now,
-                    },
-                );
-            }
+        let changed = self
+            .cards
+            .get(id)
+            .is_none_or(|tracked| tracked.rect != Some(rect));
+        if !changed {
+            return;
         }
+        let version = self.fresh_version();
+        if let Some(tracked) = self.cards.get_mut(id) {
+            tracked.rect = Some(rect);
+            tracked.changed_at = now;
+            tracked.version = version;
+        } else {
+            self.cards.insert(
+                id.to_string(),
+                Tracked {
+                    rect: Some(rect),
+                    changed_at: now,
+                    version,
+                },
+            );
+        }
+    }
+
+    fn fresh_version(&mut self) -> u64 {
+        self.next_version = self.next_version.wrapping_add(1);
+        self.next_version
+    }
+
+    /// Identifies the current rectangle generation of a card. A card that moved
+    /// and returned to the same place still has a newer version.
+    pub fn version(&self, id: &str) -> Option<u64> {
+        self.cards.get(id).map(|tracked| tracked.version)
     }
 
     /// Forgets every card, used while the widget shows only the pill.
@@ -146,6 +171,19 @@ mod tests {
         guard.begin_paint(["r1"], t0 + Duration::from_millis(300));
         guard.observe("r1", rect(0, 100), t0 + Duration::from_millis(300));
         assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn a_card_that_moves_and_returns_still_changes_version() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        let original = guard.version("r1").expect("tracked card");
+        guard.observe("r1", rect(40, 100), t0 + Duration::from_millis(100));
+        guard.observe("r1", rect(0, 100), t0 + Duration::from_millis(200));
+        assert_ne!(guard.version("r1"), Some(original));
+        assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(200) + APPROVAL_DELAY));
     }
 
     #[test]
