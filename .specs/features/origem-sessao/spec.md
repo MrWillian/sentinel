@@ -77,6 +77,7 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 8. The widget SHALL distinguir os agentes pela forma além da cor (ORI-05). Prova: `agents::tests::each_known_agent_has_its_shape`; walk em escala de cinza.
 9. The widget SHALL desenhar o símbolo a partir do SVG do tema em uso, claro ou escuro, para os quatro símbolos (NF-03). Prova: `agents::tests::every_symbol_decodes_in_both_themes`; walk nos dois temas.
 10. WHEN o tema do sistema muda com o widget aberto THEN o widget SHALL redesenhar os símbolos no tema novo (NF-03). Prova: walk.
+11. The símbolo SHALL manter contraste de pelo menos 3:1 (WCAG 1.4.11) com a faixa em que é desenhado, nos dois temas, sem mudar o desenho (ORINF-05). Prova: `agents::tests::every_symbol_contrasts_with_every_surface_in_both_themes`; `agents::tests::the_dark_band_variant_keeps_the_drawing`.
 
 **Independent Test**: Gerar `--capture origem-expandido-escuro` e `origem-expandido-claro`: três agentes, três formas, nome em texto em cada cartão.
 
@@ -124,6 +125,8 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 7. WHEN o `ORCA_WORKTREE_ID` da sessão muda THEN o daemon SHALL descartar o nome antigo e consultar o novo uma vez (ORI-07). Prova: `changed_worktree_is_queried_again`.
 8. IF o widget recebe uma resposta sem `workspace` THEN ele SHALL aceitá-la (ORI-07). Prova: `protocol::tests::sessions_json_without_workspace_still_parses`.
 9. The contrato SHALL ganhar só o campo opcional `workspace`, sem campo de origem (NF-04). Prova: `protocol::tests::sessions_json_adds_only_the_workspace_field`.
+10. WHEN o daemon recebe SIGINT/SIGTERM durante uma consulta travada ao CLI do Orca THEN ele SHALL encerrar em menos de 1 s, cancelar a consulta e matar o grupo de processos do filho (ORINF-06). Prova: `tests/orca_query_shutdown.rs` `ctrl_c_during_a_hung_orca_query_exits_under_one_second_and_kills_the_group`; `focus::tests::a_cancelled_workspace_query_kills_the_process_group`.
+11. The consulta ao CLI do Orca SHALL matar o grupo de processos do filho no timeout e no encerramento, sem deixar filho em segundo plano (ORINF-06). Prova: `focus::tests::a_workspace_query_past_its_limit_leaves_no_process_behind`; `focus::tests::a_cancelled_workspace_query_kills_the_process_group`.
 
 **Independent Test**: Com um CLI falso no `ORCA_CLI_BIN_DIR`, cinco eventos de uma sessão geram uma linha no log do CLI e o `GET /v1/sessions` traz o nome.
 
@@ -188,7 +191,7 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 
 ## Requirement Traceability
 
-`ORI-01` a `ORI-12` são os do PRD. `ORINF-01` a `ORINF-04` são os `NF-01` a `NF-04` do PRD, com prefixo como na multiagente.
+`ORI-01` a `ORI-12` são os do PRD. `ORINF-01` a `ORINF-04` são os `NF-01` a `NF-04` do PRD, com prefixo como na multiagente; `ORINF-05` e `ORINF-06` vêm das revisões do Tech Lead de 2026-12-26.
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
@@ -208,8 +211,10 @@ As provas com `::tests::` rodam em `dev/cargo test --workspace --all-targets`. `
 | ORINF-02 | P1: Atualização do tempo | Tasks | Done |
 | ORINF-03 | P1: Símbolo | Tasks | Done |
 | ORINF-04 | P1: Contrato | Tasks | Done |
+| ORINF-05 | P1: Símbolo | Tasks | Done |
+| ORINF-06 | P1: Contrato | Tasks | Done |
 
-**Coverage:** 16 total, 16 mapped to tasks, 0 unmapped.
+**Coverage:** 18 total, 18 mapped to tasks, 0 unmapped.
 
 ---
 

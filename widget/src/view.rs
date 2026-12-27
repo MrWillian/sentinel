@@ -329,9 +329,23 @@ fn symbol_accessible_name(session: &model::SessionView) -> &str {
 /// with the state in a dot on its corner when `tone` is given. A system that
 /// cannot decode the drawing shows the name instead.
 fn symbol_widget(session: &model::SessionView, size: i32, tone: Option<Tone>) -> gtk4::Widget {
+    symbol_widget_on(session, size, tone, agents::Surface::Card)
+}
+
+/// The symbol drawn on the surface that holds it: the card or the amber
+/// request band, which needs the high-contrast tile in the dark theme.
+fn symbol_widget_on(
+    session: &model::SessionView,
+    size: i32,
+    tone: Option<Tone>,
+    surface: agents::Surface,
+) -> gtk4::Widget {
     let name = symbol_accessible_name(session);
     let dark = libadwaita::StyleManager::default().is_dark();
-    let drawing: gtk4::Widget = match session.symbol.and_then(|s| agents::texture(s, dark)) {
+    let drawing: gtk4::Widget = match session
+        .symbol
+        .and_then(|s| agents::texture_on(s, dark, surface))
+    {
         Some(texture) => {
             let image = gtk4::Image::from_paintable(Some(&texture));
             image.set_pixel_size(size);
@@ -668,7 +682,7 @@ fn request_card(
 
     let band = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     band.add_css_class("request-band");
-    let symbol = symbol_widget(session, 28, None);
+    let symbol = symbol_widget_on(session, 28, None, agents::Surface::Amber);
     symbol.set_valign(gtk4::Align::Center);
     band.append(&symbol);
     let label = gtk4::Label::new(Some("⚠ Pede permissão"));
@@ -753,22 +767,41 @@ fn code_block(lines: &[CodeLine]) -> gtk4::Box {
     block
 }
 
+/// The palette colour of the tool name in a code block. It has to be one of
+/// `sentinel_*` (so a theme switch resolves the other theme's cyan) and keep
+/// at least 4.5:1 as text on the code surface in both themes.
+const CODE_TOOL_COLOR: &str = "sentinel_cyan";
+
 /// One body line. Tool and text share a single wrapping label so the tool can
 /// never take room from the text: the label always gets the full block width,
 /// breaks on word (and on character when a word does not fit) and never
 /// ellipsizes (AD-020).
 fn code_line(line: &CodeLine) -> gtk4::Label {
+    let (tone, spans) = code_line_style(line);
+    let text = if line.warning || line.tool.is_none() {
+        line.text.clone()
+    } else {
+        match &line.tool {
+            Some(tool) if !line.text.is_empty() => format!("{tool} · {}", line.text),
+            Some(tool) => tool.clone(),
+            None => line.text.clone(),
+        }
+    };
+    let expand = line.warning || line.tool.is_none() || !line.text.is_empty();
+    mono_label(&text, tone, expand, &spans)
+}
+
+/// The CSS classes and Pango colour spans a code line uses. The tool name
+/// takes the palette cyan, both when it is alone (`tool` class, resolved by
+/// `style.css`) and when it shares the label with the command (`spans`).
+fn code_line_style(line: &CodeLine) -> (&'static str, Vec<(usize, usize, &'static str)>) {
     if line.warning {
-        return mono_label(&line.text, "warning", true, &[]);
+        return ("warning", Vec::new());
     }
     match &line.tool {
-        Some(tool) if !line.text.is_empty() => {
-            let text = format!("{tool} · {}", line.text);
-            let end = tool.len();
-            mono_label(&text, "monospace", true, &[(0, end, "accent_color")])
-        }
-        Some(tool) => mono_label(tool, "accent", false, &[]),
-        None => mono_label(&line.text, "monospace", true, &[]),
+        Some(tool) if !line.text.is_empty() => ("none", vec![(0, tool.len(), CODE_TOOL_COLOR)]),
+        Some(_) => ("tool", Vec::new()),
+        None => ("none", Vec::new()),
     }
 }
 
@@ -776,7 +809,8 @@ fn code_line(line: &CodeLine) -> gtk4::Label {
 fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str)]) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
     label.add_css_class("monospace");
-    if tone != "monospace" {
+    label.add_css_class("code-line");
+    if tone != "none" {
         label.add_css_class(tone);
     }
     label.set_valign(gtk4::Align::Start);
@@ -795,7 +829,7 @@ fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str
         // The theme colours only resolve once the label is attached to a
         // displayed tree, so the span attributes are applied on `map`. A theme
         // switch rebuilds the tree, which maps the label again, so the tool
-        // keeps its accent without a second hook here.
+        // takes the other theme's palette cyan without a second hook here.
         let spans: Vec<(u32, u32, String)> = spans
             .iter()
             .map(|(start, end, color)| (*start as u32, *end as u32, (*color).to_string()))
@@ -1223,6 +1257,30 @@ mod tests {
         }
     }
 
+    /// True when GTK's own accessibility check reports the Label value equals
+    /// `expected`; it fails with the actual value in the message otherwise.
+    fn accessible_label_is(widget: &gtk4::Widget, expected: &str) -> bool {
+        use gtk4::glib::translate::ToGlibPtr;
+        let accessible: &gtk4::Accessible = widget.upcast_ref();
+        let expected = std::ffi::CString::new(expected).unwrap();
+        // SAFETY: a plain GTK test query; the vararg is the expected string
+        // for an accessible property of type string. The returned string (on
+        // mismatch) is freed with g_free.
+        let mismatch = unsafe {
+            gtk4::ffi::gtk_test_accessible_check_property(
+                accessible.to_glib_none().0,
+                gtk4::ffi::GTK_ACCESSIBLE_PROPERTY_LABEL,
+                expected.as_ptr(),
+            )
+        };
+        if mismatch.is_null() {
+            true
+        } else {
+            unsafe { gtk4::glib::ffi::g_free(mismatch as *mut std::ffi::c_void) };
+            false
+        }
+    }
+
     #[test]
     #[ignore = "needs a display; run with --ignored on the host"]
     fn the_symbol_has_the_agent_name_as_label_and_tooltip() {
@@ -1247,10 +1305,56 @@ mod tests {
                     "tooltip {symbol:?}"
                 );
                 assert!(
-                    gtk4::test_accessible_has_property(&child, gtk4::AccessibleProperty::Label),
-                    "accessible label {symbol:?}"
+                    accessible_label_is(&child, name),
+                    "accessible label value is not {name:?} for {symbol:?}"
                 );
             }
+            manager.set_color_scheme(libadwaita::ColorScheme::Default);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn the_request_band_uses_the_amber_surface_texture_in_the_dark_theme() {
+        crate::gtk_test::with_gtk(|| {
+            let manager = libadwaita::StyleManager::default();
+            manager.set_color_scheme(libadwaita::ColorScheme::ForceDark);
+            let mut session = view_of("a", true);
+            session.symbol = Some(agents::Symbol::Claude);
+            let handlers = Handlers {
+                request: Rc::new(|_, _| {}),
+                session: Rc::new(|_, _| {}),
+                pin: Rc::new(|| {}),
+                collapse: Rc::new(|| {}),
+                expand: Rc::new(|| {}),
+                close: Rc::new(|| {}),
+                select: Rc::new(|_| {}),
+            };
+            let card = request_card(&session.requests[0], &session, &handlers, None);
+            let band = card
+                .first_child()
+                .and_downcast::<gtk4::Box>()
+                .expect("band");
+            let symbol = band
+                .first_child()
+                .and_downcast::<gtk4::Overlay>()
+                .expect("symbol");
+            let image = symbol.child().and_downcast::<gtk4::Image>().expect("image");
+            let drawn = image.paintable().expect("paintable");
+            let amber = agents::texture_on(agents::Symbol::Claude, true, agents::Surface::Amber)
+                .expect("amber svg");
+            let card = agents::texture_on(agents::Symbol::Claude, true, agents::Surface::Card)
+                .expect("card svg");
+            assert_eq!(
+                drawn,
+                amber.upcast::<gtk4::gdk::Paintable>(),
+                "the request band must draw the Surface::Amber texture"
+            );
+            assert_ne!(
+                drawn,
+                card.upcast::<gtk4::gdk::Paintable>(),
+                "the request band must not draw the card texture"
+            );
             manager.set_color_scheme(libadwaita::ColorScheme::Default);
         });
     }
@@ -1272,5 +1376,40 @@ mod tests {
             }
             assert_eq!(labels, 2);
         });
+    }
+
+    #[test]
+    fn the_code_tool_uses_the_palette_cyan_at_4_5_to_1_in_both_themes() {
+        use crate::palette::{colors, contrast, define_colors, Theme};
+        let line = CodeLine {
+            tool: Some("Bash".into()),
+            text: "ls -la".into(),
+            warning: false,
+        };
+        let (_, spans) = code_line_style(&line);
+        assert_eq!(spans, vec![(0, 4, CODE_TOOL_COLOR)]);
+        let alone = code_line_style(&CodeLine {
+            tool: Some("Bash".into()),
+            text: String::new(),
+            warning: false,
+        });
+        assert_eq!(alone.0, "tool");
+        assert_eq!(spans[0].2, "sentinel_cyan");
+        for theme in [Theme::Light, Theme::Dark] {
+            let palette = colors(theme);
+            assert!(
+                define_colors(theme).contains(&format!(
+                    "@define-color sentinel_cyan {};",
+                    palette.cyan.to_hex()
+                )),
+                "{theme:?} does not define sentinel_cyan"
+            );
+            let ratio = contrast(palette.cyan, palette.code);
+            assert!(
+                ratio >= 4.5,
+                "{theme:?}: tool on code = {ratio:.2}, below 4.5:1"
+            );
+        }
+        assert_ne!(colors(Theme::Light).cyan, colors(Theme::Dark).cyan);
     }
 }

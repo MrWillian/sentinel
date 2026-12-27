@@ -1,9 +1,9 @@
 # origem-sessao proofs
 
-**HEAD**: 4f6ae67
+**HEAD**: e054ca1
 **Tree**: clean
 **Shell**: /bin/sh
-**Result**: 53 pass, 0 fail
+**Result**: 61 pass, 0 fail
 
 | Check | Proof | Result |
 | --- | --- | --- |
@@ -15,7 +15,7 @@
 | C6 | `run unit / test model::tests::unknown_agent_shows_the_hexagon_and_its_name ... ok` | pass |
 | C7 | `run unit / test model::tests::symbol_name_is_the_agent_name ... ok` | pass |
 | C7 | `run unit / test view::tests::the_symbol_name_is_the_agent_name_on_the_card ... ok` | pass |
-| C7 | `walk - view::tests::the_symbol_has_the_agent_name_as_label_and_tooltip em Xvfb (2026-12-25): Label acessível e` | pass (Walked) |
+| C7 | `walk - view::tests::the_symbol_has_the_agent_name_as_label_and_tooltip em Xvfb (2026-12-25 e 2026-12-26): dica` | pass (Walked) |
 | C8 | `walk - capturas origem-expandido-* em escala de cinza mostram três formas diferentes` | pass (Walked) |
 | C9 | `run unit / test agents::tests::every_symbol_decodes_in_both_themes ... ok` | pass |
 | C10 | `walk - trocar o tema com o widget aberto troca o SVG` | pass (Walked) |
@@ -57,6 +57,14 @@
 | C43 | `run unit / test workspace_of_a_gone_session_is_discarded ... ok` | pass |
 | C44 | `run unit / test agents::tests::empty_agent_is_claude ... ok` | pass |
 | C44 | `run unit / test model::tests::empty_agent_card_label_is_claude_in_a_mixed_list ... ok` | pass |
+| C45 | `run unit / test agents::tests::every_symbol_contrasts_with_every_surface_in_both_themes ... ok` | pass |
+| C45 | `run unit / test agents::tests::the_dark_band_variant_keeps_the_drawing ... ok` | pass |
+| C45 | `run unit / test agents::tests::every_surface_variant_decodes_in_both_themes ... ok` | pass |
+| C45 | `walk - view::tests::the_request_band_uses_the_amber_surface_texture_in_the_dark_theme em Xvfb (2026-12-26) e c` | pass (Walked) |
+| C46 | `run unit / test ctrl_c_during_a_hung_orca_query_exits_under_one_second_and_kills_the_group ... ok` | pass |
+| C46 | `run unit / test focus::tests::a_cancelled_workspace_query_kills_the_process_group ... ok` | pass |
+| C47 | `run unit / test focus::tests::a_workspace_query_past_its_limit_leaves_no_process_behind ... ok` | pass |
+| C47 | `run unit / test focus::tests::a_cancelled_workspace_query_kills_the_process_group ... ok` | pass |
 | Build | `dev/cargo build --workspace --all-targets` | pass |
 | Build | `dev/cargo clippy --workspace --all-targets -- -D warnings` | pass |
 | Build | `dev/cargo fmt --all --check` | pass |
@@ -68,7 +76,7 @@
 ```
 test sse::tests::retries_every_two_seconds_when_down ... ok
 
-test result: ok. 186 passed; 0 failed; 14 ignored; 0 measured; 0 filtered out; finished in 2.03s
+test result: ok. 190 passed; 0 failed; 15 ignored; 0 measured; 0 filtered out; finished in 2.02s
 
      Running unittests src/main.rs (target/debug/deps/sentinel_widget-85677aa988487b66)
 
