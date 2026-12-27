@@ -98,7 +98,7 @@ function added_field(s) {
   # test files the feature touches.
   if (s ~ /^ *workspace: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/ui.rs"
   if (s ~ /^ *(symbol|place): None,$/) return file == "widget/src/view.rs"
-  return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason|origin): [^;{}]*,$/
+  return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|can_approve|observe_only|observe_reason|origin): [^;{}]*,$/
 }
 function is_exception(fn,    n, parts, i) {
   if (exceptions == "") return 0

@@ -105,6 +105,7 @@ fn request_event(session_id: &str, pending: &PendingInfo, status: &str) -> Strea
         can_always: pending.can_always,
         status: status.to_string(),
         can_decide: pending.can_decide,
+        can_approve: pending.can_approve,
     })
 }
 
@@ -243,6 +244,7 @@ mod tests {
             title: format!("title-{id}"),
             body: format!("body-{id}"),
             can_decide: true,
+            can_approve: true,
         }
     }
 

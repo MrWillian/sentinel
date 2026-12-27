@@ -135,6 +135,7 @@ pub struct PendingRequest {
     pub title: String,
     pub body: String,
     pub can_always: bool,
+    pub can_approve: bool,
     /// Wall clock of the request's arrival. The `Instant` stays `created_at`.
     pub created_wall: SystemTime,
     /// `false` until the widget confirms the request is on screen. Not a resolution.
@@ -150,6 +151,7 @@ pub struct PendingRender {
     pub title: String,
     pub body: String,
     pub can_always: bool,
+    pub can_approve: bool,
     pub created_at: SystemTime,
 }
 
@@ -159,6 +161,7 @@ impl Default for PendingRender {
             title: String::new(),
             body: String::new(),
             can_always: false,
+            can_approve: true,
             created_at: SystemTime::UNIX_EPOCH,
         }
     }
@@ -464,6 +467,7 @@ impl State {
                 title: rendered.title,
                 body: rendered.body,
                 can_always: rendered.can_always,
+                can_approve: rendered.can_approve,
                 created_wall: rendered.created_at,
                 seen,
                 external: None,
@@ -619,6 +623,12 @@ impl State {
         self.pending.get(&id).is_some_and(|p| p.can_always)
     }
 
+    pub fn allows_approve(&self, id: RequestId) -> bool {
+        self.pending
+            .get(&id)
+            .is_some_and(|p| p.can_approve && !p.terminal_only)
+    }
+
     pub fn remove_pending(&mut self, id: RequestId) {
         if let Some(p) = self.pending.remove(&id) {
             if let Some(s) = self.sessions.get_mut(&p.session_id) {
@@ -737,6 +747,7 @@ impl State {
                         title: p.title.clone(),
                         body: p.body.clone(),
                         can_decide: s.agent.can_decide() && !p.terminal_only,
+                        can_approve: p.can_approve && s.agent.can_decide() && !p.terminal_only,
                     })
                     .collect(),
                 state: State::state_of(s).to_string(),

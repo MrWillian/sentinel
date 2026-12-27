@@ -87,6 +87,7 @@ pub(crate) async fn decide(
                 // unescaped body; `spec.body` stays escaped for the notification.
                 body: render::permission_plain(&body),
                 can_always: render::can_always(&body),
+                can_approve: render::can_approve(&body),
                 created_at: std::time::SystemTime::now(),
             },
         );
