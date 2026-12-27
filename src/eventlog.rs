@@ -5,6 +5,7 @@ use crate::protocol::{EventBody, PermissionBody};
 use serde::Serialize;
 use serde_json::Value;
 use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -94,14 +95,18 @@ impl EventLog {
     fn try_append(&self, entry: &LogEntry) -> std::io::Result<()> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         }
         let mut line = serde_json::to_string(entry)?;
         line.push('\n');
-        std::fs::OpenOptions::new()
+        let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&self.path)?
-            .write_all(line.as_bytes())
+            .mode(0o600)
+            .open(&self.path)?;
+        // The file may already exist with a wider mode, or predate this rule.
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(line.as_bytes())
     }
 }
 
@@ -270,6 +275,60 @@ mod tests {
         log.append(&entry);
         log.append(&entry);
         assert!(!paths.events_file().exists());
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn state_dir_is_0700_and_events_file_is_0600_for_new_and_existing() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let paths = temp_paths("perms");
+        let log = EventLog::new(&paths);
+        let entry = LogEntry::from_permission(
+            &body("Bash", json!({ "command": "ls" })),
+            Some("allow"),
+            Some("notification"),
+            Some(1),
+        );
+        log.append(&entry);
+        assert_eq!(
+            std::fs::metadata(&paths.state_dir)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::metadata(paths.events_file())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+
+        // Wider modes on the directory and file already there are tightened too.
+        std::fs::set_permissions(&paths.state_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(paths.events_file(), std::fs::Permissions::from_mode(0o644))
+            .unwrap();
+        log.append(&entry);
+        assert_eq!(
+            std::fs::metadata(&paths.state_dir)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::metadata(paths.events_file())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
         let _ = std::fs::remove_dir_all(&paths.home);
     }
 }

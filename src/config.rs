@@ -1,6 +1,7 @@
 //! Config and XDG paths. Every path comes from `Paths` so tests can point to a temp dir.
 
 use serde::Deserialize;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +61,13 @@ impl Paths {
 
     pub fn bin_file(&self) -> PathBuf {
         self.home.join(".local/bin/sentinel")
+    }
+
+    /// Creates the state directory when needed and tightens its mode to 0700,
+    /// including a directory that already existed with a wider mode.
+    pub fn ensure_state_dir(&self) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.state_dir)?;
+        std::fs::set_permissions(&self.state_dir, std::fs::Permissions::from_mode(0o700))
     }
 }
 
