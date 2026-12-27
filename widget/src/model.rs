@@ -120,6 +120,7 @@ impl Model {
                 self.sessions = body.sessions;
                 self.seen.clear();
                 self.arrivals.clear();
+                self.selected = None;
             }
             StreamEvent::Session(info) => {
                 if let Some(slot) = self.sessions.iter_mut().find(|s| s.id == info.id) {
@@ -290,6 +291,20 @@ impl Model {
     /// actions the card actually offers. Without a visible selected request,
     /// no key does anything (WID-18, WID-46).
     pub fn key(&mut self, key: Key, now: SystemTime) -> Option<Action> {
+        self.key_with_expanded(key, now, true)
+    }
+
+    /// [`Self::key`] with the widget mode: collapsed, only the pill is visible,
+    /// so Enter and Escape decide nothing.
+    pub fn key_with_expanded(
+        &mut self,
+        key: Key,
+        now: SystemTime,
+        expanded: bool,
+    ) -> Option<Action> {
+        if !expanded && matches!(key, Key::Enter | Key::Escape) {
+            return None;
+        }
         self.sweep(now);
         let view = self.view(now);
         let requests: Vec<&RequestView> = view
@@ -3011,6 +3026,41 @@ mod tests {
                 ("app (ab12)", Some("workspace danio")),
                 ("app (cd34)", Some("workspace tern")),
             ]
+        );
+    }
+
+    #[test]
+    fn a_new_snapshot_clears_the_selection() {
+        let mut info = session("s1", "a", "rodando", T0);
+        info.pending = vec![pending("r1", false)];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![info.clone()],
+        }));
+        model.select(Some("r1".into()));
+        assert_eq!(model.selected_id().as_deref(), Some("r1"));
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![info],
+        }));
+        assert_eq!(model.selected_id(), None);
+        assert_eq!(model.key(Key::Enter, at(T0)), None);
+    }
+
+    #[test]
+    fn collapsed_widget_ignores_enter_and_escape() {
+        let mut model = with_requests(&["r1"]);
+        let now = at(T0);
+        model.select(Some("r1".into()));
+        assert_eq!(model.key_with_expanded(Key::Enter, now, false), None);
+        assert_eq!(model.key_with_expanded(Key::Escape, now, false), None);
+        assert_eq!(model.selected_id().as_deref(), Some("r1"));
+        assert_eq!(
+            model.key_with_expanded(Key::Enter, now, true),
+            Some(Action::Approve("r1".into()))
+        );
+        assert_eq!(
+            model.key_with_expanded(Key::Escape, now, true),
+            Some(Action::Deny("r1".into()))
         );
     }
 

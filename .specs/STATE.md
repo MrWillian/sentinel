@@ -592,6 +592,14 @@
 - **Date**: 2026-12-27
 - **Status**: active (AD-072); decisão do dono e detalhamento do Tech Lead em 2026-12-27
 
+### AD-073
+- **Decision**: No widget, Aprovar e Sempre permitir esperam 500 ms depois que o cartão de pedido aparece ou tem a posição ou a altura alterada (inclusive quando o comando inteiro ocupa mais linhas). A espera vale no pressionar e no soltar do ponteiro e no keydown; Negar não espera e toda decisão fica presa ao pedido que estava sob o ponteiro no momento do clique. No release o hit-test é refeito no layout atual: a ação só roda sobre o mesmo botão e o mesmo pedido do press; Aprovar e Sempre permitir também cancelam se o cartão mudou de posição ou altura ou se a lista rolou entre o press e o release, enquanto Negar só exige o mesmo Negar no layout atual. Atualizar a lista preserva a posição de rolagem, o widget recolhido ignora Enter e Esc, um snapshot novo do daemon limpa a seleção e clicar num cartão move foco e seleção juntos.
+- **Reason**: Evitar cliques acidentais em cartões que acabaram de aparecer ou mudaram de lugar e manter a interface previsível ao rolar a lista e usar o teclado.
+- **Trade-off**: Aprovar logo depois que um cartão aparece ou se move precisa de uma nova ação depois de 500 ms; Negar continua respondendo na hora.
+- **Scope**: widget — `widget/src/guard.rs`, `widget/src/ui.rs`, `widget/src/view.rs` e `widget/src/model.rs`.
+- **Date**: 2026-12-27
+- **Status**: active (AD-073); ajustes de robustez do PR 125
+
 ## Handoff
 
 - **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)

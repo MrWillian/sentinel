@@ -21,6 +21,48 @@ pub struct Handlers {
     pub select: Pick,
 }
 
+/// The permission card and its action buttons, kept so the window can track
+/// where each card sits and which request a pointer press belongs to.
+pub struct RequestCardWidgets {
+    pub id: String,
+    pub card: gtk4::Widget,
+    pub buttons: Vec<(model::ButtonAction, gtk4::Button)>,
+}
+
+/// The expanded view tree and its permission cards.
+pub struct BuiltView {
+    pub root: gtk4::Widget,
+    pub requests: Vec<RequestCardWidgets>,
+}
+
+fn ancestor_viewport(widget: &gtk4::Widget) -> Option<gtk4::Viewport> {
+    let mut parent = widget.parent();
+    while let Some(current) = parent {
+        if let Some(viewport) = current.downcast_ref::<gtk4::Viewport>() {
+            return Some(viewport.clone());
+        }
+        parent = current.parent();
+    }
+    None
+}
+
+/// Moves keyboard focus without letting the scrolled list jump to the widget.
+/// Clicking a partly visible card should not scroll the button away from the
+/// pointer before the release.
+pub fn grab_focus_without_scroll(widget: &gtk4::Widget) {
+    let viewport = ancestor_viewport(widget);
+    let previous = viewport
+        .as_ref()
+        .map(|viewport| viewport.is_scroll_to_focus());
+    if let Some(viewport) = &viewport {
+        viewport.set_scroll_to_focus(false);
+    }
+    widget.grab_focus();
+    if let (Some(viewport), Some(previous)) = (viewport, previous) {
+        viewport.set_scroll_to_focus(previous);
+    }
+}
+
 pub fn app_icon() -> gtk4::gdk::Texture {
     gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_static(include_bytes!(
         "../assets/sentinel-128.png"
@@ -52,17 +94,27 @@ pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
     window.connect_realize(apply);
 }
 
-pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
-    build_with_notices(vm, handlers, selected, &[])
+pub fn build(vm: &ViewModel, handlers: &Handlers, _selected: Option<&str>) -> gtk4::Widget {
+    build_with_notices(vm, handlers, _selected, &[])
 }
 
 /// [`Self::build`] with the integration notice lines of the expanded header.
 pub fn build_with_notices(
     vm: &ViewModel,
     handlers: &Handlers,
-    selected: Option<&str>,
+    _selected: Option<&str>,
     integration_notices: &[String],
 ) -> gtk4::Widget {
+    build_with_cards(vm, handlers, integration_notices).root
+}
+
+/// Builds the expanded view and returns its permission cards for hit testing
+/// and position tracking.
+pub fn build_with_cards(
+    vm: &ViewModel,
+    handlers: &Handlers,
+    integration_notices: &[String],
+) -> BuiltView {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     root.add_css_class("sentinel");
     root.set_hexpand(true);
@@ -70,14 +122,18 @@ pub fn build_with_notices(
     append_integration_notices(&header_block, integration_notices);
     root.append(&header_block);
     root.append(&summary_row(&vm.header.summary));
+    let mut requests = Vec::new();
     if let Some(title) = vm.empty {
         root.append(&empty_page(title));
     } else {
         for group in &vm.groups {
-            root.append(&group_block(group, handlers, selected));
+            root.append(&group_block_with(group, handlers, &mut requests));
         }
     }
-    root.upcast()
+    BuiltView {
+        root: root.upcast(),
+        requests,
+    }
 }
 
 /// Widest the collapsed pill may be: the expanded window's width (AD-024,
@@ -484,7 +540,22 @@ fn group_has_title(group: &model::GroupView) -> bool {
         .any(|session| !request_only(session, group.tone))
 }
 
-fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
+// Frozen tests still call the old signatures; production uses the `_with` forms.
+#[cfg(test)]
+fn group_block(
+    group: &model::GroupView,
+    handlers: &Handlers,
+    _selected: Option<&str>,
+) -> gtk4::Box {
+    let mut requests = Vec::new();
+    group_block_with(group, handlers, &mut requests)
+}
+
+fn group_block_with(
+    group: &model::GroupView,
+    handlers: &Handlers,
+    requests: &mut Vec<RequestCardWidgets>,
+) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("group");
     if group_has_title(group) {
@@ -495,16 +566,16 @@ fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&
         block.append(&title);
     }
     for session in &group.sessions {
-        block.append(&session_card(session, group.tone, handlers, selected));
+        block.append(&session_card_with(session, group.tone, handlers, requests));
     }
     block
 }
 
-fn session_card(
+fn session_card_with(
     session: &model::SessionView,
     tone: Tone,
     handlers: &Handlers,
-    selected: Option<&str>,
+    requests: &mut Vec<RequestCardWidgets>,
 ) -> gtk4::Box {
     if session.layout == model::CardLayout::Compact {
         // A finished session never holds a pending request (the model puts it
@@ -523,7 +594,7 @@ fn session_card(
             stack.append(&line);
         }
         for request in &session.requests {
-            stack.append(&request_card(request, session, handlers, selected));
+            stack.append(&request_card_with(request, session, handlers, requests));
         }
         return stack;
     }
@@ -592,7 +663,7 @@ fn session_card(
         card.append(&button);
     }
     for request in &session.requests {
-        card.append(&request_card(request, session, handlers, selected));
+        card.append(&request_card_with(request, session, handlers, requests));
     }
     card
 }
@@ -650,15 +721,28 @@ fn done_name_label(session: &model::SessionView) -> gtk4::Label {
 /// The permission card (V3-04): an amber band with `Pede permissão` and the
 /// time, the session name, the whole body in a mono block (AD-020) and the three
 /// buttons. The border and glow come from `.request-card` in the stylesheet.
+// Frozen tests still call the old signature; production uses `request_card_with`.
+#[cfg(test)]
 fn request_card(
     request: &model::RequestView,
     session: &model::SessionView,
     handlers: &Handlers,
-    selected: Option<&str>,
+    _selected: Option<&str>,
+) -> gtk4::Box {
+    let mut requests = Vec::new();
+    request_card_with(request, session, handlers, &mut requests)
+}
+
+fn request_card_with(
+    request: &model::RequestView,
+    session: &model::SessionView,
+    handlers: &Handlers,
+    requests: &mut Vec<RequestCardWidgets>,
 ) -> gtk4::Box {
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     card.add_css_class("request-card");
     card.set_focusable(true);
+    card.set_focus_on_click(false);
     // Clip the band to the rounded corners.
     card.set_overflow(gtk4::Overflow::Hidden);
     let id = request.id.clone();
@@ -669,13 +753,12 @@ fn request_card(
     let id = request.id.clone();
     let on_select = Rc::clone(&handlers.select);
     let click = gtk4::GestureClick::new();
-    click.connect_released(move |_, _, _, _| on_select(&id));
+    click.connect_pressed(move |gesture, _, _, _| {
+        let card = gesture.widget();
+        grab_focus_without_scroll(&card);
+        on_select(&id);
+    });
     card.add_controller(click);
-    if selected == Some(request.id.as_str()) {
-        card.connect_map(|card| {
-            card.grab_focus();
-        });
-    }
     if let Some(ms) = request.pulse_ms {
         arriving(&card, ms);
     }
@@ -723,6 +806,7 @@ fn request_card(
     if !request.lines.is_empty() {
         body.append(&code_block(&request.lines));
     }
+    let mut button_widgets = Vec::new();
     if !request.buttons.is_empty() {
         let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         row.set_homogeneous(true);
@@ -730,14 +814,26 @@ fn request_card(
         for action in &request.buttons {
             let button = action_button(action);
             let request_id = request.id.clone();
+            let focus_id = request.id.clone();
+            let on_select = Rc::clone(&handlers.select);
+            let button_focus = gtk4::EventControllerFocus::new();
+            button_focus.connect_enter(move |_| on_select(&focus_id));
+            button.add_controller(button_focus);
+            let action_kind = action.action;
             let action = action.clone();
             let on_request = Rc::clone(&handlers.request);
             button.connect_clicked(move |_| on_request(&request_id, &action));
+            button_widgets.push((action_kind, button.clone()));
             row.append(&button);
         }
         body.append(&row);
     }
     card.append(&body);
+    requests.push(RequestCardWidgets {
+        id: request.id.clone(),
+        card: card.clone().upcast(),
+        buttons: button_widgets,
+    });
     card
 }
 
@@ -1239,6 +1335,88 @@ mod tests {
                 assert_eq!(drawn(), expected.upcast::<gtk4::gdk::Paintable>(), "{dark}");
             }
             manager.set_color_scheme(libadwaita::ColorScheme::Default);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn focusing_a_partial_card_without_scroll_keeps_the_list_in_place() {
+        crate::gtk_test::with_gtk(|| {
+            let window = gtk4::Window::builder()
+                .default_width(300)
+                .default_height(200)
+                .build();
+            let scroll = gtk4::ScrolledWindow::builder()
+                .vexpand(true)
+                .hexpand(true)
+                .build();
+            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            let top = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            top.set_size_request(-1, 180);
+            column.append(&top);
+            let target = gtk4::Button::with_label("target");
+            target.set_size_request(-1, 60);
+            column.append(&target);
+            scroll.set_child(Some(&column));
+            window.set_child(Some(&scroll));
+            window.present();
+            gtk4::test_widget_wait_for_draw(&window);
+            let before = scroll.vadjustment().value();
+            let viewport = ancestor_viewport(target.upcast_ref::<gtk4::Widget>())
+                .expect("the scrolled window wraps its child in a viewport");
+            grab_focus_without_scroll(target.upcast_ref());
+            gtk4::test_widget_wait_for_draw(&window);
+            assert_eq!(scroll.vadjustment().value(), before);
+            assert_eq!(
+                window.focus_widget().as_ref(),
+                Some(target.upcast_ref::<gtk4::Widget>())
+            );
+            assert!(
+                viewport.is_scroll_to_focus(),
+                "keyboard focus navigation still scrolls to the selected card"
+            );
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn keyboard_focus_scrolls_a_partly_visible_card_into_view() {
+        crate::gtk_test::with_gtk(|| {
+            let window = gtk4::Window::builder()
+                .default_width(300)
+                .default_height(200)
+                .build();
+            let scroll = gtk4::ScrolledWindow::builder()
+                .vexpand(true)
+                .hexpand(true)
+                .build();
+            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            let top = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            top.set_size_request(-1, 260);
+            column.append(&top);
+            let target = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            target.set_focusable(true);
+            target.set_size_request(-1, 60);
+            column.append(&target);
+            scroll.set_child(Some(&column));
+            window.set_child(Some(&scroll));
+            window.present();
+            gtk4::test_widget_wait_for_draw(&window);
+            let before = scroll.vadjustment().value();
+            target.grab_focus();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while scroll.vadjustment().value() <= before && std::time::Instant::now() < deadline {
+                gtk4::test_widget_wait_for_draw(&window);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(
+                scroll.vadjustment().value() > before,
+                "keyboard focus must still scroll the selected card into view"
+            );
+            assert_eq!(
+                window.focus_widget().as_ref(),
+                Some(target.upcast_ref::<gtk4::Widget>())
+            );
         });
     }
 
