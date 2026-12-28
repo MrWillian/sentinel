@@ -689,7 +689,11 @@ extern "C" {
 }
 
 /// Pipes `dir` into the clipboard tool; true when it exits successfully.
+/// A path with a control character is not copied.
 fn copy(tool: &Path, args: &[&str], dir: &str) -> bool {
+    if dir.chars().any(char::is_control) {
+        return false;
+    }
     let mut command = Command::new(tool);
     command
         .args(args)
@@ -2242,5 +2246,13 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[test]
+    fn a_path_with_a_control_character_is_not_copied() {
+        for dir in ["/p/a\nb", "/p/a\rb", "/p/a\tb", "/p/a\u{1b}b"] {
+            // `true` would succeed for any path that reached it.
+            assert!(!copy(Path::new("/bin/true"), &[], dir), "{dir:?}");
+        }
     }
 }

@@ -180,6 +180,9 @@ pub struct PendingInfo {
     pub created_at: String,
     #[serde(default)]
     pub can_always: bool,
+    /// The rule "Sempre permitir" would store, as the widget shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_rule: Option<String>,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -200,6 +203,7 @@ impl Default for PendingInfo {
             id: String::new(),
             created_at: String::new(),
             can_always: false,
+            always_rule: None,
             title: String::new(),
             body: String::new(),
             can_decide: true,
@@ -282,6 +286,9 @@ pub struct RequestEvent {
     pub body: String,
     pub created_at: String,
     pub can_always: bool,
+    /// The rule "Sempre permitir" would store, as the widget shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_rule: Option<String>,
     pub status: String,
     /// Same as [`PendingInfo::can_decide`]; on the wire only when `false`.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
