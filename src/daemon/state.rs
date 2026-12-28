@@ -135,6 +135,8 @@ pub struct PendingRequest {
     pub title: String,
     pub body: String,
     pub can_always: bool,
+    /// The rule of "Sempre permitir", for the widget's button hint.
+    pub always_rule: Option<String>,
     pub can_approve: bool,
     /// Wall clock of the request's arrival. The `Instant` stays `created_at`.
     pub created_wall: SystemTime,
@@ -157,6 +159,7 @@ pub struct PendingRender {
     pub title: String,
     pub body: String,
     pub can_always: bool,
+    pub always_rule: Option<String>,
     pub can_approve: bool,
     pub created_at: SystemTime,
 }
@@ -167,6 +170,7 @@ impl Default for PendingRender {
             title: String::new(),
             body: String::new(),
             can_always: false,
+            always_rule: None,
             can_approve: true,
             created_at: SystemTime::UNIX_EPOCH,
         }
@@ -473,6 +477,7 @@ impl State {
                 title: rendered.title,
                 body: rendered.body,
                 can_always: rendered.can_always,
+                always_rule: rendered.always_rule,
                 can_approve: rendered.can_approve,
                 created_wall: rendered.created_at,
                 seen,
@@ -797,6 +802,7 @@ impl State {
                         id: format!("r-{}", p.id),
                         created_at: rfc3339_utc(p.created_wall),
                         can_always: p.can_always,
+                        always_rule: p.always_rule.clone(),
                         title: p.title.clone(),
                         body: p.body.clone(),
                         can_decide: s.agent.can_decide() && !p.terminal_only,

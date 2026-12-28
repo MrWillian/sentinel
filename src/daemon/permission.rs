@@ -76,10 +76,10 @@ pub(crate) async fn decide(
         let spec = render::permission_with_label(&body, &name, label);
         let notification_actions: Vec<String> =
             spec.actions.iter().map(|(key, _)| key.clone()).collect();
-        let subject = render::body_subject(&body);
+        let subject = render::stream_subject(&body);
         let (id, rx) = st.add_pending_rendered(
             &key,
-            &body.tool,
+            &render::visible(&body.tool).concat(),
             &subject,
             started,
             PendingRender {
@@ -88,6 +88,7 @@ pub(crate) async fn decide(
                 // unescaped body; `spec.body` stays escaped for the notification.
                 body: render::permission_plain(&body),
                 can_always: render::can_always(&body),
+                always_rule: render::always_rule(&body),
                 can_approve: render::can_approve(&body),
                 created_at: std::time::SystemTime::now(),
             },

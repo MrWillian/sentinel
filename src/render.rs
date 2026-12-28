@@ -133,7 +133,7 @@ pub fn subject(tool: &str, input: &Value) -> String {
     .unwrap_or_else(|| input.to_string())
 }
 
-/// Longest command-like subject the widget still offers for approval (AD-072).
+/// Longest text to read that can still be approved outside the terminal (AD-072).
 pub const TERMINAL_ONLY_LIMIT: usize = 4000;
 
 const CUT_NOTICE: &str = "Veja o comando inteiro no widget ou no terminal.";
@@ -306,75 +306,70 @@ fn opencode_missing_content(body: &PermissionBody) -> bool {
     })
 }
 
-fn opencode_edit_patch_lines(body: &PermissionBody) -> Vec<String> {
-    let mut lines = Vec::new();
-    for file in opencode_files(body) {
-        let patch = opencode_clean_patch(file);
-        if patch.is_empty() {
-            continue;
-        }
-        let path = file
-            .get("file")
-            .and_then(Value::as_str)
-            .unwrap_or("(sem arquivo)");
-        lines.push(format!("Alterações em {path}: {}", shown(&patch, LIMIT)));
-    }
-    lines
+/// One block of text shown after the subject: an opencode patch or arguments.
+struct Extra {
+    label: String,
+    text: String,
 }
 
-fn opencode_generic_args_line(body: &PermissionBody, full: bool) -> Option<String> {
-    if opencode_is_edit(body) {
-        return None;
-    }
-    let OpencodeInput::Args(arguments) = opencode_input(body) else {
-        return None;
-    };
-    if opencode_resources_generic(body) {
-        return None;
-    }
-    let text = if full {
-        visible(&arguments).concat()
-    } else {
-        shown(&arguments, LIMIT)
-    };
-    Some(format!("Argumentos: {text}"))
-}
-
-fn is_shell_command(body: &PermissionBody) -> bool {
-    match body.agent() {
-        Some(Agent::Opencode) => body.tool == "shell",
-        _ => body.tool == "Bash",
-    }
-}
-
-fn command_like_subject(body: &PermissionBody) -> Option<String> {
-    if is_shell_command(body) {
-        return Some(body_subject(body));
+fn extra_texts(body: &PermissionBody) -> Vec<Extra> {
+    if body.agent() != Some(Agent::Opencode) {
+        return Vec::new();
     }
     if opencode_is_edit(body) {
-        return Some(opencode_edit_paths(body));
+        return opencode_files(body)
+            .into_iter()
+            .filter_map(|file| {
+                let text = opencode_clean_patch(file);
+                if text.is_empty() {
+                    return None;
+                }
+                let path = file
+                    .get("file")
+                    .and_then(Value::as_str)
+                    .unwrap_or("(sem arquivo)");
+                let label = format!("Alterações em {}", visible(path).concat());
+                Some(Extra { label, text })
+            })
+            .collect();
     }
-    if body.agent() == Some(Agent::Opencode) {
-        if let OpencodeInput::Args(arguments) = opencode_input(body) {
-            return Some(arguments);
-        }
+    match opencode_input(body) {
+        OpencodeInput::Args(text) if !opencode_resources_generic(body) => vec![Extra {
+            label: "Argumentos".to_string(),
+            text,
+        }],
+        _ => Vec::new(),
     }
-    None
 }
 
-fn cut_command(body: &PermissionBody) -> bool {
-    command_like_subject(body).is_some_and(|subject| visible_len(&subject) > LIMIT)
+/// Claude `Write` and `Edit` keep the excerpt of AD-009 and stay approvable.
+fn keeps_own_excerpt(body: &PermissionBody) -> bool {
+    body.agent() == Some(Agent::Claude) && matches!(body.tool.as_str(), "Write" | "Edit")
 }
 
-fn command_over_limit(body: &PermissionBody) -> bool {
-    command_like_subject(body).is_some_and(|subject| visible_len(&subject) > TERMINAL_ONLY_LIMIT)
+/// Whether the text the person has to read (subject plus patches or
+/// arguments, in visible characters) is longer than `limit`.
+fn reads_more_than(body: &PermissionBody, limit: usize) -> bool {
+    if keeps_own_excerpt(body) {
+        return false;
+    }
+    let extras: usize = extra_texts(body).iter().map(|e| visible_len(&e.text)).sum();
+    visible_len(&body_subject(body)) + extras > limit
 }
 
-/// Requests whose approval can only be answered in the terminal (AD-072).
+fn cut_text(body: &PermissionBody) -> bool {
+    reads_more_than(body, LIMIT)
+}
+
+fn over_terminal_limit(body: &PermissionBody) -> bool {
+    reads_more_than(body, TERMINAL_ONLY_LIMIT)
+}
+
+/// Requests whose approval can only be answered in the terminal (AD-072):
 /// opencode input absent with generic `resources` (`*` or empty), and any
-/// command-like subject longer than [`TERMINAL_ONLY_LIMIT`] visible characters.
+/// text to read longer than [`TERMINAL_ONLY_LIMIT`] visible characters.
 pub fn terminal_only(body: &PermissionBody) -> bool {
-    if command_over_limit(body) {
+    if over_terminal_limit(body) {
         return true;
     }
     body.agent() == Some(Agent::Opencode)
@@ -386,6 +381,17 @@ pub fn terminal_only(body: &PermissionBody) -> bool {
 /// Whether the request may offer Aprovar/Sempre permitir (AD-072).
 pub fn can_approve(body: &PermissionBody) -> bool {
     !terminal_only(body) && !opencode_missing_content(body)
+}
+
+/// The `subject` sent to the stream and the session list: only an excerpt when
+/// the request can only be approved in the terminal.
+pub fn stream_subject(body: &PermissionBody) -> String {
+    let subject = body_subject(body);
+    if over_terminal_limit(body) {
+        truncate(&subject, LIMIT)
+    } else {
+        subject
+    }
 }
 
 /// The subject of a request. opencode sends `resources` and, when present, the
@@ -514,7 +520,7 @@ pub fn permission_with_label(
 }
 
 /// The permission body without markup escaping: what the widget and the stream
-/// show. For a long shell command it keeps the command whole (AD-072), while the
+/// show. Text up to [`TERMINAL_ONLY_LIMIT`] stays whole (AD-072), while the
 /// notification keeps the cut of AD-006.
 pub fn permission_plain(body: &PermissionBody) -> String {
     permission_widget_text(body)
@@ -561,89 +567,128 @@ pub fn always_rule(body: &PermissionBody) -> Option<String> {
 }
 
 /// The "Sempre permitir" rule the notification can offer: the same rule, except
-/// that a cut command notification loses the button and the line (AD-072).
+/// that a cut notification loses the button and the line (AD-072).
 fn notification_always_rule(body: &PermissionBody) -> Option<String> {
-    if cut_command(body) {
+    if cut_text(body) {
         return None;
     }
     always_rule(body)
 }
 
-fn content_and_arguments_lines(body: &PermissionBody, full: bool) -> Vec<String> {
+/// The lines after the subject. `full` shows patches and arguments whole, as
+/// the widget does; otherwise each one gets the cut of AD-006.
+fn content_lines(body: &PermissionBody, full: bool) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(content) = new_content_line(&body.tool, &body.input) {
         lines.push(content);
     }
-    if opencode_is_edit(body) {
-        if opencode_missing_content(body) {
-            lines.push(CONTENT_NOT_INFORMED.to_string());
-        }
-        lines.extend(opencode_edit_patch_lines(body));
+    if opencode_missing_content(body) {
+        lines.push(CONTENT_NOT_INFORMED.to_string());
     }
-    if let Some(arguments) = opencode_generic_args_line(body, full) {
-        lines.push(arguments);
+    for Extra { label, text } in extra_texts(body) {
+        let text = if full {
+            visible(&text).concat()
+        } else {
+            shown(&text, LIMIT)
+        };
+        lines.push(format!("{label}: {text}"));
     }
     lines
 }
 
-fn permission_text(body: &PermissionBody) -> String {
-    let subject = shown(&body_subject(body), LIMIT);
-    let mut text = format!("{}: {}", body.tool, subject);
-    let sandbox_off = body.tool == "Bash" && sandbox_disabled(&body.input);
-    if sandbox_off {
-        text.push('\n');
-        text.push_str("\u{26a0} fora do sandbox");
+/// The widget's lines above the terminal limit: one excerpt for all the patches
+/// or arguments, so the size does not grow with the request.
+fn excerpt_lines(body: &PermissionBody) -> Vec<String> {
+    let mut lines = Vec::new();
+    if opencode_missing_content(body) {
+        lines.push(CONTENT_NOT_INFORMED.to_string());
     }
-    for line in content_and_arguments_lines(body, false) {
+    let extras = extra_texts(body);
+    if !extras.is_empty() {
+        let label = if opencode_is_edit(body) {
+            "Alterações"
+        } else {
+            "Argumentos"
+        };
+        let joined: Vec<String> = extras.into_iter().map(|e| e.text).collect();
+        lines.push(format!("{label}: {}", shown(&joined.join("\n"), LIMIT)));
+    }
+    lines
+}
+
+/// `tool: subject` and the sandbox warning, the first lines of both texts.
+fn head_text(body: &PermissionBody, subject: &str) -> String {
+    let mut text = format!("{}: {subject}", visible(&body.tool).concat());
+    if body.tool == "Bash" && sandbox_disabled(&body.input) {
+        text.push_str("\n\u{26a0} fora do sandbox");
+    }
+    text
+}
+
+fn finish_text(
+    body: &PermissionBody,
+    mut text: String,
+    lines: Vec<String>,
+    notice: Option<&str>,
+    rule: Option<String>,
+) -> String {
+    for line in lines {
         text.push('\n');
         text.push_str(&line);
     }
-    if cut_command(body) {
+    if let Some(notice) = notice {
         text.push('\n');
-        text.push_str(CUT_NOTICE);
+        text.push_str(notice);
     }
     if !can_approve(body) {
         text.push('\n');
         text.push_str(TERMINAL_ONLY_LINE);
     }
-    if let Some(rule) = notification_always_rule(body) {
+    if let Some(rule) = rule {
         text.push('\n');
         text.push_str("Sempre permitir: ");
         text.push_str(&rule);
     }
     text
+}
+
+fn permission_text(body: &PermissionBody) -> String {
+    let head = head_text(body, &shown(&body_subject(body), LIMIT));
+    // Above the terminal limit the widget has no whole text to point to.
+    let notice = (cut_text(body) && !over_terminal_limit(body)).then_some(CUT_NOTICE);
+    finish_text(
+        body,
+        head,
+        content_lines(body, false),
+        notice,
+        notification_always_rule(body),
+    )
 }
 
 fn permission_widget_text(body: &PermissionBody) -> String {
-    let subject = if command_like_subject(body).is_some() {
-        visible(&body_subject(body)).concat()
+    let over = over_terminal_limit(body);
+    let subject = body_subject(body);
+    let subject = if over || keeps_own_excerpt(body) {
+        shown(&subject, LIMIT)
     } else {
-        shown(&body_subject(body), LIMIT)
+        visible(&subject).concat()
     };
-    let mut text = format!("{}: {}", body.tool, subject);
-    let sandbox_off = body.tool == "Bash" && sandbox_disabled(&body.input);
-    if sandbox_off {
-        text.push('\n');
-        text.push_str("\u{26a0} fora do sandbox");
-    }
-    for line in content_and_arguments_lines(body, true) {
-        text.push('\n');
-        text.push_str(&line);
-    }
-    if !can_approve(body) {
-        text.push('\n');
-        text.push_str(TERMINAL_ONLY_LINE);
-    }
-    if let Some(rule) = always_rule(body) {
-        text.push('\n');
-        text.push_str("Sempre permitir: ");
-        text.push_str(&rule);
-    }
-    text
+    let lines = if over {
+        excerpt_lines(body)
+    } else {
+        content_lines(body, true)
+    };
+    finish_text(
+        body,
+        head_text(body, &subject),
+        lines,
+        None,
+        always_rule(body),
+    )
 }
 
 fn permission_actions(body: &PermissionBody) -> Vec<(String, String)> {
-    let no_approval = cut_command(body) || !can_approve(body);
+    let no_approval = cut_text(body) || !can_approve(body);
     let mut actions = Vec::new();
     if !no_approval {
         actions.push(action("approve", "Aprovar"));
@@ -2112,7 +2157,7 @@ mod tests {
         let notification = permission(&body, "demo");
         assert_eq!(labels(&notification), ["Negar"]);
         let widget = permission_plain(&body);
-        assert!(widget.contains(&"y".repeat(TERMINAL_ONLY_LIMIT + 1)));
+        assert!(!widget.contains(&"y".repeat(LIMIT)), "{widget}");
         assert!(
             widget.contains("Para aprovar, responda no terminal."),
             "{widget}"
@@ -2133,7 +2178,8 @@ mod tests {
         assert!(!can_always(&body));
         assert_eq!(labels(&permission(&body, "demo")), ["Negar"]);
         let widget = permission_plain(&body);
-        assert!(widget.contains(&over), "{widget}");
+        assert!(!widget.contains(&over), "{widget}");
+        assert!(widget.contains('…'), "{widget}");
         assert!(
             widget.contains("Para aprovar, responda no terminal."),
             "{widget}"
@@ -2206,7 +2252,7 @@ mod tests {
     }
 
     #[test]
-    fn opencode_edit_patch_uses_visible_and_cuts_per_file() {
+    fn opencode_edit_patch_is_whole_in_the_widget_and_cut_in_the_notification() {
         let first = format!("{}MIDDLE1{}", "a".repeat(150), "b".repeat(150));
         let second = format!("{}MIDDLE2{}", "c".repeat(150), "d".repeat(150));
         let body = opencode_perm(
@@ -2238,14 +2284,17 @@ mod tests {
             .filter(|l| l.starts_with("Alterações em "))
             .collect();
         assert_eq!(patch_lines.len(), 2, "{text}");
-        for line in &patch_lines {
-            assert!(line.contains('…'), "{line}");
-        }
         assert!(patch_lines[0].contains("\\u{202e}"), "{}", patch_lines[0]);
         assert!(!text.contains('\u{202e}'), "{text}");
-        assert!(patch_lines[1].contains('…'), "{}", patch_lines[1]);
-        assert!(!text.contains("MIDDLE1"), "{text}");
-        assert!(!text.contains("MIDDLE2"), "{text}");
+        assert!(patch_lines[0].contains("MIDDLE1"), "{text}");
+        assert!(patch_lines[1].contains("MIDDLE2"), "{text}");
+        assert!(!text.contains('…'), "{text}");
+
+        let notification = permission(&body, "demo");
+        assert_eq!(labels(&notification), ["Negar"]);
+        assert!(notification.body.contains('…'));
+        assert!(!notification.body.contains("MIDDLE1"));
+        assert!(!notification.body.contains("MIDDLE2"));
     }
 
     #[test]
@@ -2323,7 +2372,8 @@ mod tests {
         assert!(!can_approve(&over));
         assert_eq!(labels(&permission(&over, "demo")), ["Negar"]);
         let widget = permission_plain(&over);
-        assert!(widget.contains(&long), "{widget}");
+        assert!(!widget.contains(&long), "{widget}");
+        assert!(widget.contains('…'), "{widget}");
         assert!(widget.contains(TERMINAL_ONLY_LINE), "{widget}");
     }
 
@@ -2558,5 +2608,66 @@ mod tests {
         );
         assert_eq!(always_rule(&too_long), None);
         assert_eq!(labels(&permission(&too_long, "demo")), ["Aprovar", "Negar"]);
+    }
+
+    #[test]
+    fn patch_path_and_tool_name_show_line_breaks_and_bidi_as_escapes() {
+        let path = "a\n\u{202e}b";
+        let edit = opencode_perm(
+            "edit",
+            json!({
+                "resources": [path],
+                "metadata": { "files": [{ "file": path, "patch": "@@ -1 +1 @@\n+c" }] }
+            }),
+            vec![],
+        );
+        let tool = "mcp__x\n\u{202e}y";
+        let call = perm(tool, json!({ "a": 1 }), vec![]);
+        for (body, expected) in [
+            (&edit, "Alterações em a\\n\\u{202e}b: "),
+            (&call, "mcp__x\\n\\u{202e}y: "),
+        ] {
+            for text in [permission(body, "demo").body, permission_plain(body)] {
+                assert!(text.contains(expected), "{text}");
+                assert!(!text.contains('\u{202e}'), "{text}");
+                assert!(!text.contains("a\n") && !text.contains("x\n"), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_cut_text_is_whole_in_the_widget_and_loses_approval_in_the_notification() {
+        let long = format!("{}MIDDLE{}", "a".repeat(150), "b".repeat(150));
+        for body in [
+            perm("mcp__x__y", json!({ "t": long }), vec![suggestion()]),
+            perm("WebFetch", json!({ "url": long }), vec![suggestion()]),
+            perm("Read", json!({ "file_path": long }), vec![suggestion()]),
+            opencode_perm("read", json!({ "resources": [long] }), vec![]),
+        ] {
+            let widget = permission_plain(&body);
+            assert!(widget.contains(&long), "{widget}");
+            let notification = permission(&body, "demo");
+            assert_eq!(labels(&notification), ["Negar"], "{}", body.tool);
+            assert!(notification.body.contains(CUT_NOTICE));
+            assert!(can_approve(&body));
+        }
+    }
+
+    #[test]
+    fn claude_write_and_edit_keep_their_excerpt_and_buttons() {
+        let long = "p".repeat(TERMINAL_ONLY_LIMIT + 1);
+        for (tool, key) in [("Write", "content"), ("Edit", "new_string")] {
+            let body = perm(
+                tool,
+                json!({ "file_path": long, key: long }),
+                vec![suggestion()],
+            );
+            assert_eq!(
+                labels(&permission(&body, "demo")),
+                ["Aprovar", "Negar", "Sempre permitir"]
+            );
+            assert!(permission_plain(&body).contains('…'));
+            assert!(!terminal_only(&body));
+        }
     }
 }
