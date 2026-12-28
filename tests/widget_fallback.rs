@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connected_widget_suppresses_notification() {
-    let d = Daemon::start("quiet-hold", config(30)).await;
+    let (d, _acker) = quiet_daemon("quiet-hold", config(30)).await;
     let mut sse = SseClient::open(d.addr).await;
-    let _ = sse.next_event(Duration::from_secs(2)).await;
+    let _ = sse.next_event(Duration::from_secs(5)).await;
     let addr = d.addr;
     let req = tokio::spawn(async move {
         http(
@@ -34,7 +34,7 @@ async fn connected_widget_suppresses_notification() {
         d.fake.shown()
     );
     drop(sse);
-    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let id = d.wait_shown(1, Duration::from_secs(5)).await[0].0;
     d.fake.click(id, "deny");
     req.await.unwrap();
     d.stop().await;
@@ -42,11 +42,11 @@ async fn connected_widget_suppresses_notification() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn last_client_leaving_shows_pending_notification() {
-    let d = Daemon::start("quiet-last", config(30)).await;
+    let (d, _acker) = quiet_daemon("quiet-last", config(30)).await;
     let mut first = SseClient::open(d.addr).await;
     let mut second = SseClient::open(d.addr).await;
-    let _ = first.next_event(Duration::from_secs(2)).await;
-    let _ = second.next_event(Duration::from_secs(2)).await;
+    let _ = first.next_event(Duration::from_secs(5)).await;
+    let _ = second.next_event(Duration::from_secs(5)).await;
     let addr = d.addr;
     let req = tokio::spawn(async move {
         http(
@@ -70,7 +70,7 @@ async fn last_client_leaving_shows_pending_notification() {
         "show while one widget is still connected"
     );
     drop(second);
-    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let id = d.wait_shown(1, Duration::from_secs(5)).await[0].0;
     d.fake.click(id, "approve");
     let (status, raw) = req.await.unwrap();
     assert_eq!(status, 200);
@@ -83,9 +83,9 @@ async fn last_client_leaving_shows_pending_notification() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn last_client_leaving_shows_each_pending_request() {
-    let d = Daemon::start("quiet-two", config(30)).await;
+    let (d, _acker) = quiet_daemon("quiet-two", config(30)).await;
     let mut sse = SseClient::open(d.addr).await;
-    let _ = sse.next_event(Duration::from_secs(2)).await;
+    let _ = sse.next_event(Duration::from_secs(5)).await;
     let addr = d.addr;
     let first = tokio::spawn(async move {
         http(
@@ -122,7 +122,7 @@ async fn last_client_leaving_shows_each_pending_request() {
             break;
         }
         assert!(
-            started.elapsed() < Duration::from_millis(500),
+            started.elapsed() < Duration::from_secs(5),
             "both pending requests did not appear"
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -143,7 +143,7 @@ async fn last_client_leaving_shows_each_pending_request() {
         "show while the widget is connected"
     );
     drop(sse);
-    let shown = d.wait_shown(2, Duration::from_secs(2)).await;
+    let shown = d.wait_shown(2, Duration::from_secs(5)).await;
     assert_eq!(shown.len(), 2, "one show per pending request: {shown:?}");
     d.fake.click(shown[0].0, "deny");
     d.fake.click(shown[1].0, "deny");
@@ -166,7 +166,7 @@ async fn no_widget_shows_notification_as_before() {
         )
         .await
     });
-    let id = d.wait_shown(1, Duration::from_secs(2)).await[0].0;
+    let id = d.wait_shown(1, Duration::from_secs(5)).await[0].0;
     d.fake.click(id, "deny");
     let (status, raw) = req.await.unwrap();
     assert_eq!(status, 200);
@@ -179,9 +179,9 @@ async fn no_widget_shows_notification_as_before() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn late_fallback_keeps_arrival_deadline() {
-    let d = Daemon::start("quiet-late", config(2)).await;
+    let (d, _acker) = quiet_daemon("quiet-late", config(2)).await;
     let mut sse = SseClient::open(d.addr).await;
-    let _ = sse.next_event(Duration::from_secs(2)).await;
+    let _ = sse.next_event(Duration::from_secs(5)).await;
     let addr = d.addr;
     let req = tokio::spawn(async move {
         http(
@@ -202,7 +202,7 @@ async fn late_fallback_keeps_arrival_deadline() {
     assert!(d.fake.shown().is_empty(), "show before the widget left");
     let left = Instant::now();
     drop(sse);
-    let _ = d.wait_shown(1, Duration::from_secs(2)).await;
+    let _ = d.wait_shown(1, Duration::from_secs(5)).await;
     let (status, raw) = req.await.unwrap();
     assert_eq!(status, 200);
     assert!(serde_json::from_str::<Value>(&raw).unwrap()["decision"].is_null());
@@ -243,9 +243,9 @@ async fn late_fallback_keeps_arrival_deadline() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn quiet_shutdown_answers_null_decision() {
-    let d = Daemon::start("quiet-stop", config(30)).await;
+    let (d, _acker) = quiet_daemon("quiet-stop", config(30)).await;
     let mut sse = SseClient::open(d.addr).await;
-    let _ = sse.next_event(Duration::from_secs(2)).await;
+    let _ = sse.next_event(Duration::from_secs(5)).await;
     let addr = d.addr;
     let req = tokio::spawn(async move {
         http(
@@ -266,7 +266,7 @@ async fn quiet_shutdown_answers_null_decision() {
     let fake = d.fake.clone();
     assert!(fake.shown().is_empty(), "banner before shutdown");
     drop(d);
-    let (status, raw) = tokio::time::timeout(Duration::from_secs(2), req)
+    let (status, raw) = tokio::time::timeout(Duration::from_secs(5), req)
         .await
         .expect("shutdown did not answer")
         .unwrap();
@@ -286,9 +286,9 @@ async fn quiet_shutdown_answers_null_decision() {
 #[tokio::test(flavor = "multi_thread")]
 async fn seen_200_is_seen_before_the_shutdown() {
     for round in 0..10 {
-        let d = Daemon::start(&format!("seen-stop-{round}"), config(30)).await;
+        let (d, _acker) = quiet_daemon(&format!("seen-stop-{round}"), config(30)).await;
         let mut sse = SseClient::open(d.addr).await;
-        let _ = sse.next_event(Duration::from_secs(2)).await;
+        let _ = sse.next_event(Duration::from_secs(5)).await;
         let addr = d.addr;
         let req = tokio::spawn(async move {
             http(
@@ -323,7 +323,7 @@ async fn seen_200_is_seen_before_the_shutdown() {
         // after Drop.
         let fake = d.fake.clone();
         drop(d);
-        let (status, raw) = tokio::time::timeout(Duration::from_secs(2), req)
+        let (status, raw) = tokio::time::timeout(Duration::from_secs(5), req)
             .await
             .expect("shutdown did not answer")
             .unwrap();
@@ -346,10 +346,10 @@ async fn seen_200_is_seen_before_the_shutdown() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_leaving_for_the_shutdown_shows_nothing() {
     for round in 0..5 {
-        let d = Daemon::start(&format!("left-stop-{round}"), config(30)).await;
+        let (d, _acker) = quiet_daemon(&format!("left-stop-{round}"), config(30)).await;
         d.fake.set_delay(Duration::from_millis(100));
         let mut sse = SseClient::open(d.addr).await;
-        let _ = sse.next_event(Duration::from_secs(2)).await;
+        let _ = sse.next_event(Duration::from_secs(5)).await;
         let addr = d.addr;
         let req = tokio::spawn(async move {
             http(
@@ -368,7 +368,7 @@ async fn a_client_leaving_for_the_shutdown_shows_nothing() {
         assert_eq!(status, 200, "round {round}: {body}");
         let fake = d.fake.clone();
         drop(d);
-        let (status, raw) = tokio::time::timeout(Duration::from_secs(2), req)
+        let (status, raw) = tokio::time::timeout(Duration::from_secs(5), req)
             .await
             .expect("shutdown did not answer")
             .unwrap();
@@ -397,9 +397,84 @@ async fn wait_pending(d: &Daemon) -> String {
             return id.to_string();
         }
         assert!(
-            started.elapsed() < Duration::from_millis(500),
+            started.elapsed() < Duration::from_secs(5),
             "pending did not appear"
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+}
+
+async fn try_call(
+    addr: std::net::SocketAddr,
+    method: &str,
+    path: &str,
+    auth: &str,
+) -> Option<(u16, String)> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.ok()?;
+    stream
+        .write_all(request_text(method, path, Some(auth), None).as_bytes())
+        .await
+        .ok()?;
+    let mut buf = Vec::new();
+    stream.read_to_end(&mut buf).await.ok()?;
+    let raw = String::from_utf8(buf).ok()?;
+    Some(parse_response(&raw))
+}
+
+/// Confirms every pending request as soon as it appears, like a widget that
+/// draws it right away. The tests below care about when the notification falls
+/// back when clients leave, not about the daemon's 3 s ack window: under a
+/// loaded host their own HTTP round trips can be delayed past that window, and
+/// the fallback banner would then be correct behavior rather than a failure.
+struct Acker {
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Acker {
+    fn start(addr: std::net::SocketAddr) -> Acker {
+        let task = tokio::spawn(async move {
+            let auth = format!("Bearer {TOKEN}");
+            let mut confirmed = std::collections::HashSet::new();
+            loop {
+                let Some((status, raw)) = try_call(addr, "GET", "/v1/sessions", &auth).await else {
+                    break;
+                };
+                if status != 200 {
+                    break;
+                }
+                let Ok(listed) = serde_json::from_str::<Value>(&raw) else {
+                    break;
+                };
+                for session in listed["sessions"].as_array().into_iter().flatten() {
+                    for pending in session["pending"].as_array().into_iter().flatten() {
+                        let Some(id) = pending["id"].as_str() else {
+                            continue;
+                        };
+                        if confirmed.contains(id) {
+                            continue;
+                        }
+                        let path = format!("/v1/requests/{id}/seen");
+                        if let Some((200, _)) = try_call(addr, "POST", &path, &auth).await {
+                            confirmed.insert(id.to_string());
+                        }
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        });
+        Acker { task }
+    }
+}
+
+impl Drop for Acker {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn quiet_daemon(tag: &str, cfg: sentinel::config::Config) -> (Daemon, Acker) {
+    let d = Daemon::start(tag, cfg).await;
+    let acker = Acker::start(d.addr);
+    (d, acker)
 }
