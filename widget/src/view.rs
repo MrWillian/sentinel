@@ -49,7 +49,7 @@ fn ancestor_viewport(widget: &gtk4::Widget) -> Option<gtk4::Viewport> {
 /// Moves keyboard focus without letting the scrolled list jump to the widget.
 /// Clicking a partly visible card should not scroll the button away from the
 /// pointer before the release.
-pub fn grab_focus_without_scroll(widget: &gtk4::Widget) {
+pub fn grab_focus_without_scroll(widget: &gtk4::Widget) -> bool {
     let viewport = ancestor_viewport(widget);
     let previous = viewport
         .as_ref()
@@ -57,10 +57,11 @@ pub fn grab_focus_without_scroll(widget: &gtk4::Widget) {
     if let Some(viewport) = &viewport {
         viewport.set_scroll_to_focus(false);
     }
-    widget.grab_focus();
+    let focused = widget.grab_focus();
     if let (Some(viewport), Some(previous)) = (viewport, previous) {
         viewport.set_scroll_to_focus(previous);
     }
+    focused
 }
 
 pub fn app_icon() -> gtk4::gdk::Texture {

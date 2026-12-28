@@ -114,7 +114,21 @@ impl RequestGuard {
         self.cards.get(id).map(|tracked| tracked.version)
     }
 
-    /// Forgets every card, used while the widget shows only the pill.
+    /// Restarts the wait of every measured card, used when the list moves on
+    /// screen without any rectangle changing inside its content.
+    pub fn restart(&mut self, now: Instant) {
+        let ids: Vec<String> = self.cards.keys().cloned().collect();
+        for id in ids {
+            let version = self.fresh_version();
+            if let Some(tracked) = self.cards.get_mut(&id) {
+                tracked.changed_at = now;
+                tracked.version = version;
+            }
+        }
+    }
+
+    /// Forgets every card, used while the widget shows only the pill and when a
+    /// new snapshot replaces the list.
     pub fn clear(&mut self) {
         self.cards.clear();
     }
@@ -222,6 +236,20 @@ mod tests {
         guard.observe("r1", rect(0, 100), t0 + Duration::from_millis(200));
         assert_ne!(guard.version("r1"), Some(original));
         assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(200) + APPROVAL_DELAY));
+    }
+
+    #[test]
+    fn restarting_makes_every_card_wait_again() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        let version = guard.version("r1");
+        let later = t0 + Duration::from_secs(2);
+        guard.restart(later);
+        assert_ne!(guard.version("r1"), version);
+        assert!(!guard.approval_allowed("r1", later + Duration::from_millis(499)));
+        assert!(guard.approval_allowed("r1", later + APPROVAL_DELAY));
     }
 
     #[test]
