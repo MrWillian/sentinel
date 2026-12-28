@@ -135,14 +135,21 @@ pub struct PendingRequest {
     pub title: String,
     pub body: String,
     pub can_always: bool,
+    pub can_approve: bool,
     /// Wall clock of the request's arrival. The `Instant` stays `created_at`.
     pub created_wall: SystemTime,
     /// `false` until the widget confirms the request is on screen. Not a resolution.
     pub seen: watch::Sender<bool>,
     /// The id the agent itself gave the request.
     pub external: Option<String>,
-    /// Shown, but a decision here no longer reaches the agent.
+    /// Unanswerable here: no decision reaches the agent (a refused opencode
+    /// reply waiting for the terminal). Content requests that lost approval
+    /// keep `false`; they still accept Deny.
     pub terminal_only: bool,
+    /// Actions offered by the notification shown for this request. `None`
+    /// only for requests created without a notification spec (tests and the
+    /// agent-reply failure card), which carry no notification actions.
+    pub notification_actions: Option<Vec<String>>,
 }
 
 /// Rendered permission text stored with a request. Unit tests use the default.
@@ -150,6 +157,7 @@ pub struct PendingRender {
     pub title: String,
     pub body: String,
     pub can_always: bool,
+    pub can_approve: bool,
     pub created_at: SystemTime,
 }
 
@@ -159,6 +167,7 @@ impl Default for PendingRender {
             title: String::new(),
             body: String::new(),
             can_always: false,
+            can_approve: true,
             created_at: SystemTime::UNIX_EPOCH,
         }
     }
@@ -464,10 +473,12 @@ impl State {
                 title: rendered.title,
                 body: rendered.body,
                 can_always: rendered.can_always,
+                can_approve: rendered.can_approve,
                 created_wall: rendered.created_at,
                 seen,
                 external: None,
                 terminal_only: false,
+                notification_actions: None,
             },
         );
         if let Some(s) = self.sessions.get_mut(session_id) {
@@ -619,6 +630,58 @@ impl State {
         self.pending.get(&id).is_some_and(|p| p.can_always)
     }
 
+    pub fn allows_approve(&self, id: RequestId) -> bool {
+        self.pending
+            .get(&id)
+            .is_some_and(|p| p.can_approve && !p.terminal_only)
+    }
+
+    /// Whether the request accepts this resolution. The decision route and
+    /// the notification actions share this rule.
+    pub fn allows_resolution(&self, id: RequestId, resolution: Resolution) -> bool {
+        if self.is_terminal_only(id) {
+            return false;
+        }
+        match resolution {
+            Resolution::Approve => self.allows_approve(id),
+            Resolution::Deny => true,
+            Resolution::Always => self.allows_approve(id) && self.allows_always(id),
+            _ => false,
+        }
+    }
+
+    /// Records the action keys the notification shown for `id` offered.
+    pub fn set_notification_actions(&mut self, id: RequestId, actions: Vec<String>) {
+        if let Some(p) = self.pending.get_mut(&id) {
+            p.notification_actions = Some(actions);
+        }
+    }
+
+    /// Whether `resolution` is both allowed for the request and offered by the
+    /// specific notification shown for it. Resolutions that are not actions
+    /// (a close or timeout) are not restricted by the action list.
+    pub fn allows_notification_action(&self, id: RequestId, resolution: Resolution) -> bool {
+        let Some(p) = self.pending.get(&id) else {
+            return false;
+        };
+        match (&p.notification_actions, resolution) {
+            (None, _) => true,
+            (Some(_), Resolution::Closed | Resolution::Timeout) => true,
+            (Some(actions), Resolution::Approve) => {
+                self.allows_resolution(id, Resolution::Approve)
+                    && actions.iter().any(|k| k == "approve")
+            }
+            (Some(actions), Resolution::Deny) => {
+                self.allows_resolution(id, Resolution::Deny) && actions.iter().any(|k| k == "deny")
+            }
+            (Some(actions), Resolution::Always) => {
+                self.allows_resolution(id, Resolution::Always)
+                    && actions.iter().any(|k| k == "always")
+            }
+            (Some(_), _) => false,
+        }
+    }
+
     pub fn remove_pending(&mut self, id: RequestId) {
         if let Some(p) = self.pending.remove(&id) {
             if let Some(s) = self.sessions.get_mut(&p.session_id) {
@@ -737,6 +800,7 @@ impl State {
                         title: p.title.clone(),
                         body: p.body.clone(),
                         can_decide: s.agent.can_decide() && !p.terminal_only,
+                        can_approve: p.can_approve && s.agent.can_decide() && !p.terminal_only,
                     })
                     .collect(),
                 state: State::state_of(s).to_string(),
@@ -760,7 +824,9 @@ impl State {
         }
         if let Some(i) = self.early.iter().position(|(n, _, _)| *n == notif) {
             let (_, r, at) = self.early.remove(i).expect("index from position");
-            if now.saturating_duration_since(at) <= Duration::from_secs(5) {
+            if now.saturating_duration_since(at) <= Duration::from_secs(5)
+                && self.allows_notification_action(id, r)
+            {
                 self.resolve(id, r);
             }
         }
@@ -1636,5 +1702,23 @@ mod tests {
         assert!(st.turn_ended("s1", &ENDED_TURNS.to_string()));
         assert!(!st.turn_ended("s2", "1"));
         assert_eq!(st.session("s1").unwrap().ended_turns.len(), ENDED_TURNS);
+    }
+
+    #[test]
+    fn early_click_for_an_action_not_offered_is_dropped_when_linked() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
+        let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
+        st.set_notification_actions(id, vec!["deny".to_string()]);
+        // A click on Approve arrives before notification 7 is linked to `id`.
+        st.note_early(7, Resolution::Approve, t0);
+        st.set_notif_id(id, 7, t0);
+        assert!(
+            rx.try_recv().is_err(),
+            "an early action the notification did not offer must not resolve"
+        );
+        assert!(st.resolve(id, Resolution::Deny));
+        assert_eq!(rx.try_recv().unwrap(), Resolution::Deny);
     }
 }

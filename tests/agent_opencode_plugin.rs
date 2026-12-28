@@ -218,3 +218,86 @@ async fn plugin_sends_the_turn_text_with_its_stop_and_not_with_the_next() {
     );
     assert_eq!(plugin.stop().await, "");
 }
+
+fn proc_table_line(port: u16, uid: u32) -> String {
+    format!(
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+           0: 0100007F:{port:04X} 00000000:0000 0A 00000000:00000000 00:00000000 00000000  {uid} 0 12345 1\n"
+    )
+}
+
+fn write_proc_table(tag: &str, contents: &str) -> std::path::PathBuf {
+    let root = temp_paths(tag).home;
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("tcp");
+    std::fs::write(&path, contents).unwrap();
+    path
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plugin_checks_the_listener_owner_before_reading_the_token() {
+    let uid = unsafe { libc::geteuid() };
+
+    // A fake /proc/net/tcp naming the listener as ours: the plugin sends the token.
+    let daemon = fake_daemon(|_| Some(json!({}))).await;
+    let table = write_proc_table("proc-own-uid", &proc_table_line(daemon.port, uid));
+    let plugin = Plugin::start_with_proc_table(
+        "plugin-proc-own-uid",
+        daemon.port,
+        json!({ "streams": [[started("ses_a")]], "procNetTcp": table }),
+    )
+    .await;
+    plugin.wait_line(json!({ "consumed": 1 })).await;
+    let start = Instant::now();
+    while daemon.bodies.lock().await.is_empty() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "no request arrived"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        daemon.bodies.lock().await[0]["event"]["type"],
+        "session.execution.started"
+    );
+    assert_eq!(*daemon.auth.lock().await, vec![TOKEN.to_string()]);
+    assert_eq!(plugin.stop().await, "");
+
+    // The other three cases must return null without opening the token file.
+    let bodies_before = daemon.bodies.lock().await.len();
+    let cases = [
+        ("other-uid", Some(daemon.port), uid.wrapping_add(1), false),
+        ("free-port", None, uid, false),
+        ("unreadable", Some(daemon.port), uid, true),
+    ];
+    for (index, (tag, bound_port, listener_uid, unreadable)) in cases.into_iter().enumerate() {
+        let port = bound_port.unwrap_or_else(|| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        });
+        let path = if unreadable {
+            let dir = temp_paths(&format!("proc-unreadable-{index}")).home;
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        } else {
+            let table = if bound_port.is_some() {
+                proc_table_line(port, listener_uid)
+            } else {
+                "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n".to_string()
+            };
+            write_proc_table(&format!("proc-{tag}"), &table)
+        };
+        let scenario = json!({
+            "streams": [[started("ses_a")]],
+            "procNetTcp": path,
+        });
+        let plugin = Plugin::start_with_fifo_token(&format!("plugin-{tag}"), port, scenario).await;
+        plugin
+            .wait_line_within(json!({ "consumed": 1 }), Duration::from_secs(3))
+            .await;
+        assert!(plugin.replies().await.is_empty(), "{tag}");
+        assert_eq!(daemon.bodies.lock().await.len(), bodies_before, "{tag}");
+        assert_eq!(*daemon.auth.lock().await, vec![TOKEN.to_string()], "{tag}");
+        assert_eq!(plugin.stop().await, "", "{tag}");
+    }
+}

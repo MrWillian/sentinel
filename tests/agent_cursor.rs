@@ -603,3 +603,27 @@ async fn a_cursor_stop_without_generation_id_notifies() {
     assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
     d.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_observe_only_refuses_every_decision() {
+    let d = Daemon::start("cursor-refuses", config(30)).await;
+    let ask = json!({
+        "session_id": "82de43f6-e238-472b-87b1-b119402cd225", "cwd": "/tmp/p",
+        "hook_event": "PermissionRequest", "tool": "Bash",
+        "input": { "command": "ls" }, "agent": "cursor",
+    });
+    let (status, _) = d
+        .call("POST", "/v1/permission", Some(&ask.to_string()))
+        .await;
+    assert_eq!(status, 200);
+    for (id, action) in [("r-1", "approve"), ("r-1", "deny"), ("r-1", "always")] {
+        let body = json!({ "action": action }).to_string();
+        let (status, _) = d
+            .call("POST", &format!("/v1/requests/{id}/decision"), Some(&body))
+            .await;
+        assert_eq!(status, 409, "{action}");
+    }
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    assert!(!raw.contains("pending"), "{raw}");
+    d.stop().await;
+}

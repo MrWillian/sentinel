@@ -3,7 +3,7 @@
 use crate::config::{Config, Paths};
 use crate::portcheck::{self, Ownership};
 use crate::protocol::{IntegrationInfo, SessionsResponse};
-use crate::render::{truncate, LIMIT};
+use crate::render::{truncate, visible, LIMIT};
 use crate::token;
 use std::io::{self, Write};
 use std::time::Duration;
@@ -74,25 +74,28 @@ fn format(resp: &SessionsResponse) -> String {
         s.push_str(&format!(
             "{}\n  diretório: {}\n  último evento: {}\n  pendentes: {}\n",
             session.name,
-            session.cwd,
-            session.last_event,
+            visible(&session.cwd).concat(),
+            visible(&session.last_event).concat(),
             session.pending.len()
         ));
         for p in &session.pending {
-            let subject = truncate(&p.subject, LIMIT);
+            let tool = visible(&p.tool).concat();
+            let subject = truncate(&visible(&p.subject).concat(), LIMIT);
             if session.observe_only || !p.can_decide {
                 match session.observe_reason.as_deref() {
                     Some(reason) => s.push_str(&format!(
                         "  - {}: {} (só se responde no terminal: {})\n",
-                        p.tool, subject, reason
+                        tool,
+                        subject,
+                        visible(reason).concat()
                     )),
                     None => s.push_str(&format!(
                         "  - {}: {} (só se responde no terminal)\n",
-                        p.tool, subject
+                        tool, subject
                     )),
                 }
             } else {
-                s.push_str(&format!("  - {}: {}\n", p.tool, subject));
+                s.push_str(&format!("  - {}: {}\n", tool, subject));
             }
         }
     }
@@ -390,5 +393,36 @@ mod tests {
         );
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn status_escapes_cwd_event_tool_and_subject() {
+        let resp: SessionsResponse = serde_json::from_value(serde_json::json!({
+            "sessions": [{
+                "id": "s1",
+                "name": "alpha",
+                "cwd": "/p/\u{202e}a\nb",
+                "last_event": "Stop\nX",
+                "pending": [{
+                    "tool": "Bash\t",
+                    "subject": "ls\u{202e}\nrm"
+                }]
+            }]
+        }))
+        .unwrap();
+        let text = format(&resp);
+        assert_eq!(
+            text,
+            concat!(
+                "alpha\n",
+                "  diretório: /p/\\u{202e}a\\nb\n",
+                "  último evento: Stop\\nX\n",
+                "  pendentes: 1\n",
+                "  - Bash\\t: ls\\u{202e}\\nrm\n",
+            )
+        );
+        for raw in ['\u{202e}', '\t'] {
+            assert!(!text.contains(raw), "{text:?}");
+        }
     }
 }

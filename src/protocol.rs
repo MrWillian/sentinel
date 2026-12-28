@@ -187,6 +187,9 @@ pub struct PendingInfo {
     /// Whether a decision here reaches the agent.
     #[serde(default = "yes")]
     pub can_decide: bool,
+    /// Whether the request may offer Aprovar/Sempre permitir (AD-072).
+    #[serde(default = "yes")]
+    pub can_approve: bool,
 }
 
 impl Default for PendingInfo {
@@ -200,6 +203,7 @@ impl Default for PendingInfo {
             title: String::new(),
             body: String::new(),
             can_decide: true,
+            can_approve: true,
         }
     }
 }
@@ -282,6 +286,9 @@ pub struct RequestEvent {
     /// Same as [`PendingInfo::can_decide`]; on the wire only when `false`.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub can_decide: bool,
+    /// Same as [`PendingInfo::can_approve`]; on the wire only when `false`.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub can_approve: bool,
 }
 
 /// One server-sent event. The event name is the variant; `data` is the payload.

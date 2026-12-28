@@ -45,9 +45,7 @@ pub fn load(paths: &Paths) -> Placement {
 
 pub fn save(paths: &Paths, placement: &Placement) -> std::io::Result<()> {
     let path = file(paths);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+    paths.ensure_state_dir()?;
     std::fs::write(
         path,
         serde_json::to_string(placement).expect("placement serializes"),
@@ -75,9 +73,7 @@ pub fn load_size(paths: &Paths) -> Option<Size> {
 
 pub fn save_size(paths: &Paths, size: &Size) -> std::io::Result<()> {
     let path = size_file(paths);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+    paths.ensure_state_dir()?;
     std::fs::write(path, serde_json::to_string(size).expect("size serializes"))
 }
 
