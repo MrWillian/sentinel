@@ -100,7 +100,7 @@ function added_field(s) {
   if (s ~ /^ *(symbol|place): None,$/) return file == "widget/src/view.rs"
   # The "Sempre permitir" rule got its own field: `None` in the old literals, and
   # the one old test of the button hint now sets it.
-  if (s ~ /^ *always_rule: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/view.rs"
+  if (s ~ /^ *always_rule: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/ui.rs" || file == "widget/src/view.rs"
   if (s == "        triple.always_rule = Some(\"npm test\".into());") return file == "widget/src/model.rs"
   return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|can_approve|observe_only|observe_reason|origin): [^;{}]*,$/
 }
