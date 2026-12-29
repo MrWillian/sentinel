@@ -102,7 +102,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 
 **Acceptance Criteria**:
 
-1. The system SHALL passar a suíte de testes que existe em `f5a276e` ao fim da fase do núcleo e ao fim de cada fase depois dela, sem remover nem renomear nenhum teste e sem alterar o corpo de nenhum teste ou helper de teste em `tests/`, `src/**` e `widget/src/**`, com duas únicas exceções: uma linha acrescentada que só dá valor a um campo novo de um literal de struct (`agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason`) e a exceção estreita caminho:fn da lista fechada da T2 (os cinco testes de `tests/install.rs`), aceita somente quando o corpo no HEAD for igual ao corpo de referência em `ebe9101` (AGE-17).
+1. The system SHALL passar a suíte de testes que existe em `f5a276e` ao fim da fase do núcleo e ao fim de cada fase depois dela, sem remover nem renomear nenhum teste e sem alterar o corpo de nenhum teste ou helper de teste em `tests/`, `src/**` e `widget/src/**`, com duas únicas exceções: uma linha acrescentada que só dá valor a um campo novo de um literal de struct (`agent`, `agent_pid`, `agent_starttime`, `can_decide`, `observe_only`, `observe_reason`; e `generation_id`, este só como a linha `generation_id: None,` nos literais antigos de `src/eventlog.rs` e `src/render.rs`, exceção registrada em 2026-12-24 por decisão do Tech Lead para o dedup do `Stop` do Cursor por `generation_id`, com o campo `Option`, omitido no JSON quando `None`, para o contrato e o log do Claude e do opencode ficarem iguais) e a exceção estreita caminho:fn da lista fechada da T2 (os cinco testes de `tests/install.rs`), aceita somente quando o corpo no HEAD for igual ao corpo de referência em `ebe9101` (AGE-17).
 2. WHEN o corpo de `POST /v1/permission` ou de `POST /v1/event` chega sem o campo `agent` THEN o daemon SHALL tratar a sessão como do agente `claude` (AGE-02).
 3. WHEN o corpo traz `agent` com um agente conhecido THEN `GET /v1/sessions` SHALL listar esse valor em `agent` na sessão (AGE-01).
 4. IF o corpo traz um `agent` desconhecido THEN o daemon SHALL responder `400`, não criar sessão e registrar o evento como não reconhecido sob o nome fixo `desconhecido`, sem gravar o texto que veio no corpo em `/v1/integrations`, no `status` nem no widget (AGE-13).
@@ -118,7 +118,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 14. WHILE há sessões `observe_only` THEN o contador `Rodando` e o `Terminou` SHALL incluí-las, e o contador âmbar SHALL NOT contá-las (AGE-04).
 15. WHEN o agente de uma sessão passa a aceitar resposta de fora (`observe_only` vira `false` num `GET /v1/sessions` seguinte) THEN o cartão SHALL deixar de mostrar a linha e passar a mostrar os botões quando houver pedido, sem ação do usuário (AGE-03).
 16. WHEN `Abrir` é usado numa sessão do Claude ou do Cursor THEN o daemon SHALL retomar com o comando do agente da sessão (`claude --resume <id>` ou `agent --resume <id>`), seguindo a regra de origem de hoje: sessão do Orca abre no Orca, sessão de fora como hoje; a sessão do opencode segue o critério 12 da história dele (AGE-09).
-17. The resumo da sessão de qualquer agente SHALL seguir a regra de `PRD Resumo da sessao limpo`: sem `NO_REPLY` e sem quebras de linha cruas, e sem resumo quando o agente não fornece texto (AGE-12).
+17. The resumo da sessão de qualquer agente SHALL seguir a regra de `PRD Resumo da sessao limpo`: sem `NO_REPLY` e sem quebras de linha cruas, e sem resumo quando o agente não fornece texto (AGE-12). Decisão do Tech Lead (PR 105): um `Terminou` sem texto notifica `Turno encerrado.` em qualquer agente, com o mesmo título e as mesmas regras de supressão e agrupamento; o cartão do opencode e do Cursor continua sem resumo.
 18. IF um adaptador de agente recebe um evento que não reconhece THEN o daemon SHALL registrar o agente e a hora do primeiro evento não reconhecido, e `GET /v1/integrations` SHALL listá-lo, sem criar um cartão por sessão (AGE-13).
 19. WHILE um agente tem eventos não reconhecidos THEN `sentinel status` SHALL imprimir `integração <agente>: eventos não reconhecidos desde <data/hora>` e o widget expandido SHALL mostrar um aviso no cabeçalho, uma linha por agente (AGE-13).
 20. IF o evento não reconhecido traz uma sessão identificável THEN o cartão dela SHALL manter o último estado conhecido (AGE-13).
@@ -185,6 +185,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 16. The adaptador do opencode SHALL ser coberto por testes de contrato com payloads reais da v2.6.5, e cada versão nova ganha o seu conjunto de payloads (AGENF-05).
 17. IF um evento do opencode tem formato não reconhecido THEN o adaptador SHALL tratá-lo como o critério 18 do núcleo e SHALL manter as outras sessões funcionando (AGE-13).
 18. IF o pedido do opencode passa `timeout_secs` (o prazo de hoje dos pedidos) sem decisão, ou a conexão do plugin com o pedido cai (o plugin morreu ou o opencode fechou) THEN o daemon SHALL fechar o pedido sem decisão, como fecha o do Claude, e a sessão SHALL ir a `Esperando você` (AGE-06, AGE-14).
+19. IF o opencode recusa a resposta a um pedido que continua aberto THEN o cartão SHALL voltar a `Pede permissão` sem os botões `Aprovar` e `Negar` (AGE-06, design: falha do `permission.reply`).
 
 **Independent Test**: Com o servidor falso do teste de contrato, enviar `permission.asked`: o daemon lista o pedido; aprovar pelo `POST /v1/requests/{id}/decision` faz o servidor falso receber `once`.
 
@@ -199,7 +200,7 @@ Todas as linhas estão confirmadas: vêm do PRD aprovado, das decisões do dono 
 **Acceptance Criteria**:
 
 1. WHEN o Cursor envia `beforeSubmitPrompt` THEN o widget SHALL mostrar a sessão como `Rodando` com o rótulo `Cursor` (AGE-08).
-2. WHEN o Cursor envia `stop`, com `status` `completed`, `aborted` ou `error`, THEN o widget SHALL mostrar a sessão como `Terminou` (AGE-08).
+2. WHEN o Cursor envia `stop`, com `status` `completed`, `aborted` ou `error`, THEN o widget SHALL mostrar a sessão como `Terminou` (AGE-08). Cada `generation_id` do Cursor conta como um só fim: um `stop` com um `generation_id` já visto na sessão é ignorado, um novo sempre notifica, e sem `generation_id` notifica. O daemon guarda os 8 últimos `generation_id` de cada sessão (decisão do Tech Lead, PR 105).
 3. The sessão do Cursor SHALL NOT entrar em `Esperando você` nem `Pede permissão` (AGE-04).
 4. WHILE a sessão é do Cursor THEN o cartão SHALL mostrar `Só observação neste agente` e o motivo `o Cursor não avisa o Sentinel quando pede permissão` ao passar o mouse sobre o rótulo (AGE-03).
 5. WHEN `Abrir` é usado numa sessão do Cursor THEN o daemon SHALL retomar com `agent --resume <id>` no diretório da sessão (AGE-08, AGE-09).
@@ -246,30 +247,30 @@ IDs `AGE-01` a `AGE-14` são os do PRD; `AGE-15` a `AGE-19` são novos desta spe
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
-| AGE-15 | P1: Spike | Tasks | Pending |
-| AGE-16 | P1: Spike | Tasks | Pending |
-| AGE-17 | P1: Núcleo; P1: Instalação | Tasks | Pending |
-| AGE-01 | P1: Núcleo; P1: opencode | Tasks | Pending |
-| AGE-02 | P1: Núcleo | Tasks | Pending |
-| AGE-03 | P1: Núcleo; P2: Cursor | Tasks | Pending |
-| AGE-04 | P1: Núcleo; P2: Cursor | Tasks | Pending |
-| AGE-05 | P1: opencode | Tasks | Pending |
-| AGE-06 | P1: opencode | Tasks | Pending |
-| AGE-07 | P1: opencode | Tasks | Pending |
-| AGE-08 | P2: Cursor | Tasks | Pending |
-| AGE-09 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Pending |
-| AGE-10 | P1: Instalação; P1: opencode; P2: Cursor | Tasks | Pending |
-| AGE-11 | P1: Instalação | Tasks | Pending |
-| AGE-12 | P1: Núcleo; P1: opencode | Tasks | Pending |
-| AGE-13 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Pending |
-| AGE-14 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Pending |
-| AGE-18 | P1: Núcleo | Tasks | Pending |
-| AGE-19 | P2: Cursor | Tasks | Pending |
-| AGENF-01 | P1: Spike; P1: Núcleo; P1: opencode | Tasks | Pending |
-| AGENF-02 | P1: Núcleo | Tasks | Pending |
-| AGENF-03 | P2: Memória | Tasks | Pending |
-| AGENF-04 | P1: Instalação | Tasks | Pending |
-| AGENF-05 | P1: opencode; P2: Cursor | Tasks | Pending |
+| AGE-15 | P1: Spike | Tasks | Verified |
+| AGE-16 | P1: Spike | Tasks | Verified |
+| AGE-17 | P1: Núcleo; P1: Instalação | Tasks | Verified |
+| AGE-01 | P1: Núcleo; P1: opencode | Tasks | Verified |
+| AGE-02 | P1: Núcleo | Tasks | Verified |
+| AGE-03 | P1: Núcleo; P2: Cursor | Tasks | Verified |
+| AGE-04 | P1: Núcleo; P2: Cursor | Tasks | Verified |
+| AGE-05 | P1: opencode | Tasks | Verified |
+| AGE-06 | P1: opencode | Tasks | Verified |
+| AGE-07 | P1: opencode | Tasks | Verified |
+| AGE-08 | P2: Cursor | Tasks | Verified |
+| AGE-09 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Verified |
+| AGE-10 | P1: Instalação; P1: opencode; P2: Cursor | Tasks | Verified |
+| AGE-11 | P1: Instalação | Tasks | Verified |
+| AGE-12 | P1: Núcleo; P1: opencode | Tasks | Verified |
+| AGE-13 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Verified |
+| AGE-14 | P1: Núcleo; P1: opencode; P2: Cursor | Tasks | Verified |
+| AGE-18 | P1: Núcleo | Tasks | Verified |
+| AGE-19 | P2: Cursor | Tasks | Verified |
+| AGENF-01 | P1: Spike; P1: Núcleo; P1: opencode | Tasks | Verified |
+| AGENF-02 | P1: Núcleo | Tasks | Verified |
+| AGENF-03 | P2: Memória | Tasks | Verified |
+| AGENF-04 | P1: Instalação | Tasks | Verified |
+| AGENF-05 | P1: opencode; P2: Cursor | Tasks | Verified |
 
 `AGE-18` é "sessão que morreu sai da lista no prazo de hoje" (objetivo "Nenhuma sessão fantasma" do PRD). `AGE-19` é "o hook do Claude não cria sessão com o payload do Cursor" (risco do PRD). `AGE-17` é "o Claude sem regressão" (objetivo do PRD).
 

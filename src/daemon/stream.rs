@@ -90,6 +90,7 @@ fn session_changed(before: &SessionInfo, after: &SessionInfo) -> bool {
         || before.state != after.state
         || before.state_since != after.state_since
         || before.snippet != after.snippet
+        || before.workspace != after.workspace
 }
 
 fn request_event(session_id: &str, pending: &PendingInfo, status: &str) -> StreamEvent {
@@ -102,7 +103,10 @@ fn request_event(session_id: &str, pending: &PendingInfo, status: &str) -> Strea
         body: pending.body.clone(),
         created_at: pending.created_at.clone(),
         can_always: pending.can_always,
+        always_rule: pending.always_rule.clone(),
         status: status.to_string(),
+        can_decide: pending.can_decide,
+        can_approve: pending.can_approve,
     })
 }
 
@@ -227,6 +231,7 @@ mod tests {
             agent: "claude".into(),
             observe_only: false,
             observe_reason: None,
+            workspace: None,
         }
     }
 
@@ -237,9 +242,11 @@ mod tests {
             id: id.into(),
             created_at: "2026-11-29T00:00:01.000Z".into(),
             can_always: true,
+            always_rule: None,
             title: format!("title-{id}"),
             body: format!("body-{id}"),
             can_decide: true,
+            can_approve: true,
         }
     }
 

@@ -1,0 +1,14 @@
+{
+  "conversation_id": "827d47c8-60bd-48f4-8b4d-d4ebd3700398",
+  "generation_id": "827d47c8-60bd-48f4-8b4d-d4ebd3700398",
+  "model": "fake-model",
+  "is_background_agent": false,
+  "session_id": "827d47c8-60bd-48f4-8b4d-d4ebd3700398",
+  "hook_event_name": "sessionStart",
+  "cursor_version": "2026.12.23-045d656",
+  "workspace_roots": [
+    "/tmp/p"
+  ],
+  "user_email": null,
+  "transcript_path": null
+}

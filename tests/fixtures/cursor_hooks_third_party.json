@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "command": "rtk hook cursor",
+        "matcher": "Shell"
+      },
+      {
+        "command": "/bin/sh -c 'if [ -x /home/dev/.orca/agent-hooks/cursor-hook.sh ]; then ORCA_CURSOR_HOOK_RESPONSE={} /bin/sh /home/dev/.orca/agent-hooks/cursor-hook.sh; fi'",
+        "timeout": 10
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "/bin/sh -c 'if [ -x /home/dev/.orca/agent-hooks/cursor-hook.sh ]; then ORCA_CURSOR_HOOK_RESPONSE={\"continue\":true} /bin/sh /home/dev/.orca/agent-hooks/cursor-hook.sh; fi'",
+        "timeout": 10
+      },
+      {
+        "command": "rtk hook prompt"
+      }
+    ],
+    "stop": [
+      {
+        "command": "/bin/sh -c 'if [ -x /home/dev/.orca/agent-hooks/cursor-hook.sh ]; then ORCA_CURSOR_HOOK_RESPONSE={} /bin/sh /home/dev/.orca/agent-hooks/cursor-hook.sh; fi'",
+        "timeout": 10
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "/bin/sh -c 'if [ -x /home/dev/.orca/agent-hooks/cursor-hook.sh ]; then ORCA_CURSOR_HOOK_RESPONSE={} /bin/sh /home/dev/.orca/agent-hooks/cursor-hook.sh; fi'",
+        "timeout": 10
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "/bin/sh -c 'if [ -x /home/dev/.orca/agent-hooks/cursor-hook.sh ]; then ORCA_CURSOR_HOOK_RESPONSE={} /bin/sh /home/dev/.orca/agent-hooks/cursor-hook.sh; fi'",
+        "timeout": 10
+      }
+    ]
+  }
+}

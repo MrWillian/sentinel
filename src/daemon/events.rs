@@ -3,8 +3,8 @@
 use crate::agent::Agent;
 use crate::daemon::integrations::is_recognized_event;
 use crate::daemon::server::App;
-use crate::daemon::session_actions;
 use crate::daemon::state::State;
+use crate::daemon::{session_actions, workspace};
 use crate::eventlog::LogEntry;
 use crate::notifier::NotifierEvent;
 use crate::protocol::EventBody;
@@ -33,6 +33,23 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
         return StatusCode::ACCEPTED;
     }
     app.ctx.integrations.lock().await.note_recognized(agent);
+    // An observe-only agent never waits or asks; these events cannot create a
+    // session in `esperando` or move one there (Cursor AC 3, AGE-04).
+    if !agent.can_decide()
+        && matches!(
+            body.hook_event.as_str(),
+            "PermissionRequest" | "Notification"
+        )
+    {
+        if cfg!(debug_assertions) {
+            eprintln!(
+                "sentinel daemon: evento {} de {} ignorado (só observação)",
+                body.hook_event,
+                agent.label()
+            );
+        }
+        return StatusCode::ACCEPTED;
+    }
     let now = Instant::now();
     let deferred = deferred_transcript(&body);
     let (pid, starttime) = body.process();
@@ -40,6 +57,15 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
     {
         let mut st = app.ctx.state.lock().await;
         st.expire(now);
+        // Only the Cursor ends a turn twice. A repeated end is ignored whole:
+        // no state change, even if the next turn is already running.
+        let turn = body
+            .generation_id
+            .as_deref()
+            .filter(|_| agent == Agent::Cursor && body.hook_event == "Stop");
+        if turn.is_some_and(|turn| st.turn_ended(&key, turn)) {
+            return StatusCode::ACCEPTED;
+        }
         st.touch_session_with_agent(
             agent,
             &body.session_id,
@@ -51,6 +77,9 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
             body.notification_type.as_deref(),
         );
         st.set_origin(&key, body.origin.clone(), pid.is_some());
+        if let Some(turn) = turn {
+            st.end_turn(&key, turn);
+        }
         match body.hook_event.as_str() {
             "UserPromptSubmit" => st.set_snippet(&key, None),
             // `None` clears it: a `NO_REPLY` reply leaves no snippet (AD-047).
@@ -65,6 +94,7 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
             _ => {}
         }
     }
+    workspace::ensure(&app.ctx.state, &key, &app.ctx.cancel).await;
     app.ctx.eventlog.append(&LogEntry::from_event(&body));
     tokio::spawn(async move {
         let fallback = deferred
@@ -121,7 +151,9 @@ async fn notify(
             st.notif_generation(),
         )
     };
-    let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label) else {
+    let Some(mut spec) = render::status_with_label(&body, &name, fallback.as_deref(), label)
+        .or_else(|| render::end_without_text(&body, &name, label))
+    else {
         return;
     };
     spec.replaces_id = replaces;

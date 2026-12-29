@@ -1,0 +1,240 @@
+//! Delay for approval actions after a permission card appears or moves.
+//!
+//! The card can land under the pointer or change height while the owner is
+//! clicking or pressing Enter. Approve and always-allow wait a short settle
+//! period after the card appears or its rectangle changes; deny is never held
+//! back. The guard works on the card's rectangle in the list's own coordinates,
+//! so scrolling the list does not count as moving the card.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+/// Time an approval waits after the card appears or changes rectangle.
+pub const APPROVAL_DELAY: Duration = Duration::from_millis(500);
+
+/// The card rectangle in logical pixels, relative to the list content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl CardRect {
+    /// A settled card has a real allocation. GTK can hand out a provisional
+    /// 4x4 at (-2, -2) before the first layout pass.
+    pub fn is_settled(&self) -> bool {
+        self.width > 4 && self.height > 4 && self.x >= 0 && self.y >= 0
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Tracked {
+    rect: Option<CardRect>,
+    changed_at: Instant,
+    version: u64,
+}
+
+/// Tracks the last rectangle and settle deadline of each request card.
+#[derive(Debug, Default)]
+pub struct RequestGuard {
+    cards: HashMap<String, Tracked>,
+    next_version: u64,
+}
+
+impl RequestGuard {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Marks the cards of a paint. A card that was not present before starts
+    /// its settle window now; a card that stayed keeps its deadline until its
+    /// rectangle is measured and compared in [`Self::observe`].
+    pub fn begin_paint<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>, now: Instant) {
+        let present: HashSet<&str> = ids.into_iter().collect();
+        self.cards.retain(|id, _| present.contains(id.as_str()));
+        for id in present {
+            if !self.cards.contains_key(id) {
+                let version = self.fresh_version();
+                self.cards.insert(
+                    id.to_string(),
+                    Tracked {
+                        rect: None,
+                        changed_at: now,
+                        version,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Records the current settled rectangle of a card. Provisional/degenerate
+    /// rectangles are ignored. The settle window starts at the first real
+    /// measurement and restarts when any part of the rectangle changes,
+    /// including height when the whole command takes more lines.
+    pub fn observe(&mut self, id: &str, rect: CardRect, now: Instant) {
+        if !rect.is_settled() {
+            return;
+        }
+        let previous = self.cards.get(id).map(|tracked| tracked.rect);
+        let Some(previous) = previous else {
+            let version = self.fresh_version();
+            self.cards.insert(
+                id.to_string(),
+                Tracked {
+                    rect: Some(rect),
+                    changed_at: now,
+                    version,
+                },
+            );
+            return;
+        };
+        if previous == Some(rect) {
+            return;
+        }
+        let version = self.fresh_version();
+        if let Some(tracked) = self.cards.get_mut(id) {
+            tracked.rect = Some(rect);
+            // The 500 ms count starts at the first real measurement, when the
+            // layout is settled; a later change restarts it.
+            tracked.changed_at = now;
+            tracked.version = version;
+        }
+    }
+
+    fn fresh_version(&mut self) -> u64 {
+        self.next_version = self.next_version.wrapping_add(1);
+        self.next_version
+    }
+
+    /// Identifies the current rectangle generation of a card. A card that moved
+    /// and returned to the same place still has a newer version.
+    pub fn version(&self, id: &str) -> Option<u64> {
+        self.cards.get(id).map(|tracked| tracked.version)
+    }
+
+    /// Forgets every card, used while the widget shows only the pill.
+    pub fn clear(&mut self) {
+        self.cards.clear();
+    }
+
+    /// Whether an approval on `id` has settled long enough to be accepted.
+    /// A card not known to the guard is never approved.
+    pub fn approval_allowed(&self, id: &str, now: Instant) -> bool {
+        self.cards.get(id).is_some_and(|tracked| {
+            tracked.rect.is_some()
+                && now.saturating_duration_since(tracked.changed_at) >= APPROVAL_DELAY
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(y: i32, height: i32) -> CardRect {
+        CardRect {
+            x: 0,
+            y,
+            width: 300,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_new_card_waits_five_hundred_milliseconds() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        assert!(!guard.approval_allowed("r1", t0));
+        assert!(!guard.approval_allowed("r1", t0 + Duration::from_millis(499)));
+        assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn moving_a_card_restarts_the_wait() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        let moved = t0 + Duration::from_millis(400);
+        guard.observe("r1", rect(30, 100), moved);
+        assert!(!guard.approval_allowed("r1", moved + Duration::from_millis(499)));
+        assert!(guard.approval_allowed("r1", moved + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn a_height_change_restarts_the_wait() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        let taller = t0 + Duration::from_millis(400);
+        guard.observe("r1", rect(0, 240), taller);
+        assert!(!guard.approval_allowed("r1", taller + Duration::from_millis(499)));
+        assert!(guard.approval_allowed("r1", taller + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn redrawing_the_same_rectangle_keeps_the_deadline() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        guard.begin_paint(["r1"], t0 + Duration::from_millis(300));
+        guard.observe("r1", rect(0, 100), t0 + Duration::from_millis(300));
+        assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn a_provisional_rectangle_is_ignored_until_the_card_settles() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        let initial_version = guard.version("r1");
+        guard.observe(
+            "r1",
+            CardRect {
+                x: -2,
+                y: -2,
+                width: 4,
+                height: 4,
+            },
+            t0 + Duration::from_millis(10),
+        );
+        assert_eq!(guard.version("r1"), initial_version);
+        guard.observe("r1", rect(20, 180), t0 + Duration::from_millis(400));
+        assert_ne!(guard.version("r1"), initial_version);
+        assert!(!guard.approval_allowed("r1", t0 + Duration::from_millis(899)));
+        assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(900)));
+    }
+
+    #[test]
+    fn a_card_that_moves_and_returns_still_changes_version() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        let original = guard.version("r1").expect("tracked card");
+        guard.observe("r1", rect(40, 100), t0 + Duration::from_millis(100));
+        guard.observe("r1", rect(0, 100), t0 + Duration::from_millis(200));
+        assert_ne!(guard.version("r1"), Some(original));
+        assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(200) + APPROVAL_DELAY));
+    }
+
+    #[test]
+    fn an_unknown_or_forgotten_card_is_not_approved() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        assert!(!guard.approval_allowed("r1", t0 + Duration::from_secs(1)));
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        assert!(guard.approval_allowed("r1", t0 + Duration::from_secs(1)));
+        guard.begin_paint(["r2"], t0 + Duration::from_secs(1));
+        assert!(!guard.approval_allowed("r1", t0 + Duration::from_secs(2)));
+        guard.clear();
+        assert!(!guard.approval_allowed("r2", t0 + Duration::from_secs(2)));
+    }
+}

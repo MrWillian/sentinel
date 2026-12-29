@@ -1,6 +1,6 @@
 # Sentinel
 
-Desktop notifier for [Claude Code](https://claude.ai/code) on Linux. One user-space binary: hooks, a systemd user daemon, and Freedesktop notifications.
+Desktop notifier for [Claude Code](https://claude.ai/code), [opencode](https://opencode.ai) v2 and the [Cursor CLI](https://cursor.com/cli) on Linux. One user-space binary: hooks, a systemd user daemon, and Freedesktop notifications.
 
 ## Install
 
@@ -42,6 +42,7 @@ wget -qO- https://raw.githubusercontent.com/MrWillian/sentinel/main/install-rele
 
 - copies `sentinel` and `sentinel-widget` to `~/.local/bin` (mode `0755`)
 - writes the Claude Code hooks in `~/.claude/settings.json` to `"$HOME/.local/bin/sentinel" hook`
+- integrates the other [agents](#agents) it finds, without asking
 - writes `~/.config/systemd/user/sentinel.service` and runs `daemon-reload`, `enable`, `restart`
 - creates the widget autostart and, in a graphical session, opens the widget (without one, it opens at your next login)
 
@@ -78,6 +79,8 @@ sentinel update --version v0.3.0   # installs that release, older ones included 
 
 `--check` and `--version` cannot be used together. Releases before `v0.4.0` have no `sentinel update`: going back to one of them prints the `wget` command above to update again. The `wget` command is also how you make the first install.
 
+When rolling back to a version before 0.5.0, `sentinel update --version` removes the Cursor and opencode integrations that the destination does not know before running the old installer; the old version's `sentinel uninstall` does not know them either, so it does not need to be run beforehand.
+
 `SENTINEL_RELEASE_BASE` points the download somewhere else and `SENTINEL_INSECURE_TEST=1` allows a plain-http base; both exist for the tests, and you never need them.
 
 ### Install from source (development)
@@ -92,13 +95,47 @@ cd sentinel
 
 `./install.sh` can be run from any directory. It builds both binaries in the dev container and runs `sentinel install`, with the same effect as above. To update, `git pull` and run `./install.sh` again.
 
+## Agents
+
+| | Claude Code | opencode v2 | Cursor CLI |
+| --- | --- | --- | --- |
+| Running and finished | yes | yes | yes |
+| Waiting for your answer | yes | yes, on a question form | no |
+| Permission requests: approve, deny, always allow | yes | yes | no |
+| Reopen the session | `claude --resume <id>` | `opencode -s <id>` | `agent --resume <id>` |
+| What `sentinel install` adds | hooks in `~/.claude/settings.json` | the plugin `~/.config/opencode/plugins/sentinel.js` | `beforeSubmitPrompt` and `stop` entries in `~/.cursor/hooks.json` |
+| Integrated when | always | `~/.config/opencode` exists, or `opencode` or `opencode2` is on `PATH` | `~/.cursor` exists, or `cursor-agent` or `agent` is on `PATH` |
+
+**The Cursor CLI is observe-only.** Cursor does not tell Sentinel when it asks for permission, so its card says `Só observação neste agente`, has no approve or deny button and never shows as waiting. You answer in the Cursor terminal. Sentinel never sends Cursor a decision. The Cursor editor is not supported.
+
+opencode v1 is not supported. For an opencode session outside [Orca](https://onorca.dev), "Abrir" shows the directory and the resume command instead of opening a terminal.
+
+When an agent update sends events Sentinel cannot read, the widget and `sentinel status` say so for that agent.
+
+### Choosing agents
+
+```sh
+sentinel install --agent cursor          # integrate it even if it was not detected
+sentinel install --skip-agent opencode   # leave it out, and remove what Sentinel had added
+```
+
+Both flags can be repeated and take `claude`, `opencode` or `cursor`. Claude Code cannot be skipped. The choice is saved: later runs of `sentinel install` and `sentinel update` apply it again without flags. Passing `--agent` for a skipped agent brings it back.
+
+Your own entries stay as they are: third-party hooks in `~/.cursor/hooks.json` keep their content and order, and other opencode plugins are not touched. A `sentinel.js` that is your symlink is never changed, and one that is not Sentinel's is backed up before the plugin is written. An agent file that is not valid JSON is left alone, with a warning, and the other agents are still integrated.
+
+## Widget
+
+`sentinel-widget` lists each session as a card. Every card starts with the agent's symbol: a ring for Claude Code, a triangle for Cursor CLI, brackets for opencode and a hexagon for an unknown agent. With two or more agents in the list, or an unknown agent, the agent name also appears in text.
+
+The second line shows where the session runs and how long it has been in its current state, as `<place> · <time>`: `workspace <name>` when the session runs in an Orca worktree, otherwise `projeto <directory name>`, with the time as `agora`, `2 min`, `1 h` or `1 h 5 min`. Long names are cut with `…`, and the time is never cut. A `Terminou` card keeps the symbol and shows the name and actions above the second line, in a two-line card; a permission request shows the symbol in the amber strip and the place under the session name. The collapsed pill keeps the app icon and has no agent symbol.
+
 ## Uninstall
 
 ```sh
 sentinel uninstall
 ```
 
-Removes the Sentinel hooks, the user unit, the widget and its autostart, and `~/.local/bin/sentinel` and `~/.local/bin/sentinel-widget`. It never deletes a `sentinel` binary outside that path (including one in `target/`). There is no `./install.sh --uninstall`.
+Removes the Claude Code hooks, the Sentinel entries in `~/.cursor/hooks.json`, the opencode plugin, the saved agent choice, the user unit, the widget and its autostart, and `~/.local/bin/sentinel` and `~/.local/bin/sentinel-widget`. It never deletes a `sentinel` binary outside that path (including one in `target/`). There is no `./install.sh --uninstall`.
 
 ## Website
 
@@ -125,7 +162,7 @@ Tests and captures are described in [`site/README.md`](site/README.md). `.github
 
 ## Development
 
-Cargo runs in the dev container through `dev/cargo`. The workspace builds and tests both crates by default, so `dev/cargo test` also runs the widget tests; `-p sentinel` limits it to the daemon and CLI.
+Cargo runs in the dev container through `dev/cargo`. The workspace builds and tests both crates by default, so `dev/cargo test` also runs the widget tests; `-p sentinel` limits it to the daemon and CLI. The dev image includes `node` only to test the opencode plugin; you do not need it to install or run Sentinel.
 
 ## License
 

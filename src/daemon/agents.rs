@@ -113,8 +113,8 @@ async fn reply_failed(
         let title = st.display_name(&key);
         let (id, answered) = st.add_pending_rendered(
             &key,
-            &request.tool,
-            &render::body_subject(&request),
+            &render::visible(&request.tool).concat(),
+            &render::stream_subject(&request),
             Instant::now(),
             PendingRender {
                 title,
@@ -123,6 +123,8 @@ async fn reply_failed(
                     render::permission_plain(&request)
                 ),
                 can_always: false,
+                always_rule: None,
+                can_approve: false,
                 created_at: SystemTime::now(),
             },
         );

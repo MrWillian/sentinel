@@ -21,12 +21,30 @@ tests/install.rs:install_without_widget_removes_the_icons
 tests/install.rs:unloadable_widget_is_skipped_and_install_succeeds
 tests/install.rs:uninstall_removes_both_binaries_and_restores_settings
 "
-# Focus tests whose exact notice text may follow AD-067 (ABR-45): only the
-# listed old line -> new line changes are accepted, in these functions.
+# Tests whose exact text may follow a listed old line -> new line swap: the
+# focus notice of AD-067 (ABR-45) and the update warning assertion that now
+# proves no warning when the rollback restore succeeds.
 NOTICE_EXCEPTIONS="
 src/focus.rs:missing_terminal_and_missing_cwd_fall_back_to_the_notice
 src/focus.rs:fallback_copies_dir_or_shows_session_path
 src/focus.rs:a_session_without_a_known_claude_only_shows_the_notice
+tests/update_cli.rs:update_failed_install_that_changed_a_binary_says_so
+"
+# The two update_cli tests whose dropped-listener port could be reused by
+# another test: only the exact closed TcpListener block -> refusing_base() call
+# swap, in this file and these two functions.
+FLAKE_EXCEPTIONS="
+tests/update_cli.rs:check_without_network_exits_1
+tests/update_cli.rs:update_no_connection_says_sem_rede
+"
+# The four render tests that asserted the cut body ended at the ellipsis: only
+# the exact swap adding the long-command notice of AD-072, in this file and
+# these four functions.
+LONG_EXCEPTIONS="
+src/render.rs:permission_cuts_long_subject_to_120_head_ellipsis_79_tail
+src/render.rs:permission_body_escapes_markup_after_cut
+src/render.rs:permission_counts_new_escapes_in_cut
+src/render.rs:permission_cut_never_splits_new_escape
 "
 cd "$(git rev-parse --show-toplevel)"
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || {
@@ -74,7 +92,17 @@ function split_region(line, n, name, body, outside,    i, j, k, first, ind, bloc
   return blocks
 }
 function added_field(s) {
-  return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|observe_only|observe_reason|origin): [^;{}]*,$/
+  # The Cursor `stop` dedup (2026-12-24): only `None`, only in these literals.
+  if (s ~ /^ *generation_id: None,$/) return file == "src/eventlog.rs" || file == "src/render.rs"
+  # AD-068 (2026-12-25): the origem-sessao fields, only `None`, only in the
+  # test files the feature touches.
+  if (s ~ /^ *workspace: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/ui.rs"
+  if (s ~ /^ *(symbol|place): None,$/) return file == "widget/src/view.rs"
+  # The "Sempre permitir" rule got its own field: `None` in the old literals, and
+  # the one old test of the button hint now sets it.
+  if (s ~ /^ *always_rule: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/ui.rs" || file == "widget/src/view.rs"
+  if (s == "        triple.always_rule = Some(\"npm test\".into());") return file == "widget/src/model.rs"
+  return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|can_approve|observe_only|observe_reason|origin): [^;{}]*,$/
 }
 function is_exception(fn,    n, parts, i) {
   if (exceptions == "") return 0
@@ -87,6 +115,49 @@ function is_notice_exception(fn,    n, parts, i) {
   n = split(notice_exceptions, parts, " ")
   for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
   return 0
+}
+function is_flake_exception(fn,    n, parts, i) {
+  if (flake_exceptions == "") return 0
+  n = split(flake_exceptions, parts, " ")
+  for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
+  return 0
+}
+function is_long_exception(fn,    n, parts, i) {
+  if (long_exceptions == "") return 0
+  n = split(long_exceptions, parts, " ")
+  for (i = 1; i <= n; i++) if (parts[i] == fn) return 1
+  return 0
+}
+# 1 when head[i..i+4] is the exact cut assertion of AD-072.
+function long_cut_assert(head, i, nh) {
+  return i + 4 <= nh &&
+    head[i] == "        assert!(" &&
+    head[i + 1] == "            n.body.ends_with(&format!(\"{cut}\\n{CUT_NOTICE}\"))," &&
+    head[i + 2] == "            \"{}\"," &&
+    head[i + 3] == "            n.body" &&
+    head[i + 4] == "        );"
+}
+# 1 when head[i..i+5] is the exact y-tail assertion of AD-072.
+function long_tail_assert(head, i, nh) {
+  return i + 5 <= nh &&
+    head[i] == "        assert!(" &&
+    head[i + 1] == "            n.body" &&
+    head[i + 2] == "                .ends_with(&format!(\"{}\\n{CUT_NOTICE}\", \"y\".repeat(79)))," &&
+    head[i + 3] == "            \"{}\"," &&
+    head[i + 4] == "            n.body" &&
+    head[i + 5] == "        );"
+}
+# 1 when head[i..i+7] is the exact escaped-markup assertion of AD-072.
+function long_markup_assert(head, i, nh) {
+  return i + 7 <= nh &&
+    head[i] == "                format!(" &&
+    head[i + 1] == "                    \"Bash: {}{escaped}…{}\\n{CUT_NOTICE}\"," &&
+    head[i + 2] == "                    \"c\".repeat(119)," &&
+    head[i + 3] == "                    \"d\".repeat(79)" &&
+    head[i + 4] == "                )," &&
+    head[i + 5] == "                \"{}\"," &&
+    head[i + 6] == "                n.body" &&
+    head[i + 7] == "            );"
 }
 # Number of head lines that replace base[j] at head[i] under AD-067 (ABR-45),
 # or 0 when the pair is not one of the approved notice swaps.
@@ -105,9 +176,89 @@ function notice_match(base, head, j, i, nb, nh) {
       head[i] == "                \"Não achei o gnome-terminal para retomar a sessão. /p/alpha &amp; co\",") return 1
   return 0
 }
+# 1 when head[i..i+4] is the exact update warning assertion swap at base[j..j+4].
+function warning_swap_match(base, head, j, i) {
+  return base[j] == "        out.err.contains(\"aviso: os binários em \")" &&
+    base[j + 1] == "            && out.err.contains(\"mudaram durante a instalação que falhou\")," &&
+    base[j + 2] == "        \"{}\"," &&
+    base[j + 3] == "        out.err" &&
+    base[j + 4] == "    );" &&
+    head[i] == "        !out.err.contains(\"aviso: os binários em \")" &&
+    head[i + 1] == "            && !out.err.contains(\"mudaram durante a instalação que falhou\")," &&
+    head[i + 2] == "        \"{}\"," &&
+    head[i + 3] == "        out.err" &&
+    head[i + 4] == "    );"
+}
+# Widget fallback tests (QA PR 109, 2026-12-26): only these exact line swaps,
+# per file, are accepted: the two short waits become 5 s, and the tests that
+# keep a widget quiet confirm the request through `quiet_daemon` before the
+# daemon's 3 s ack window can expire under load.
+function widget_fallback_match(base, head,    expected) {
+  if (file != "tests/widget_fallback.rs") return 0
+  expected = base
+  gsub(/Duration::from_secs\(2\)/, "Duration::from_secs(5)", expected)
+  gsub(/Duration::from_millis\(500\)/, "Duration::from_secs(5)", expected)
+  if (base ~ /^ *let d = Daemon::start\(("quiet-|&format!\("(seen|left)-stop-)/)
+    gsub(/let d = Daemon::start\(/, "let (d, _acker) = quiet_daemon(", expected)
+  return expected != base && head == expected
+}
+# QA PR 109 follow-up: the daemon restart test now retries a port stolen before
+# the child binds, and its timeouts are longer under load. Only these exact
+# lines, in that one test, are accepted.
+function hook_cli_match(base, head, fn) {
+  if (file != "tests/hook_cli.rs" || fn != "daemon_restart_releases_waiting_hook_without_decision") return 0
+  if (base == "    let port = reserved.port();")
+    return head == "    let mut port = reserved.port();"
+  if (base == "    let mut daemon = spawn_daemon(&paths, &bus.address);")
+    return head == "    let mut daemon = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;"
+  if (base == "        assert!(t.elapsed() < Duration::from_secs(5), \"daemon not ready\");")
+    return head == "        assert!(t.elapsed() < Duration::from_secs(10), \"daemon not ready\");"
+  if (base == "        assert!(t.elapsed() < Duration::from_secs(5), \"no Notify\");")
+    return head == "        assert!(t.elapsed() < Duration::from_secs(10), \"no Notify\");"
+  if (base == "    let mut restarted = spawn_daemon(&paths, &bus.address);")
+    return head == "    let mut restarted = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;"
+  if (base == "    let run = finish(hook, Duration::from_secs(1)).await;")
+    return head == "    let run = finish(hook, Duration::from_secs(5)).await;"
+  return 0
+}
+# QA PR 114 follow-up: the newer-installed test gets its own temp directory
+# instead of sharing "newer" with the fixture test.
+function update_newer_match(base, head, fn) {
+  if (file != "tests/update_cli.rs" || fn != "update_installed_newer_than_latest_does_nothing") return 0
+  if (base == "    let paths = home(\"newer\");")
+    return head == "    let paths = home(\"installed-newer\");"
+  return 0
+}
+# QA PR 118 follow-up: the widget test spawns a freshly copied executable;
+# retry only transient ETXTBSY on that exact spawn line.
+function install_match(base, head, fn) {
+  if (file != "tests/install.rs" || fn != "uninstall_stops_only_the_installed_widget") return 0
+  if (base == "        Command::new(path).arg(\"60\").spawn().unwrap()")
+    return head == "        spawn_retrying(Command::new(path).arg(\"60\")).unwrap()"
+  return 0
+}
+# The update_cli and install exceptions accept only their exact swaps, no
+# added lines (not even a struct field like `agent: None,`).
+function exact_only(fn, allow_flake) {
+  if (allow_flake || fn == "update_installed_newer_than_latest_does_nothing") return 1
+  return file == "tests/install.rs" && fn == "uninstall_stops_only_the_installed_widget"
+}
+# Number of base lines replaced at base[j] under the update_cli flake
+# exception, or 0 when the pair is not the exact swap.
+function refusing_base_match(base, head, j, i, nb, nh) {
+  if (i > nh || head[i] != "    let (closed, _held) = refusing_base();") return 0
+  if (j + 3 > nb) return 0
+  if (base[j] != "    let closed = {") return 0
+  if (base[j + 1] != "        let l = TcpListener::bind(\"127.0.0.1:0\").unwrap();") return 0
+  if (base[j + 2] != "        format!(\"http://{}\", l.local_addr().unwrap())") return 0
+  if (base[j + 3] != "    };") return 0
+  return 4
+}
 # 1 when `head` is `base` plus, at most, added struct fields and, in the
-# listed notice tests, the exact ABR-45 text swap.
-function same(base, head, allow_notice,    b, h, nb, nh, i, j, n) {
+# listed tests, the exact ABR-45 text swap, the update warning swap, one exact
+# widget-fallback swap, the exact hook_cli restart swaps, the update_cli/install
+# flake swaps or the exact long-command notice swap of AD-072.
+function same(base, head, allow_notice, allow_flake, allow_long, fn,    b, h, nb, nh, i, j, n) {
   nb = split(base, b, "\n")
   nh = split(head, h, "\n")
   i = 1
@@ -118,11 +269,71 @@ function same(base, head, allow_notice,    b, h, nb, nh, i, j, n) {
       i++
       continue
     }
+    if (allow_notice && j + 4 <= nb && i + 4 <= nh && warning_swap_match(b, h, j, i)) {
+      j += 5
+      i += 5
+      continue
+    }
     if (allow_notice && j <= nb) {
       n = notice_match(b, h, j, i, nb, nh)
       if (n > 0) {
         j++
         i += n
+        continue
+      }
+    }
+    if (j <= nb && widget_fallback_match(b[j], h[i])) {
+      j++
+      i++
+      continue
+    }
+    if (j <= nb && hook_cli_match(b[j], h[i], fn)) {
+      j++
+      i++
+      continue
+    }
+    if (j <= nb && update_newer_match(b[j], h[i], fn)) {
+      j++
+      i++
+      continue
+    }
+    if (j <= nb && install_match(b[j], h[i], fn)) {
+      j++
+      i++
+      continue
+    }
+    if (exact_only(fn, allow_flake)) {
+      if (j <= nb) {
+        n = refusing_base_match(b, h, j, i, nb, nh)
+        if (n > 0) {
+          j += n
+          i++
+          continue
+        }
+      }
+      return 0
+    }
+    if (allow_long) {
+      if (j <= nb && b[j] == "        assert!(n.body.ends_with(&cut), \"{}\", n.body);" &&
+          long_cut_assert(h, i, nh)) {
+        j++
+        i += 5
+        continue
+      }
+      if (j <= nb && b[j] == "        assert!(n.body.ends_with(&\"y\".repeat(79)), \"{}\", n.body);" &&
+          long_tail_assert(h, i, nh)) {
+        j++
+        i += 6
+        continue
+      }
+      if (j + 3 <= nb &&
+          b[j] == "                format!(\"Bash: {}{escaped}…{}\", \"c\".repeat(119), \"d\".repeat(79))," &&
+          b[j + 1] == "                \"{}\"," &&
+          b[j + 2] == "                n.body" &&
+          b[j + 3] == "            );" &&
+          long_markup_assert(h, i, nh)) {
+        j += 4
+        i += 8
         continue
       }
     }
@@ -151,7 +362,7 @@ END {
     for (j = 1; j <= nh; j++) {
       if (j in taken || bname[i] != hname[j]) continue
       named = 1
-      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]))) { taken[j] = 1; done[i] = 1; break }
+      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]), is_flake_exception(bname[i]), is_long_exception(bname[i]), bname[i])) { taken[j] = 1; done[i] = 1; break }
     }
     if (!(i in done) && is_exception(bname[i])) {
       for (j = 1; j <= nh; j++) {
@@ -221,6 +432,22 @@ while IFS= read -r file; do
       notice_allowed="$notice_allowed $efn"
     fi
   done
+  flake_allowed=""
+  for entry in $FLAKE_EXCEPTIONS; do
+    efile=${entry%%:*}
+    efn=${entry#*:}
+    if [ "$efile" = "$file" ]; then
+      flake_allowed="$flake_allowed $efn"
+    fi
+  done
+  long_allowed=""
+  for entry in $LONG_EXCEPTIONS; do
+    efile=${entry%%:*}
+    efn=${entry#*:}
+    if [ "$efile" = "$file" ]; then
+      long_allowed="$long_allowed $efn"
+    fi
+  done
   : >"$TMP/ref"
   if [ -n "$allowed" ]; then
     git rev-parse --verify -q "$EXCEPTION_REF^{commit}" >/dev/null || {
@@ -231,7 +458,7 @@ while IFS= read -r file; do
   fi
   case $file in
     *.rs)
-      if ! awk -v file="$file" -v exceptions="$allowed" -v notice_exceptions="$notice_allowed" -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" "$TMP/ref" >"$TMP/out"; then
+      if ! awk -v file="$file" -v exceptions="$allowed" -v notice_exceptions="$notice_allowed" -v flake_exceptions="$flake_allowed" -v long_exceptions="$long_allowed" -f "$TMP/compare.awk" "$TMP/base" "$TMP/head" "$TMP/ref" >"$TMP/out"; then
         echo "$file:"
         cat "$TMP/out"
         failed=1

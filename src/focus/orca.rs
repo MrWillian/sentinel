@@ -1,10 +1,14 @@
 //! The `Abrir` rule for a session whose origin is Orca (AD-048).
 
-use super::{contains, copy, run_with_timeout_any, FocusEnv, FocusOutcome, Target};
+use super::{
+    contains, copy, run_with_timeout_any, run_with_timeout_in_status, Cancel, FocusEnv,
+    FocusOutcome, OnTimeout, Target, ORCA_TIMEOUT,
+};
 use crate::notifier::Notifier;
 use crate::protocol::{NotificationSpec, SessionOrigin, Urgency};
 use crate::render::escape;
 use std::path::Path;
+use std::time::Duration;
 
 /// The fixed notice texts of ABR-40 to ABR-45.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +51,50 @@ impl Reason {
 /// An id safe to send to the Orca CLI as one argument after `id:`.
 pub(super) fn valid_worktree_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 512 && !id.chars().any(|c| c.is_control())
+}
+
+/// `result.worktree.displayName` of `worktree show`. `None` for an unusable id,
+/// a CLI that did not answer in time, or a reply without the name. The lookup
+/// stops when `cancel` is set, killing the child's process group too; the
+/// daemon sets the flag on shutdown.
+pub(crate) fn worktree_display_name_cancellable(
+    cli: &Path,
+    id: &str,
+    cancel: &Cancel,
+) -> Option<String> {
+    display_name_within_cancel(cli, id, ORCA_TIMEOUT, Some(cancel))
+}
+
+/// [`worktree_display_name_cancellable`] with the time limit given. A CLI that
+/// passes it is killed with everything it spawned.
+#[cfg(test)]
+pub(super) fn display_name_within(cli: &Path, id: &str, limit: Duration) -> Option<String> {
+    display_name_within_cancel(cli, id, limit, None)
+}
+
+fn display_name_within_cancel(
+    cli: &Path,
+    id: &str,
+    limit: Duration,
+    cancel: Option<&Cancel>,
+) -> Option<String> {
+    if !valid_worktree_id(id) {
+        return None;
+    }
+    let selector = format!("id:{id}");
+    let (_, output) = run_with_timeout_in_status(
+        cli,
+        &["worktree", "show", "--worktree", &selector, "--json"],
+        limit,
+        OnTimeout::KillGroup,
+        cancel,
+    )?;
+    let json: serde_json::Value = serde_json::from_slice(&output).ok()?;
+    if json.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
+        return None;
+    }
+    let name = json.pointer("/result/worktree/displayName")?.as_str()?;
+    Some(name.to_string())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

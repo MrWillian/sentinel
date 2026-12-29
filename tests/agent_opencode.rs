@@ -342,11 +342,23 @@ async fn opencode_credential_is_never_read_nor_logged() {
     let shown = d.wait_shown(1, Duration::from_secs(5)).await;
     let log = std::fs::read_to_string(d.paths.events_file()).unwrap();
     assert!(log.contains("PermissionRequest"), "{log}");
-    let status = d.call("GET", "/v1/integrations", None).await.1;
+    let integrations = d.call("GET", "/v1/integrations", None).await.1;
+    let mut status = Vec::new();
+    std::fs::create_dir_all(&d.paths.config_dir).unwrap();
+    std::fs::write(d.paths.token_file(), TOKEN).unwrap();
+    let (paths, mut cfg) = (d.paths.clone(), config(30));
+    cfg.port = d.addr.port();
+    let status = tokio::task::spawn_blocking(move || {
+        assert_eq!(sentinel::status::run(&paths, &cfg, &mut status), 0);
+        String::from_utf8(status).unwrap()
+    })
+    .await
+    .unwrap();
     for (place, text) in [
         ("cards", cards),
         ("events.jsonl", log),
-        ("integrations", status),
+        ("integrations", integrations),
+        ("status", status),
         ("notifications", format!("{shown:?}")),
     ] {
         assert!(!text.contains(SECRET), "{place}: {text}");
@@ -356,6 +368,7 @@ async fn opencode_credential_is_never_read_nor_logged() {
         include_str!("../src/daemon/agents.rs"),
         include_str!("../src/daemon/opencode_client.rs"),
         include_str!("../src/agents/opencode.rs"),
+        include_str!("../src/installer/agents/opencode_plugin.js"),
     ] {
         assert!(!source.contains("service.json") && !source.contains("OPENCODE_PASSWORD"));
     }
@@ -519,7 +532,14 @@ async fn a_refused_reply_is_logged_and_the_card_keeps_asking() {
     assert_eq!(card["pending"][0]["can_always"], false);
     let again = card["pending"][0]["id"].as_str().unwrap();
     let decision = format!("/v1/requests/{again}/decision");
-    assert_eq!(d.call("POST", &decision, Some(&approve)).await.0, 409);
+    for action in ["approve", "deny", "always"] {
+        let body = json!({ "action": action }).to_string();
+        assert_eq!(
+            d.call("POST", &decision, Some(&body)).await.0,
+            409,
+            "{action} must be refused when there is no reply path"
+        );
+    }
     assert!(d
         .log_lines()
         .iter()
@@ -559,4 +579,237 @@ async fn interrupting_with_an_open_request_cancels_it() {
     assert_eq!(d.call("POST", &decision, Some(&approve)).await.0, 409);
     assert_eq!(session(&d, ASKED_SESSION).await["state"], "terminou");
     d.stop().await;
+}
+
+/// opencode has no doubled end, so every `Stop` without text notifies.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_opencode_stop_without_text_notifies() {
+    let d = Daemon::start("oc-every-end", config(30)).await;
+    for (n, kind) in ["succeeded", "interrupted", "failed"]
+        .into_iter()
+        .enumerate()
+    {
+        let event = json!({ "id": format!("evt_{n}"), "type": format!("session.execution.{kind}"),
+                            "data": { "sessionID": "ses_a" } });
+        let body = json!({ "event": event, "directory": "/p/demo" }).to_string();
+        assert_eq!(post(&d, &body).await, 202);
+        let shown = d.wait_shown(n + 1, Duration::from_secs(5)).await;
+        assert_eq!(shown[n].1.body, "Turno encerrado.", "{kind}");
+    }
+    d.stop().await;
+}
+
+/// The real 2.6.7 edit and MCP events: metadata reaches the card, empty input
+/// keeps the buttons, and absent input with only `*` is terminal-only.
+#[tokio::test(flavor = "multi_thread")]
+async fn opencode_edit_and_mcp_arguments_reach_the_daemon() {
+    let d = Daemon::start("oc-args", config(30)).await;
+    let edit = include_str!("fixtures/agents/opencode/2.6.7/permission.asked.edit.json");
+    let long = ask(&d, envelope(edit));
+    let key = "opencode:ses_d481b0f81ffe7KS63trX0w643e";
+    let card = wait_session(&d, key, |s| !s["pending"].as_array().unwrap().is_empty()).await;
+    let p = &card["pending"][0];
+    assert_eq!(p["tool"], "edit");
+    assert_eq!(p["subject"], "work/file.txt (modified +1/-1)");
+    assert_eq!(p["can_decide"], true);
+    assert_eq!(p["can_approve"], true);
+    let body = p["body"].as_str().unwrap();
+    assert!(
+        body.contains("@@ -1,1 +1,1 @@\\n-old line\\n+new line"),
+        "{body}"
+    );
+    assert!(!body.contains("Index:"), "{body}");
+    assert!(
+        body.contains("Sempre permitir: edit em qualquer arquivo"),
+        "{body}"
+    );
+    let req_id = p["id"].as_str().unwrap().to_string();
+    let (status, _) = d
+        .call(
+            "POST",
+            &format!("/v1/requests/{req_id}/decision"),
+            Some(&json!({ "action": "approve" }).to_string()),
+        )
+        .await;
+    assert_eq!(status, 200);
+    finished(long).await;
+
+    let mut mcp: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.mcp.json"
+    ))
+    .unwrap();
+    mcp["data"]["metadata"]["input"] = json!({});
+    mcp["data"]["sessionID"] = json!("ses_a");
+    mcp["id"] = json!("evt_mcp");
+    let long = ask(&d, wrap(mcp));
+    let card = wait_session(&d, "opencode:ses_a", |s| {
+        !s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    let p = &card["pending"][0];
+    assert_eq!(p["tool"], "demo_echo");
+    assert_eq!(p["can_decide"], true);
+    assert_eq!(p["can_approve"], true);
+    assert_eq!(p["subject"], "sem argumentos");
+    assert!(p["body"]
+        .as_str()
+        .unwrap()
+        .contains("Sempre permitir: demo_echo com quaisquer argumentos"));
+    long.abort();
+
+    let mut absent: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.mcp.json"
+    ))
+    .unwrap();
+    absent["data"].as_object_mut().unwrap().remove("metadata");
+    absent["data"]["id"] = json!("per_mcp_absent");
+    absent["data"]["sessionID"] = json!("ses_b");
+    absent["id"] = json!("evt_mcp_absent");
+    let long = ask(&d, wrap(absent));
+    let card = wait_session(&d, "opencode:ses_b", |s| {
+        !s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    let p = &card["pending"][0];
+    assert_eq!(p["can_decide"], true);
+    assert_eq!(p["can_approve"], false);
+    assert_eq!(p["can_always"], false);
+    assert!(p["body"]
+        .as_str()
+        .unwrap()
+        .contains("Para aprovar, responda no terminal."));
+    long.abort();
+    d.stop().await;
+}
+
+/// An edit event without the file patch says the content was not informed and
+/// still lets the user deny, but refuses approve/always.
+#[tokio::test(flavor = "multi_thread")]
+async fn opencode_edit_without_patch_cannot_be_approved() {
+    let d = Daemon::start("oc-no-patch", config(30)).await;
+    let mut edit: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.edit.json"
+    ))
+    .unwrap();
+    edit["data"].as_object_mut().unwrap().remove("metadata");
+    edit["data"]["sessionID"] = json!("ses_a");
+    edit["id"] = json!("evt_no_patch");
+    let long = ask(&d, wrap(edit));
+    let card = wait_session(&d, "opencode:ses_a", |s| {
+        !s["pending"].as_array().unwrap().is_empty()
+    })
+    .await;
+    let p = &card["pending"][0];
+    assert_eq!(p["can_decide"], true);
+    assert_eq!(p["can_approve"], false);
+    assert_eq!(p["can_always"], false);
+    let body = p["body"].as_str().unwrap();
+    assert!(body.contains("Conteúdo não foi informado."), "{body}");
+    assert!(
+        body.contains("Para aprovar, responda no terminal."),
+        "{body}"
+    );
+    assert!(!body.contains("Sempre permitir:"), "{body}");
+    let req_id = p["id"].as_str().unwrap().to_string();
+    let route = format!("/v1/requests/{req_id}/decision");
+    let approve = json!({ "action": "approve" }).to_string();
+    assert_eq!(d.call("POST", &route, Some(&approve)).await.0, 409);
+    let deny = json!({ "action": "deny" }).to_string();
+    assert_eq!(d.call("POST", &route, Some(&deny)).await.0, 200);
+    assert_eq!(finished(long).await.1, json!({ "decision": "reject" }));
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn content_requests_deny_by_notification_and_post_but_never_approve() {
+    let mut long: Value = serde_json::from_str(fixture!("permission.asked")).unwrap();
+    long["data"]["action"] = json!("shell");
+    long["data"]["resources"] = json!(["a".repeat(4001)]);
+    long["data"]["sessionID"] = json!("ses_limit_long");
+    let mut absent: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.mcp.json"
+    ))
+    .unwrap();
+    absent["data"].as_object_mut().unwrap().remove("metadata");
+    absent["data"]["sessionID"] = json!("ses_limit_absent");
+    let mut no_patch: Value = serde_json::from_str(include_str!(
+        "fixtures/agents/opencode/2.6.7/permission.asked.edit.json"
+    ))
+    .unwrap();
+    no_patch["data"].as_object_mut().unwrap().remove("metadata");
+    no_patch["data"]["sessionID"] = json!("ses_limit_nopatch");
+
+    for (tag, session, event) in [
+        ("long", "ses_limit_long", long),
+        ("absent", "ses_limit_absent", absent),
+        ("nopatch", "ses_limit_nopatch", no_patch),
+    ] {
+        let d = Daemon::start(&format!("oc-limit-{tag}"), config(30)).await;
+        let key = format!("opencode:{session}");
+
+        // Notification path: only Negar is offered; Approve/Always are ignored.
+        let mut clicked = event.clone();
+        clicked["id"] = json!(format!("evt_{tag}_click"));
+        clicked["data"]["id"] = json!(format!("per_{tag}_click"));
+        let long = ask(&d, wrap(clicked));
+        let card = wait_session(&d, &key, |s| !s["pending"].as_array().unwrap().is_empty()).await;
+        let p = &card["pending"][0];
+        assert_eq!(p["can_decide"], true, "{tag}");
+        assert_eq!(p["can_approve"], false, "{tag}");
+        assert_eq!(p["can_always"], false, "{tag}");
+        assert!(
+            p["body"]
+                .as_str()
+                .unwrap()
+                .contains("Para aprovar, responda no terminal."),
+            "{tag}: {}",
+            p["body"]
+        );
+        let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+        let labels: Vec<&str> = shown[0]
+            .1
+            .actions
+            .iter()
+            .map(|(_, label)| label.as_str())
+            .collect();
+        assert_eq!(labels, ["Negar"], "{tag}");
+        d.fake.click(shown[0].0, "approve");
+        d.fake.click(shown[0].0, "always");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!long.is_finished(), "{tag}: unoffered action resolved");
+        d.fake.click(shown[0].0, "deny");
+        let (status, answer) = finished(long).await;
+        assert_eq!(status, 200, "{tag}");
+        assert_eq!(answer, json!({ "decision": "reject" }), "{tag}");
+
+        // POST path: Approve and Always are 409, Deny reaches the agent as reject.
+        let mut posted = event.clone();
+        posted["id"] = json!(format!("evt_{tag}_post"));
+        posted["data"]["id"] = json!(format!("per_{tag}_post"));
+        let long = ask(&d, wrap(posted));
+        let card = wait_session(&d, &key, |s| !s["pending"].as_array().unwrap().is_empty()).await;
+        let id = card["pending"][0]["id"].as_str().unwrap();
+        let route = format!("/v1/requests/{id}/decision");
+        for action in ["approve", "always"] {
+            let body = json!({ "action": action }).to_string();
+            assert_eq!(
+                d.call("POST", &route, Some(&body)).await.0,
+                409,
+                "{tag}: {action}"
+            );
+        }
+        assert_eq!(pending_count_for(&d, &key).await, 1, "{tag}");
+        let deny = json!({ "action": "deny" }).to_string();
+        assert_eq!(d.call("POST", &route, Some(&deny)).await.0, 200, "{tag}");
+        let (status, answer) = finished(long).await;
+        assert_eq!(status, 200, "{tag}");
+        assert_eq!(answer, json!({ "decision": "reject" }), "{tag}");
+        d.stop().await;
+    }
+}
+
+async fn pending_count_for(d: &Daemon, key: &str) -> usize {
+    session(d, key).await["pending"]
+        .as_array()
+        .map_or(0, Vec::len)
 }

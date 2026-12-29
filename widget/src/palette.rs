@@ -220,6 +220,7 @@ pub const PAIRS: &[Pair] = &[
     pair("session name", Fg, Card, Text),
     pair("card subtitle: asks permission", AmberText, Card, Text),
     pair("card subtitle and state", Dim, Card, Text),
+    pair("request card: place", Dim, Solid, Text),
     pair("code block: tool", Cyan, Code, Text),
     pair("code block: command", Fg, Code, Text),
     pair("button approve on teal", OkFg, OkFrom, Text),
@@ -244,6 +245,46 @@ pub const PAIRS: &[Pair] = &[
     pair("finished check", Teal, Card, Graphic),
     pair("finished close", Fg, Card, Graphic),
 ];
+
+fn blend(top: Rgb, alpha: u8, under: Rgb) -> Rgb {
+    let mix = |t: u8, u: u8| {
+        let a = f64::from(alpha) / 255.0;
+        (f64::from(t) * a + f64::from(u) * (1.0 - a)).round() as u8
+    };
+    Rgb {
+        r: mix(top.r, under.r),
+        g: mix(top.g, under.g),
+        b: mix(top.b, under.b),
+    }
+}
+
+/// Concrete colors a slot can take (several for gradients and translucency).
+/// Contrast is measured only at the gradient stops (the window stops and the
+/// approve button ends), not along the continuous gradients between them.
+pub fn samples(p: &Palette, slot: Slot) -> Vec<Rgb> {
+    match slot {
+        Window => p.bg_stops.to_vec(),
+        Card => p
+            .bg_stops
+            .iter()
+            .map(|s| blend(p.card, p.card_alpha, *s))
+            .collect(),
+        Solid => vec![p.solid],
+        Fg => vec![p.fg],
+        Dim => vec![p.dim],
+        Line => vec![p.line],
+        Cyan => vec![p.cyan],
+        Teal => vec![p.teal],
+        Amber => vec![p.amber],
+        AmberText => vec![p.amber_text],
+        AmberFg => vec![p.amber_fg],
+        Bad => vec![p.bad],
+        Code => vec![p.code],
+        OkFg => vec![p.ok_fg],
+        OkFrom => vec![p.ok_from],
+        OkTo => vec![p.ok_to],
+    }
+}
 
 #[cfg(test)]
 mod tests {

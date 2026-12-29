@@ -642,11 +642,11 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] `tests/fixtures/agents/cursor/<versão do T1>/*.json` copiados de `.specs/features/multiagente/spike/`, sanitizados
-- [ ] `beforeSubmitPrompt` vira `UserPromptSubmit`; `stop`, com `completed`, `aborted` ou `error`, vira `Stop`; os outros eventos viram `Ignore`; payload sem `conversation_id` ou sem `hook_event_name` vira `Unrecognized`; o diretório é `workspace_roots[0]`
-- [ ] Nenhum evento do Cursor vira `Notification` nem pedido de permissão
-- [ ] Testes `agents::cursor::tests::cursor_contract_payloads_translate_per_version`, `agents::cursor::tests::cursor_stop_is_stop_for_every_status` e `agents::cursor::tests::cursor_never_yields_a_wait_or_a_permission`
-- [ ] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `tests/fixtures/agents/cursor/<versão do T1>/*.json` copiados de `.specs/features/multiagente/spike/`, sanitizados
+- [x] `beforeSubmitPrompt` vira `UserPromptSubmit`; `stop`, com `completed`, `aborted` ou `error`, vira `Stop`; os outros eventos viram `Ignore`; payload sem `conversation_id` ou sem `hook_event_name` vira `Unrecognized`; o diretório é `workspace_roots[0]`
+- [x] Nenhum evento do Cursor vira `Notification` nem pedido de permissão
+- [x] Testes `agents::cursor::tests::cursor_contract_payloads_translate_per_version`, `agents::cursor::tests::cursor_stop_is_stop_for_every_status` e `agents::cursor::tests::cursor_never_yields_a_wait_or_a_permission`
+- [x] Gate quick passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: unit
 **Gate**: quick
@@ -664,11 +664,11 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] O hook lê a origem da cadeia do processo do Cursor com `origin_from_chain` e a envia no corpo (ABR-07, `abrir-origem`); teste `cursor_hook_sends_the_orca_origin` em `tests/agent_cursor.rs`
-- [ ] Saída 0 e stdout vazio para evento reconhecido, ignorado, não reconhecido e daemon fora do ar
-- [ ] Evento não reconhecido avisa o daemon (`unrecognized`) sem sessão criada
-- [ ] Testes `cursor_hook_exits_zero_with_empty_stdout` e `unrecognized_cursor_payload_exits_zero_and_flags_the_agent` em `tests/agent_cursor.rs`; `hook_exits_zero_and_silent_without_daemon_for_every_agent` ganha o caso `--agent cursor`
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] O hook lê a origem da cadeia do processo do Cursor com `origin_from_chain` e a envia no corpo (ABR-07, `abrir-origem`); teste `cursor_hook_sends_the_orca_origin` em `tests/agent_cursor.rs`
+- [x] Saída 0 e stdout vazio para evento reconhecido, ignorado, não reconhecido e daemon fora do ar
+- [x] Evento não reconhecido avisa o daemon (`unrecognized`) sem sessão criada
+- [x] Testes `cursor_hook_exits_zero_with_empty_stdout` e `unrecognized_cursor_payload_exits_zero_and_flags_the_agent` em `tests/agent_cursor.rs`; `hook_exits_zero_and_silent_without_daemon_for_every_agent` ganha o caso `--agent cursor`
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -686,10 +686,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] `claude::is_foreign_payload` verdadeiro para o payload com `cursor_version` registrado no spike; o hook do Claude sai com 0 sem saída e sem `POST`
-- [ ] Payloads do Claude de `tests/fixtures/` seguem como hoje
-- [ ] Teste `claude_hook_ignores_the_cursor_payload` em `tests/agent_cursor.rs`
-- [ ] Gate full passa; 1 teste novo, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] `claude::is_foreign_payload` verdadeiro para o payload com `cursor_version` registrado no spike; o hook do Claude sai com 0 sem saída e sem `POST`
+- [x] Payloads do Claude de `tests/fixtures/` seguem como hoje
+- [x] Teste `claude_hook_ignores_the_cursor_payload` em `tests/agent_cursor.rs`
+- [x] Gate full passa; 1 teste novo, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -707,11 +707,11 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] Assina só `beforeSubmitPrompt` e `stop`; nenhum de `beforeShellExecution`, `beforeMCPExecution`, `preToolUse`, `beforeReadFile`, `subagentStart`
-- [ ] Fixture `tests/fixtures/cursor_hooks_third_party.json` com entradas do Orca e do rtk (`preToolUse`, `beforeSubmitPrompt`, `stop`, `postToolUse`, `beforeShellExecution`) sanitizada: depois do `install` cada entrada de terceiro tem o mesmo conteúdo e a mesma ordem relativa, e as nossas vêm depois; depois do `uninstall` o arquivo tem só as entradas de terceiros na mesma ordem
-- [ ] Entrada nossa antiga é substituída no mesmo lugar; `hooks.json` ausente é criado só com as nossas; JSON inválido não é escrito
-- [ ] Testes `cursor_install_subscribes_only_the_two_non_blocking_events` e `cursor_install_keeps_third_party_hooks_in_order` em `tests/agent_install.rs`; `uninstall_keeps_third_party_entries_in_order`, `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed` ganham o caso do Cursor
-- [ ] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
+- [x] Assina só `beforeSubmitPrompt` e `stop`; nenhum de `beforeShellExecution`, `beforeMCPExecution`, `preToolUse`, `beforeReadFile`, `subagentStart`
+- [x] Fixture `tests/fixtures/cursor_hooks_third_party.json` com entradas do Orca e do rtk (`preToolUse`, `beforeSubmitPrompt`, `stop`, `postToolUse`, `beforeShellExecution`) sanitizada: depois do `install` cada entrada de terceiro tem o mesmo conteúdo e a mesma ordem relativa, e as nossas vêm depois; depois do `uninstall` o arquivo tem só as entradas de terceiros na mesma ordem
+- [x] Entrada nossa antiga é substituída no mesmo lugar; `hooks.json` ausente é criado só com as nossas; JSON inválido não é escrito
+- [x] Testes `cursor_install_subscribes_only_the_two_non_blocking_events` e `cursor_install_keeps_third_party_hooks_in_order` em `tests/agent_install.rs`; `uninstall_keeps_third_party_entries_in_order`, `install_twice_is_idempotent_for_every_agent` e `invalid_agent_config_is_not_written_and_others_proceed` ganham o caso do Cursor
+- [x] Gate full passa; 3 testes novos, nenhum removido; `sh dev/frozen-suite.sh` sai 0
 
 **Tests**: integration
 **Gate**: full
@@ -729,13 +729,19 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] Testes `cursor_before_submit_prompt_marks_rodando_with_the_cursor_label`, `cursor_stop_is_terminou_for_every_status`, `cursor_session_never_waits_or_asks` e `cursor_card_says_observe_only_with_the_reason`
-- [ ] `dev/cargo test --workspace --all-targets` verde e `sh dev/frozen-suite.sh` sai 0
-- [ ] Gate build passa
+- [x] Testes `cursor_before_submit_prompt_marks_rodando_with_the_cursor_label`, `cursor_stop_is_terminou_for_every_status`, `cursor_session_never_waits_or_asks` e `cursor_card_says_observe_only_with_the_reason`
+- [x] `dev/cargo test --workspace --all-targets` verde e `sh dev/frozen-suite.sh` sai 0
+- [x] Gate build passa
 
 **Tests**: integration
 **Gate**: build
 **Commit**: `test(cursor): observe-only session end to end`
+
+**Depois da T29, decisão do Tech Lead (PR 105)**: um `Terminou` sem texto notifica `Turno encerrado.` para os três agentes (o Cursor nunca traz texto; o opencode antes ficava em silêncio); o Claude não muda.
+
+**FAIL do QA no PR 105**: um turno abortado ou com erro no Cursor manda dois `stop` e notificava duas vezes. Decisão final do Tech Lead: dedup por `generation_id`, só no Cursor, com os 8 últimos por sessão (a regra por fase perdia o fim de prompts enfileirados).
+
+**Contrato da 2026.12.23-045d656**: os três payloads foram gravados num contêiner sem rede, `HOME` vazio e API falsa em `127.0.0.1` (o `Run` responde erro, então o `stop` vem com `status: "error"`). Na versão nova o `stop` traz `transcript_path` preenchido; o Sentinel não o lê.
 
 ---
 
@@ -749,10 +755,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] O harness sintético gera sessões com `agent` `claude`, `opencode` e `cursor` (ajuste em `dev/perf/`, no mesmo commit)
-- [ ] `PERF_IMAGE=noble dev/perf/container.sh <widget> --runs 5 --renderer cairo --sessions 10` (display virtual, nada na tela do dono); mediana e mín–máx de Anonymous + Swap e de RSS contra 25 MB e 80 MB
-- [ ] Se passar de 25 MB ou de 80 MB, o commit diz e o worker para e volta ao coordenador
-- [ ] Gate build passa
+- [x] O harness sintético gera sessões com `agent` `claude`, `opencode` e `cursor` (ajuste em `dev/perf/`, no mesmo commit)
+- [x] `PERF_IMAGE=noble dev/perf/container.sh <widget> --runs 5 --renderer cairo --sessions 10` (display virtual, nada na tela do dono); mediana e mín–máx de Anonymous + Swap e de RSS contra 25 MB e 80 MB
+- [x] Se passar de 25 MB ou de 80 MB, o commit diz e o worker para e volta ao coordenador
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -770,10 +776,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] O README descreve os três agentes, o que cada um faz e o que não faz (Cursor só observa), as flags e a escolha gravada
-- [ ] O README anota que o `node` entra na imagem de `dev/` só para testar o plugin do opencode, e que quem instala o Sentinel não precisa dele
-- [ ] `Cargo.toml` continua em `0.4.1`; a 0.5.0 fica para a release
-- [ ] Gate build passa
+- [x] O README descreve os três agentes, o que cada um faz e o que não faz (Cursor só observa), as flags e a escolha gravada
+- [x] O README anota que o `node` entra na imagem de `dev/` só para testar o plugin do opencode, e que quem instala o Sentinel não precisa dele
+- [x] `Cargo.toml` continua em `0.4.1`; a 0.5.0 fica para a release
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -1047,6 +1053,15 @@ Proof: run unit | test duplicate_state_event_id_notifies_once ... ok
 **C88** - Com `{decision: null}` o plugin não chama `ctx.permission.reply` (AGE-06, AGE-14, casos de borda)
 Proof: run unit | test plugin_does_not_reply_when_the_decision_is_null ... ok
 
+**C89** - Depois de uma resposta recusada pelo opencode, o widget não mostra botões no pedido (AGE-06, opencode AC 19)
+Proof: run unit | test model::tests::refused_reply_has_no_buttons_after_the_stream_events ... ok
+
+**C90** - `POST /v1/event` do Cursor com `PermissionRequest` ou `Notification` não cria sessão em `Esperando você` nem move uma sessão conhecida para lá; esses eventos de agente observe-only são ignorados (AGE-04, Cursor AC 3, ressalva 1 do QA)
+Proof: run unit | test cursor_unknown_permission_and_notification_events_create_no_session ... ok
+
+**C91** - `sentinel status` diz que um pedido sem decisão só se responde no terminal, mostrando o `observe_reason` quando houver (ressalva 2 do QA)
+Proof: run unit | test status_marks_pending_that_cannot_be_decided_as_terminal_only ... ok
+
 ---
 
 ## Handoff
@@ -1054,8 +1069,10 @@ Proof: run unit | test plugin_does_not_reply_when_the_decision_is_null ... ok
 The feature's live state, written as it happens - a compaction gives no warning.
 
 **Settled mid-build:** none
-**Dispatched:** none
-**Walked:** none
+**Dispatched:** 2026-12-24, Verifier round 1, `HEAD` 01b74a1, returned
+**Dispatched (round 2):** 2026-12-25, Verifier round 2 (independent), `HEAD` 5652524, returned PASS
+**Open item:** flaky por carga, não bloqueante; abrir um item para isolar antes que apareça como falha aleatória na CI. Seis testes de `src/hook.rs` (`hook::tests`, os que passam por `forward_with_proc`: `the_body_carries_the_claude_pid_and_starttime_from_the_chain`, `a_chain_without_claude_sends_no_pid`, `the_chain_environment_gives_an_orca_origin`, `the_origin_leaves_out_a_variable_that_is_not_set`, `a_chain_without_orca_markers_sends_no_origin`, `an_unreadable_environment_is_skipped`) falham em `expect("forward")` quando falta CPU. Medido em 2026-12-25: sem limite, 0 de 20 rodadas; `--cpus 1` com 8 laços ocupados, 0 de 20; `--cpus 0.2` ou `0.05` com os laços, 20 de 20. A causa provável é o `post_event` estourar os 80 ms de `EVENT_TIMEOUT` (ou os 200 ms de `HEALTH_TIMEOUT`); o teste pode esperar mais sem mudar o prazo do hook em produção.
+**Walked:** 2026-12-24, contêiner `sentinel-perf:noble`, HOME vazio, Xvfb (nada na tela do dono). Núcleo: `POST /v1/event` com `agent: "opencode"` e sem `agent` lista os dois, cada cartão com o rótulo; o cartão do Cursor mostra `Só observação neste agente`. Cursor: os payloads reais pelo `sentinel hook --agent cursor` levam o cartão de `Rodando` a `Terminou`, sem botão de aprovar ou negar; a dica do rótulo não foi aberta na tela. Instalação: `install` duas vezes e `uninstall` com `hooks.json` do Orca e do rtk devolvem o conteúdo e a ordem de antes; `--skip-agent claude` sai 2. opencode: o ciclo com o servidor falso fica nos testes (C58, C59). Spike e memória: `spike.md` e `measurements.md` abertos e conferidos.
 
 ---
 

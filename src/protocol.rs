@@ -118,6 +118,10 @@ pub struct EventBody {
     pub agent_starttime: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<SessionOrigin>,
+    /// Cursor's id for one turn. It sends two `stop` for an aborted or failed
+    /// one, and this tells they are the same end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation_id: Option<String>,
 }
 
 macro_rules! agent_accessors {
@@ -176,6 +180,9 @@ pub struct PendingInfo {
     pub created_at: String,
     #[serde(default)]
     pub can_always: bool,
+    /// The rule "Sempre permitir" would store, as the widget shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_rule: Option<String>,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -183,6 +190,9 @@ pub struct PendingInfo {
     /// Whether a decision here reaches the agent.
     #[serde(default = "yes")]
     pub can_decide: bool,
+    /// Whether the request may offer Aprovar/Sempre permitir (AD-072).
+    #[serde(default = "yes")]
+    pub can_approve: bool,
 }
 
 impl Default for PendingInfo {
@@ -193,9 +203,11 @@ impl Default for PendingInfo {
             id: String::new(),
             created_at: String::new(),
             can_always: false,
+            always_rule: None,
             title: String::new(),
             body: String::new(),
             can_decide: true,
+            can_approve: true,
         }
     }
 }
@@ -230,6 +242,9 @@ pub struct SessionInfo {
     pub observe_only: bool,
     #[serde(default)]
     pub observe_reason: Option<String>,
+    /// Display name of the session's Orca workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
 }
 
 impl Default for SessionInfo {
@@ -246,6 +261,7 @@ impl Default for SessionInfo {
             agent: claude(),
             observe_only: false,
             observe_reason: None,
+            workspace: None,
         }
     }
 }
@@ -270,7 +286,16 @@ pub struct RequestEvent {
     pub body: String,
     pub created_at: String,
     pub can_always: bool,
+    /// The rule "Sempre permitir" would store, as the widget shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_rule: Option<String>,
     pub status: String,
+    /// Same as [`PendingInfo::can_decide`]; on the wire only when `false`.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub can_decide: bool,
+    /// Same as [`PendingInfo::can_approve`]; on the wire only when `false`.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub can_approve: bool,
 }
 
 /// One server-sent event. The event name is the variant; `data` is the payload.
@@ -325,6 +350,27 @@ pub struct NotificationSpec {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// `generation_id` is the Cursor's: without it, a body is byte for byte
+    /// what it was before the field (AGE-17).
+    #[test]
+    fn a_claude_event_serializes_as_before_generation_id() {
+        let before = concat!(
+            r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","message":null,"#,
+            r#""notification_type":null,"last_assistant_message":"fim","#,
+            r#""transcript_path":null,"claude_pid":7,"claude_starttime":70}"#
+        );
+        let input: HookInput = serde_json::from_value(json!({
+            "session_id": "s", "cwd": "/p", "hook_event_name": "Stop",
+            "last_assistant_message": "fim",
+        }))
+        .unwrap();
+        let body = crate::hook::translate::event_body_with_origin(&input, Some(7), Some(70), None);
+        assert_eq!(serde_json::to_string(&body).unwrap(), before);
+        let read: EventBody = serde_json::from_str(before).unwrap();
+        assert_eq!(read.generation_id, None);
+        assert_eq!(serde_json::to_string(&read).unwrap(), before);
+    }
 
     #[test]
     fn body_without_agent_is_claude() {
@@ -537,6 +583,50 @@ mod tests {
         assert_eq!(old.sessions[0].last_event, new.sessions[0].last_event);
         assert_eq!(old.sessions[0].pending[0].tool, pending.tool);
         assert_eq!(old.sessions[0].pending[0].subject, pending.subject);
+    }
+
+    #[test]
+    fn sessions_json_without_workspace_still_parses() {
+        let old = r#"{"sessions":[{"id":"s","name":"n","cwd":"/p","last_event":"Stop",
+            "pending":[],"state":"terminou","state_since":"2026-12-24T12:00:00Z",
+            "snippet":null,"agent":"claude","observe_only":false,"observe_reason":null}]}"#;
+        let parsed: SessionsResponse = serde_json::from_str(old).unwrap();
+        assert_eq!(parsed.sessions[0].workspace, None);
+        assert_eq!(parsed.sessions[0].state, "terminou");
+    }
+
+    #[test]
+    fn sessions_json_adds_only_the_workspace_field() {
+        let before = [
+            "agent",
+            "cwd",
+            "id",
+            "last_event",
+            "name",
+            "observe_only",
+            "observe_reason",
+            "pending",
+            "snippet",
+            "state",
+            "state_since",
+        ];
+        let keys = |session: &SessionInfo| -> Vec<String> {
+            let value = serde_json::to_value(session).unwrap();
+            let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            keys
+        };
+
+        assert_eq!(keys(&SessionInfo::default()), before);
+
+        let named = SessionInfo {
+            workspace: Some("danio".into()),
+            ..SessionInfo::default()
+        };
+        let mut expected = before.to_vec();
+        expected.push("workspace");
+        assert_eq!(keys(&named), expected);
+        assert_eq!(serde_json::to_value(&named).unwrap()["workspace"], "danio");
     }
 
     #[test]

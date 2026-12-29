@@ -11,6 +11,7 @@ pub mod server;
 pub mod session_actions;
 pub mod state;
 pub mod stream;
+pub mod workspace;
 
 use crate::config::{Config, Paths};
 use crate::eventlog::EventLog;

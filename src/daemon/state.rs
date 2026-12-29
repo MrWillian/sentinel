@@ -99,12 +99,25 @@ pub struct Session {
     /// Id of the session's visible status notification, for `replaces_id`.
     pub status_notif: Option<u32>,
     pub phase: Phase,
+    /// Turns whose end already arrived, newest last, for an agent that names
+    /// them ([`ENDED_TURNS`] at most).
+    pub ended_turns: VecDeque<String>,
     pub phase_since: Instant,
     /// Wall clock of `phase_since`, for `state_since` in the snapshot.
     pub phase_since_wall: SystemTime,
     pub snippet: Option<String>,
     /// Last origin received from the hook; kept out of the snapshot (AD-048).
     pub origin: Option<SessionOrigin>,
+    /// The Orca worktree already asked about, and its name (AD-068).
+    pub workspace: Option<Workspace>,
+}
+
+/// One lookup per session and worktree: `name` stays `None` until the Orca CLI
+/// answers, and for good when it gives no name.
+#[derive(Debug)]
+pub struct Workspace {
+    pub id: String,
+    pub name: Option<String>,
 }
 
 #[derive(Debug)]
@@ -122,14 +135,23 @@ pub struct PendingRequest {
     pub title: String,
     pub body: String,
     pub can_always: bool,
+    /// The rule of "Sempre permitir", for the widget's button hint.
+    pub always_rule: Option<String>,
+    pub can_approve: bool,
     /// Wall clock of the request's arrival. The `Instant` stays `created_at`.
     pub created_wall: SystemTime,
     /// `false` until the widget confirms the request is on screen. Not a resolution.
     pub seen: watch::Sender<bool>,
     /// The id the agent itself gave the request.
     pub external: Option<String>,
-    /// Shown, but a decision here no longer reaches the agent.
+    /// Unanswerable here: no decision reaches the agent (a refused opencode
+    /// reply waiting for the terminal). Content requests that lost approval
+    /// keep `false`; they still accept Deny.
     pub terminal_only: bool,
+    /// Actions offered by the notification shown for this request. `None`
+    /// only for requests created without a notification spec (tests and the
+    /// agent-reply failure card), which carry no notification actions.
+    pub notification_actions: Option<Vec<String>>,
 }
 
 /// Rendered permission text stored with a request. Unit tests use the default.
@@ -137,6 +159,8 @@ pub struct PendingRender {
     pub title: String,
     pub body: String,
     pub can_always: bool,
+    pub always_rule: Option<String>,
+    pub can_approve: bool,
     pub created_at: SystemTime,
 }
 
@@ -146,6 +170,8 @@ impl Default for PendingRender {
             title: String::new(),
             body: String::new(),
             can_always: false,
+            always_rule: None,
+            can_approve: true,
             created_at: SystemTime::UNIX_EPOCH,
         }
     }
@@ -187,6 +213,8 @@ pub struct State {
 const EARLY_MAX: usize = 32;
 /// How many agent ids are remembered to drop repeats.
 const REMEMBERED_IDS: usize = 256;
+/// Ended turns kept per session: a repeated end comes right after the first.
+const ENDED_TURNS: usize = 8;
 
 fn remember(ids: &mut VecDeque<String>, id: &str) {
     if ids.len() == REMEMBERED_IDS {
@@ -333,6 +361,8 @@ impl State {
             phase_since_wall: SystemTime::now(),
             snippet: None,
             origin: None,
+            workspace: None,
+            ended_turns: VecDeque::new(),
         });
         s.agent = agent;
         s.cwd = cwd.to_string();
@@ -365,6 +395,22 @@ impl State {
     ) -> Option<ProcId> {
         self.proc_root
             .verified_agent(hook_pid, hook_starttime, agent)
+    }
+
+    /// The end of `turn` already arrived for this session.
+    pub fn turn_ended(&self, session_id: &str, turn: &str) -> bool {
+        self.sessions
+            .get(session_id)
+            .is_some_and(|s| s.ended_turns.iter().any(|ended| ended == turn))
+    }
+
+    pub fn end_turn(&mut self, session_id: &str, turn: &str) {
+        if let Some(s) = self.sessions.get_mut(session_id) {
+            if s.ended_turns.len() == ENDED_TURNS {
+                s.ended_turns.pop_front();
+            }
+            s.ended_turns.push_back(turn.to_string());
+        }
     }
 
     /// `pede_permissao` while a request is open; otherwise the session phase.
@@ -431,10 +477,13 @@ impl State {
                 title: rendered.title,
                 body: rendered.body,
                 can_always: rendered.can_always,
+                always_rule: rendered.always_rule,
+                can_approve: rendered.can_approve,
                 created_wall: rendered.created_at,
                 seen,
                 external: None,
                 terminal_only: false,
+                notification_actions: None,
             },
         );
         if let Some(s) = self.sessions.get_mut(session_id) {
@@ -586,6 +635,58 @@ impl State {
         self.pending.get(&id).is_some_and(|p| p.can_always)
     }
 
+    pub fn allows_approve(&self, id: RequestId) -> bool {
+        self.pending
+            .get(&id)
+            .is_some_and(|p| p.can_approve && !p.terminal_only)
+    }
+
+    /// Whether the request accepts this resolution. The decision route and
+    /// the notification actions share this rule.
+    pub fn allows_resolution(&self, id: RequestId, resolution: Resolution) -> bool {
+        if self.is_terminal_only(id) {
+            return false;
+        }
+        match resolution {
+            Resolution::Approve => self.allows_approve(id),
+            Resolution::Deny => true,
+            Resolution::Always => self.allows_approve(id) && self.allows_always(id),
+            _ => false,
+        }
+    }
+
+    /// Records the action keys the notification shown for `id` offered.
+    pub fn set_notification_actions(&mut self, id: RequestId, actions: Vec<String>) {
+        if let Some(p) = self.pending.get_mut(&id) {
+            p.notification_actions = Some(actions);
+        }
+    }
+
+    /// Whether `resolution` is both allowed for the request and offered by the
+    /// specific notification shown for it. Resolutions that are not actions
+    /// (a close or timeout) are not restricted by the action list.
+    pub fn allows_notification_action(&self, id: RequestId, resolution: Resolution) -> bool {
+        let Some(p) = self.pending.get(&id) else {
+            return false;
+        };
+        match (&p.notification_actions, resolution) {
+            (None, _) => true,
+            (Some(_), Resolution::Closed | Resolution::Timeout) => true,
+            (Some(actions), Resolution::Approve) => {
+                self.allows_resolution(id, Resolution::Approve)
+                    && actions.iter().any(|k| k == "approve")
+            }
+            (Some(actions), Resolution::Deny) => {
+                self.allows_resolution(id, Resolution::Deny) && actions.iter().any(|k| k == "deny")
+            }
+            (Some(actions), Resolution::Always) => {
+                self.allows_resolution(id, Resolution::Always)
+                    && actions.iter().any(|k| k == "always")
+            }
+            (Some(_), _) => false,
+        }
+    }
+
     pub fn remove_pending(&mut self, id: RequestId) {
         if let Some(p) = self.pending.remove(&id) {
             if let Some(s) = self.sessions.get_mut(&p.session_id) {
@@ -631,6 +732,51 @@ impl State {
             None if claude_found => session.origin = None,
             None => {}
         }
+        // A name belongs to one worktree: it leaves with it.
+        let id = session.origin.as_ref().and_then(|o| o.id.as_deref());
+        if session
+            .workspace
+            .as_ref()
+            .is_some_and(|w| Some(w.id.as_str()) != id)
+        {
+            session.workspace = None;
+        }
+    }
+
+    /// The worktree id to ask Orca about, when the session's origin names one
+    /// that was not asked yet. It is recorded here, before the answer, so no
+    /// later event asks again.
+    pub fn claim_workspace_lookup(&mut self, session_id: &str) -> Option<String> {
+        let session = self.sessions.get_mut(session_id)?;
+        let id = session.origin.as_ref()?.id.clone()?;
+        if id.is_empty() {
+            return None;
+        }
+        if session.workspace.as_ref().is_some_and(|w| w.id == id) {
+            return None;
+        }
+        session.workspace = Some(Workspace {
+            id: id.clone(),
+            name: None,
+        });
+        Some(id)
+    }
+
+    /// Stores Orca's answer for `id`; dropped when the session left the list or
+    /// moved to another worktree meanwhile.
+    pub fn set_workspace(&mut self, session_id: &str, id: &str, name: Option<String>) {
+        let Some(workspace) = self
+            .sessions
+            .get_mut(session_id)
+            .and_then(|s| s.workspace.as_mut())
+        else {
+            return;
+        };
+        if workspace.id != id || name.is_none() {
+            return;
+        }
+        workspace.name = name;
+        self.bump();
     }
 
     pub fn origin_of(&self, session_id: &str) -> Option<&SessionOrigin> {
@@ -656,9 +802,11 @@ impl State {
                         id: format!("r-{}", p.id),
                         created_at: rfc3339_utc(p.created_wall),
                         can_always: p.can_always,
+                        always_rule: p.always_rule.clone(),
                         title: p.title.clone(),
                         body: p.body.clone(),
                         can_decide: s.agent.can_decide() && !p.terminal_only,
+                        can_approve: p.can_approve && s.agent.can_decide() && !p.terminal_only,
                     })
                     .collect(),
                 state: State::state_of(s).to_string(),
@@ -667,6 +815,7 @@ impl State {
                 agent: s.agent.wire().to_string(),
                 observe_only: !s.agent.can_decide(),
                 observe_reason: s.agent.observe_reason().map(str::to_string),
+                workspace: s.workspace.as_ref().and_then(|w| w.name.clone()),
             })
             .collect();
         SessionsResponse { sessions }
@@ -681,7 +830,9 @@ impl State {
         }
         if let Some(i) = self.early.iter().position(|(n, _, _)| *n == notif) {
             let (_, r, at) = self.early.remove(i).expect("index from position");
-            if now.saturating_duration_since(at) <= Duration::from_secs(5) {
+            if now.saturating_duration_since(at) <= Duration::from_secs(5)
+                && self.allows_notification_action(id, r)
+            {
                 self.resolve(id, r);
             }
         }
@@ -1413,6 +1564,35 @@ mod tests {
     }
 
     #[test]
+    fn a_cleared_origin_takes_the_workspace_name_with_it() {
+        let mut st = State::new(Duration::from_secs(60));
+        st.touch_session("s1", "/p", "UserPromptSubmit", None, None, Instant::now());
+        let origin = SessionOrigin {
+            kind: "orca".into(),
+            id: Some("repo::/p".into()),
+            target: None,
+        };
+        st.set_origin("s1", Some(origin), true);
+        let id = st.claim_workspace_lookup("s1").unwrap();
+        st.set_workspace("s1", &id, Some("danio".into()));
+        assert_eq!(
+            st.snapshot().sessions[0].workspace.as_deref(),
+            Some("danio")
+        );
+
+        // The agent was not found: origin and name stay.
+        st.set_origin("s1", None, false);
+        assert_eq!(
+            st.snapshot().sessions[0].workspace.as_deref(),
+            Some("danio")
+        );
+        assert_eq!(st.claim_workspace_lookup("s1"), None);
+
+        st.set_origin("s1", None, true);
+        assert_eq!(st.snapshot().sessions[0].workspace, None);
+    }
+
+    #[test]
     fn set_origin_drops_an_invalid_origin() {
         let t0 = Instant::now();
         let mut st = State::new(HOUR);
@@ -1514,5 +1694,37 @@ mod tests {
         assert_eq!(name(&st, first), "proj (c5CGnB)");
         assert_eq!(name(&st, third), "proj (z7CGnB)");
         assert_eq!(name(&st, second), "proj (NSFu)");
+    }
+
+    #[test]
+    fn only_the_last_ended_turns_of_a_session_are_kept() {
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "Stop", None, None, Instant::now());
+        for turn in 0..=ENDED_TURNS {
+            st.end_turn("s1", &turn.to_string());
+        }
+        assert!(!st.turn_ended("s1", "0"));
+        assert!(st.turn_ended("s1", "1"));
+        assert!(st.turn_ended("s1", &ENDED_TURNS.to_string()));
+        assert!(!st.turn_ended("s2", "1"));
+        assert_eq!(st.session("s1").unwrap().ended_turns.len(), ENDED_TURNS);
+    }
+
+    #[test]
+    fn early_click_for_an_action_not_offered_is_dropped_when_linked() {
+        let t0 = Instant::now();
+        let mut st = State::new(HOUR);
+        st.touch_session("s1", "/p/a", "PermissionRequest", None, None, t0);
+        let (id, mut rx) = st.add_pending("s1", "Bash", "ls", t0);
+        st.set_notification_actions(id, vec!["deny".to_string()]);
+        // A click on Approve arrives before notification 7 is linked to `id`.
+        st.note_early(7, Resolution::Approve, t0);
+        st.set_notif_id(id, 7, t0);
+        assert!(
+            rx.try_recv().is_err(),
+            "an early action the notification did not offer must not resolve"
+        );
+        assert!(st.resolve(id, Resolution::Deny));
+        assert_eq!(rx.try_recv().unwrap(), Resolution::Deny);
     }
 }
