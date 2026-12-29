@@ -13,12 +13,13 @@ O passo 2 e o passo 3 do "Como funciona" diziam mais que o produto. O Tech Lead 
 - Antes: "Chega uma notificação, e o widget destaca o pedido com o comando inteiro." Com o widget aberto não há notificação.
 - Antes: "Aprove, negue ou abra a sessão no lugar onde ela está rodando." Nem sempre há como voltar ao lugar onde a sessão roda.
 
-## Limite conhecido do "abrir a sessão" no X11
+## Limite conhecido do "abrir a sessão"
 
-Os dois são do produto. A correção vai em um PR separado.
+Valem para o passo 3 e para o recurso "Abrir a sessão com um clique", que o resume na mesma página (Tech Lead, 2026-12-29).
 
-- **Várias janelas do `gnome-terminal`:** o foco escolhe uma janela pelo processo (`_NET_WM_PID`) e guarda só a primeira de cada um (`src/focus.rs:719-775`). As janelas do `gnome-terminal` são do mesmo processo, então com várias abertas o `Abrir` pode trazer para a frente a janela errada.
-- **Sessão dentro do `tmux`, fora do Orca:** o servidor do `tmux` não tem janela entre os ancestrais, então o foco falha e, com o Claude ainda rodando, aparece o aviso "O Claude ainda está rodando fora do Orca e o Sentinel não consegue focar essa janela. {diretório}" (`src/focus.rs:250-261`, `src/focus/orca.rs:35-37`); o diretório é copiado quando há ferramenta de área de transferência. O passo 3 já diz a exceção.
+- **Wayland, fora do Orca:** o foco da janela só existe no X11 (`src/focus.rs:72-80`, `:189-199`); com o Claude ainda rodando, aparece o mesmo aviso do `tmux` abaixo. O passo 3 já diz "no X11".
+- **Várias janelas do `gnome-terminal`:** o foco escolhe uma janela pelo processo (`_NET_WM_PID`) e guarda só a primeira de cada um (`src/focus.rs:719-775`). As janelas do `gnome-terminal` são do mesmo processo, então com várias abertas o `Abrir` pode trazer para a frente a janela errada. É do produto; a correção vai em um PR separado.
+- **Sessão dentro do `tmux`, fora do Orca:** o servidor do `tmux` não tem janela entre os ancestrais, então o foco falha e, com o Claude ainda rodando, aparece o aviso "O Claude ainda está rodando fora do Orca e o Sentinel não consegue focar essa janela. {diretório}" (`src/focus.rs:250-261`, `src/focus/orca.rs:35-37`); o diretório é copiado quando há ferramenta de área de transferência. O passo 3 já diz a exceção. O conserto é do produto, em PR separado.
 
 ## Frases
 
@@ -38,7 +39,7 @@ Os dois são do produto. A correção vai em um PR separado.
 | Aprove, negue ou abra a sessão: no Orca, o Sentinel vai direto ao workspace. Fora dele, no X11, traz o terminal para a frente, exceto em sessões dentro do tmux. Se a sessão já fechou, abre um gnome-terminal com ela retomada. | Approve, deny, or open the session: in Orca, Sentinel goes straight to the workspace. Outside it, on X11, it brings the terminal to the front, except for sessions inside tmux. If the session already closed, it opens gnome-terminal with it resumed. | `widget/src/ui.rs`, `src/daemon/session_actions.rs`, `src/focus.rs:182-186` (Orca), `:189-199` e `:719-775` (X11), `:235-248` e `:100-104` (processo encerrado, `gnome-terminal`) | ok, com os limites acima |
 | Quatro estados, sempre na mesma ordem de urgência: Pede permissão, Esperando você, Rodando, Terminou. | Four states, always in the same order of urgency: Asking permission, Waiting for you, Running, Finished. | `widget/src/model.rs:594-597`, `:980-983`, `:218` | ok |
 | Aprovar ou negar pela notificação ou pelo widget | Approve or deny from the notification or the widget | `src/notifier/dbus.rs:230-232`, `widget/src/ui.rs:340-341` | ok |
-| Abrir a sessão com um clique | Open the session with one click | `widget/src/model.rs:963`, `src/daemon/session_actions.rs:17` | ok |
+| Abrir a sessão com um clique | Open the session with one click | `widget/src/model.rs:963`, `src/daemon/session_actions.rs:17`, `src/focus.rs:176-261` | ok, resumo do passo 3 da mesma página, com os mesmos limites (tmux, Wayland, várias janelas do `gnome-terminal`) |
 | Widget sempre visível, que recolhe numa pílula | An always-visible widget that collapses into a pill | `widget/src/persist.rs:30`, `widget/src/ui.rs:1217`, `widget/src/ui.rs:120`, `widget/src/view.rs:30` | ok |
 | Atalhos: Enter aprova, Esc nega | Shortcuts: Enter approves, Esc denies | `widget/src/model.rs:291-292` | ok |
 | Atualização com um comando: sentinel update | Update with one command: sentinel update | `src/main.rs:107`, `src/update/mod.rs:102` | ok |
