@@ -7,3 +7,4 @@
 /site/.astro
 /site/test-results
 /site/playwright-report
+/site/.lighthouseci

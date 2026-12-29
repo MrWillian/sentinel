@@ -24,6 +24,7 @@
     "tar": "tar",
     "gzip": "gzip",
     "systemctl": "systemctl --user",
+    "gnomeTerminal": "gnome-terminal",
     "check": "export PATH=\"$HOME/.local/bin:$PATH\" && sentinel status",
     "status": "sentinel status",
     "version": "sentinel version",

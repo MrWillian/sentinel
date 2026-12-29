@@ -128,12 +128,20 @@ test('read before running is open with manual check', () => {
   }
 });
 
+test('opening a session is promised only where it works', () => {
+  const how = (html) => text(section(html, 'how'));
+  assert.ok(how(pt).includes('Fora dele, no X11, traz o terminal para a frente, exceto em sessões dentro do tmux. Se a sessão já fechou, abre um gnome-terminal com ela retomada.'));
+  assert.ok(how(en).includes('Outside it, on X11, it brings the terminal to the front, except for sessions inside tmux. If the session already closed, it opens gnome-terminal with it resumed.'));
+});
+
 test('requirements list the supported system', () => {
-  const shared = ['Linux x86_64', 'systemctl --user', 'D-Bus', 'wget', 'curl', 'tar', 'gzip', 'sha256sum', 'GTK 4.8', 'libadwaita 1.2', 'XWayland', 'Claude Code 2.1.326', 'Ubuntu 24.04', 'Debian 12', 'Ubuntu 22.04', 'Fedora', 'Arch', 'KDE'];
+  const shared = ['Linux x86_64', 'systemctl --user', 'D-Bus', 'wget', 'curl', 'tar', 'gzip', 'sha256sum', 'gnome-terminal', 'GTK 4.8', 'libadwaita 1.2', 'XWayland', 'Claude Code 2.1.326', 'Ubuntu 24.04', 'Debian 12', 'Ubuntu 22.04', 'Fedora', 'Arch', 'KDE'];
   for (const [lang, html] of both) {
     const table = text(section(html, 'download').match(/<table[\s\S]*?<\/table>/)[0]);
     for (const item of shared) assert.ok(table.includes(item), `${lang}: ${item}`);
   }
+  assert.ok(text(section(pt, 'download')).includes('gnome-terminal (só para abrir uma sessão já fechada)'));
+  assert.ok(text(section(en, 'download')).includes('gnome-terminal (only to open a session that already closed)'));
   assert.match(text(section(pt, 'download')), /Ubuntu 22\.04 não é suportado\. Fedora, Arch e KDE não foram testados/);
   assert.match(text(section(en, 'download')), /Ubuntu 22\.04 is not supported\. Fedora, Arch and KDE have not been tested/);
 });

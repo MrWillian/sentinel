@@ -69,6 +69,12 @@ const { cmd } = product;
                   <th scope="row">{t(lang, `requirements.${item}.label`)}</th>
                   <td>
                     <Rich parts={parts(lang, `requirements.${item}.text`)} />
+                    {item === 'tools' && (
+                      <>
+                        <br />
+                        <Rich parts={parts(lang, 'requirements.tools.terminal')} />
+                      </>
+                    )}
                   </td>
                 </tr>
               ))
