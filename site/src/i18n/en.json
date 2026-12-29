@@ -23,7 +23,7 @@
   "how.step2.title": "The agent asks for permission",
   "how.step2.text": "Sentinel alerts you: in the widget, or by notification when the widget is closed.",
   "how.step3.title": "You decide",
-  "how.step3.text": "Approve, deny, or open the session: in Orca, Sentinel goes straight to the workspace. Elsewhere, on X11, it brings the terminal to the front; if the session already closed, it opens {cmd.gnomeTerminal} with it resumed.",
+  "how.step3.text": "Approve, deny, or open the session: in Orca, Sentinel goes straight to the workspace. Outside it, on X11, it brings the terminal to the front, except for sessions inside tmux. If the session already closed, it opens {cmd.gnomeTerminal} with it resumed.",
   "sessions.title": "What you see in each session",
   "sessions.intro": "Four states, always in the same order of urgency.",
   "state.permission": "Asking permission",

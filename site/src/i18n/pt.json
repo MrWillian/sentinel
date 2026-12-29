@@ -23,7 +23,7 @@
   "how.step2.title": "O agente pede permissão",
   "how.step2.text": "O Sentinel avisa: no widget, ou por notificação quando o widget está fechado.",
   "how.step3.title": "Você decide",
-  "how.step3.text": "Aprove, negue ou abra a sessão: no Orca, o Sentinel vai direto ao workspace. Fora dele, no X11, traz o terminal para a frente; se a sessão já fechou, abre um {cmd.gnomeTerminal} com ela retomada.",
+  "how.step3.text": "Aprove, negue ou abra a sessão: no Orca, o Sentinel vai direto ao workspace. Fora dele, no X11, traz o terminal para a frente, exceto em sessões dentro do tmux. Se a sessão já fechou, abre um {cmd.gnomeTerminal} com ela retomada.",
   "sessions.title": "O que você vê em cada sessão",
   "sessions.intro": "Quatro estados, sempre na mesma ordem de urgência.",
   "state.permission": "Pede permissão",

@@ -128,6 +128,12 @@ test('read before running is open with manual check', () => {
   }
 });
 
+test('opening a session is promised only where it works', () => {
+  const how = (html) => text(section(html, 'how'));
+  assert.ok(how(pt).includes('Fora dele, no X11, traz o terminal para a frente, exceto em sessões dentro do tmux. Se a sessão já fechou, abre um gnome-terminal com ela retomada.'));
+  assert.ok(how(en).includes('Outside it, on X11, it brings the terminal to the front, except for sessions inside tmux. If the session already closed, it opens gnome-terminal with it resumed.'));
+});
+
 test('requirements list the supported system', () => {
   const shared = ['Linux x86_64', 'systemctl --user', 'D-Bus', 'wget', 'curl', 'tar', 'gzip', 'sha256sum', 'gnome-terminal', 'GTK 4.8', 'libadwaita 1.2', 'XWayland', 'Claude Code 2.1.326', 'Ubuntu 24.04', 'Debian 12', 'Ubuntu 22.04', 'Fedora', 'Arch', 'KDE'];
   for (const [lang, html] of both) {
