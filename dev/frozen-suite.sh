@@ -98,6 +98,10 @@ function added_field(s) {
   # test files the feature touches.
   if (s ~ /^ *workspace: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/ui.rs"
   if (s ~ /^ *(symbol|place): None,$/) return file == "widget/src/view.rs"
+  # The "Sempre permitir" rule got its own field: `None` in the old literals, and
+  # the one old test of the button hint now sets it.
+  if (s ~ /^ *always_rule: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/ui.rs" || file == "widget/src/view.rs"
+  if (s == "        triple.always_rule = Some(\"npm test\".into());") return file == "widget/src/model.rs"
   return s ~ /^ *(agent|agent_pid|agent_starttime|can_decide|can_approve|observe_only|observe_reason|origin): [^;{}]*,$/
 }
 function is_exception(fn,    n, parts, i) {
@@ -185,6 +189,60 @@ function warning_swap_match(base, head, j, i) {
     head[i + 3] == "        out.err" &&
     head[i + 4] == "    );"
 }
+# Widget fallback tests (QA PR 109, 2026-12-26): only these exact line swaps,
+# per file, are accepted: the two short waits become 5 s, and the tests that
+# keep a widget quiet confirm the request through `quiet_daemon` before the
+# daemon's 3 s ack window can expire under load.
+function widget_fallback_match(base, head,    expected) {
+  if (file != "tests/widget_fallback.rs") return 0
+  expected = base
+  gsub(/Duration::from_secs\(2\)/, "Duration::from_secs(5)", expected)
+  gsub(/Duration::from_millis\(500\)/, "Duration::from_secs(5)", expected)
+  if (base ~ /^ *let d = Daemon::start\(("quiet-|&format!\("(seen|left)-stop-)/)
+    gsub(/let d = Daemon::start\(/, "let (d, _acker) = quiet_daemon(", expected)
+  return expected != base && head == expected
+}
+# QA PR 109 follow-up: the daemon restart test now retries a port stolen before
+# the child binds, and its timeouts are longer under load. Only these exact
+# lines, in that one test, are accepted.
+function hook_cli_match(base, head, fn) {
+  if (file != "tests/hook_cli.rs" || fn != "daemon_restart_releases_waiting_hook_without_decision") return 0
+  if (base == "    let port = reserved.port();")
+    return head == "    let mut port = reserved.port();"
+  if (base == "    let mut daemon = spawn_daemon(&paths, &bus.address);")
+    return head == "    let mut daemon = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;"
+  if (base == "        assert!(t.elapsed() < Duration::from_secs(5), \"daemon not ready\");")
+    return head == "        assert!(t.elapsed() < Duration::from_secs(10), \"daemon not ready\");"
+  if (base == "        assert!(t.elapsed() < Duration::from_secs(5), \"no Notify\");")
+    return head == "        assert!(t.elapsed() < Duration::from_secs(10), \"no Notify\");"
+  if (base == "    let mut restarted = spawn_daemon(&paths, &bus.address);")
+    return head == "    let mut restarted = spawn_daemon_reserved(&paths, &bus.address, &mut port, 30).await;"
+  if (base == "    let run = finish(hook, Duration::from_secs(1)).await;")
+    return head == "    let run = finish(hook, Duration::from_secs(5)).await;"
+  return 0
+}
+# QA PR 114 follow-up: the newer-installed test gets its own temp directory
+# instead of sharing "newer" with the fixture test.
+function update_newer_match(base, head, fn) {
+  if (file != "tests/update_cli.rs" || fn != "update_installed_newer_than_latest_does_nothing") return 0
+  if (base == "    let paths = home(\"newer\");")
+    return head == "    let paths = home(\"installed-newer\");"
+  return 0
+}
+# QA PR 118 follow-up: the widget test spawns a freshly copied executable;
+# retry only transient ETXTBSY on that exact spawn line.
+function install_match(base, head, fn) {
+  if (file != "tests/install.rs" || fn != "uninstall_stops_only_the_installed_widget") return 0
+  if (base == "        Command::new(path).arg(\"60\").spawn().unwrap()")
+    return head == "        spawn_retrying(Command::new(path).arg(\"60\")).unwrap()"
+  return 0
+}
+# The update_cli and install exceptions accept only their exact swaps, no
+# added lines (not even a struct field like `agent: None,`).
+function exact_only(fn, allow_flake) {
+  if (allow_flake || fn == "update_installed_newer_than_latest_does_nothing") return 1
+  return file == "tests/install.rs" && fn == "uninstall_stops_only_the_installed_widget"
+}
 # Number of base lines replaced at base[j] under the update_cli flake
 # exception, or 0 when the pair is not the exact swap.
 function refusing_base_match(base, head, j, i, nb, nh) {
@@ -197,9 +255,10 @@ function refusing_base_match(base, head, j, i, nb, nh) {
   return 4
 }
 # 1 when `head` is `base` plus, at most, added struct fields and, in the
-# listed tests, the exact ABR-45 text swap, the update_cli flake swap or the
-# exact long-command notice swap of AD-072.
-function same(base, head, allow_notice, allow_flake, allow_long,    b, h, nb, nh, i, j, n) {
+# listed tests, the exact ABR-45 text swap, the update warning swap, one exact
+# widget-fallback swap, the exact hook_cli restart swaps, the update_cli/install
+# flake swaps or the exact long-command notice swap of AD-072.
+function same(base, head, allow_notice, allow_flake, allow_long, fn,    b, h, nb, nh, i, j, n) {
   nb = split(base, b, "\n")
   nh = split(head, h, "\n")
   i = 1
@@ -223,13 +282,36 @@ function same(base, head, allow_notice, allow_flake, allow_long,    b, h, nb, nh
         continue
       }
     }
-    if (allow_flake && j <= nb) {
-      n = refusing_base_match(b, h, j, i, nb, nh)
-      if (n > 0) {
-        j += n
-        i++
-        continue
+    if (j <= nb && widget_fallback_match(b[j], h[i])) {
+      j++
+      i++
+      continue
+    }
+    if (j <= nb && hook_cli_match(b[j], h[i], fn)) {
+      j++
+      i++
+      continue
+    }
+    if (j <= nb && update_newer_match(b[j], h[i], fn)) {
+      j++
+      i++
+      continue
+    }
+    if (j <= nb && install_match(b[j], h[i], fn)) {
+      j++
+      i++
+      continue
+    }
+    if (exact_only(fn, allow_flake)) {
+      if (j <= nb) {
+        n = refusing_base_match(b, h, j, i, nb, nh)
+        if (n > 0) {
+          j += n
+          i++
+          continue
+        }
       }
+      return 0
     }
     if (allow_long) {
       if (j <= nb && b[j] == "        assert!(n.body.ends_with(&cut), \"{}\", n.body);" &&
@@ -280,7 +362,7 @@ END {
     for (j = 1; j <= nh; j++) {
       if (j in taken || bname[i] != hname[j]) continue
       named = 1
-      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]), is_flake_exception(bname[i]), is_long_exception(bname[i]))) { taken[j] = 1; done[i] = 1; break }
+      if (same(bbody[i], hbody[j], is_notice_exception(bname[i]), is_flake_exception(bname[i]), is_long_exception(bname[i]), bname[i])) { taken[j] = 1; done[i] = 1; break }
     }
     if (!(i in done) && is_exception(bname[i])) {
       for (j = 1; j <= nh; j++) {

@@ -180,6 +180,7 @@ impl Model {
             id: req.id,
             created_at: req.created_at,
             can_always: req.can_always,
+            always_rule: req.always_rule,
             title: req.title,
             body: req.body,
             can_decide: req.can_decide && !session.observe_only,
@@ -919,14 +920,13 @@ fn request_buttons(pending: &PendingInfo, notice: Option<&'static str>) -> Vec<A
         action: ButtonAction::Deny,
     });
     if pending.can_approve && pending.can_always {
-        let rule = pending
-            .body
-            .lines()
-            .find_map(|line| line.strip_prefix("Sempre permitir: "))
-            .unwrap_or("");
+        let tooltip = match &pending.always_rule {
+            Some(rule) => format!("{ALWAYS}: {rule}"),
+            None => ALWAYS.to_string(),
+        };
         buttons.push(ActionButton {
             label: SHORT_ALWAYS,
-            tooltip: format!("{ALWAYS}: {rule}"),
+            tooltip,
             style: ButtonStyle::Plain,
             action: ButtonAction::Always,
         });
@@ -1128,6 +1128,7 @@ mod tests {
             can_decide: true,
             can_approve: true,
             can_always,
+            always_rule: None,
             created_at: "2026-11-29T12:00:00.000Z".into(),
         }
     }
@@ -1595,6 +1596,7 @@ mod tests {
             body: "ls".into(),
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: false,
+            always_rule: None,
             status: "resolved".into(),
             can_decide: true,
             can_approve: true,
@@ -2163,6 +2165,7 @@ mod tests {
             body: "edit: a".into(),
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: true,
+            always_rule: None,
             status: "pending".into(),
             can_decide: true,
             can_approve: false,
@@ -2180,6 +2183,19 @@ mod tests {
     }
 
     #[test]
+    fn the_always_hint_reads_only_the_rule_field() {
+        let mut request = pending("r", true);
+        request.body = "mcp__x__y: a\nSempre permitir: outra\nSempre permitir: regra".into();
+        request.always_rule = Some("regra".into());
+        let buttons = request_buttons(&request, None);
+        assert_eq!(buttons[2].tooltip, "Sempre permitir: regra");
+
+        request.always_rule = None;
+        let buttons = request_buttons(&request, None);
+        assert_eq!(buttons[2].tooltip, "Sempre permitir");
+    }
+
+    #[test]
     fn request_card_lines_buttons_and_order() {
         let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
         let mut single = pending("one", false);
@@ -2187,6 +2203,7 @@ mod tests {
         single.created_at = "2026-11-29T11:57:00.000Z".into();
         let mut triple = pending("three", true);
         triple.body = "Bash: npm test\n\u{26a0} fora do sandbox\nSempre permitir: npm test".into();
+        triple.always_rule = Some("npm test".into());
         triple.created_at = "2026-11-29T11:58:00.000Z".into();
         info.pending = vec![single, triple];
         let mut model = Model::new();
@@ -2365,6 +2382,7 @@ mod tests {
             body: "ls".into(),
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: false,
+            always_rule: None,
             status: "pending".into(),
             can_decide: true,
             can_approve: true,
@@ -2501,6 +2519,7 @@ mod tests {
             body: "ls".into(),
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: false,
+            always_rule: None,
             status: "resolved".into(),
             can_decide: true,
             can_approve: true,
