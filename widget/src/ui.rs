@@ -86,6 +86,23 @@ fn hit_target(
     None
 }
 
+/// The permission card under the point, looked up in the layout on screen now.
+fn hit_card(
+    window: &gtk4::Window,
+    live: &LiveCards,
+    x: f64,
+    y: f64,
+) -> Option<(String, gtk4::Widget)> {
+    let mut cursor = window.pick(x, y, gtk4::PickFlags::DEFAULT);
+    while let Some(widget) = cursor {
+        if let Some(found) = live.cards.iter().find(|(_, card)| *card == widget) {
+            return Some(found.clone());
+        }
+        cursor = widget.parent();
+    }
+    None
+}
+
 fn decide_request(
     guard: &guard::RequestGuard,
     id: &str,
@@ -921,6 +938,15 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 hit_target(&window_for_click, &live, x, y)
             };
             let Some(target) = target else {
+                // A press on the card body selects it. The card's own gesture
+                // can miss it when the list was just rebuilt under a pointer
+                // that has not moved.
+                let found = hit_card(window_for_click.upcast_ref(), &live_press.borrow(), x, y);
+                if let Some((id, card)) = found {
+                    view::grab_focus_without_scroll(&card);
+                    model.borrow_mut().select(Some(id.clone()));
+                    mark_selected(&live_press.borrow(), Some(&id));
+                }
                 return;
             };
             let card = live_press
@@ -2511,6 +2537,7 @@ mod tests {
                     can_decide: true,
                     can_approve: true,
                     can_always: true,
+                    always_rule: None,
                     created_at: "2026-11-29T12:00:00.000Z".into(),
                 }],
                 state: "pede_permissao".into(),
@@ -2776,6 +2803,25 @@ mod tests {
             let guard = screen.guard.borrow();
             assert!(!guard.approval_allowed("r3", now + Duration::from_millis(499)));
             assert!(guard.approval_allowed("r3", now + Duration::from_millis(500)));
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn a_point_on_a_card_body_finds_that_card_after_a_redraw() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2"], "ls");
+            screen.settle(Instant::now());
+            screen.redraw();
+            screen.settle(Instant::now());
+            let bounds = screen.card("r1").compute_bounds(&screen.window).unwrap();
+            let found = hit_card(
+                &screen.window,
+                &screen.live.borrow(),
+                f64::from(bounds.x() + bounds.width() / 2.0),
+                f64::from(bounds.y() + 10.0),
+            );
+            assert_eq!(found.map(|(id, _)| id).as_deref(), Some("r1"));
         });
     }
 
