@@ -1,7 +1,9 @@
 name: release
 
 # A tag vX.Y.Z builds the package, checks it on clean containers and only then publishes the
-# release with the tarball and SHA256SUMS. Nothing else in the repository publishes (PROD-06).
+# release with the tarball and SHA256SUMS. Nothing else in the repository publishes a release
+# (PROD-06). The web page is another thing: site.yml publishes it to GitHub Pages, and the last
+# job here only asks it to run again, so that the page shows the new version.
 on:
   push:
     tags: ['v*.*.*']
@@ -45,3 +47,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --verify-tag
+
+  # A release created with GITHUB_TOKEN raises no `release` event: ask for the site by name.
+  site:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run the site on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
