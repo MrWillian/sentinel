@@ -485,6 +485,7 @@
 - **Scope**: multiagente — AGE-01 a AGE-04, AGE-17, AGE-18; `src/protocol.rs`, `src/daemon/`, `src/procinfo.rs`, `src/focus.rs`.
 - **Date**: 2026-12-20
 - **Status**: active (AD-058); spec aprovada pelo dono em 2026-12-20
+- **Exceção**: em 2026-12-31, o Tech Lead aprovou a exceção `capture_names_match`, restrita a `widget/src/capture.rs`, função `v3_fixtures_exist_with_the_capture_sizes` e três trocas exatas de nome, porque os nomes da cena passaram a ser genéricos (PR 128).
 
 ### AD-059
 - **Decision**: `sentinel install` não faz perguntas. Integra o Claude e os agentes detectados; `--agent <nome>` e `--skip-agent <nome>` (repetíveis) mudam o conjunto, e a escolha fica gravada no registro de instalação (`agents.include`, `agents.skip`, `agents.integrated`). O conjunto aplicado é detectados mais `include`, menos `skip`, e o `sentinel update` o reaplica porque roda o `install` do pacote sem flags (AD-056). O instalador nunca apaga nem reordena entradas de terceiros: acrescenta no fim, reconhece o que é dele pelo comando, e o `uninstall` remove só isso. Os testes usam fixtures de `~/.cursor/hooks.json` e do diretório de plugins do opencode com entradas do Orca e do rtk.
