@@ -143,6 +143,30 @@ impl RequestGuard {
     }
 }
 
+/// Activation keys that are down, by hardware key code. Auto-repeat sends
+/// more presses with no release between them, so only the first one is new.
+#[derive(Debug, Default)]
+pub struct HeldKeys {
+    down: HashSet<u32>,
+}
+
+impl HeldKeys {
+    /// Records a press. `true` when the key was not already down.
+    pub fn press(&mut self, code: u32) -> bool {
+        self.down.insert(code)
+    }
+
+    pub fn release(&mut self, code: u32) {
+        self.down.remove(&code);
+    }
+
+    /// Forgets every key, used when the window gains focus: releases that
+    /// happened elsewhere were never seen.
+    pub fn clear(&mut self) {
+        self.down.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,6 +274,18 @@ mod tests {
         assert_ne!(guard.version("r1"), version);
         assert!(!guard.approval_allowed("r1", later + Duration::from_millis(499)));
         assert!(guard.approval_allowed("r1", later + APPROVAL_DELAY));
+    }
+
+    #[test]
+    fn a_key_is_new_only_until_it_is_released() {
+        let mut held = HeldKeys::default();
+        assert!(held.press(36));
+        assert!(!held.press(36));
+        assert!(held.press(65));
+        held.release(36);
+        assert!(held.press(36));
+        held.clear();
+        assert!(held.press(65));
     }
 
     #[test]

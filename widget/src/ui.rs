@@ -344,13 +344,14 @@ fn observe_cards(
 }
 
 /// Whether Enter may approve request `id` now: its Approve button wholly on
-/// screen and the wait over. A button off screen is scrolled to instead.
+/// screen, this key press new and the wait over. A button off screen is
+/// scrolled to instead.
 fn enter_may_approve(
     id: &str,
     live: &RefCell<LiveCards>,
     scroll: &gtk4::ScrolledWindow,
     guard: &RefCell<guard::RequestGuard>,
-    await_release: &Cell<bool>,
+    new_press: bool,
     now: Instant,
 ) -> bool {
     let button = live
@@ -362,11 +363,10 @@ fn enter_may_approve(
     let Some(button) = button else {
         return false;
     };
-    if await_release.get() {
+    if !new_press {
         return false;
     }
     if !keyboard_may_approve(&button, scroll, guard, now) {
-        await_release.set(true);
         return false;
     }
     decide_request(&guard.borrow(), id, model::ButtonAction::Approve, now).is_some()
@@ -780,11 +780,12 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         });
     }
 
-    // Set when Enter only scrolled to the button: approving takes a new press,
-    // so a held key that auto-repeats decides nothing.
-    let await_release = Rc::new(Cell::new(false));
+    // Only a new press of Enter or space may approve: auto-repeat, and a key
+    // that was already down when the wait ended, decide nothing.
+    let held_keys = Rc::new(RefCell::new(guard::HeldKeys::default()));
+    let new_press = Rc::new(Cell::new(false));
     // A focused button activates on Enter or space before the window sees the
-    // key, so an approval button off screen is stopped on the way down.
+    // key, so approvals are filtered on the way down.
     let button_keys = gtk4::EventControllerKey::new();
     button_keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     {
@@ -792,12 +793,15 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let live = Rc::clone(&live);
         let scroll = scroll.clone();
         let guard = Rc::clone(&guard);
-        let await_on_release = Rc::clone(&await_release);
-        let await_release = Rc::clone(&await_release);
-        button_keys.connect_key_pressed(move |_, key, _, _| {
+        let sample_cards = Rc::clone(&sample_cards);
+        let new_press = Rc::clone(&new_press);
+        let released_keys = Rc::clone(&held_keys);
+        let held_keys = Rc::clone(&held_keys);
+        button_keys.connect_key_pressed(move |_, key, code, _| {
             if !is_activation_key(key) {
                 return gtk4::glib::Propagation::Proceed;
             }
+            new_press.set(held_keys.borrow_mut().press(code));
             let Some(focused) = gtk4::prelude::GtkWindowExt::focus(&window_for_keys) else {
                 return gtk4::glib::Propagation::Proceed;
             };
@@ -805,37 +809,44 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 .borrow()
                 .buttons
                 .get(&(focused.as_ptr() as usize))
-                .is_some_and(|target| {
+                .filter(|target| {
                     matches!(
                         target.action,
                         model::ButtonAction::Approve | model::ButtonAction::Always
                     )
-                });
-            if !approval {
+                })
+                .map(|target| (target.id.clone(), target.action));
+            let Some((id, action)) = approval else {
                 return gtk4::glib::Propagation::Proceed;
-            }
-            if await_release.get() {
+            };
+            if !new_press.get() {
                 return gtk4::glib::Propagation::Stop;
             }
-            if !keyboard_may_approve(&focused, &scroll, &guard, Instant::now()) {
-                await_release.set(true);
+            sample_cards();
+            let now = Instant::now();
+            // The button clicks a moment after the press, so the wait has to
+            // be over already at the press.
+            if !keyboard_may_approve(&focused, &scroll, &guard, now)
+                || decide_request(&guard.borrow(), &id, action, now).is_none()
+            {
                 return gtk4::glib::Propagation::Stop;
             }
             gtk4::glib::Propagation::Proceed
         });
-        button_keys.connect_key_released(move |_, key, _, _| {
-            if is_activation_key(key) {
-                await_on_release.set(false);
-            }
+        button_keys.connect_key_released(move |_, _, code, _| {
+            released_keys.borrow_mut().release(code);
         });
     }
     window.add_controller(button_keys);
-    // The release is lost when the window stops being active with the key down.
+    // Coming back to the window starts over: a key already down elsewhere
+    // repeats inside the new wait and stays held until released.
     window.connect_is_active_notify({
-        let await_release = Rc::clone(&await_release);
+        let held_keys = Rc::clone(&held_keys);
+        let guard = Rc::clone(&guard);
         move |window| {
-            if !window.is_active() {
-                await_release.set(false);
+            if window.is_active() {
+                held_keys.borrow_mut().clear();
+                guard.borrow_mut().restart(Instant::now());
             }
         }
     });
@@ -851,7 +862,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let sample_cards = Rc::clone(&sample_cards);
         let live = Rc::clone(&live);
         let scroll = scroll.clone();
-        let await_release = Rc::clone(&await_release);
+        let new_press = Rc::clone(&new_press);
         keys.connect_key_pressed(move |_, key, _, _| {
             let mapped = match key.name().as_deref() {
                 Some("Return") | Some("KP_Enter") => Some(Key::Enter),
@@ -875,7 +886,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                         &live,
                         &scroll,
                         &guard,
-                        &await_release,
+                        new_press.get(),
                         Instant::now(),
                     ) {
                         return gtk4::glib::Propagation::Stop;
@@ -2561,7 +2572,6 @@ mod tests {
         live: RefCell<LiveCards>,
         guard: RefCell<guard::RequestGuard>,
         before: Cell<Option<f64>>,
-        await_release: Cell<bool>,
     }
 
     impl Screen {
@@ -2583,7 +2593,6 @@ mod tests {
                 live: RefCell::new(LiveCards::default()),
                 guard: RefCell::new(guard::RequestGuard::new()),
                 before: Cell::new(None),
-                await_release: Cell::new(false),
             };
             screen.model.borrow_mut().apply(snapshot(ids, body));
             screen.redraw();
@@ -2638,15 +2647,7 @@ mod tests {
         }
 
         fn enter(&self, id: &str, now: Instant) -> bool {
-            self.await_release.set(false);
-            enter_may_approve(
-                id,
-                &self.live,
-                &self.scroll,
-                &self.guard,
-                &self.await_release,
-                now,
-            )
+            enter_may_approve(id, &self.live, &self.scroll, &self.guard, true, now)
         }
 
         fn card(&self, id: &str) -> gtk4::Widget {
@@ -2707,7 +2708,7 @@ mod tests {
 
     #[test]
     #[ignore = "needs a display; run with --ignored under Xvfb"]
-    fn a_held_enter_that_scrolled_approves_nothing_until_released() {
+    fn a_repeated_enter_approves_nothing_and_a_new_press_does() {
         crate::gtk_test::with_gtk(|| {
             let screen = Screen::new(&["r1", "r2", "r3", "r4"], "ls");
             let t0 = Instant::now();
@@ -2722,7 +2723,7 @@ mod tests {
                 &screen.live,
                 &screen.scroll,
                 &screen.guard,
-                &screen.await_release,
+                false,
                 t0 + SECOND * 3,
             ));
             assert!(screen.enter("r1", t0 + SECOND * 3));
