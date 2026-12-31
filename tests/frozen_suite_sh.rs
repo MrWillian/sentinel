@@ -930,3 +930,119 @@ fn frozen_suite_accepts_only_the_exact_install_spawn_retry() {
     let out = repo.check();
     assert_eq!(out.status.code(), Some(1), "{out:?}");
 }
+
+const CAPTURE_NAMES_BASE: &str = "#[cfg(test)]
+mod tests {
+    #[test]
+    fn v3_fixtures_exist_with_the_capture_sizes() {
+        for needle in [
+            \"dev-mobile\",
+            \"git push origin feat/onboarding\",
+            \"danio\",
+            \"english-teacher\",
+        ] {
+            assert!(text.contains(needle), \"{needle} em {text}\");
+        }
+    }
+}
+";
+
+fn capture_names_head(base: &str) -> String {
+    base.replace("\"dev-mobile\",", "\"checkout-api\",")
+        .replace("\"danio\",", "\"web-app\",")
+        .replace("\"english-teacher\",", "\"docs-site\",")
+}
+
+/// A repository whose base holds `base` in `file` and whose HEAD holds `head`.
+fn capture_names_check(tag: &str, file: &str, base: &str, head: &str) -> Output {
+    assert_ne!(base, head, "{tag}");
+    let repo = Repo::new(tag);
+    repo.write(file, base);
+    repo.commit();
+    repo.git(&["tag", "-f", "base"]);
+    repo.write(file, head);
+    repo.commit();
+    repo.check()
+}
+
+#[test]
+fn frozen_suite_accepts_the_three_capture_name_swaps() {
+    let out = capture_names_check(
+        "capture-names-ok",
+        "widget/src/capture.rs",
+        CAPTURE_NAMES_BASE,
+        &capture_names_head(CAPTURE_NAMES_BASE),
+    );
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn frozen_suite_rejects_any_other_change_to_the_capture_names_test() {
+    let accepted = capture_names_head(CAPTURE_NAMES_BASE);
+    let cases = [
+        (
+            "other-name",
+            accepted.replace("\"web-app\"", "\"other-app\""),
+        ),
+        (
+            "crossed-names",
+            accepted.replace("\"checkout-api\"", "\"docs-site\""),
+        ),
+        (
+            "removed-line",
+            accepted.replace("            \"web-app\",\n", ""),
+        ),
+        (
+            "added-line",
+            accepted.replace(
+                "            \"web-app\",\n",
+                "            \"web-app\",\n            \"infra\",\n",
+            ),
+        ),
+        (
+            "added-field",
+            accepted.replace(
+                "            \"web-app\",\n",
+                "            \"web-app\",\n        agent: None,\n",
+            ),
+        ),
+    ];
+    for (tag, head) in cases {
+        assert_ne!(head, accepted, "{tag}");
+        let out = capture_names_check(
+            &format!("capture-names-{tag}"),
+            "widget/src/capture.rs",
+            CAPTURE_NAMES_BASE,
+            &head,
+        );
+        assert_eq!(out.status.code(), Some(1), "{tag}: {out:?}");
+        assert!(
+            text(&out).contains("fn v3_fixtures_exist_with_the_capture_sizes: corpo alterado"),
+            "{tag}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn frozen_suite_rejects_the_capture_name_swaps_elsewhere() {
+    let other_fn = CAPTURE_NAMES_BASE.replace(
+        "fn v3_fixtures_exist_with_the_capture_sizes()",
+        "fn another_capture_test()",
+    );
+    for (tag, file, base) in [
+        (
+            "capture-names-other-fn",
+            "widget/src/capture.rs",
+            other_fn.as_str(),
+        ),
+        (
+            "capture-names-other-file",
+            "widget/src/model.rs",
+            CAPTURE_NAMES_BASE,
+        ),
+    ] {
+        let out = capture_names_check(tag, file, base, &capture_names_head(base));
+        assert_eq!(out.status.code(), Some(1), "{tag}: {out:?}");
+        assert!(text(&out).contains("corpo alterado"), "{tag}: {out:?}");
+    }
+}
