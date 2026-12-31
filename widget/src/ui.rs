@@ -1459,6 +1459,9 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     });
 
     window.present();
+    // GTK focuses the first button of a window it shows. Nobody chose it, so a
+    // redraw must not keep it.
+    gtk4::prelude::GtkWindowExt::set_focus(&window, None::<&gtk4::Widget>);
 }
 
 /// Applies one integrations answer from the 30 s poll: only a changed list
