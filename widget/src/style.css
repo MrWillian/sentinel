@@ -109,6 +109,13 @@
   color: @sentinel_bad;
 }
 
+/* The card Enter and Esc act on. Only colour and shadow: a change of size would
+   restart the approval wait. */
+.request-card.selected {
+  border-color: @sentinel_fg;
+  box-shadow: 0 0 0 2px @sentinel_fg;
+}
+
 /* The pulse that plays when a request arrives; the widget sets the delay. */
 @keyframes arrive {
   from {

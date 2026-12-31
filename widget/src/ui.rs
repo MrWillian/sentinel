@@ -24,6 +24,7 @@ type RequestDecision = Rc<dyn Fn(&str, model::ButtonAction)>;
 struct ActionTarget {
     id: String,
     action: model::ButtonAction,
+    button: gtk4::Widget,
 }
 
 #[derive(Default)]
@@ -85,6 +86,23 @@ fn hit_target(
     None
 }
 
+/// The permission card under the point, looked up in the layout on screen now.
+fn hit_card(
+    window: &gtk4::Window,
+    live: &LiveCards,
+    x: f64,
+    y: f64,
+) -> Option<(String, gtk4::Widget)> {
+    let mut cursor = window.pick(x, y, gtk4::PickFlags::DEFAULT);
+    while let Some(widget) = cursor {
+        if let Some(found) = live.cards.iter().find(|(_, card)| *card == widget) {
+            return Some(found.clone());
+        }
+        cursor = widget.parent();
+    }
+    None
+}
+
 fn decide_request(
     guard: &guard::RequestGuard,
     id: &str,
@@ -137,6 +155,259 @@ fn release_decision(
         return None;
     }
     decide_request(guard, &press.id, press.action, now)
+}
+
+/// CSS class of the card that Enter and Esc act on.
+const SELECTED_CLASS: &str = "selected";
+
+/// Marks the selected card on screen and unmarks the others.
+fn mark_selected(live: &LiveCards, selected: Option<&str>) {
+    for (id, card) in &live.cards {
+        if Some(id.as_str()) == selected {
+            card.add_css_class(SELECTED_CLASS);
+        } else {
+            card.remove_css_class(SELECTED_CLASS);
+        }
+    }
+}
+
+/// After the tree was rebuilt, gives focus back to the selected card without
+/// scrolling and marks it. When that is not possible the selection is dropped.
+/// Focus only moves inside this window: the window is never activated.
+fn restore_selection(model: &RefCell<Model>, live: &RefCell<LiveCards>) {
+    let selected = model.borrow().selected_id();
+    let selected = selected.filter(|id| {
+        let card = live
+            .borrow()
+            .cards
+            .iter()
+            .find(|(card_id, _)| card_id == id)
+            .map(|(_, card)| card.clone());
+        card.is_some_and(|card| view::grab_focus_without_scroll(&card))
+    });
+    model.borrow_mut().select(selected.clone());
+    mark_selected(&live.borrow(), selected.as_deref());
+}
+
+/// Whether the whole of `widget` is inside the visible area of the list.
+fn fully_visible(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) -> bool {
+    let Some(viewport) = scroll.child() else {
+        return false;
+    };
+    let Some(bounds) = widget.compute_bounds(&viewport) else {
+        return false;
+    };
+    // Half a pixel of slack for fractional allocations.
+    bounds.width() > 0.0
+        && bounds.height() > 0.0
+        && bounds.x() >= -0.5
+        && bounds.y() >= -0.5
+        && bounds.x() + bounds.width() <= viewport.width() as f32 + 0.5
+        && bounds.y() + bounds.height() <= viewport.height() as f32 + 0.5
+}
+
+/// Scrolls the list just enough to show `widget`.
+fn scroll_to(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) {
+    let Some(viewport) = scroll.child() else {
+        return;
+    };
+    let Some(bounds) = widget.compute_bounds(&viewport) else {
+        return;
+    };
+    let adjustment = scroll.vadjustment();
+    let top = f64::from(bounds.y());
+    let bottom = top + f64::from(bounds.height());
+    let page = f64::from(viewport.height());
+    let delta = if top < 0.0 {
+        top.floor()
+    } else if bottom > page {
+        (bottom - page).ceil()
+    } else {
+        return;
+    };
+    adjustment.set_value(adjustment.value() + delta);
+}
+
+/// The keyboard gate of an approval button: `true` when it is wholly on screen.
+/// Otherwise the list scrolls to it, every card waits again and nothing may be
+/// decided with this key press.
+fn keyboard_may_approve(
+    button: &gtk4::Widget,
+    scroll: &gtk4::ScrolledWindow,
+    guard: &RefCell<guard::RequestGuard>,
+    now: Instant,
+) -> bool {
+    if fully_visible(button, scroll) {
+        return true;
+    }
+    scroll_to(button, scroll);
+    guard.borrow_mut().restart(now);
+    false
+}
+
+/// Restarts the approval wait when a redraw left the list scrolled higher than
+/// before because its content shrank. Called once the new cards are laid out.
+fn restart_if_list_moved(
+    before: &Cell<Option<f64>>,
+    value: f64,
+    guard: &RefCell<guard::RequestGuard>,
+    now: Instant,
+) {
+    if before.take().is_some_and(|before| value < before - 0.5) {
+        guard.borrow_mut().restart(now);
+    }
+}
+
+/// Puts a newly built list in the scrolled window, keeping the scroll position
+/// and the selected card.
+fn replace_list(
+    window: &gtk4::Window,
+    scroll: &gtk4::ScrolledWindow,
+    built: &view::BuiltView,
+    model: &RefCell<Model>,
+    guard: &RefCell<guard::RequestGuard>,
+    live: &RefCell<LiveCards>,
+    scroll_before_redraw: &Cell<Option<f64>>,
+) {
+    let saved_scroll = scroll.vadjustment().value();
+    guard.borrow_mut().begin_paint(
+        built.requests.iter().map(|request| request.id.as_str()),
+        Instant::now(),
+    );
+    {
+        let mut live = live.borrow_mut();
+        live.root = Some(built.root.clone());
+        live.cards = built
+            .requests
+            .iter()
+            .map(|request| (request.id.clone(), request.card.clone()))
+            .collect();
+        live.buttons.clear();
+        for request in &built.requests {
+            for (action, button) in &request.buttons {
+                live.buttons.insert(
+                    button.as_ptr() as usize,
+                    ActionTarget {
+                        id: request.id.clone(),
+                        action: *action,
+                        button: button.clone().upcast(),
+                    },
+                );
+            }
+        }
+    }
+    // Clearing focus before replacing the tree keeps the header button from
+    // taking focus again (and scrolling the list back to it).
+    gtk4::prelude::GtkWindowExt::set_focus(window, None::<&gtk4::Widget>);
+    scroll.set_child(Some(&built.root));
+    let adjustment = scroll.vadjustment();
+    if adjustment.page_size() > 0.0 {
+        let lower = adjustment.lower();
+        let upper = (adjustment.upper() - adjustment.page_size()).max(lower);
+        adjustment.set_value(saved_scroll.clamp(lower, upper));
+    }
+    // The layout that may still clamp this has not run yet; two redraws before
+    // it keep the older, higher position.
+    let before = scroll_before_redraw.get().unwrap_or(saved_scroll);
+    scroll_before_redraw.set(Some(before.max(saved_scroll)));
+    restore_selection(model, live);
+}
+
+/// Measures every card for the guard. `false` while some card has no layout
+/// yet; once all have one, a list that moved in the last redraw is noticed.
+fn observe_cards(
+    live: &RefCell<LiveCards>,
+    guard: &RefCell<guard::RequestGuard>,
+    scroll_before_redraw: &Cell<Option<f64>>,
+    scroll_value: f64,
+    now: Instant,
+) -> bool {
+    let (root, cards) = {
+        let live = live.borrow();
+        let Some(root) = live.root.clone() else {
+            return true;
+        };
+        (root, live.cards.clone())
+    };
+    let mut all_settled = true;
+    for (id, card) in cards {
+        if let Some(rect) = card_bounds(&card, &root) {
+            guard.borrow_mut().observe(&id, rect, now);
+        } else {
+            all_settled = false;
+        }
+    }
+    if all_settled {
+        restart_if_list_moved(scroll_before_redraw, scroll_value, guard, now);
+    }
+    all_settled
+}
+
+/// Whether Enter may approve request `id` now: its Approve button wholly on
+/// screen, this key press new and the wait over. A button off screen is
+/// scrolled to instead.
+fn enter_may_approve(
+    id: &str,
+    live: &RefCell<LiveCards>,
+    scroll: &gtk4::ScrolledWindow,
+    guard: &RefCell<guard::RequestGuard>,
+    new_press: bool,
+    now: Instant,
+) -> bool {
+    let button = live
+        .borrow()
+        .buttons
+        .values()
+        .find(|target| target.id == id && target.action == model::ButtonAction::Approve)
+        .map(|target| target.button.clone());
+    let Some(button) = button else {
+        return false;
+    };
+    if !new_press {
+        return false;
+    }
+    if !keyboard_may_approve(&button, scroll, guard, now) {
+        return false;
+    }
+    decide_request(&guard.borrow(), id, model::ButtonAction::Approve, now).is_some()
+}
+
+/// Applies one stream event. A snapshot also empties the guard, so a request
+/// that comes back with the same id starts its wait over.
+fn apply_event(
+    model: &RefCell<Model>,
+    guard: &RefCell<guard::RequestGuard>,
+    event: sentinel::protocol::StreamEvent,
+) {
+    if matches!(event, sentinel::protocol::StreamEvent::Snapshot(_)) {
+        guard.borrow_mut().clear();
+    }
+    model.borrow_mut().apply(event);
+}
+
+/// Keys that activate a focused button.
+fn is_activation_key(key: gtk4::gdk::Key) -> bool {
+    matches!(
+        key.name().as_deref(),
+        Some("Return") | Some("KP_Enter") | Some("ISO_Enter") | Some("space") | Some("KP_Space")
+    )
+}
+
+/// Hardware codes of the keys that may approve, as the display maps them.
+fn activation_codes(display: &gtk4::gdk::Display) -> Vec<u32> {
+    use gtk4::gdk::Key as Gdk;
+    [
+        Gdk::Return,
+        Gdk::KP_Enter,
+        Gdk::ISO_Enter,
+        Gdk::space,
+        Gdk::KP_Space,
+    ]
+    .into_iter()
+    .filter_map(|key| display.map_keyval(key))
+    .flatten()
+    .map(|mapped| mapped.keycode())
+    .collect()
 }
 
 pub fn run(renderer: WidgetRenderer) {
@@ -269,28 +540,14 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     let live = Rc::new(RefCell::new(LiveCards::default()));
     let armed = Rc::new(RefCell::new(None::<ArmedClick>));
     let scroll_activity = Rc::new(Cell::new(0u64));
+    // Scroll position held by the last redraw, until its layout is checked.
+    let scroll_before_redraw = Rc::new(Cell::new(None::<f64>));
     let sample_cards: Rc<dyn Fn() -> bool> = Rc::new({
         let guard = Rc::clone(&guard);
         let live = Rc::clone(&live);
-        move || {
-            let (root, cards) = {
-                let live = live.borrow();
-                let Some(root) = live.root.clone() else {
-                    return true;
-                };
-                (root, live.cards.clone())
-            };
-            let now = Instant::now();
-            let mut all_settled = true;
-            for (id, card) in cards {
-                if let Some(rect) = card_bounds(&card, &root) {
-                    guard.borrow_mut().observe(&id, rect, now);
-                } else {
-                    all_settled = false;
-                }
-            }
-            all_settled
-        }
+        let adjustment = scroll.vadjustment();
+        let before = Rc::clone(&scroll_before_redraw);
+        move || observe_cards(&live, &guard, &before, adjustment.value(), Instant::now())
     });
     {
         let activity = Rc::clone(&scroll_activity);
@@ -463,6 +720,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let live = Rc::clone(&live);
         let sample_cards = Rc::clone(&sample_cards);
         let dispatch_request = Rc::clone(&dispatch_request);
+        let scroll_before_redraw = Rc::clone(&scroll_before_redraw);
         // The source of the once a minute redraw of the time in state, while
         // there is one to show (ORINF-02).
         let clock: RefCell<Option<gtk4::glib::SourceId>> = RefCell::new(None);
@@ -498,6 +756,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 &live,
                 &sample_cards,
                 &dispatch_request,
+                &scroll_before_redraw,
             );
             // Read after the paint: the mode may just have changed. A tick asks
             // for a redraw through the same flag every other change uses.
@@ -538,17 +797,103 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         });
     }
 
+    // Only a new press of Enter or space may approve: auto-repeat, and a key
+    // that was already down when the wait ended, decide nothing. The keyboard
+    // also waits after the window gains focus.
+    let held_keys = Rc::new(RefCell::new(guard::HeldKeys::default()));
+    let new_press = Rc::new(Cell::new(false));
+    // A focused button activates on Enter or space before the window sees the
+    // key, so approvals are filtered on the way down.
+    let button_keys = gtk4::EventControllerKey::new();
+    button_keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    {
+        let window_for_keys = window.clone();
+        let live = Rc::clone(&live);
+        let scroll = scroll.clone();
+        let guard = Rc::clone(&guard);
+        let sample_cards = Rc::clone(&sample_cards);
+        let new_press = Rc::clone(&new_press);
+        let released_keys = Rc::clone(&held_keys);
+        let gate = Rc::clone(&held_keys);
+        let held_keys = Rc::clone(&held_keys);
+        button_keys.connect_key_pressed(move |_, key, code, _| {
+            if !is_activation_key(key) {
+                return gtk4::glib::Propagation::Proceed;
+            }
+            new_press.set(held_keys.borrow_mut().press(code));
+            let Some(focused) = gtk4::prelude::GtkWindowExt::focus(&window_for_keys) else {
+                return gtk4::glib::Propagation::Proceed;
+            };
+            let approval = live
+                .borrow()
+                .buttons
+                .get(&(focused.as_ptr() as usize))
+                .filter(|target| {
+                    matches!(
+                        target.action,
+                        model::ButtonAction::Approve | model::ButtonAction::Always
+                    )
+                })
+                .map(|target| (target.id.clone(), target.action));
+            let Some((id, action)) = approval else {
+                return gtk4::glib::Propagation::Proceed;
+            };
+            if !new_press.get() {
+                return gtk4::glib::Propagation::Stop;
+            }
+            sample_cards();
+            let now = Instant::now();
+            // The button clicks a moment after the press, so the wait has to
+            // be over already at the press.
+            if !keyboard_may_approve(&focused, &scroll, &guard, now)
+                || !gate.borrow().settled(now)
+                || decide_request(&guard.borrow(), &id, action, now).is_none()
+            {
+                return gtk4::glib::Propagation::Stop;
+            }
+            gtk4::glib::Propagation::Proceed
+        });
+        button_keys.connect_key_released(move |_, _, code, _| {
+            released_keys.borrow_mut().release(code);
+        });
+    }
+    window.add_controller(button_keys);
+    // Coming back to the window: the keys already down belong to whoever had
+    // focus. A plain X11 session can be asked which they are; otherwise all of
+    // them count as down until released.
+    window.connect_is_active_notify({
+        let held_keys = Rc::clone(&held_keys);
+        let x11 = Rc::clone(&x11);
+        move |window| {
+            if !window.is_active() {
+                return;
+            }
+            let codes = activation_codes(&gtk4::prelude::WidgetExt::display(window));
+            let session = std::env::var("XDG_SESSION_TYPE").ok();
+            let wayland = std::env::var_os("WAYLAND_DISPLAY");
+            let wayland = wayland.as_deref().map(|name| name.to_string_lossy());
+            let down = guard::may_query_keyboard(session.as_deref(), wayland.as_deref())
+                .then(|| x11_xid(window).and_then(|_| x11.keys_down(&codes)))
+                .flatten();
+            held_keys
+                .borrow_mut()
+                .gain_focus(&codes, down, Instant::now());
+        }
+    });
+
     let keys = gtk4::EventControllerKey::new();
     {
         let model = Rc::clone(&model);
         let paths = paths.clone();
         let cfg = cfg.clone();
-        let redraw = Rc::clone(&redraw);
         let replies_tx = replies_tx.clone();
         let collapsed = Rc::clone(&collapsed);
         let guard = Rc::clone(&guard);
         let sample_cards = Rc::clone(&sample_cards);
         let live = Rc::clone(&live);
+        let scroll = scroll.clone();
+        let new_press = Rc::clone(&new_press);
+        let held_keys = Rc::clone(&held_keys);
         keys.connect_key_pressed(move |_, key, _, _| {
             let mapped = match key.name().as_deref() {
                 Some("Return") | Some("KP_Enter") => Some(Key::Enter),
@@ -567,37 +912,34 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 .key_with_expanded(mapped, SystemTime::now(), expanded);
             if let Some(action) = action {
                 if let Action::Approve(id) = &action {
-                    if decide_request(
-                        &guard.borrow(),
-                        id,
-                        model::ButtonAction::Approve,
-                        Instant::now(),
-                    )
-                    .is_none()
+                    let now = Instant::now();
+                    // Scrolls to an off screen button even inside the focus wait.
+                    if !enter_may_approve(id, &live, &scroll, &guard, new_press.get(), now)
+                        || !held_keys.borrow().settled(now)
                     {
                         return gtk4::glib::Propagation::Stop;
                     }
                 }
-                let selecting = matches!(action, Action::Select(_));
-                if !act(&paths, &cfg, &replies_tx, action) {
-                    return gtk4::glib::Propagation::Stop;
-                }
-                redraw();
-                if selecting {
-                    let selected = model.borrow().selected_id();
-                    if let Some(id) = selected {
-                        let card = live
-                            .borrow()
-                            .cards
+                if let Action::Select(id) = &action {
+                    // No redraw: moving the focus scrolls the card into view.
+                    let card = {
+                        let live = live.borrow();
+                        mark_selected(&live, Some(id));
+                        live.cards
                             .iter()
-                            .find(|(card_id, _)| card_id == &id)
-                            .map(|(_, card)| card.clone());
-                        if let Some(card) = card {
-                            card.grab_focus();
-                        }
+                            .find(|(card_id, _)| card_id == id)
+                            .map(|(_, card)| card.clone())
+                    };
+                    if let Some(card) = card {
+                        card.grab_focus();
                     }
+                } else {
+                    act(&paths, &cfg, &replies_tx, action);
                 }
             }
+            // A selection the model dropped loses its mark with it.
+            let selected = model.borrow().selected_id();
+            mark_selected(&live.borrow(), selected.as_deref());
             gtk4::glib::Propagation::Stop
         });
     }
@@ -635,6 +977,15 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 hit_target(&window_for_click, &live, x, y)
             };
             let Some(target) = target else {
+                // A press on the card body selects it. The card's own gesture
+                // can miss it when the list was just rebuilt under a pointer
+                // that has not moved.
+                let found = hit_card(window_for_click.upcast_ref(), &live_press.borrow(), x, y);
+                if let Some((id, card)) = found {
+                    view::grab_focus_without_scroll(&card);
+                    model.borrow_mut().select(Some(id.clone()));
+                    mark_selected(&live_press.borrow(), Some(&id));
+                }
                 return;
             };
             let card = live_press
@@ -648,6 +999,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 view::grab_focus_without_scroll(card);
             }
             model.borrow_mut().select(Some(target.id.clone()));
+            mark_selected(&live_press.borrow(), Some(&target.id));
             // Reference geometry and scroll are taken after the focus change.
             sample_cards();
             let (allowed_at_press, card_version) = {
@@ -918,6 +1270,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let integrations_tx = integrations_tx.clone();
         let paths = paths.clone();
         let cfg = cfg.clone();
+        let guard = Rc::clone(&guard);
         move || {
             let _keep = &connection;
             let mut changed = refresh.replace(false);
@@ -949,7 +1302,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                         if matches!(event, sentinel::protocol::StreamEvent::Snapshot(_)) {
                             integrations_due.set(true);
                         }
-                        model.borrow_mut().apply(event);
+                        apply_event(&model, &guard, event);
                     }
                 }
             }
@@ -1134,23 +1487,17 @@ fn workarea_for(origin: (i32, i32)) -> geometry::Rect {
     geometry::pick_workarea(origin, &monitors, primary)
 }
 
-/// Returns true when the view should be drawn again immediately.
+/// Sends the decision of a key press; a selection is handled by the caller.
 fn act(
     paths: &Paths,
     cfg: &Config,
     replies: &mpsc::Sender<(String, api::Outcome)>,
     action: Action,
-) -> bool {
+) {
     match action {
-        Action::Select(_) => true,
-        Action::Approve(id) => {
-            send_decision(paths, cfg, replies, id, "approve");
-            false
-        }
-        Action::Deny(id) => {
-            send_decision(paths, cfg, replies, id, "deny");
-            false
-        }
+        Action::Select(_) => {}
+        Action::Approve(id) => send_decision(paths, cfg, replies, id, "approve"),
+        Action::Deny(id) => send_decision(paths, cfg, replies, id, "deny"),
     }
 }
 
@@ -1194,9 +1541,9 @@ fn paint(
     live: &Rc<RefCell<LiveCards>>,
     sample_cards: &Rc<dyn Fn() -> bool>,
     dispatch_request: &RequestDecision,
+    scroll_before_redraw: &Cell<Option<f64>>,
 ) {
     let collapsed = collapsed_flag.get();
-    let saved_scroll = scroll.vadjustment().value();
     // Only a change of mode resizes the window: doing it on every redraw undid
     // the size the owner chose (AJU-06, T11).
     let mode_changed = last_mode.replace(Some(collapsed)) != Some(collapsed);
@@ -1214,8 +1561,10 @@ fn paint(
         log,
         flush_size,
         dispatch_request,
+        live,
     );
     if collapsed {
+        scroll_before_redraw.set(None);
         while let Some(child) = body.first_child() {
             body.remove(&child);
         }
@@ -1270,44 +1619,18 @@ fn paint(
     }
     let integration_notices = model.borrow().integration_notice();
     let built = view::build_with_cards(view_model, &handlers, &integration_notices);
-    guard_state.borrow_mut().begin_paint(
-        built.requests.iter().map(|request| request.id.as_str()),
-        Instant::now(),
-    );
-    {
-        let mut live = live.borrow_mut();
-        live.root = Some(built.root.clone());
-        live.cards = built
-            .requests
-            .iter()
-            .map(|request| (request.id.clone(), request.card.clone()))
-            .collect();
-        live.buttons.clear();
-        for request in &built.requests {
-            for (action, button) in &request.buttons {
-                live.buttons.insert(
-                    button.as_ptr() as usize,
-                    ActionTarget {
-                        id: request.id.clone(),
-                        action: *action,
-                    },
-                );
-            }
-        }
-    }
     if scroll.parent().is_none() {
         body.append(scroll);
     }
-    // Clearing focus before replacing the tree keeps the header button from
-    // taking focus again (and scrolling the list back to it).
-    gtk4::prelude::GtkWindowExt::set_focus(window, None::<&gtk4::Widget>);
-    scroll.set_child(Some(&built.root));
-    let adjustment = scroll.vadjustment();
-    if adjustment.page_size() > 0.0 {
-        let lower = adjustment.lower();
-        let upper = (adjustment.upper() - adjustment.page_size()).max(lower);
-        adjustment.set_value(saved_scroll.clamp(lower, upper));
-    }
+    replace_list(
+        window.upcast_ref(),
+        scroll,
+        &built,
+        model,
+        guard_state,
+        live,
+        scroll_before_redraw,
+    );
     schedule_sample(sample_cards, live);
     let _ = confirm_shown(paths, cfg, model, replies);
 }
@@ -1348,6 +1671,7 @@ fn handlers_for(
     log: &Log,
     flush_size: &Rc<dyn Fn()>,
     dispatch_request: &RequestDecision,
+    live: &Rc<RefCell<LiveCards>>,
 ) -> view::Handlers {
     let request_decide = Rc::clone(dispatch_request);
     let session_paths = paths.clone();
@@ -1455,16 +1779,17 @@ fn handlers_for(
         }),
         select: Rc::new({
             let model = Rc::clone(model);
+            let live = Rc::clone(live);
             move |id| {
                 if model.borrow().selected_id().as_deref() == Some(id) {
                     return;
                 }
-                // Selection has no visual state of its own: it only decides which
-                // card Enter/Esc act on. Repainting here would rebuild the tree
-                // while a press is still in flight, destroying the button under
+                // Selection only marks the card Enter/Esc act on. Repainting
+                // here would rebuild the tree while a press is still in flight, destroying the button under
                 // the pointer before its release could emit `clicked`; that is
                 // why Approve needed a second click.
                 model.borrow_mut().select(Some(id.to_string()));
+                mark_selected(&live.borrow(), Some(id));
             }
         }),
     }
@@ -2215,6 +2540,330 @@ mod tests {
                 Some(expected)
             );
         }
+    }
+
+    #[test]
+    fn a_snapshot_with_the_same_id_starts_the_wait_over() {
+        let t0 = Instant::now();
+        let guard = RefCell::new(test_guard(t0));
+        let model = RefCell::new(Model::new());
+        let settled = t0 + Duration::from_secs(1);
+        assert!(guard.borrow().approval_allowed("r1", settled));
+        apply_event(&model, &guard, snapshot(&["r1"], "ls"));
+        assert!(!guard.borrow().approval_allowed("r1", settled));
+        // The same id measured at the same place waits the whole time again.
+        let mut guard = guard.borrow_mut();
+        guard.begin_paint(["r1"], settled);
+        guard.observe("r1", test_card(0, 180), settled);
+        assert!(!guard.approval_allowed("r1", settled + Duration::from_millis(499)));
+        assert!(guard.approval_allowed("r1", settled + Duration::from_millis(500)));
+    }
+
+    fn snapshot(ids: &[&str], body: &str) -> StreamEvent {
+        let sessions = ids
+            .iter()
+            .map(|id| SessionInfo {
+                id: format!("s-{id}"),
+                name: (*id).into(),
+                cwd: format!("/work/{id}"),
+                last_event: "PermissionRequest".into(),
+                pending: vec![PendingInfo {
+                    id: (*id).into(),
+                    tool: "Bash".into(),
+                    subject: "ls".into(),
+                    title: "Bash".into(),
+                    body: body.into(),
+                    can_decide: true,
+                    can_approve: true,
+                    can_always: true,
+                    always_rule: None,
+                    created_at: "2026-11-29T12:00:00.000Z".into(),
+                }],
+                state: "pede_permissao".into(),
+                state_since: "2026-11-29T12:00:00.000Z".into(),
+                snippet: None,
+                agent: "claude".into(),
+                observe_only: false,
+                observe_reason: None,
+                workspace: None,
+            })
+            .collect();
+        StreamEvent::Snapshot(sentinel::protocol::SessionsResponse { sessions })
+    }
+
+    /// The expanded list in a small window, redrawn and measured by the same
+    /// functions the widget uses.
+    struct Screen {
+        window: gtk4::Window,
+        scroll: gtk4::ScrolledWindow,
+        model: Rc<RefCell<Model>>,
+        live: RefCell<LiveCards>,
+        guard: RefCell<guard::RequestGuard>,
+        before: Cell<Option<f64>>,
+    }
+
+    impl Screen {
+        fn new(ids: &[&str], body: &str) -> Screen {
+            let window = gtk4::Window::builder()
+                .default_width(340)
+                .default_height(400)
+                .build();
+            let scroll = gtk4::ScrolledWindow::builder()
+                .vexpand(true)
+                .hscrollbar_policy(gtk4::PolicyType::Never)
+                .build();
+            window.set_child(Some(&scroll));
+            window.present();
+            let screen = Screen {
+                window,
+                scroll,
+                model: Rc::new(RefCell::new(Model::new())),
+                live: RefCell::new(LiveCards::default()),
+                guard: RefCell::new(guard::RequestGuard::new()),
+                before: Cell::new(None),
+            };
+            screen.model.borrow_mut().apply(snapshot(ids, body));
+            screen.redraw();
+            screen
+        }
+
+        fn redraw(&self) {
+            let view = self
+                .model
+                .borrow()
+                .view_with(SystemTime::now(), false, false, false);
+            let handlers = view::Handlers {
+                request: Rc::new(|_, _| {}),
+                session: Rc::new(|_, _| {}),
+                pin: Rc::new(|| {}),
+                collapse: Rc::new(|| {}),
+                expand: Rc::new(|| {}),
+                close: Rc::new(|| {}),
+                select: Rc::new(|_| {}),
+            };
+            let built = view::build_with_cards(&view, &handlers, &[]);
+            replace_list(
+                &self.window,
+                &self.scroll,
+                &built,
+                &self.model,
+                &self.guard,
+                &self.live,
+                &self.before,
+            );
+        }
+
+        /// Lets GTK lay the list out, then measures it at `now`.
+        fn settle(&self, now: Instant) {
+            let context = gtk4::glib::MainContext::default();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                gtk4::test_widget_wait_for_draw(&self.window);
+                while context.iteration(false) {}
+                let value = self.scroll.vadjustment().value();
+                if observe_cards(&self.live, &self.guard, &self.before, value, now) {
+                    return;
+                }
+                assert!(Instant::now() < deadline, "the cards never got a layout");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        fn select(&self, id: &str) {
+            self.model.borrow_mut().select(Some(id.into()));
+            mark_selected(&self.live.borrow(), Some(id));
+        }
+
+        fn enter(&self, id: &str, now: Instant) -> bool {
+            enter_may_approve(id, &self.live, &self.scroll, &self.guard, true, now)
+        }
+
+        fn card(&self, id: &str) -> gtk4::Widget {
+            let live = self.live.borrow();
+            let (_, card) = live.cards.iter().find(|(card, _)| card == id).unwrap();
+            card.clone()
+        }
+
+        fn approve_button(&self, id: &str) -> gtk4::Widget {
+            let live = self.live.borrow();
+            live.buttons
+                .values()
+                .find(|t| t.id == id && t.action == model::ButtonAction::Approve)
+                .map(|t| t.button.clone())
+                .unwrap()
+        }
+
+        fn marked(&self) -> Vec<String> {
+            let live = self.live.borrow();
+            live.cards
+                .iter()
+                .filter(|(_, card)| card.has_css_class(SELECTED_CLASS))
+                .map(|(id, _)| id.clone())
+                .collect()
+        }
+    }
+
+    impl Drop for Screen {
+        fn drop(&mut self) {
+            self.window.destroy();
+        }
+    }
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn enter_with_the_selected_card_scrolled_away_only_scrolls_to_it() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2", "r3", "r4"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            screen.select("r1");
+            let adjustment = screen.scroll.vadjustment();
+            adjustment.set_value(adjustment.upper() - adjustment.page_size());
+            screen.settle(t0);
+            let button = screen.approve_button("r1");
+            assert!(!fully_visible(&button, &screen.scroll));
+
+            let now = t0 + SECOND;
+            assert!(!screen.enter("r1", now), "Enter approved a card off screen");
+            screen.settle(now);
+            assert!(fully_visible(&button, &screen.scroll));
+            assert!(!screen.enter("r1", now + Duration::from_millis(499)));
+            assert!(screen.enter("r1", now + Duration::from_millis(500)));
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn a_repeated_enter_approves_nothing_and_a_new_press_does() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2", "r3", "r4"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            let adjustment = screen.scroll.vadjustment();
+            adjustment.set_value(adjustment.upper() - adjustment.page_size());
+            screen.settle(t0);
+            assert!(!screen.enter("r1", t0 + SECOND));
+            screen.settle(t0 + SECOND);
+            assert!(!enter_may_approve(
+                "r1",
+                &screen.live,
+                &screen.scroll,
+                &screen.guard,
+                false,
+                t0 + SECOND * 3,
+            ));
+            assert!(screen.enter("r1", t0 + SECOND * 3));
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn a_new_enter_inside_the_wait_approves_nothing() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            assert!(!screen.enter("r1", t0 + Duration::from_millis(499)));
+            assert!(screen.enter("r1", t0 + SECOND));
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn a_redraw_keeps_the_selected_card_focused_and_marked() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2", "r3", "r4"], "ls");
+            screen.settle(Instant::now());
+            screen.select("r1");
+            let adjustment = screen.scroll.vadjustment();
+            adjustment.set_value(adjustment.upper() - adjustment.page_size());
+            let scrolled = adjustment.value();
+            screen.redraw();
+            screen.settle(Instant::now());
+            assert_eq!(screen.marked(), ["r1"]);
+            assert_eq!(
+                gtk4::prelude::GtkWindowExt::focus(&screen.window),
+                Some(screen.card("r1"))
+            );
+            assert_eq!(adjustment.value(), scrolled, "focusing scrolled the list");
+
+            // The selected request leaves: nothing stays selected or marked.
+            screen
+                .model
+                .borrow_mut()
+                .apply(StreamEvent::SessionGone { id: "s-r1".into() });
+            screen.redraw();
+            assert_eq!(screen.model.borrow().selected_id(), None);
+            assert!(screen.marked().is_empty());
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn a_command_taller_than_the_window_is_approved_with_its_button_on_screen() {
+        crate::gtk_test::with_gtk(|| {
+            let body = vec!["echo line"; 60].join("\n");
+            let screen = Screen::new(&["r1"], &body);
+            let t0 = Instant::now();
+            screen.settle(t0);
+            screen.select("r1");
+            assert!(screen.card("r1").height() > screen.scroll.height());
+            let button = screen.approve_button("r1");
+            assert!(!fully_visible(&button, &screen.scroll));
+
+            let now = t0 + SECOND;
+            assert!(!screen.enter("r1", now), "Enter approved an unseen button");
+            screen.settle(now);
+            assert!(fully_visible(&button, &screen.scroll));
+            assert!(screen.enter("r1", now + SECOND));
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn a_list_that_shrinks_restarts_the_wait() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2", "r3", "r4"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            let adjustment = screen.scroll.vadjustment();
+            adjustment.set_value(adjustment.upper() - adjustment.page_size());
+            screen.settle(t0);
+            let scrolled = adjustment.value();
+            // Cards above keep their rectangle; only the scroll moves them.
+            screen
+                .model
+                .borrow_mut()
+                .apply(StreamEvent::SessionGone { id: "s-r4".into() });
+            screen.redraw();
+            let now = t0 + SECOND;
+            screen.settle(now);
+            assert!(adjustment.value() < scrolled, "the list did not move");
+            let guard = screen.guard.borrow();
+            assert!(!guard.approval_allowed("r3", now + Duration::from_millis(499)));
+            assert!(guard.approval_allowed("r3", now + Duration::from_millis(500)));
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn a_point_on_a_card_body_finds_that_card_after_a_redraw() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2"], "ls");
+            screen.settle(Instant::now());
+            screen.redraw();
+            screen.settle(Instant::now());
+            let bounds = screen.card("r1").compute_bounds(&screen.window).unwrap();
+            let found = hit_card(
+                &screen.window,
+                &screen.live.borrow(),
+                f64::from(bounds.x() + bounds.width() / 2.0),
+                f64::from(bounds.y() + 10.0),
+            );
+            assert_eq!(found.map(|(id, _)| id).as_deref(), Some("r1"));
+        });
     }
 
     #[test]

@@ -114,7 +114,21 @@ impl RequestGuard {
         self.cards.get(id).map(|tracked| tracked.version)
     }
 
-    /// Forgets every card, used while the widget shows only the pill.
+    /// Restarts the wait of every measured card, used when the list moves on
+    /// screen without any rectangle changing inside its content.
+    pub fn restart(&mut self, now: Instant) {
+        let ids: Vec<String> = self.cards.keys().cloned().collect();
+        for id in ids {
+            let version = self.fresh_version();
+            if let Some(tracked) = self.cards.get_mut(&id) {
+                tracked.changed_at = now;
+                tracked.version = version;
+            }
+        }
+    }
+
+    /// Forgets every card, used while the widget shows only the pill and when a
+    /// new snapshot replaces the list.
     pub fn clear(&mut self) {
         self.cards.clear();
     }
@@ -126,6 +140,53 @@ impl RequestGuard {
             tracked.rect.is_some()
                 && now.saturating_duration_since(tracked.changed_at) >= APPROVAL_DELAY
         })
+    }
+}
+
+/// Whether the X server's answer about held keys can be trusted: only in a
+/// session that says it is X11 and has no Wayland display. Under XWayland the
+/// server does not know about keys pressed in native Wayland windows, so it
+/// answers "nothing held" while a key is down. Anything else counts as doubt.
+pub fn may_query_keyboard(session_type: Option<&str>, wayland_display: Option<&str>) -> bool {
+    session_type == Some("x11") && wayland_display.is_none_or(str::is_empty)
+}
+
+/// Activation keys that are down, by hardware key code, and how long the
+/// window has had focus. Auto-repeat sends more presses with no release
+/// between them, so only the first one is new.
+#[derive(Debug, Default)]
+pub struct HeldKeys {
+    down: HashSet<u32>,
+    focused_at: Option<Instant>,
+}
+
+impl HeldKeys {
+    /// Records a press. `true` when the key was not already down.
+    pub fn press(&mut self, code: u32) -> bool {
+        self.down.insert(code)
+    }
+
+    pub fn release(&mut self, code: u32) {
+        self.down.remove(&code);
+    }
+
+    /// Starts over when the window gains focus: releases that happened
+    /// elsewhere were never seen. `candidates` are the activation key codes and
+    /// `down` those the display reports as physically down, `None` when it
+    /// cannot tell, in which case all of them count as down until released.
+    /// The keyboard wait also restarts; the cards' own wait is not touched.
+    pub fn gain_focus(&mut self, candidates: &[u32], down: Option<Vec<u32>>, now: Instant) {
+        self.down = down
+            .unwrap_or_else(|| candidates.to_vec())
+            .into_iter()
+            .collect();
+        self.focused_at = Some(now);
+    }
+
+    /// Whether the window has had focus long enough for a key to approve.
+    pub fn settled(&self, now: Instant) -> bool {
+        self.focused_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= APPROVAL_DELAY)
     }
 }
 
@@ -222,6 +283,90 @@ mod tests {
         guard.observe("r1", rect(0, 100), t0 + Duration::from_millis(200));
         assert_ne!(guard.version("r1"), Some(original));
         assert!(guard.approval_allowed("r1", t0 + Duration::from_millis(200) + APPROVAL_DELAY));
+    }
+
+    #[test]
+    fn restarting_makes_every_card_wait_again() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        let version = guard.version("r1");
+        let later = t0 + Duration::from_secs(2);
+        guard.restart(later);
+        assert_ne!(guard.version("r1"), version);
+        assert!(!guard.approval_allowed("r1", later + Duration::from_millis(499)));
+        assert!(guard.approval_allowed("r1", later + APPROVAL_DELAY));
+    }
+
+    #[test]
+    fn a_key_is_new_only_until_it_is_released() {
+        let mut held = HeldKeys::default();
+        assert!(held.press(36));
+        assert!(!held.press(36));
+        assert!(held.press(65));
+        held.release(36);
+        assert!(held.press(36));
+    }
+
+    #[test]
+    fn a_key_down_when_the_window_gains_focus_is_not_new_until_released() {
+        let t0 = Instant::now();
+        let mut held = HeldKeys::default();
+        held.press(65);
+        held.gain_focus(&[36, 65, 104], Some(vec![36]), t0);
+        assert!(!held.press(36));
+        assert!(held.press(65));
+        held.release(36);
+        assert!(held.press(36));
+    }
+
+    #[test]
+    fn without_the_display_answer_every_activation_key_counts_as_down() {
+        let mut held = HeldKeys::default();
+        held.gain_focus(&[36, 65, 104], None, Instant::now());
+        for code in [36, 65, 104] {
+            assert!(!held.press(code));
+            held.release(code);
+            assert!(held.press(code));
+        }
+    }
+
+    #[test]
+    fn the_keyboard_is_queried_only_in_a_plain_x11_session() {
+        let sessions = [
+            None,
+            Some(""),
+            Some("x11"),
+            Some("wayland"),
+            Some("tty"),
+            Some("X11"),
+        ];
+        let displays = [None, Some(""), Some("wayland-0")];
+        for session in sessions {
+            for display in displays {
+                let expected = session == Some("x11") && display != Some("wayland-0");
+                assert_eq!(
+                    may_query_keyboard(session, display),
+                    expected,
+                    "XDG_SESSION_TYPE={session:?} WAYLAND_DISPLAY={display:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn gaining_focus_restarts_the_keyboard_wait_and_not_the_card_wait() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        let later = t0 + Duration::from_secs(2);
+        let mut held = HeldKeys::default();
+        held.gain_focus(&[36], Some(Vec::new()), later);
+        assert!(!held.settled(later + Duration::from_millis(499)));
+        assert!(held.settled(later + APPROVAL_DELAY));
+        assert!(guard.approval_allowed("r1", later));
     }
 
     #[test]
