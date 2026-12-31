@@ -145,6 +145,7 @@ D1 a D7 foram decididas pelo dono. As demais linhas dizem quem decidiu.
 19. WHEN o usuário aciona Aprovar ou Negar por clique, ou com o botão focado por Tab, THEN o widget SHALL agir como no PR 127, confirmada ou não a seleção (WUSO-05).
 20. WHEN um snapshot novo do daemon chega THEN o widget SHALL limpar a seleção, como na AD-073, sem repetir a seleção automática (WUSO-05).
 21. The widget SHALL fazer a seleção automática no máximo uma vez por abertura e uma vez por expansão (WUSO-05).
+22. WHEN um Esc acontece com a seleção confirmada THEN o widget SHALL negar na hora, inclusive logo depois de a janela ganhar o foco; o Esc é acompanhado só como a tecla que confirmou a seleção e nunca entra nas teclas presumidas presas no ganho de foco (`activation_codes`) (WUSO-05).
 
 **Independent Test**: Com um pedido na fila, abrir o widget e apertar Enter na hora: nada é aprovado. Esperar, apertar de novo: o primeiro pedido é aprovado.
 

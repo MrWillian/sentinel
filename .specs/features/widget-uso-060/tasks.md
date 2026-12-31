@@ -233,7 +233,7 @@ T9 → T10
 
 **Done when**:
 
-- [ ] C44 a C48 têm teste de unidade
+- [ ] C44 a C49 têm teste de unidade
 - [ ] Nenhuma asserção de aprovação existente afrouxa
 
 **Tests**: unit
@@ -386,6 +386,9 @@ Proof: run unit | gate_presumed_press_confirms ... ok
 
 **C48** - Função pura: com a seleção confirmada, o aperto novo segue para as regras da AD-073 (WUSO-05, AC 16)
 Proof: run unit | gate_confirmed_press_passes ... ok
+
+**C49** - Função pura: o Esc só fica retido enquanto é a tecla que confirmou; com a seleção confirmada nega na hora, mesmo logo após o ganho de foco, e não está em `activation_codes` (WUSO-05, AC 22)
+Proof: run unit | gate_escape_only_tracked_as_confirming_key ... ok
 
 ---
 
