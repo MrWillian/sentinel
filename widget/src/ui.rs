@@ -858,8 +858,9 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         });
     }
     window.add_controller(button_keys);
-    // Coming back to the window: ask which keys are already down, since their
-    // presses belong to whoever had focus. Only an X11 display can be asked.
+    // Coming back to the window: the keys already down belong to whoever had
+    // focus. A plain X11 session can be asked which they are; otherwise all of
+    // them count as down until released.
     window.connect_is_active_notify({
         let held_keys = Rc::clone(&held_keys);
         let x11 = Rc::clone(&x11);
@@ -868,7 +869,12 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 return;
             }
             let codes = activation_codes(&gtk4::prelude::WidgetExt::display(window));
-            let down = x11_xid(window).and_then(|_| x11.keys_down(&codes));
+            let session = std::env::var("XDG_SESSION_TYPE").ok();
+            let wayland = std::env::var_os("WAYLAND_DISPLAY");
+            let wayland = wayland.as_deref().map(|name| name.to_string_lossy());
+            let down = guard::may_query_keyboard(session.as_deref(), wayland.as_deref())
+                .then(|| x11_xid(window).and_then(|_| x11.keys_down(&codes)))
+                .flatten();
             held_keys
                 .borrow_mut()
                 .gain_focus(&codes, down, Instant::now());

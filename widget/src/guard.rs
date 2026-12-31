@@ -143,6 +143,14 @@ impl RequestGuard {
     }
 }
 
+/// Whether the X server's answer about held keys can be trusted: only in a
+/// session that says it is X11 and has no Wayland display. Under XWayland the
+/// server does not know about keys pressed in native Wayland windows, so it
+/// answers "nothing held" while a key is down. Anything else counts as doubt.
+pub fn may_query_keyboard(session_type: Option<&str>, wayland_display: Option<&str>) -> bool {
+    session_type == Some("x11") && wayland_display.is_none_or(str::is_empty)
+}
+
 /// Activation keys that are down, by hardware key code, and how long the
 /// window has had focus. Auto-repeat sends more presses with no release
 /// between them, so only the first one is new.
@@ -321,6 +329,29 @@ mod tests {
             assert!(!held.press(code));
             held.release(code);
             assert!(held.press(code));
+        }
+    }
+
+    #[test]
+    fn the_keyboard_is_queried_only_in_a_plain_x11_session() {
+        let sessions = [
+            None,
+            Some(""),
+            Some("x11"),
+            Some("wayland"),
+            Some("tty"),
+            Some("X11"),
+        ];
+        let displays = [None, Some(""), Some("wayland-0")];
+        for session in sessions {
+            for display in displays {
+                let expected = session == Some("x11") && display != Some("wayland-0");
+                assert_eq!(
+                    may_query_keyboard(session, display),
+                    expected,
+                    "XDG_SESSION_TYPE={session:?} WAYLAND_DISPLAY={display:?}"
+                );
+            }
         }
     }
 

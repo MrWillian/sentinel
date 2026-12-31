@@ -127,6 +127,8 @@ Your own entries stay as they are: third-party hooks in `~/.cursor/hooks.json` k
 
 `sentinel-widget` lists each session as a card. Every card starts with the agent's symbol: a ring for Claude Code, a triangle for Cursor CLI, brackets for opencode and a hexagon for an unknown agent. With two or more agents in the list, or an unknown agent, the agent name also appears in text.
 
+On Wayland, the first Enter or space after the widget gains focus is ignored, as a safety measure; press it again.
+
 The second line shows where the session runs and how long it has been in its current state, as `<place> · <time>`: `workspace <name>` when the session runs in an Orca worktree, otherwise `projeto <directory name>`, with the time as `agora`, `2 min`, `1 h` or `1 h 5 min`. Long names are cut with `…`, and the time is never cut. A `Terminou` card keeps the symbol and shows the name and actions above the second line, in a two-line card; a permission request shows the symbol in the amber strip and the place under the session name. The collapsed pill keeps the app icon and has no agent symbol.
 
 ## Uninstall
