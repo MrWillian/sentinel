@@ -2,7 +2,7 @@
 
 ## Problem Statement
 
-No widget do PR 127, um aperto de Enter pode ser ignorado sem nenhum sinal, o teclado começa no alfinete em vez de no pedido, parte dos cliques no corpo do cartão se perde quando a lista redesenha e três textos não dizem o que acontece. Esta feature (versão alvo 0.6.0) corrige o uso por teclado e clique sem mudar quando um pedido pode ser aprovado.
+No widget do PR 127, um aperto de Enter pode ser ignorado sem nenhum sinal, o teclado começa no alfinete em vez de no pedido, parte dos cliques no corpo do cartão se perde quando a lista redesenha e três textos não dizem o que acontece. Esta feature (versão alvo 0.6.0) corrige o uso por teclado e clique sem afrouxar nenhuma regra de aprovação.
 
 Base do código: PR 127, head `4203208`. A implementação começa depois que ele entrar na `main`.
 
@@ -18,9 +18,9 @@ Base do código: PR 127, head `4203208`. A implementação começa depois que el
 | Feature | Reason |
 | ------- | ------ |
 | Mudar as regras da AD-072 e da AD-073 (500 ms, soltar no mesmo botão, Aprovar inteiro visível, tecla presa não aprova) | Limite do pedido; nenhum critério daqui afrouxa nenhuma |
-| Sinal para clique ignorado, ou para aperto ignorado só porque o cartão apareceu ou se moveu | O item 1 trata do aperto ignorado logo depois do ganho de foco |
+| Sinal para clique ignorado, ou para aperto ignorado só porque o cartão apareceu ou se moveu | Decisão do Dev Sênior, com OK do Tech Lead |
 | Clique em botão de ação feito durante o redesenho | Continua sem decidir nada |
-| Textos e botões da notificação, inclusive o alcance de "Sempre permitir" | Decisão do dono |
+| Textos e botões da notificação, inclusive o alcance de "Sempre permitir" | Decisão do Dev Sênior, com OK do Tech Lead |
 | Mudança no protocolo do daemon | Os dados que o widget usa já vêm no stream |
 | Subir a versão nos `Cargo.toml` | É do fechamento da release 0.6.0 |
 
@@ -28,22 +28,24 @@ Base do código: PR 127, head `4203208`. A implementação começa depois que el
 
 ## Assumptions & Open Questions
 
-D1 a D7 e a regra das setas foram decididas pelo dono.
+D1 a D7 foram decididas pelo dono. As demais linhas dizem quem decidiu.
 
 | Assumption / decision | Chosen default | Rationale | Confirmed? |
 | --------------------- | -------------- | --------- | ---------- |
 | D1: aparência do sinal de aperto ignorado | A faixa âmbar do cartão troca `⚠ Pede permissão` por `Aperte de novo` durante 1,5 s | A faixa já existe e tem uma linha, então o cartão não muda de tamanho | y |
 | D2: Enter depois de rolar com a roda, com o botão fora da área | Não aprova: rola até o botão e mostra o sinal de D1 | Aprovar exige o botão inteiro visível (AD-073) | y |
-| D3: foco inicial do teclado | O primeiro cartão de pedido fica selecionado e focado ao abrir expandido e ao expandir a pílula | Decisão do dono. Enter continua sujeito a todas as regras da AD-073; Esc passa a alcançar o primeiro pedido logo ao abrir, porque Negar não espera | y |
+| D3: foco inicial do teclado | O primeiro cartão de pedido fica selecionado e focado ao abrir expandido e ao expandir a pílula | Decisão do dono | y |
 | D4: onde aparece o alcance de "Sempre permitir" | Linha visível abaixo dos botões: `Sempre: vale para todos os projetos` | A dica só aparece com o ponteiro parado em cima | y |
 | D5: alcance de "Sempre permitir" no opencode | `Sempre: vale neste projeto`, somente depois de a T7 medir o alcance; sem confirmação, nenhuma linha | A documentação do opencode v2 diz que o `always` é salvo por projeto, e isso ainda não foi medido aqui | y |
 | D6: texto do pedido que o widget não pode responder | `Responda no terminal`, no lugar dos botões | Hoje o cartão fica sem botões e a explicação vem misturada ao comando | y |
 | D7: motivo enviado ao negar | Pelo widget, `Negado pelo usuário no widget`; pela notificação, `Negado pelo usuário na notificação` | Hoje o motivo diz "na notificação" também quando a negação veio do widget | y |
-| Enter depois de uma seta rolar até um cartão | Não espera 500 ms, como no PR 127 | Decisão do dono. A seta não muda a posição do cartão na lista | y |
-| Sinal para clique ignorado ou para cartão recém-aparecido | Fora | Decisão do dono | y |
-| Alcance de "Sempre permitir" na notificação | Fora | Decisão do dono | y |
+| Enter depois de uma seta rolar até um cartão | Não espera 500 ms, como no PR 127 | Decisão do Dev Sênior, com OK do Tech Lead. A seta não muda a posição do cartão na lista | y - Dev Sênior e Tech Lead |
+| Sinal para clique ignorado ou para cartão recém-aparecido | Fora | Decisão do Dev Sênior, com OK do Tech Lead | y - Dev Sênior e Tech Lead |
+| Alcance de "Sempre permitir" na notificação | Fora | Decisão do Dev Sênior, com OK do Tech Lead | y - Dev Sênior e Tech Lead |
 | Qual é o primeiro pedido com dois ou mais | O primeiro na ordem da lista: o da sessão há mais tempo em `Pede permissão` e, na mesma sessão, o primeiro pedido dela | É a ordem que o widget já mostra | y |
-| Widget aberto ou expandido sem nenhum pedido | Nada fica focado; um pedido que chegar depois não é selecionado sozinho | A decisão do dono trata de abrir e de expandir | n |
+| Widget aberto ou expandido sem nenhum pedido | Nada fica focado; um pedido que chegar depois não é selecionado sozinho | A seleção automática é de abrir e de expandir | y - Tech Lead |
+| Seleção feita pelo widget | Nasce não confirmada: o primeiro aperto novo de Enter ou Esc só mostra o sinal de D1 e confirma | O usuário ainda não escolheu o cartão | y - Tech Lead |
+| Espera depois que o widget move a lista até o botão | 500 ms contados da última movimentação, para teclado e clique | O botão só vale depois de parado na tela | y - Tech Lead |
 
 **Open questions:** none - all resolved or logged above.
 
@@ -64,7 +66,7 @@ D1 a D7 e a regra das setas foram decididas pelo dono.
 3. WHILE o sinal está na tela the widget SHALL manter a posição e o tamanho de todos os cartões (WUSO-01).
 4. WHEN a lista é redesenhada antes de o sinal completar 1500 ms THEN o widget SHALL continuar mostrando o sinal no mesmo pedido até completar os 1500 ms (WUSO-01).
 5. WHEN passam 1500 ms, ou um aperto é aceito no pedido, THEN o widget SHALL voltar o cartão ao normal (WUSO-01).
-6. The widget SHALL decidir sobre aprovação exatamente como no PR 127 com o sinal presente ou ausente (WUSO-01).
+6. The widget SHALL não mudar nenhuma decisão de aprovação por causa do sinal (WUSO-01).
 
 **Independent Test**: Em sessão Wayland, clicar no corpo de um cartão com o widget sem foco e apertar Enter duas vezes: o primeiro mostra o sinal e não decide, o segundo aprova.
 
@@ -81,6 +83,7 @@ D1 a D7 e a regra das setas foram decididas pelo dono.
 3. IF um aperto só rolou a lista até o botão THEN o widget SHALL não enviar decisão nenhuma (WUSO-02).
 4. IF um aperto só rolou a lista até o botão THEN o widget SHALL mostrar o sinal de D1 no cartão (WUSO-02).
 5. WHEN o usuário rola de novo com a roda depois do aperto THEN o widget SHALL parar de reposicionar a lista (WUSO-02).
+6. IF um Enter, ou um clique em Aprovar ou Sempre permitir, acontece menos de 500 ms depois da última vez que o widget moveu a lista até o botão THEN o widget SHALL não aprovar (WUSO-02).
 
 **Independent Test**: Com a lista maior que a janela, girar a roda 10 passos e apertar Enter na hora, 10 vezes: nas 10 o botão termina inteiro visível e nada é decidido.
 
@@ -95,6 +98,7 @@ D1 a D7 e a regra das setas foram decididas pelo dono.
 1. WHEN uma seta muda a seleção THEN o widget SHALL deixar o cartão selecionado inteiro na área visível, ou com o topo no topo da área quando ele é mais alto que ela (WUSO-03).
 2. WHEN uma seta para cima na primeira posição, ou para baixo na última, acontece com o cartão selecionado fora da área visível THEN o widget SHALL rolar até ele pela mesma regra, sem mudar a seleção (WUSO-03).
 3. WHEN uma seta acontece com a lista em movimento pela roda THEN o widget SHALL ter o cartão selecionado na área visível 500 ms depois (WUSO-03).
+4. WHEN uma seta é apertada sem cartão selecionado e há pedido THEN o widget SHALL selecionar e mostrar o primeiro da ordem da lista, já confirmado, sem decidir nada (WUSO-03).
 
 **Independent Test**: Com 8 pedidos, selecionar o último, rolar ao topo com a roda e apertar seta para baixo: a lista volta ao último cartão.
 
@@ -123,7 +127,7 @@ D1 a D7 e a regra das setas foram decididas pelo dono.
 1. WHEN o widget abre expandido e a primeira lista recebida do daemon tem pedido THEN o widget SHALL deixar o primeiro cartão de pedido selecionado e focado (WUSO-05).
 2. WHEN o usuário expande a pílula e há pedido THEN o widget SHALL deixar o primeiro cartão de pedido selecionado e focado (WUSO-05).
 3. WHEN o widget seleciona o primeiro cartão THEN o widget SHALL manter a rolagem da lista e não ativar a janela (WUSO-05).
-4. WHILE não há pedido na lista the widget SHALL não ter controle focado, e o primeiro Tab foca o alfinete (WUSO-05).
+4. WHEN o widget abre ou expande sem pedido THEN o widget SHALL não focar nada, e o primeiro Tab foca o alfinete (WUSO-05).
 5. IF um Enter acontece menos de 500 ms depois de o cartão selecionado aparecer THEN o widget SHALL não aprovar (WUSO-05).
 6. IF um Enter acontece menos de 500 ms depois de a janela ganhar o foco THEN o widget SHALL não aprovar (WUSO-05).
 7. IF o botão Aprovar do cartão selecionado não está inteiro na área visível THEN o widget SHALL não aprovar com o Enter (WUSO-05).
@@ -131,8 +135,20 @@ D1 a D7 e a regra das setas foram decididas pelo dono.
 9. WHEN as condições dos critérios 5 a 8 deixam de valer THEN o widget SHALL exigir um novo aperto de Enter para aprovar (WUSO-05).
 10. WHEN um pedido chega com a janela sem foco THEN o widget SHALL não ativar a janela (WUSO-05).
 11. WHEN um pedido chega depois da primeira lista THEN o widget SHALL manter a seleção como está (WUSO-05).
+12. WHEN o primeiro aperto novo de Enter atinge uma seleção não confirmada THEN o widget SHALL não decidir, mostrar o sinal de D1 e confirmar a seleção (WUSO-05).
+13. WHEN o primeiro aperto novo de Esc atinge uma seleção não confirmada THEN o widget SHALL não decidir, mostrar o sinal de D1 e confirmar a seleção (WUSO-05).
+14. IF esse Esc atinge um cartão que não está inteiro na área visível THEN o widget SHALL rolar até ele (WUSO-05).
+15. WHILE a tecla que confirmou a seleção continua presa the widget SHALL não decidir nada com ela (WUSO-05).
+16. WHEN um novo aperto acontece depois da confirmação THEN o widget SHALL decidir pelas regras da AD-073 (WUSO-05).
+17. WHEN o Enter ignorado pelo ganho de foco no Wayland atinge uma seleção não confirmada THEN o widget SHALL contá-lo como o aperto que confirma (WUSO-05).
+18. WHEN o usuário clica no cartão ou aperta uma seta THEN o widget SHALL confirmar a seleção (WUSO-05).
+19. WHEN o usuário aciona Aprovar ou Negar por clique, ou com o botão focado por Tab, THEN o widget SHALL agir como no PR 127, confirmada ou não a seleção (WUSO-05).
+20. WHEN um snapshot novo do daemon chega THEN o widget SHALL limpar a seleção, como na AD-073, sem repetir a seleção automática (WUSO-05).
+21. The widget SHALL fazer a seleção automática no máximo uma vez por abertura e uma vez por expansão (WUSO-05).
 
 **Independent Test**: Com um pedido na fila, abrir o widget e apertar Enter na hora: nada é aprovado. Esperar, apertar de novo: o primeiro pedido é aprovado.
+
+Seleção confirmada: toda seleção feita por clique, seta ou Tab, e a do widget depois de um primeiro aperto de Enter ou Esc.
 
 ---
 
@@ -196,5 +212,5 @@ Concorrência e ordem: WUSO-02 e WUSO-04. Transições de estado: WUSO-01. Valid
 
 - [ ] 360 de 360 cliques no corpo do cartão selecionam durante o redesenho.
 - [ ] 10 de 10 apertos logo depois da roda terminam com o botão inteiro visível e sem decisão.
-- [ ] Nenhuma medição de aprovação do PR 127 muda de resultado.
-- [ ] Nenhum Enter apertado logo ao abrir aprova.
+- [ ] Nenhuma regra de aprovação fica mais frouxa que no PR 127.
+- [ ] O primeiro Enter ou Esc depois de abrir ou expandir não decide nada.

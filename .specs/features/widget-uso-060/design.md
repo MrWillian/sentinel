@@ -22,11 +22,14 @@ Também cortado, por já estar no PR 127: cartão selecionado marcado, foco de v
 
 ## Architecture Overview
 
-Tudo fica no widget, menos o motivo do Negar. Nenhuma decisão de aprovação muda: `decide_request`, `release_decision`, `enter_may_approve` e `RequestGuard` mantêm as condições; o que entra é retorno visual, rolagem, seleção e texto.
+Tudo fica no widget, menos o motivo do Negar. Nenhuma condição de `decide_request`, `release_decision`, `enter_may_approve` ou `RequestGuard` sai nem afrouxa. Entram retorno visual, rolagem, seleção e texto, e duas condições a mais: a confirmação da seleção feita pelo widget e a espera contada da última movimentação até o botão.
 
 ```mermaid
 flowchart TD
-    K[aperto de Enter ou espaço] --> H{HeldKeys}
+    E[Enter ou Esc no cartão] --> C{seleção confirmada?}
+    C -->|não| F[confirmar, sem decidir] --> S
+    C -->|sim| H
+    K[Enter ou espaço num botão focado] --> H{HeldKeys}
     H -->|presa desde o foco, ou foco há menos de 500 ms| S[sinal no cartão]
     H -->|novo aperto| V{botão inteiro visível?}
     V -->|não| R[rolar até o botão e manter] --> S
@@ -47,9 +50,11 @@ flowchart TD
 ## Components
 
 - **Sinal** (WUSO-01): guarda `(id do pedido, prazo)` na janela; classe CSS e texto da faixa; um timeout único o remove. Só troca texto e cor dentro da faixa, porque mudar a altura do cartão reinicia os 500 ms.
-- **Rolagem até o alvo** (WUSO-02, WUSO-03): depois de `scroll_to`, repete nos quadros seguintes até o alvo estar visível ou passarem 500 ms; uma rolagem nova do usuário cancela. A causa provável do defeito é o movimento da própria `ScrolledWindow` (desaceleração ou excesso no topo) sobrescrever o valor; é uma hipótese, e a T3 a confirma com um teste antes de escolher o mecanismo.
+- **Rolagem até o alvo** (WUSO-02, WUSO-03): depois de `scroll_to`, repete nos quadros seguintes até o alvo estar visível ou passarem 500 ms; uma rolagem nova do usuário cancela. Cada movimentação até um botão chama `RequestGuard::restart`, então os 500 ms contam da última, para teclado e clique. A rolagem que as setas fazem não reinicia a espera, como no PR 127. A causa provável do defeito é o movimento da própria `ScrolledWindow` (desaceleração ou excesso no topo) sobrescrever o valor; é uma hipótese, e a T3 a confirma com um teste antes de escolher o mecanismo.
 - **Seleção durante o redesenho** (WUSO-04): a causa provável é que `window.pick` não acha os widgets novos antes do layout (hipótese, confirmada na T5). Enquanto algum cartão novo não tiver medida, o aperto no corpo é resolvido pela posição guardada dos cartões anteriores e pelo id do pedido. Só seleciona.
-- **Foco inicial** (WUSO-05): o modelo ganha a escolha do primeiro pedido sem aviso, na ordem da lista (`rank`, depois `since`). A janela a aplica uma vez por abertura (na primeira lista recebida) e uma vez por expansão, com `grab_focus_without_scroll`, sem sobrepor uma seleção que já exista. Sem pedido, limpa o foco. Não chama `present`. A seleção inicial fica na janela, e não em `Model::apply`, para que pedido que chega depois não mude a seleção.
+- **Foco inicial** (WUSO-05): o modelo ganha a escolha do primeiro pedido sem aviso, na ordem da lista (`rank`, depois `since`). A janela a aplica no máximo uma vez por abertura (na primeira lista recebida) e uma vez por expansão, com `grab_focus_without_scroll`, sem sobrepor uma seleção que já exista e sem chamar `present`. Uma reconexão limpa a seleção e não a repete. Sem pedido, limpa o foco. Fica na janela, e não em `Model::apply`, para que pedido que chega depois não mude a seleção.
+- **Confirmação da seleção** (WUSO-05): função pura em `widget/src/guard.rs`, com teste de unidade porque os testes de janela não rodam no CI. Recebe se a seleção é a não confirmada e o tipo do aperto (novo, presumido no ganho de foco, preso) e devolve: confirmar, deixar as regras decidirem ou ignorar. A janela guarda só o id não confirmado; clique, seta ou outra seleção o limpam. A tecla que confirmou não decide até ser solta, então o Esc passa a ser acompanhado por `HeldKeys` como o Enter. O Enter que confirma também segue a rolagem de WUSO-02.
+- **Seta sem seleção** (WUSO-03): tratada na janela, com a mesma escolha do primeiro pedido. `Model::key` continua devolvendo `None` sem seleção, como fixa o teste `no_action_without_visible_selection`.
 
 ## Error Handling Strategy
 
@@ -62,10 +67,10 @@ flowchart TD
 
 | Concern | Location | Impact | Mitigation |
 | ------- | -------- | ------ | ---------- |
-| Enter acidental: o cartão nasce selecionado sem ação do usuário | `widget/src/ui.rs` | Um Enter dirigido a outra coisa poderia aprovar | As regras da AD-073 valem sem mudança: novo aperto, 500 ms do cartão, 500 ms do foco, botão inteiro visível e tecla presa nunca aprova. A janela não ganha foco sozinha. C24 prova que o Enter logo após abrir não aprova |
-| Esc logo ao abrir nega o primeiro pedido | `widget/src/ui.rs` | Negar não espera (AD-073), e antes era preciso selecionar um cartão | Aceito com D3: é o lado que não libera nada. Documentado na T10 |
+| Cartão selecionado sem ação do usuário | `widget/src/ui.rs` | A primeira tecla depois de abrir poderia não ser uma resposta a esse pedido | A seleção nasce não confirmada: o primeiro Enter ou Esc só confirma. Depois valem as regras da AD-073. A janela não ganha foco sozinha |
+| Testes de janela não cobrem o CI na regra de confirmação | `widget/src/guard.rs` | A regra poderia regredir sem aviso | A regra é uma função pura com teste de unidade |
 | Testes antigos fixam o texto da dica de "Sempre permitir" | `widget/src/model.rs` (testes) | Mudar a dica quebra a suíte congelada (AD-058) | O alcance vai em campo e linha novos; a dica não muda. Por isso não é preciso exceção aqui |
-| Testes antigos fixam o motivo do Negar pela rota do widget | `tests/widget_audit.rs`, `tests/permission_flow.rs` | D7 quebra esses testes | Exceção fechada caminho:função em `dev/frozen-suite.sh`, trocando só a linha do motivo. A exceção troca só a linha do motivo nas funções que passam pela rota do widget |
+| Testes antigos fixam o motivo do Negar pela rota do widget | `tests/widget_audit.rs`, `tests/permission_flow.rs` | D7 muda o resultado de duas funções | Só `concurrent_decisions_one_wins` existe na base da suíte congelada e entra na exceção de `dev/frozen-suite.sh`. `long_command_denies_by_notification_and_post_and_refuses_approval` é posterior à base e é atualizada direto. A constante `DENY_REASON` fica |
 | Testes de janela são `#[ignore]` e o CI não os roda | `widget/src/ui.rs` | Regressão passa no CI | O `**Run janela**` da tasks.md os roda sob Xvfb |
 | Rolagem repetida pode brigar com o usuário | `widget/src/ui.rs` | Lista presa | Limite de 500 ms e cancelamento por rolagem nova |
 | O alcance do `always` no opencode não foi medido | `src/agents/opencode.rs` | Texto errado em D5 | A T7 mede no opencode antes; sem confirmação, não há linha no opencode |
@@ -76,5 +81,5 @@ flowchart TD
 | -------- | ------ | --------- |
 | Sinal sem repintar a lista | Classe e texto aplicados nos widgets vivos | Repintar recria os botões no meio de um clique |
 | Seleção durante o redesenho usa o que estava na tela | Posição guardada, não o layout futuro | O usuário clicou no que via |
-| Enter depois de seta não espera 500 ms | Como no PR 127 | Decisão do dono; a seta não muda a posição do cartão na lista |
+| Enter depois de seta não espera 500 ms | Como no PR 127 | Decisão do Dev Sênior, com OK do Tech Lead |
 | Registro de decisão | AD a numerar na implementação, com D1 a D7 | Outro PR em aberto também vai numerar ADs |

@@ -50,7 +50,10 @@ T1 → T2 → T3 → T4
 
 ```
 T5
-T6
+T1 → T11
+T11 → T6
+T2 → T6
+T4 → T6
 T7 → T8
 T9
 ```
@@ -109,21 +112,23 @@ T9 → T10
 **Done when**:
 
 - [ ] O teste falha antes da correção
-- [ ] C7 a C10 têm teste de janela
+- [ ] C7 a C10, C32 e C33 têm teste de janela
+- [ ] Cada movimentação até o botão reinicia a espera
 
 **Tests**: integration
 **Gate**: full
 
 ### T4: Manter o cartão visível pelas setas
 
-**What**: Seta na ponta da lista, ou com a lista em movimento, rola até o cartão selecionado
+**What**: Seta na ponta da lista, ou com a lista em movimento, rola até o cartão selecionado; seta sem seleção escolhe o primeiro pedido da ordem, com a escolha no modelo
 **Where**: `widget/src/ui.rs`
 **Depends on**: T3
 **Requirement**: WUSO-03
 
 **Done when**:
 
-- [ ] C11 e C12 têm teste de janela
+- [ ] C11, C12 e C34 têm teste de janela
+- [ ] `no_action_without_visible_selection` passa sem mudança
 
 **Tests**: integration
 **Gate**: full
@@ -145,14 +150,14 @@ T9 → T10
 
 ### T6: Abrir no primeiro pedido
 
-**What**: Selecionar e focar o primeiro cartão de pedido na abertura e ao expandir a pílula, sem rolar nem ativar a janela; sem pedido, não deixar nada focado
+**What**: Selecionar e focar o primeiro cartão de pedido, não confirmado, na abertura e ao expandir a pílula, no máximo uma vez em cada, sem rolar nem ativar a janela; aplicar a regra de confirmação da T11; sem pedido, não deixar nada focado
 **Where**: `widget/src/ui.rs`
-**Depends on**: None
+**Depends on**: T2, T4, T11
 **Requirement**: WUSO-05
 
 **Done when**:
 
-- [ ] C16 a C18 e C24 a C31 têm teste de janela
+- [ ] C16 a C18, C24 a C31 e C35 a C43 têm teste de janela
 - [ ] O teste de C24 prova que o Enter logo após abrir não aprova
 - [ ] Os testes antigos de teclado sem seleção passam sem mudança
 
@@ -168,6 +173,7 @@ T9 → T10
 
 **Done when**:
 
+- [ ] A medição roda com HOME e configuração do opencode temporários, sem ler nem copiar a configuração do usuário da máquina
 - [ ] Nenhum teste existente muda além de campo novo em literal
 - [ ] Resultado da medição anotado no Handoff; sem confirmação, sem linha no opencode
 
@@ -190,7 +196,7 @@ T9 → T10
 
 ### T9: Enviar o motivo conforme a origem
 
-**What**: Negar do widget envia o texto de D7; exceção fechada em `dev/frozen-suite.sh` para as funções que fixavam o texto antigo pela rota do widget
+**What**: Negar do widget envia o texto de D7; exceção fechada em `dev/frozen-suite.sh` só para `tests/widget_audit.rs:concurrent_decisions_one_wins`; `tests/permission_flow.rs:long_command_denies_by_notification_and_post_and_refuses_approval` (posterior à base) é atualizada direto; a constante `DENY_REASON` fica
 **Where**: `src/daemon/permission.rs`
 **Depends on**: None
 **Requirement**: WUSO-06
@@ -205,7 +211,7 @@ T9 → T10
 
 ### T10: Documentar o uso por teclado, clique e os textos
 
-**What**: Atualizar `README.md` e `docs/widget.md` com o sinal, a rolagem, o foco inicial e os três textos aprovados
+**What**: Atualizar `README.md` e `docs/widget.md` com o sinal, a rolagem e a espera, o foco inicial com o aperto de confirmação, as setas e os três textos aprovados
 **Where**: `docs/widget.md`
 **Depends on**: T4, T5, T6, T8, T9
 **Requirement**: WUSO-01 a WUSO-06
@@ -217,6 +223,21 @@ T9 → T10
 
 **Tests**: none
 **Gate**: build
+
+### T11: Regra de confirmação da seleção
+
+**What**: Função pura que, dada a seleção não confirmada e o tipo do aperto, manda confirmar, deixar as regras decidirem ou ignorar; a tecla que confirmou não decide até ser solta
+**Where**: `widget/src/guard.rs`
+**Depends on**: T1
+**Requirement**: WUSO-05
+
+**Done when**:
+
+- [ ] C44 a C48 têm teste de unidade
+- [ ] Nenhuma asserção de aprovação existente afrouxa
+
+**Tests**: unit
+**Gate**: quick
 
 ---
 
@@ -273,7 +294,7 @@ Proof: run janela | opens_on_first_request ... ok
 **C17** - Expandir a pílula seleciona e foca o primeiro cartão de pedido (WUSO-05, AC 2)
 Proof: run janela | expand_selects_first_request ... ok
 
-**C18** - Sem pedido, nada é focado e o primeiro Tab foca o alfinete (WUSO-05, AC 4)
+**C18** - Abrir ou expandir sem pedido não foca nada e o primeiro Tab foca o alfinete (WUSO-05, AC 4)
 Proof: run janela | no_request_no_focus_tab_pin ... ok
 
 **C19** - Cartão do Claude com Sempre mostra o texto de D4 (WUSO-06, AC 1)
@@ -303,7 +324,7 @@ Proof: run janela | initial_card_hidden_button ... ok
 **C27** - Tecla presa desde antes de abrir, e repetição, nunca aprovam o cartão inicial (WUSO-05, AC 8)
 Proof: run janela | held_key_never_approves_initial_card ... ok
 
-**C28** - Passadas as esperas, só um novo aperto aprova (WUSO-05, AC 9)
+**C28** - Passadas as esperas, e com a seleção confirmada, só um novo aperto aprova (WUSO-05, AC 9)
 Proof: run janela | new_press_approves_initial_card ... ok
 
 **C29** - Selecionar o cartão inicial não muda a rolagem nem ativa a janela (WUSO-05, AC 3)
@@ -314,6 +335,57 @@ Proof: run janela | arrival_does_not_activate ... ok
 
 **C31** - Pedido que chega depois da primeira lista não muda a seleção; com dois ou mais na primeira, vale o primeiro da ordem (WUSO-05, AC 11)
 Proof: run janela | later_arrival_keeps_selection ... ok
+
+**C32** - Enter aos 499 ms da última movimentação até o botão não aprova; um novo aos 500 ms aprova (WUSO-02, AC 6)
+Proof: run janela | enter_waits_from_last_move ... ok
+
+**C33** - Clique em Aprovar aos 499 ms da última movimentação não aprova; aos 500 ms aprova (WUSO-02, AC 6)
+Proof: run janela | click_waits_from_last_move ... ok
+
+**C34** - Seta sem seleção seleciona e mostra o primeiro da ordem, confirmado, sem decidir (WUSO-03, AC 4)
+Proof: run janela | arrow_without_selection_picks_first ... ok
+
+**C35** - Na abertura, o primeiro Enter mostra o sinal, confirma e não decide; o novo aperto após as esperas aprova (WUSO-05, AC 12 e 16)
+Proof: run janela | first_enter_after_open_confirms ... ok
+
+**C36** - Na expansão, o primeiro Enter mostra o sinal, confirma e não decide (WUSO-05, AC 12)
+Proof: run janela | first_enter_after_expand_confirms ... ok
+
+**C37** - Na abertura, o primeiro Esc mostra o sinal, confirma e não nega; o novo Esc nega (WUSO-05, AC 13 e 16)
+Proof: run janela | first_escape_after_open_confirms ... ok
+
+**C38** - Na expansão, o primeiro Esc mostra o sinal, confirma e não nega (WUSO-05, AC 13)
+Proof: run janela | first_escape_after_expand_confirms ... ok
+
+**C39** - Esc de confirmação com o cartão fora da área rola até ele (WUSO-05, AC 14)
+Proof: run janela | confirming_escape_shows_card ... ok
+
+**C40** - No ganho de foco sem consulta ao teclado, o Enter ignorado confirma e o seguinte aprova após as esperas (WUSO-05, AC 17)
+Proof: run janela | ignored_focus_enter_confirms ... ok
+
+**C41** - Clique no cartão e seta confirmam a seleção (WUSO-05, AC 18)
+Proof: run janela | click_and_arrow_confirm ... ok
+
+**C42** - Clique e botão focado por Tab agem como no PR 127 com a seleção não confirmada (WUSO-05, AC 19)
+Proof: run janela | buttons_unchanged_while_unconfirmed ... ok
+
+**C43** - Snapshot novo limpa a seleção e a automática não se repete; uma por abertura e uma por expansão (WUSO-05, AC 20 e 21)
+Proof: run janela | reconnect_does_not_reselect ... ok
+
+**C44** - Função pura: Enter novo em seleção não confirmada confirma sem decidir (WUSO-05, AC 12)
+Proof: run unit | gate_first_enter_only_confirms ... ok
+
+**C45** - Função pura: Esc novo em seleção não confirmada confirma sem decidir (WUSO-05, AC 13)
+Proof: run unit | gate_first_escape_only_confirms ... ok
+
+**C46** - Função pura: a tecla que confirmou, ainda presa, não decide (WUSO-05, AC 15)
+Proof: run unit | gate_held_confirming_key_is_ignored ... ok
+
+**C47** - Função pura: o aperto presumido no ganho de foco confirma; o preso conhecido não (WUSO-05, AC 17)
+Proof: run unit | gate_presumed_press_confirms ... ok
+
+**C48** - Função pura: com a seleção confirmada, o aperto novo segue para as regras da AD-073 (WUSO-05, AC 16)
+Proof: run unit | gate_confirmed_press_passes ... ok
 
 ---
 
