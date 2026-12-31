@@ -237,10 +237,21 @@ function install_match(base, head, fn) {
     return head == "        spawn_retrying(Command::new(path).arg(\"60\")).unwrap()"
   return 0
 }
-# The update_cli and install exceptions accept only their exact swaps, no
+# The capture scenes use generic session names: only these three line swaps, in
+# the one test of widget/src/capture.rs that looks for the names.
+function capture_names_match(base, head, fn,    pad) {
+  if (file != "widget/src/capture.rs" || fn != "v3_fixtures_exist_with_the_capture_sizes") return 0
+  pad = "            "
+  if (base == pad "\"dev-mobile\",") return head == pad "\"checkout-api\","
+  if (base == pad "\"danio\",") return head == pad "\"web-app\","
+  if (base == pad "\"english-teacher\",") return head == pad "\"docs-site\","
+  return 0
+}
+# The update_cli, install and capture exceptions accept only their exact swaps, no
 # added lines (not even a struct field like `agent: None,`).
 function exact_only(fn, allow_flake) {
   if (allow_flake || fn == "update_installed_newer_than_latest_does_nothing") return 1
+  if (file == "widget/src/capture.rs" && fn == "v3_fixtures_exist_with_the_capture_sizes") return 1
   return file == "tests/install.rs" && fn == "uninstall_stops_only_the_installed_widget"
 }
 # Number of base lines replaced at base[j] under the update_cli flake
@@ -293,6 +304,11 @@ function same(base, head, allow_notice, allow_flake, allow_long, fn,    b, h, nb
       continue
     }
     if (j <= nb && update_newer_match(b[j], h[i], fn)) {
+      j++
+      i++
+      continue
+    }
+    if (j <= nb && capture_names_match(b[j], h[i], fn)) {
       j++
       i++
       continue
