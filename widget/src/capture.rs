@@ -162,11 +162,11 @@ fn origem_request(mut session: SessionInfo) -> SessionInfo {
 fn origem_three_agents() -> Vec<SessionInfo> {
     let mut waiting = origem_session("api-server", "opencode", "esperando", 2, None);
     waiting.snippet = Some("Uso Postgres ou SQLite para o cache?".to_string());
-    let mut running = origem_session("danio", "cursor", "rodando", 5, Some("danio"));
+    let mut running = origem_session("web-app", "cursor", "rodando", 5, Some("web-app"));
     running.observe_only = true;
     vec![
         origem_request(origem_session(
-            "dev-mobile",
+            "checkout-api",
             "claude",
             "pede_permissao",
             1,
@@ -179,7 +179,7 @@ fn origem_three_agents() -> Vec<SessionInfo> {
 }
 
 fn origem_one_agent() -> Vec<SessionInfo> {
-    let mut first = origem_session("sentinel", "claude", "rodando", 12, Some("danio"));
+    let mut first = origem_session("sentinel", "claude", "rodando", 12, Some("web-app"));
     first.name = "sentinel (a1)".to_string();
     let mut second = origem_session("sentinel", "claude", "rodando", 65, Some("tern"));
     second.id = "claude-sentinel-2".to_string();
@@ -296,7 +296,7 @@ fn v3_header(attention: u32, running: u32, ready: u32) -> HeaderView {
 /// The mockup's list: one request, one running session, three finished.
 fn v3_expanded() -> ViewModel {
     let mut asking = session(
-        "dev-mobile",
+        "checkout-api",
         "Pede permissão · 40 s",
         Tone::Warning,
         vec![v3_request()],
@@ -304,13 +304,13 @@ fn v3_expanded() -> ViewModel {
     );
     asking.layout = CardLayout::Output;
     let running = session(
-        "danio",
+        "web-app",
         "Rodando · 5 min",
         Tone::Neutral,
         Vec::new(),
         Vec::new(),
     );
-    let finished: Vec<SessionView> = ["tech-lead-mobile", "tech-lead", "english-teacher"]
+    let finished: Vec<SessionView> = ["mobile-app", "infra", "docs-site"]
         .into_iter()
         .map(|name| {
             let mut done = session(
@@ -354,7 +354,7 @@ fn v3_expanded() -> ViewModel {
 
 fn v3_request() -> RequestView {
     let mut request = request_card();
-    request.id = "dev-mobile-bash".to_string();
+    request.id = "checkout-api-bash".to_string();
     request.body = "Bash: git push origin feat/onboarding".to_string();
     request.lines = vec![CodeLine {
         tool: Some("Bash".to_string()),
@@ -1354,10 +1354,10 @@ mod tests {
         };
         let text = texts(&model);
         for needle in [
-            "dev-mobile",
+            "checkout-api",
             "git push origin feat/onboarding",
-            "danio",
-            "english-teacher",
+            "web-app",
+            "docs-site",
         ] {
             assert!(text.contains(needle), "{needle} em {text}");
         }
@@ -1403,7 +1403,7 @@ mod tests {
             .iter()
             .all(|s| s.symbol == Some(Symbol::Claude)));
         let places: Vec<_> = one.sessions.iter().map(|s| s.place.as_deref()).collect();
-        assert!(places.contains(&Some("workspace danio")), "{places:?}");
+        assert!(places.contains(&Some("workspace web-app")), "{places:?}");
         assert!(places.contains(&Some("workspace tern")), "{places:?}");
 
         let (long, _) = scene("origem-nome-longo");
