@@ -171,6 +171,119 @@ fn mark_selected(live: &LiveCards, selected: Option<&str>) {
     }
 }
 
+/// A button that can be found again after the tree is rebuilt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FocusKey {
+    Request(String, model::ButtonAction),
+    /// Header and session buttons, by widget name.
+    Control(String),
+}
+
+/// What held the keyboard focus before the tree was replaced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FocusBefore {
+    CardOrNothing,
+    /// A control; `None` for one that cannot be found again.
+    Control(Option<FocusKey>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FocusDestination {
+    SelectedCard,
+    Same(FocusKey),
+    /// Nothing is focused and the selection is dropped.
+    Nowhere,
+}
+
+/// Where focus goes in the rebuilt tree, which holds the buttons `available`.
+/// A focused control never hands its focus to anything else.
+fn focus_destination(before: &FocusBefore, available: &[FocusKey]) -> FocusDestination {
+    match before {
+        FocusBefore::CardOrNothing => FocusDestination::SelectedCard,
+        FocusBefore::Control(Some(key)) if available.contains(key) => {
+            FocusDestination::Same(key.clone())
+        }
+        FocusBefore::Control(_) => FocusDestination::Nowhere,
+    }
+}
+
+/// Reads the focus of `window` against the tree still on screen.
+fn focus_before(window: &gtk4::Window, live: &LiveCards) -> FocusBefore {
+    let Some(focused) = gtk4::prelude::GtkWindowExt::focus(window) else {
+        return FocusBefore::CardOrNothing;
+    };
+    if live.cards.iter().any(|(_, card)| *card == focused) {
+        return FocusBefore::CardOrNothing;
+    }
+    if let Some(target) = live.buttons.get(&(focused.as_ptr() as usize)) {
+        let key = FocusKey::Request(target.id.clone(), target.action);
+        return FocusBefore::Control(Some(key));
+    }
+    let name = focused.widget_name();
+    FocusBefore::Control(
+        name.starts_with(view::CONTROL_PREFIX)
+            .then(|| FocusKey::Control(name.to_string())),
+    )
+}
+
+/// The buttons under `widget` that carry a control name.
+fn named_controls(widget: &gtk4::Widget, found: &mut Vec<(FocusKey, gtk4::Widget)>) {
+    let name = widget.widget_name();
+    if name.starts_with(view::CONTROL_PREFIX) {
+        found.push((FocusKey::Control(name.to_string()), widget.clone()));
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        named_controls(&current, found);
+        child = current.next_sibling();
+    }
+}
+
+/// After the tree was rebuilt, puts focus where `before` says, without
+/// scrolling and without activating the window.
+fn restore_focus(
+    window: &gtk4::Window,
+    before: &FocusBefore,
+    model: &RefCell<Model>,
+    live: &RefCell<LiveCards>,
+) {
+    let buttons: Vec<(FocusKey, gtk4::Widget)> = {
+        let live = live.borrow();
+        let mut buttons: Vec<_> = live
+            .buttons
+            .values()
+            .map(|target| {
+                let key = FocusKey::Request(target.id.clone(), target.action);
+                (key, target.button.clone())
+            })
+            .collect();
+        if let Some(root) = &live.root {
+            named_controls(root, &mut buttons);
+        }
+        buttons
+    };
+    let available: Vec<FocusKey> = buttons.iter().map(|(key, _)| key.clone()).collect();
+    // Read before the grab: focusing a request button selects its request.
+    let selected = model.borrow().selected_id();
+    match focus_destination(before, &available) {
+        FocusDestination::SelectedCard => return restore_selection(model, live),
+        FocusDestination::Same(key) => {
+            let button = buttons.iter().find(|(found, _)| *found == key);
+            if button.is_some_and(|(_, button)| view::grab_focus_without_scroll(button)) {
+                let selected =
+                    selected.filter(|id| live.borrow().cards.iter().any(|(card, _)| card == id));
+                model.borrow_mut().select(selected.clone());
+                mark_selected(&live.borrow(), selected.as_deref());
+                return;
+            }
+        }
+        FocusDestination::Nowhere => {}
+    }
+    gtk4::prelude::GtkWindowExt::set_focus(window, None::<&gtk4::Widget>);
+    model.borrow_mut().select(None);
+    mark_selected(&live.borrow(), None);
+}
+
 /// After the tree was rebuilt, gives focus back to the selected card without
 /// scrolling and marks it. When that is not possible the selection is dropped.
 /// Focus only moves inside this window: the window is never activated.
@@ -258,8 +371,8 @@ fn restart_if_list_moved(
     }
 }
 
-/// Puts a newly built list in the scrolled window, keeping the scroll position
-/// and the selected card.
+/// Puts a newly built list in the scrolled window, keeping the scroll position,
+/// the keyboard focus and the selected card.
 fn replace_list(
     window: &gtk4::Window,
     scroll: &gtk4::ScrolledWindow,
@@ -270,6 +383,7 @@ fn replace_list(
     scroll_before_redraw: &Cell<Option<f64>>,
 ) {
     let saved_scroll = scroll.vadjustment().value();
+    let focused = focus_before(window, &live.borrow());
     guard.borrow_mut().begin_paint(
         built.requests.iter().map(|request| request.id.as_str()),
         Instant::now(),
@@ -310,7 +424,7 @@ fn replace_list(
     // it keep the older, higher position.
     let before = scroll_before_redraw.get().unwrap_or(saved_scroll);
     scroll_before_redraw.set(Some(before.max(saved_scroll)));
-    restore_selection(model, live);
+    restore_focus(window, &focused, model, live);
 }
 
 /// Measures every card for the guard. `false` while some card has no layout
@@ -2597,7 +2711,9 @@ mod tests {
         window: gtk4::Window,
         scroll: gtk4::ScrolledWindow,
         model: Rc<RefCell<Model>>,
-        live: RefCell<LiveCards>,
+        live: Rc<RefCell<LiveCards>>,
+        /// What the buttons and Enter asked for, as `verb:id`.
+        asked: Rc<RefCell<Vec<String>>>,
         guard: RefCell<guard::RequestGuard>,
         before: Cell<Option<f64>>,
     }
@@ -2618,7 +2734,8 @@ mod tests {
                 window,
                 scroll,
                 model: Rc::new(RefCell::new(Model::new())),
-                live: RefCell::new(LiveCards::default()),
+                live: Rc::new(RefCell::new(LiveCards::default())),
+                asked: Rc::default(),
                 guard: RefCell::new(guard::RequestGuard::new()),
                 before: Cell::new(None),
             };
@@ -2628,20 +2745,40 @@ mod tests {
         }
 
         fn redraw(&self) {
+            self.redraw_with(|_| {});
+        }
+
+        /// A redraw where `change` edits the new tree before it goes on screen.
+        fn redraw_with(&self, change: impl FnOnce(&view::BuiltView)) {
             let view = self
                 .model
                 .borrow()
                 .view_with(SystemTime::now(), false, false, false);
+            let asked = Rc::clone(&self.asked);
+            let asked_session = Rc::clone(&self.asked);
+            let model = Rc::clone(&self.model);
+            let live = Rc::clone(&self.live);
             let handlers = view::Handlers {
-                request: Rc::new(|_, _| {}),
-                session: Rc::new(|_, _| {}),
+                request: Rc::new(move |id, action| {
+                    let ask = format!("{:?}:{id}", action.action);
+                    asked.borrow_mut().push(ask);
+                }),
+                session: Rc::new(move |id, action| {
+                    let ask = format!("{:?}:{id}", action.action);
+                    asked_session.borrow_mut().push(ask);
+                }),
                 pin: Rc::new(|| {}),
                 collapse: Rc::new(|| {}),
                 expand: Rc::new(|| {}),
                 close: Rc::new(|| {}),
-                select: Rc::new(|_| {}),
+                // As in the widget: focusing a card or its buttons selects it.
+                select: Rc::new(move |id| {
+                    model.borrow_mut().select(Some(id.to_string()));
+                    mark_selected(&live.borrow(), Some(id));
+                }),
             };
             let built = view::build_with_cards(&view, &handlers, &[]);
+            change(&built);
             replace_list(
                 &self.window,
                 &self.scroll,
@@ -2685,12 +2822,45 @@ mod tests {
         }
 
         fn approve_button(&self, id: &str) -> gtk4::Widget {
+            self.button(id, model::ButtonAction::Approve)
+        }
+
+        fn button(&self, id: &str, action: model::ButtonAction) -> gtk4::Widget {
             let live = self.live.borrow();
             live.buttons
                 .values()
-                .find(|t| t.id == id && t.action == model::ButtonAction::Approve)
+                .find(|t| t.id == id && t.action == action)
                 .map(|t| t.button.clone())
                 .unwrap()
+        }
+
+        fn focused(&self) -> Option<gtk4::Widget> {
+            gtk4::prelude::GtkWindowExt::focus(&self.window)
+        }
+
+        /// Enter as GTK routes it: a focused button activates itself; anywhere
+        /// else the window acts on the selected card.
+        fn press_enter(&self, now: Instant) {
+            let button = self
+                .focused()
+                .and_then(|w| w.downcast::<gtk4::Button>().ok());
+            if let Some(button) = button {
+                assert!(button.activate());
+                // A button clicks a moment after it is activated.
+                let context = gtk4::glib::MainContext::default();
+                let until = Instant::now() + Duration::from_millis(400);
+                while Instant::now() < until {
+                    while context.iteration(false) {}
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                return;
+            }
+            let action = self.model.borrow_mut().key(Key::Enter, SystemTime::now());
+            if let Some(Action::Approve(id)) = action {
+                if self.enter(&id, now) {
+                    self.asked.borrow_mut().push(format!("Approve:{id}"));
+                }
+            }
         }
 
         fn marked(&self) -> Vec<String> {
@@ -2788,6 +2958,11 @@ mod tests {
                 Some(screen.card("r1"))
             );
             assert_eq!(adjustment.value(), scrolled, "focusing scrolled the list");
+            let later = Instant::now() + SECOND;
+            screen.press_enter(later);
+            screen.settle(later);
+            screen.press_enter(later + SECOND);
+            assert_eq!(*screen.asked.borrow(), ["Approve:r1"]);
 
             // The selected request leaves: nothing stays selected or marked.
             screen
@@ -2864,6 +3039,199 @@ mod tests {
             );
             assert_eq!(found.map(|(id, _)| id).as_deref(), Some("r1"));
         });
+    }
+
+    /// Focuses one request button, redraws `redraws` times before any layout
+    /// and presses Enter: the same button must have the focus and answer.
+    fn focus_redraw_enter(action: model::ButtonAction, redraws: usize) {
+        crate::gtk_test::with_gtk(move || {
+            let screen = Screen::new(&["r1", "r2"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            assert!(screen.button("r1", action).grab_focus());
+            for _ in 0..redraws {
+                screen.redraw();
+            }
+            screen.settle(t0);
+            assert_eq!(screen.focused(), Some(screen.button("r1", action)));
+            assert_eq!(screen.model.borrow().selected_id().as_deref(), Some("r1"));
+            assert_eq!(screen.marked(), ["r1"]);
+            screen.press_enter(t0 + SECOND);
+            assert_eq!(*screen.asked.borrow(), [format!("{action:?}:r1")]);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focus_on_deny_returns_to_it_after_a_redraw() {
+        focus_redraw_enter(model::ButtonAction::Deny, 1);
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focus_on_always_returns_to_it_after_a_redraw() {
+        focus_redraw_enter(model::ButtonAction::Always, 1);
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focus_on_approve_returns_to_it_after_a_redraw() {
+        focus_redraw_enter(model::ButtonAction::Approve, 1);
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focus_on_a_button_survives_two_redraws_before_the_layout() {
+        focus_redraw_enter(model::ButtonAction::Deny, 2);
+    }
+
+    /// Nothing focused, nothing selected, and Enter asks for nothing.
+    fn assert_focus_dropped(screen: &Screen, now: Instant) {
+        assert_eq!(screen.focused(), None);
+        assert_eq!(screen.model.borrow().selected_id(), None);
+        assert!(screen.marked().is_empty());
+        screen.press_enter(now);
+        assert!(screen.asked.borrow().is_empty());
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focus_on_a_request_that_left_goes_nowhere() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            assert!(screen.button("r1", model::ButtonAction::Deny).grab_focus());
+            screen
+                .model
+                .borrow_mut()
+                .apply(StreamEvent::SessionGone { id: "s-r1".into() });
+            screen.redraw();
+            screen.settle(t0);
+            assert_focus_dropped(&screen, t0 + SECOND);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focus_on_a_button_that_refuses_it_goes_nowhere() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            assert!(screen.button("r1", model::ButtonAction::Deny).grab_focus());
+            screen.redraw_with(|built| {
+                for request in &built.requests {
+                    for (_, button) in &request.buttons {
+                        button.set_sensitive(false);
+                    }
+                }
+            });
+            screen.settle(t0);
+            assert_focus_dropped(&screen, t0 + SECOND);
+        });
+    }
+
+    /// A list with request r1 selected and a finished session, `done`, whose
+    /// `Abrir` has the focus.
+    fn screen_with_open_focused(t0: Instant) -> Screen {
+        let screen = Screen::new(&["r1"], "ls");
+        let StreamEvent::Snapshot(mut body) = snapshot(&["done"], "ls") else {
+            unreachable!()
+        };
+        let mut done = body.sessions.remove(0);
+        done.pending.clear();
+        done.state = "terminou".into();
+        done.last_event = "Stop".into();
+        screen.model.borrow_mut().apply(StreamEvent::Session(done));
+        screen.redraw();
+        screen.settle(t0);
+        screen.select("r1");
+        assert!(open_button(&screen).grab_focus());
+        screen
+    }
+
+    fn open_button(screen: &Screen) -> gtk4::Widget {
+        fn find(widget: &gtk4::Widget) -> Option<gtk4::Widget> {
+            if let Some(button) = widget.downcast_ref::<gtk4::Button>() {
+                if button.label().as_deref() == Some("Abrir") {
+                    return Some(widget.clone());
+                }
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if let Some(found) = find(&current) {
+                    return Some(found);
+                }
+                child = current.next_sibling();
+            }
+            None
+        }
+        find(screen.window.upcast_ref()).expect("an Abrir button")
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focus_on_open_returns_to_it_after_a_redraw() {
+        crate::gtk_test::with_gtk(|| {
+            let t0 = Instant::now();
+            let screen = screen_with_open_focused(t0);
+            screen.redraw();
+            screen.settle(t0);
+            assert_eq!(screen.focused(), Some(open_button(&screen)));
+            assert_eq!(screen.marked(), ["r1"]);
+            screen.press_enter(t0 + SECOND);
+            assert_eq!(*screen.asked.borrow(), ["Open:s-done"]);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focus_on_the_open_of_a_session_that_left_goes_nowhere() {
+        crate::gtk_test::with_gtk(|| {
+            let t0 = Instant::now();
+            let screen = screen_with_open_focused(t0);
+            screen.model.borrow_mut().apply(StreamEvent::SessionGone {
+                id: "s-done".into(),
+            });
+            screen.redraw();
+            screen.settle(t0);
+            assert_focus_dropped(&screen, t0 + SECOND);
+        });
+    }
+
+    #[test]
+    fn a_redraw_sends_focus_only_to_what_held_it() {
+        let deny = FocusKey::Request("r1".into(), model::ButtonAction::Deny);
+        let approve = FocusKey::Request("r1".into(), model::ButtonAction::Approve);
+        let other = FocusKey::Request("r2".into(), model::ButtonAction::Deny);
+        let pin = FocusKey::Control("sentinel-pin".into());
+        let held = |key: &FocusKey| FocusBefore::Control(Some(key.clone()));
+        let all = [deny.clone(), approve.clone(), other.clone(), pin.clone()];
+
+        assert_eq!(
+            focus_destination(&held(&deny), &all),
+            FocusDestination::Same(deny.clone())
+        );
+        assert_eq!(
+            focus_destination(&held(&pin), &all),
+            FocusDestination::Same(pin.clone())
+        );
+        // Neither another button of the request nor the same one elsewhere.
+        for available in [&[approve, other, pin][..], &[]] {
+            assert_eq!(
+                focus_destination(&held(&deny), available),
+                FocusDestination::Nowhere
+            );
+        }
+        assert_eq!(
+            focus_destination(&FocusBefore::Control(None), &all),
+            FocusDestination::Nowhere
+        );
+        assert_eq!(
+            focus_destination(&FocusBefore::CardOrNothing, &all),
+            FocusDestination::SelectedCard
+        );
     }
 
     #[test]

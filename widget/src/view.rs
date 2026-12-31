@@ -46,6 +46,10 @@ fn ancestor_viewport(widget: &gtk4::Widget) -> Option<gtk4::Viewport> {
     None
 }
 
+/// Start of the widget name of each header and session button. The name is what
+/// finds the same control again in a rebuilt tree.
+pub const CONTROL_PREFIX: &str = "sentinel-";
+
 /// Moves keyboard focus without letting the scrolled list jump to the widget.
 /// Clicking a partly visible card should not scroll the button away from the
 /// pointer before the release.
@@ -306,6 +310,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
         .icon_name("view-pin-symbolic")
         .tooltip_text("Fixar: trava a posição e mantém no topo")
         .build();
+    pin.set_widget_name(&format!("{CONTROL_PREFIX}pin"));
     pin.add_css_class("flat");
     pin.set_valign(gtk4::Align::Center);
     pin.update_property(&[Property::Label("Fixar: trava a posição e mantém no topo")]);
@@ -320,6 +325,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
         .icon_name("pan-down-symbolic")
         .tooltip_text("Recolher")
         .build();
+    collapse.set_widget_name(&format!("{CONTROL_PREFIX}collapse"));
     collapse.add_css_class("flat");
     collapse.set_valign(gtk4::Align::Center);
     collapse.update_property(&[Property::Label("Recolher")]);
@@ -333,6 +339,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
         .icon_name("window-close-symbolic")
         .tooltip_text("Fechar o widget")
         .build();
+    close.set_widget_name(&format!("{CONTROL_PREFIX}close"));
     close.add_css_class("flat");
     close.set_valign(gtk4::Align::Center);
     close.update_property(&[Property::Label("Fechar o widget")]);
@@ -983,6 +990,10 @@ fn card_action_button(
     handlers: &Handlers,
 ) -> gtk4::Button {
     let button = action_button(action);
+    button.set_widget_name(&format!(
+        "{CONTROL_PREFIX}{:?}-{}",
+        action.action, session.id
+    ));
     let session_id = session.id.clone();
     let action = action.clone();
     let on_session = Rc::clone(&handlers.session);
