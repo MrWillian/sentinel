@@ -143,11 +143,13 @@ impl RequestGuard {
     }
 }
 
-/// Activation keys that are down, by hardware key code. Auto-repeat sends
-/// more presses with no release between them, so only the first one is new.
+/// Activation keys that are down, by hardware key code, and how long the
+/// window has had focus. Auto-repeat sends more presses with no release
+/// between them, so only the first one is new.
 #[derive(Debug, Default)]
 pub struct HeldKeys {
     down: HashSet<u32>,
+    focused_at: Option<Instant>,
 }
 
 impl HeldKeys {
@@ -160,10 +162,23 @@ impl HeldKeys {
         self.down.remove(&code);
     }
 
-    /// Forgets every key, used when the window gains focus: releases that
-    /// happened elsewhere were never seen.
-    pub fn clear(&mut self) {
-        self.down.clear();
+    /// Starts over when the window gains focus: releases that happened
+    /// elsewhere were never seen. `candidates` are the activation key codes and
+    /// `down` those the display reports as physically down, `None` when it
+    /// cannot tell, in which case all of them count as down until released.
+    /// The keyboard wait also restarts; the cards' own wait is not touched.
+    pub fn gain_focus(&mut self, candidates: &[u32], down: Option<Vec<u32>>, now: Instant) {
+        self.down = down
+            .unwrap_or_else(|| candidates.to_vec())
+            .into_iter()
+            .collect();
+        self.focused_at = Some(now);
+    }
+
+    /// Whether the window has had focus long enough for a key to approve.
+    pub fn settled(&self, now: Instant) -> bool {
+        self.focused_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= APPROVAL_DELAY)
     }
 }
 
@@ -284,8 +299,43 @@ mod tests {
         assert!(held.press(65));
         held.release(36);
         assert!(held.press(36));
-        held.clear();
+    }
+
+    #[test]
+    fn a_key_down_when_the_window_gains_focus_is_not_new_until_released() {
+        let t0 = Instant::now();
+        let mut held = HeldKeys::default();
+        held.press(65);
+        held.gain_focus(&[36, 65, 104], Some(vec![36]), t0);
+        assert!(!held.press(36));
         assert!(held.press(65));
+        held.release(36);
+        assert!(held.press(36));
+    }
+
+    #[test]
+    fn without_the_display_answer_every_activation_key_counts_as_down() {
+        let mut held = HeldKeys::default();
+        held.gain_focus(&[36, 65, 104], None, Instant::now());
+        for code in [36, 65, 104] {
+            assert!(!held.press(code));
+            held.release(code);
+            assert!(held.press(code));
+        }
+    }
+
+    #[test]
+    fn gaining_focus_restarts_the_keyboard_wait_and_not_the_card_wait() {
+        let t0 = Instant::now();
+        let mut guard = RequestGuard::new();
+        guard.begin_paint(["r1"], t0);
+        guard.observe("r1", rect(0, 100), t0);
+        let later = t0 + Duration::from_secs(2);
+        let mut held = HeldKeys::default();
+        held.gain_focus(&[36], Some(Vec::new()), later);
+        assert!(!held.settled(later + Duration::from_millis(499)));
+        assert!(held.settled(later + APPROVAL_DELAY));
+        assert!(guard.approval_allowed("r1", later));
     }
 
     #[test]

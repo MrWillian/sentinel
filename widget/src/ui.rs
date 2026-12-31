@@ -393,6 +393,23 @@ fn is_activation_key(key: gtk4::gdk::Key) -> bool {
     )
 }
 
+/// Hardware codes of the keys that may approve, as the display maps them.
+fn activation_codes(display: &gtk4::gdk::Display) -> Vec<u32> {
+    use gtk4::gdk::Key as Gdk;
+    [
+        Gdk::Return,
+        Gdk::KP_Enter,
+        Gdk::ISO_Enter,
+        Gdk::space,
+        Gdk::KP_Space,
+    ]
+    .into_iter()
+    .filter_map(|key| display.map_keyval(key))
+    .flatten()
+    .map(|mapped| mapped.keycode())
+    .collect()
+}
+
 pub fn run(renderer: WidgetRenderer) {
     let app = libadwaita::Application::builder()
         .application_id("com.sentinel.Widget")
@@ -781,7 +798,8 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     }
 
     // Only a new press of Enter or space may approve: auto-repeat, and a key
-    // that was already down when the wait ended, decide nothing.
+    // that was already down when the wait ended, decide nothing. The keyboard
+    // also waits after the window gains focus.
     let held_keys = Rc::new(RefCell::new(guard::HeldKeys::default()));
     let new_press = Rc::new(Cell::new(false));
     // A focused button activates on Enter or space before the window sees the
@@ -796,6 +814,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let sample_cards = Rc::clone(&sample_cards);
         let new_press = Rc::clone(&new_press);
         let released_keys = Rc::clone(&held_keys);
+        let gate = Rc::clone(&held_keys);
         let held_keys = Rc::clone(&held_keys);
         button_keys.connect_key_pressed(move |_, key, code, _| {
             if !is_activation_key(key) {
@@ -827,6 +846,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             // The button clicks a moment after the press, so the wait has to
             // be over already at the press.
             if !keyboard_may_approve(&focused, &scroll, &guard, now)
+                || !gate.borrow().settled(now)
                 || decide_request(&guard.borrow(), &id, action, now).is_none()
             {
                 return gtk4::glib::Propagation::Stop;
@@ -838,16 +858,20 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         });
     }
     window.add_controller(button_keys);
-    // Coming back to the window starts over: a key already down elsewhere
-    // repeats inside the new wait and stays held until released.
+    // Coming back to the window: ask which keys are already down, since their
+    // presses belong to whoever had focus. Only an X11 display can be asked.
     window.connect_is_active_notify({
         let held_keys = Rc::clone(&held_keys);
-        let guard = Rc::clone(&guard);
+        let x11 = Rc::clone(&x11);
         move |window| {
-            if window.is_active() {
-                held_keys.borrow_mut().clear();
-                guard.borrow_mut().restart(Instant::now());
+            if !window.is_active() {
+                return;
             }
+            let codes = activation_codes(&gtk4::prelude::WidgetExt::display(window));
+            let down = x11_xid(window).and_then(|_| x11.keys_down(&codes));
+            held_keys
+                .borrow_mut()
+                .gain_focus(&codes, down, Instant::now());
         }
     });
 
@@ -863,6 +887,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let live = Rc::clone(&live);
         let scroll = scroll.clone();
         let new_press = Rc::clone(&new_press);
+        let held_keys = Rc::clone(&held_keys);
         keys.connect_key_pressed(move |_, key, _, _| {
             let mapped = match key.name().as_deref() {
                 Some("Return") | Some("KP_Enter") => Some(Key::Enter),
@@ -881,14 +906,11 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
                 .key_with_expanded(mapped, SystemTime::now(), expanded);
             if let Some(action) = action {
                 if let Action::Approve(id) = &action {
-                    if !enter_may_approve(
-                        id,
-                        &live,
-                        &scroll,
-                        &guard,
-                        new_press.get(),
-                        Instant::now(),
-                    ) {
+                    let now = Instant::now();
+                    // Scrolls to an off screen button even inside the focus wait.
+                    if !enter_may_approve(id, &live, &scroll, &guard, new_press.get(), now)
+                        || !held_keys.borrow().settled(now)
+                    {
                         return gtk4::glib::Propagation::Stop;
                     }
                 }
@@ -2727,6 +2749,18 @@ mod tests {
                 t0 + SECOND * 3,
             ));
             assert!(screen.enter("r1", t0 + SECOND * 3));
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn a_new_enter_inside_the_wait_approves_nothing() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            assert!(!screen.enter("r1", t0 + Duration::from_millis(499)));
+            assert!(screen.enter("r1", t0 + SECOND));
         });
     }
 
