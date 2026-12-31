@@ -14,7 +14,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 **Run unit**: `dev/cargo test --workspace --all-targets --locked`
 **Run janela**: `dev/cargo --version && docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work -e CARGO_HOME=/work/.cargo sentinel-dev:1.95-x11 xvfb-run -a cargo test -p sentinel-widget --locked -- --include-ignored --test-threads=1`
 
-Pré-requisito: PR 127 na `main`. Nenhuma task começa antes de o dono confirmar D1 a D7.
+Pré-requisito: PR 127 na `main`. D1 a D7 estão confirmadas pelo dono.
 
 ---
 
@@ -143,16 +143,18 @@ T9 → T10
 **Tests**: integration
 **Gate**: full
 
-### T6: Abrir sem foco
+### T6: Abrir no primeiro pedido
 
-**What**: Limpar o foco na abertura e ao expandir a pílula
+**What**: Selecionar e focar o primeiro cartão de pedido na abertura e ao expandir a pílula, sem rolar nem ativar a janela; sem pedido, não deixar nada focado
 **Where**: `widget/src/ui.rs`
 **Depends on**: None
 **Requirement**: WUSO-05
 
 **Done when**:
 
-- [ ] C16 a C18 têm teste de janela
+- [ ] C16 a C18 e C24 a C31 têm teste de janela
+- [ ] O teste de C24 prova que o Enter logo após abrir não aprova
+- [ ] Os testes antigos de teclado sem seleção passam sem mudança
 
 **Tests**: integration
 **Gate**: full
@@ -265,19 +267,19 @@ Proof: run janela | press_before_layout_on_gone_card ... ok
 **C15** - Aperto nesse intervalo não envia decisão (WUSO-04, AC 3)
 Proof: run janela | press_before_layout_decides_nothing ... ok
 
-**C16** - Widget aberto expandido sem foco e sem seleção (WUSO-05, AC 1)
-Proof: run janela | opens_without_focus ... ok
+**C16** - Widget aberto expandido com pedido na primeira lista: o primeiro cartão fica selecionado e focado (WUSO-05, AC 1)
+Proof: run janela | opens_on_first_request ... ok
 
-**C17** - Expandir a pílula não foca nem seleciona (WUSO-05, AC 2)
-Proof: run janela | expand_without_focus ... ok
+**C17** - Expandir a pílula seleciona e foca o primeiro cartão de pedido (WUSO-05, AC 2)
+Proof: run janela | expand_selects_first_request ... ok
 
-**C18** - Primeiro Tab foca o alfinete (WUSO-05, AC 3)
-Proof: run janela | first_tab_focuses_pin ... ok
+**C18** - Sem pedido, nada é focado e o primeiro Tab foca o alfinete (WUSO-05, AC 4)
+Proof: run janela | no_request_no_focus_tab_pin ... ok
 
 **C19** - Cartão do Claude com Sempre mostra o texto de D4 (WUSO-06, AC 1)
 Proof: run janela | claude_card_shows_always_scope ... ok
 
-**C20** - Cartão do opencode com Sempre mostra o texto de D5, sem 'todos os projetos' (WUSO-06, AC 2)
+**C20** - Com o alcance confirmado na T7, o cartão do opencode mostra `Sempre: vale neste projeto`; sem confirmação, nenhuma linha (WUSO-06, AC 2)
 Proof: run janela | opencode_card_scope ... ok
 
 **C21** - `can_decide` falso fora de observação mostra o texto de D6 sem botões (WUSO-06, AC 3)
@@ -288,6 +290,30 @@ Proof: run unit | widget_deny_sends_widget_reason ... ok
 
 **C23** - Negar pela notificação devolve `Negado pelo usuário na notificação` (WUSO-06, AC 5)
 Proof: run unit | notification_deny_keeps_reason ... ok
+
+**C24** - Enter logo após abrir, antes dos 500 ms do cartão, não aprova (WUSO-05, AC 5)
+Proof: run janela | enter_right_after_open_does_not_approve ... ok
+
+**C25** - Enter antes dos 500 ms do ganho de foco não aprova (WUSO-05, AC 6)
+Proof: run janela | initial_card_waits_focus ... ok
+
+**C26** - Botão Aprovar do cartão inicial fora da área: Enter não aprova (WUSO-05, AC 7)
+Proof: run janela | initial_card_hidden_button ... ok
+
+**C27** - Tecla presa desde antes de abrir, e repetição, nunca aprovam o cartão inicial (WUSO-05, AC 8)
+Proof: run janela | held_key_never_approves_initial_card ... ok
+
+**C28** - Passadas as esperas, só um novo aperto aprova (WUSO-05, AC 9)
+Proof: run janela | new_press_approves_initial_card ... ok
+
+**C29** - Selecionar o cartão inicial não muda a rolagem nem ativa a janela (WUSO-05, AC 3)
+Proof: run janela | initial_focus_no_scroll_no_activation ... ok
+
+**C30** - Pedido que chega com a janela sem foco não a ativa (WUSO-05, AC 10)
+Proof: run janela | arrival_does_not_activate ... ok
+
+**C31** - Pedido que chega depois da primeira lista não muda a seleção; com dois ou mais na primeira, vale o primeiro da ordem (WUSO-05, AC 11)
+Proof: run janela | later_arrival_keeps_selection ... ok
 
 ---
 

@@ -2,7 +2,7 @@
 
 ## Problem Statement
 
-No widget do PR 127, um aperto de Enter pode ser ignorado sem nenhum sinal, o teclado começa no alfinete, parte dos cliques no corpo do cartão se perde quando a lista redesenha e três textos não dizem o que acontece. Esta feature (versão alvo 0.6.0) corrige o uso por teclado e clique sem mudar quando um pedido pode ser aprovado.
+No widget do PR 127, um aperto de Enter pode ser ignorado sem nenhum sinal, o teclado começa no alfinete em vez de no pedido, parte dos cliques no corpo do cartão se perde quando a lista redesenha e três textos não dizem o que acontece. Esta feature (versão alvo 0.6.0) corrige o uso por teclado e clique sem mudar quando um pedido pode ser aprovado.
 
 Base do código: PR 127, head `4203208`. A implementação começa depois que ele entrar na `main`.
 
@@ -20,7 +20,7 @@ Base do código: PR 127, head `4203208`. A implementação começa depois que el
 | Mudar as regras da AD-072 e da AD-073 (500 ms, soltar no mesmo botão, Aprovar inteiro visível, tecla presa não aprova) | Limite do pedido; nenhum critério daqui afrouxa nenhuma |
 | Sinal para clique ignorado, ou para aperto ignorado só porque o cartão apareceu ou se moveu | O item 1 trata do aperto ignorado logo depois do ganho de foco |
 | Clique em botão de ação feito durante o redesenho | Continua sem decidir nada |
-| Textos e botões da notificação | A feature é o uso do widget |
+| Textos e botões da notificação, inclusive o alcance de "Sempre permitir" | Decisão do dono |
 | Mudança no protocolo do daemon | Os dados que o widget usa já vêm no stream |
 | Subir a versão nos `Cargo.toml` | É do fechamento da release 0.6.0 |
 
@@ -28,19 +28,24 @@ Base do código: PR 127, head `4203208`. A implementação começa depois que el
 
 ## Assumptions & Open Questions
 
-Linhas com `Confirmed? n` são decisões a confirmar pelo dono. Os critérios usam a proposta; se o dono escolher outra, o critério muda antes da implementação.
+D1 a D7 e a regra das setas foram decididas pelo dono.
 
 | Assumption / decision | Chosen default | Rationale | Confirmed? |
 | --------------------- | -------------- | --------- | ---------- |
-| D1: aparência do sinal de aperto ignorado (decisão a confirmar pelo dono) | A faixa âmbar do cartão troca `⚠ Pede permissão` por `Aperte de novo` durante 1500 ms. Alternativas: só piscar a borda do cartão, sem texto; um balão sobre o cartão | A faixa já existe e tem uma linha, então o cartão não muda de tamanho | n |
-| D2: Enter depois de rolar com a roda, com o botão fora da área (decisão a confirmar pelo dono) | Continua sem aprovar: rola até o botão e mostra o sinal de D1. Alternativa: só rolar, sem sinal | Aprovar exige o botão inteiro visível (AD-073) | n |
-| D3: foco inicial do teclado (decisão a confirmar pelo dono) | Nenhum controle focado e nenhum cartão selecionado; o primeiro Tab vai ao alfinete. Alternativas: foco no primeiro cartão de pedido, o que passa a selecioná-lo sem ação do usuário; foco no botão de recolher | Sem seleção, Enter e Esc já não fazem nada | n |
-| D4: onde aparece o alcance de "Sempre permitir" (decisão a confirmar pelo dono) | Linha visível abaixo dos botões: `Sempre: vale para todos os projetos`. Alternativas: só na dica do botão (`Sempre permitir em todos os projetos: <regra>`); no rótulo do botão (`Sempre (todos)`) | A dica só aparece com o ponteiro parado em cima | n |
-| D5: alcance de "Sempre permitir" no opencode (decisão a confirmar pelo dono) | `Sempre: vale neste projeto`. Alternativa: nenhuma linha no opencode | No Claude a regra é gravada em `userSettings`, para todos os projetos. A documentação do opencode v2 diz que o `always` é salvo por projeto; isso não foi medido aqui, e a T7 confere antes de escrever o texto | n |
-| D6: texto do pedido que o widget não pode responder (decisão a confirmar pelo dono) | `Responda no terminal`, no lugar dos botões. Alternativas: `Só dá para responder no terminal`; manter como está, só com a linha no bloco do comando | Hoje o cartão fica sem botões e a explicação vem misturada ao comando | n |
-| D7: motivo enviado ao negar pelo widget (decisão a confirmar pelo dono) | `Negado pelo usuário no widget`; pela notificação continua `Negado pelo usuário na notificação`. Alternativas: `Negado pelo usuário no Sentinel` nos dois casos; manter como está | Hoje o motivo diz "na notificação" também quando a negação veio do widget | n |
+| D1: aparência do sinal de aperto ignorado | A faixa âmbar do cartão troca `⚠ Pede permissão` por `Aperte de novo` durante 1,5 s | A faixa já existe e tem uma linha, então o cartão não muda de tamanho | y |
+| D2: Enter depois de rolar com a roda, com o botão fora da área | Não aprova: rola até o botão e mostra o sinal de D1 | Aprovar exige o botão inteiro visível (AD-073) | y |
+| D3: foco inicial do teclado | O primeiro cartão de pedido fica selecionado e focado ao abrir expandido e ao expandir a pílula | Decisão do dono. Enter continua sujeito a todas as regras da AD-073; Esc passa a alcançar o primeiro pedido logo ao abrir, porque Negar não espera | y |
+| D4: onde aparece o alcance de "Sempre permitir" | Linha visível abaixo dos botões: `Sempre: vale para todos os projetos` | A dica só aparece com o ponteiro parado em cima | y |
+| D5: alcance de "Sempre permitir" no opencode | `Sempre: vale neste projeto`, somente depois de a T7 medir o alcance; sem confirmação, nenhuma linha | A documentação do opencode v2 diz que o `always` é salvo por projeto, e isso ainda não foi medido aqui | y |
+| D6: texto do pedido que o widget não pode responder | `Responda no terminal`, no lugar dos botões | Hoje o cartão fica sem botões e a explicação vem misturada ao comando | y |
+| D7: motivo enviado ao negar | Pelo widget, `Negado pelo usuário no widget`; pela notificação, `Negado pelo usuário na notificação` | Hoje o motivo diz "na notificação" também quando a negação veio do widget | y |
+| Enter depois de uma seta rolar até um cartão | Não espera 500 ms, como no PR 127 | Decisão do dono. A seta não muda a posição do cartão na lista | y |
+| Sinal para clique ignorado ou para cartão recém-aparecido | Fora | Decisão do dono | y |
+| Alcance de "Sempre permitir" na notificação | Fora | Decisão do dono | y |
+| Qual é o primeiro pedido com dois ou mais | O primeiro na ordem da lista: o da sessão há mais tempo em `Pede permissão` e, na mesma sessão, o primeiro pedido dela | É a ordem que o widget já mostra | y |
+| Widget aberto ou expandido sem nenhum pedido | Nada fica focado; um pedido que chegar depois não é selecionado sozinho | A decisão do dono trata de abrir e de expandir | n |
 
-**Open questions:** D1 a D7, a confirmar pelo dono na aprovação desta spec.
+**Open questions:** none - all resolved or logged above.
 
 ---
 
@@ -97,7 +102,7 @@ Linhas com `Confirmed? n` são decisões a confirmar pelo dono. Os critérios us
 
 **User Story**: Como dev, quero que o clique no cartão o selecione mesmo que a lista esteja sendo redesenhada.
 
-**Why P1**: Medido no PR 127: entre 0 e 40 ms depois de um redesenho, 8 de 360 cliques não selecionaram.
+**Why P1**: Medido no PR 127: entre 0 e 40 ms depois de um redesenho, 8 de 360 cliques não selecionaram. A base de comparação, a `main` em `5f6c196` (com o PR 125 e sem o 127), perdeu 11 de 120.
 
 **Acceptance Criteria**:
 
@@ -109,17 +114,27 @@ Linhas com `Confirmed? n` são decisões a confirmar pelo dono. Os critérios us
 
 ### P2: Foco inicial do teclado
 
-**User Story**: Como dev, quero que o primeiro Enter ou espaço depois de abrir o widget não fixe a janela sem eu pedir.
+**User Story**: Como dev, quero que o widget abra já no primeiro pedido, para responder pelo teclado sem precisar do mouse.
 
-**Why P2**: Incomoda, mas não decide pedido nenhum.
+**Why P2**: Hoje o foco cai no alfinete, e o primeiro Enter ou espaço fixa a janela.
 
 **Acceptance Criteria**:
 
-1. WHEN o widget abre expandido THEN o widget SHALL não ter controle focado nem cartão selecionado (WUSO-05).
-2. WHEN o usuário expande a pílula THEN o widget SHALL não ter controle focado nem cartão selecionado (WUSO-05).
-3. WHEN o usuário aperta Tab sem nada focado THEN o widget SHALL focar o alfinete (WUSO-05).
+1. WHEN o widget abre expandido e a primeira lista recebida do daemon tem pedido THEN o widget SHALL deixar o primeiro cartão de pedido selecionado e focado (WUSO-05).
+2. WHEN o usuário expande a pílula e há pedido THEN o widget SHALL deixar o primeiro cartão de pedido selecionado e focado (WUSO-05).
+3. WHEN o widget seleciona o primeiro cartão THEN o widget SHALL manter a rolagem da lista e não ativar a janela (WUSO-05).
+4. WHILE não há pedido na lista the widget SHALL não ter controle focado, e o primeiro Tab foca o alfinete (WUSO-05).
+5. IF um Enter acontece menos de 500 ms depois de o cartão selecionado aparecer THEN o widget SHALL não aprovar (WUSO-05).
+6. IF um Enter acontece menos de 500 ms depois de a janela ganhar o foco THEN o widget SHALL não aprovar (WUSO-05).
+7. IF o botão Aprovar do cartão selecionado não está inteiro na área visível THEN o widget SHALL não aprovar com o Enter (WUSO-05).
+8. IF a tecla já estava presa, ou é repetição automática, THEN o widget SHALL não aprovar (WUSO-05).
+9. WHEN as condições dos critérios 5 a 8 deixam de valer THEN o widget SHALL exigir um novo aperto de Enter para aprovar (WUSO-05).
+10. WHEN um pedido chega com a janela sem foco THEN o widget SHALL não ativar a janela (WUSO-05).
+11. WHEN um pedido chega depois da primeira lista THEN o widget SHALL manter a seleção como está (WUSO-05).
 
-**Independent Test**: Abrir o widget e apertar Enter e espaço: o alfinete não muda.
+**Independent Test**: Com um pedido na fila, abrir o widget e apertar Enter na hora: nada é aprovado. Esperar, apertar de novo: o primeiro pedido é aprovado.
+
+---
 
 ### P2: Textos que dizem o que acontece
 
@@ -130,7 +145,7 @@ Linhas com `Confirmed? n` são decisões a confirmar pelo dono. Os critérios us
 **Acceptance Criteria**:
 
 1. WHEN um cartão do Claude oferece "Sempre permitir" THEN o widget SHALL mostrar o texto de D4, que diz que a regra vale para todos os projetos (WUSO-06).
-2. WHEN um cartão do opencode oferece "Sempre permitir" THEN o widget SHALL mostrar o texto de D5, sem dizer que vale para todos os projetos (WUSO-06).
+2. WHERE a T7 confirmou que o `always` do opencode vale por projeto, the widget SHALL mostrar `Sempre: vale neste projeto` no cartão do opencode que oferece "Sempre permitir" (WUSO-06).
 3. WHEN um pedido de sessão que não é só de observação chega sem decisão possível pelo widget (`can_decide` falso) THEN o widget SHALL mostrar o texto de D6 no lugar dos botões (WUSO-06).
 4. WHEN o usuário nega um pedido do Claude pelo widget, por clique ou Esc, THEN o daemon SHALL enviar o motivo de D7 (WUSO-06).
 5. WHEN o usuário nega um pedido do Claude pela notificação THEN o daemon SHALL enviar `Negado pelo usuário na notificação` (WUSO-06).
@@ -141,6 +156,9 @@ Linhas com `Confirmed? n` são decisões a confirmar pelo dono. Os critérios us
 
 ## Edge Cases
 
+- WHEN o widget abre ou expande com dois ou mais pedidos THEN o widget SHALL selecionar o primeiro na ordem da lista, o da sessão há mais tempo em `Pede permissão`.
+- WHEN um pedido chega enquanto o usuário digita em outra janela THEN a janela do widget SHALL continuar sem foco, e as teclas vão para a outra janela.
+- WHEN um pedido do opencode oferece "Sempre permitir" e a T7 não confirmou o alcance THEN o widget SHALL não mostrar linha de alcance.
 - IF o pedido sinalizado sai da lista THEN o widget SHALL descartar o sinal.
 - WHEN o widget é recolhido com um sinal ativo THEN o widget SHALL descartar o sinal.
 - WHEN o cartão do sinal está fora da área visível e o aperto é ignorado pelo foco THEN o widget SHALL manter a rolagem como no PR 127 e mostrar o sinal no cartão.
@@ -179,3 +197,4 @@ Concorrência e ordem: WUSO-02 e WUSO-04. Transições de estado: WUSO-01. Valid
 - [ ] 360 de 360 cliques no corpo do cartão selecionam durante o redesenho.
 - [ ] 10 de 10 apertos logo depois da roda terminam com o botão inteiro visível e sem decisão.
 - [ ] Nenhuma medição de aprovação do PR 127 muda de resultado.
+- [ ] Nenhum Enter apertado logo ao abrir aprova.
