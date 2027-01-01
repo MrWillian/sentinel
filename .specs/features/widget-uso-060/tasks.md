@@ -118,12 +118,13 @@ T9 → T10
 
 **Done when**:
 
-- [ ] O teste falha antes da correção
-- [ ] C7 a C10, C32 e C33 têm teste de janela
-- [ ] Cada movimentação até o botão reinicia a espera
+- [x] O teste falha antes da correção
+- [x] C7 a C10, C32 e C33 têm teste de janela
+- [x] Cada movimentação até o botão reinicia a espera
 
 **Tests**: integration
 **Gate**: full
+**Status**: Implemented
 
 ### T4: Manter o cartão visível pelas setas
 

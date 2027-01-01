@@ -399,6 +399,17 @@ fn fully_visible(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) -> bool {
         && bounds.y() + bounds.height() <= viewport.height() as f32 + 0.5
 }
 
+/// Stops the list where it is. A wheel turned past an end leaves the scrolled
+/// window decelerating there, and each of its frames would take the list back
+/// from where it is put next.
+fn stop_scrolling(scroll: &gtk4::ScrolledWindow) {
+    if scroll.is_kinetic_scrolling() {
+        // Turning kinetic scrolling off cancels the deceleration in progress.
+        scroll.set_kinetic_scrolling(false);
+        scroll.set_kinetic_scrolling(true);
+    }
+}
+
 /// Scrolls the list just enough to show `widget`.
 fn scroll_to(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) {
     let Some(viewport) = scroll.child() else {
@@ -418,6 +429,7 @@ fn scroll_to(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) {
     } else {
         return;
     };
+    stop_scrolling(scroll);
     adjustment.set_value(adjustment.value() + delta);
 }
 
@@ -550,6 +562,14 @@ fn observe_cards(
     all_settled
 }
 
+fn approve_button(live: &RefCell<LiveCards>, id: &str) -> Option<gtk4::Widget> {
+    live.borrow()
+        .buttons
+        .values()
+        .find(|target| target.id == id && target.action == model::ButtonAction::Approve)
+        .map(|target| target.button.clone())
+}
+
 /// Whether Enter may approve request `id` now: its Approve button wholly on
 /// screen, this key press new and the wait over. A button off screen is
 /// scrolled to instead.
@@ -561,13 +581,7 @@ fn enter_may_approve(
     new_press: bool,
     now: Instant,
 ) -> bool {
-    let button = live
-        .borrow()
-        .buttons
-        .values()
-        .find(|target| target.id == id && target.action == model::ButtonAction::Approve)
-        .map(|target| target.button.clone());
-    let Some(button) = button else {
+    let Some(button) = approve_button(live, id) else {
         return false;
     };
     if !new_press {
@@ -670,7 +684,8 @@ impl Keyboard {
         // over already at the press.
         let visible = keyboard_may_approve(&focused, &self.scroll, &self.guard, now);
         let settled = self.held.borrow().settled(now);
-        if !settled {
+        // Not visible: this press only scrolled the list to the button.
+        if !visible || !settled {
             show_signal(&self.live, &id);
         }
         if !visible || !settled || decide_request(&self.guard.borrow(), &id, action, now).is_none()
@@ -701,6 +716,10 @@ impl Keyboard {
         if let Some(action) = action {
             if let Action::Approve(id) = &action {
                 let press = self.press.get();
+                // A new press on an off screen button only scrolls the list.
+                let scrolls = press == guard::Press::New
+                    && approve_button(&self.live, id)
+                        .is_some_and(|button| !fully_visible(&button, &self.scroll));
                 // Scrolls to an off screen button even inside the focus wait.
                 let may = enter_may_approve(
                     id,
@@ -712,7 +731,10 @@ impl Keyboard {
                 );
                 let settled = self.held.borrow().settled(now);
                 if !may || !settled {
-                    if press == guard::Press::Presumed || (press == guard::Press::New && !settled) {
+                    if scrolls
+                        || press == guard::Press::Presumed
+                        || (press == guard::Press::New && !settled)
+                    {
                         show_signal(&self.live, id);
                     }
                     return gtk4::glib::Propagation::Stop;
@@ -3279,6 +3301,189 @@ mod tests {
             enter_key(&keyboard, t0);
             assert_eq!(adjustment.value(), scrolled);
             assert_eq!(signalled(&screen), ["r1"]);
+        });
+    }
+
+    /// Real wheel steps down over the list of `screen`, through XTEST.
+    fn wheel(screen: &Screen, steps: usize) {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{self, ConnectionExt};
+        use x11rb::protocol::xtest::ConnectionExt as _;
+        let surface = screen.window.surface().unwrap();
+        let xid = surface.downcast::<X11Surface>().unwrap().xid() as u32;
+        let (connection, number) = x11rb::connect(None).unwrap();
+        let root = connection.setup().roots[number].root;
+        let at = connection
+            .translate_coordinates(xid, root, 170, 200)
+            .unwrap()
+            .reply()
+            .unwrap();
+        let send = |kind: u8, detail: u8, x: i16, y: i16| {
+            connection
+                .xtest_fake_input(kind, detail, 0, root, x, y, 0)
+                .unwrap();
+        };
+        send(xproto::MOTION_NOTIFY_EVENT, 0, at.dst_x, at.dst_y);
+        for _ in 0..steps {
+            send(xproto::BUTTON_PRESS_EVENT, 5, 0, 0);
+            send(xproto::BUTTON_RELEASE_EVENT, 5, 0, 0);
+        }
+        // A round trip: the server has taken every event before this returns.
+        connection.get_input_focus().unwrap().reply().unwrap();
+    }
+
+    /// Eight cards, measured a second ago, with `r1` selected and focused.
+    fn long_list() -> (Screen, Instant) {
+        let ids: Vec<String> = (1..=8).map(|n| format!("r{n}")).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let screen = Screen::new(&ids, "ls");
+        let t0 = Instant::now();
+        screen.settle(t0 - SECOND);
+        screen.select("r1");
+        assert!(view::grab_focus_without_scroll(&screen.card("r1")));
+        run_for(Duration::from_millis(100));
+        (screen, t0)
+    }
+
+    /// Turns the wheel past the end of the list, so that it is still moving
+    /// there when the test goes on.
+    fn wheel_to_the_end(screen: &Screen) {
+        let adjustment = screen.scroll.vadjustment();
+        wheel(screen, 30);
+        let end = adjustment.upper() - adjustment.page_size();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while adjustment.value() < end - 0.5 {
+            assert!(Instant::now() < deadline, "the wheel never moved the list");
+            run_for(Duration::from_millis(10));
+        }
+        // Until the frame with that position is laid out, the screen and the
+        // geometry still show the one before.
+        run_for(Duration::from_millis(50));
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn enter_during_wheel_reaches_button() {
+        crate::gtk_test::with_gtk(|| {
+            for round in 0..10 {
+                let (screen, _) = long_list();
+                let keyboard = keyboard(&screen);
+                wheel_to_the_end(&screen);
+                let button = screen.approve_button("r1");
+                assert!(!fully_visible(&button, &screen.scroll));
+                enter_key(&keyboard, Instant::now());
+                run_for(Duration::from_millis(500));
+                assert!(fully_visible(&button, &screen.scroll), "round {round}");
+                assert!(screen.asked.borrow().is_empty(), "round {round}");
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focused_button_during_wheel() {
+        use model::ButtonAction::{Always, Approve};
+        crate::gtk_test::with_gtk(|| {
+            for action in [Approve, Always] {
+                for (key, code) in [
+                    (gtk4::gdk::Key::Return, RETURN),
+                    (gtk4::gdk::Key::space, SPACE),
+                ] {
+                    let (screen, _) = long_list();
+                    let button = screen.button("r1", action);
+                    assert!(view::grab_focus_without_scroll(&button));
+                    let keyboard = keyboard(&screen);
+                    wheel_to_the_end(&screen);
+                    assert!(!fully_visible(&button, &screen.scroll));
+                    assert!(!tap(&keyboard, key, code, Instant::now()), "{action:?}");
+                    run_for(Duration::from_millis(500));
+                    assert!(fully_visible(&button, &screen.scroll), "{action:?} {key:?}");
+                    assert!(screen.asked.borrow().is_empty());
+                    assert_eq!(signalled(&screen), ["r1"]);
+                }
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn scroll_only_press_decides_nothing() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, _) = long_list();
+            let keyboard = keyboard(&screen);
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, Instant::now());
+            assert!(screen.asked.borrow().is_empty());
+            assert_eq!(signalled(&screen), ["r1"]);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn new_wheel_cancels_reposition() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, _) = long_list();
+            let keyboard = keyboard(&screen);
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, Instant::now());
+            run_for(Duration::from_millis(100));
+            let button = screen.approve_button("r1");
+            assert!(fully_visible(&button, &screen.scroll));
+            wheel_to_the_end(&screen);
+            let end = screen.scroll.vadjustment().value();
+            run_for(Duration::from_millis(600));
+            assert_eq!(screen.scroll.vadjustment().value(), end);
+            assert!(!fully_visible(&button, &screen.scroll));
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn enter_waits_from_last_move() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, t0) = long_list();
+            let keyboard = keyboard(&screen);
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, t0);
+            screen.settle(t0);
+            // A second move, later: the wait counts from this one.
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, t0 + SECOND);
+            screen.settle(t0 + SECOND);
+            enter_key(&keyboard, t0 + SECOND + Duration::from_millis(499));
+            assert!(screen.asked.borrow().is_empty());
+            enter_key(&keyboard, t0 + SECOND + Duration::from_millis(500));
+            assert_eq!(*screen.asked.borrow(), [r#"Approve("r1")"#]);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn click_waits_from_last_move() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, t0) = long_list();
+            let keyboard = keyboard(&screen);
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, t0);
+            screen.settle(t0);
+            // What the window's click gesture does at press and release.
+            let click = |at: Instant| {
+                let guard = screen.guard.borrow();
+                let card = live_card_rect(&screen.live.borrow(), "r1");
+                let action = model::ButtonAction::Approve;
+                let press = ArmedClick {
+                    id: "r1".into(),
+                    action,
+                    card,
+                    card_version: guard.version("r1"),
+                    scroll_moves: 0,
+                    allowed_at_press: decide_request(&guard, "r1", action, at).is_some(),
+                };
+                let target = test_target("r1", action);
+                release_decision(&press, Some(&target), card, 0, &guard, at)
+            };
+            assert_eq!(click(t0 + Duration::from_millis(499)), None);
+            assert_eq!(click(t0 + Duration::from_millis(500)), Some("approve"));
         });
     }
 
