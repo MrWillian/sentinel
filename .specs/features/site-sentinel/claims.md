@@ -67,7 +67,7 @@ Valem para o passo 3 e para o recurso "Abrir a sessão com um clique", que o res
 | Funciona na minha distribuição? Testamos Ubuntu 24.04 e Debian 12. Outras podem funcionar, mas ainda não foram testadas. | Does it work on my distribution? We tested Ubuntu 24.04 and Debian 12. Others may work, but have not been tested. | `dev/accept.sh:419-421`, `:449-451` | ok |
 | Como desinstalo? Rode sentinel uninstall. Ele mantém as suas configurações e os backups. | How do I uninstall it? Run sentinel uninstall. It keeps your settings and backups. | `src/main.rs:96`, `src/installer/mod.rs:548` | ok |
 | Contato: {contact} / issues do GitHub | Contact: {contact} / GitHub issues | `site/src/data/product.json` (e-mail aprovado pelo dono) | ok |
-| Claude Code é marca da Anthropic. O Sentinel é um projeto independente. | Claude Code is a trademark of Anthropic. Sentinel is an independent project. | nota de marca (spec, WEB-14) | ok |
+| Claude Code é marca da Anthropic. Os nomes dos demais agentes pertencem aos seus donos. O Sentinel é um projeto independente. | Claude Code is a trademark of Anthropic. The names of the other agents belong to their owners. Sentinel is an independent project. | nota de marca (spec, WEB-14) | ok |
 
 ## Textos conferidos na `v0.5.0`
 

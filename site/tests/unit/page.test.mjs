@@ -243,8 +243,8 @@ test('only own images are shipped', async () => {
 test('footer has links contact and trademark note', () => {
   const repo = 'https://github.com/MrWillian/sentinel';
   for (const [html, note] of [
-    [pt, 'Claude Code é marca da Anthropic. O Sentinel é um projeto independente.'],
-    [en, 'Claude Code is a trademark of Anthropic. Sentinel is an independent project.'],
+    [pt, 'Claude Code é marca da Anthropic. Os nomes dos demais agentes pertencem aos seus donos. O Sentinel é um projeto independente.'],
+    [en, 'Claude Code is a trademark of Anthropic. The names of the other agents belong to their owners. Sentinel is an independent project.'],
   ]) {
     const footer = html.match(/<footer[\s\S]*?<\/footer>/)[0];
     assert.deepEqual([...footer.matchAll(/href="([^"]*)"/g)].map((m) => m[1]), [

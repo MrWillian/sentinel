@@ -80,7 +80,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 | WEB-11 | A seção de segurança diz com clareza que o checksum detecta arquivo corrompido, mas não prova quem publicou, porque ainda não há assinatura. |
 | WEB-12 | Claude Code e opencode v2 aparecem como agentes em que se aprova e nega; o Cursor CLI, como só acompanhamento (mostra quando as sessões rodam e terminam, sem aprovar nem negar). Nomes só em texto, sem logotipo (WEB-17). |
 | WEB-13 | O contato público no rodapé é `williansoares.dev@gmail.com`, publicado a pedido do dono, mais o link para as issues. Quando houver domínio próprio, pode virar um endereço do projeto. |
-| WEB-14 | O rodapé traz a nota de marca: "Claude Code é marca da Anthropic. O Sentinel é um projeto independente." (e o equivalente em inglês). |
+| WEB-14 | O rodapé traz a nota de marca: "Claude Code é marca da Anthropic. Os nomes dos demais agentes pertencem aos seus donos. O Sentinel é um projeto independente." (e o equivalente em inglês). |
 | WEB-15 | A imagem do widget na página é uma captura real do produto (tema escuro e claro), com texto alternativo. |
 | WEB-16 | A página não faz nenhuma das promessas da lista "O que a página não pode prometer", abaixo. |
 | WEB-17 | A página não usa logotipos de Claude, Cursor, opencode nem de outra empresa. Os nomes aparecem só em texto e de modo factual. |
@@ -414,7 +414,7 @@ Os textos abaixo são a referência para os dois idiomas. O **português é a fo
 | FAQ 4 | Funciona na minha distribuição? Testamos Ubuntu 24.04 e Debian 12. Outras podem funcionar, mas ainda não foram testadas. | Does it work on my distribution? We tested Ubuntu 24.04 and Debian 12. Others may work, but have not been tested. |
 | FAQ 5 | Como desinstalo? Rode `sentinel uninstall`. Ele mantém as suas configurações e os backups. | How do I uninstall it? Run `sentinel uninstall`. It keeps your settings and backups. |
 | Rodapé | GitHub · Licença Apache-2.0 · Versões e changelog · Contato: `<contato>` · issues do GitHub | GitHub · Apache-2.0 license · Releases and changelog · Contact: `<contato>` · GitHub issues |
-| Nota de marca | Claude Code é marca da Anthropic. O Sentinel é um projeto independente. | Claude Code is a trademark of Anthropic. Sentinel is an independent project. |
+| Nota de marca | Claude Code é marca da Anthropic. Os nomes dos demais agentes pertencem aos seus donos. O Sentinel é um projeto independente. | Claude Code is a trademark of Anthropic. The names of the other agents belong to their owners. Sentinel is an independent project. |
 
 **Glossário (nomes dos estados).** No widget, os estados aparecem em português (`Pede permissão`, `Esperando você`, `Rodando`, `Terminou`). Na página em inglês (`/en/`), o nome em inglês acompanha o original entre parênteses na primeira vez, para quem comparar com a tela, até o produto ter interface em inglês.
 
