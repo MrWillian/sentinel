@@ -12,7 +12,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 **Status**: Approved
 **Approved**: 2026-12-31 - user: "Aprovo; você mergeia depois da tag"
 
-A aprovação é do PR 129 (spec, design e tasks). T12 e T13 entraram em 2027-01-01, por decisão do Tech Lead, a partir do review do PR 130.
+A citação acima é do dono e cobre só a aprovação original do PR 129 (spec, design e tasks até a T11). T12 e T13 não estão nela: entraram depois, em 2027-01-01, a partir do review do PR 130, e foram aprovadas pelo Tech Lead.
 **Build**: `dev/cargo build --workspace --all-targets --locked; dev/cargo clippy --workspace --all-targets --locked -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets --locked`
 **Run janela**: `sh dev/window-tests.sh`
