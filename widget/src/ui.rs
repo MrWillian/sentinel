@@ -410,6 +410,34 @@ fn stop_scrolling(scroll: &gtk4::ScrolledWindow) {
     }
 }
 
+/// Puts the card of request `id` on screen: whole when it fits, otherwise with
+/// its top at the top. The position is read inside the list content, so a scroll
+/// that is not on screen yet does not change the answer.
+fn show_card(id: &str, live: &RefCell<LiveCards>, scroll: &gtk4::ScrolledWindow) {
+    // Even a card already on screen must not be taken off it afterwards.
+    stop_scrolling(scroll);
+    let (root, card) = {
+        let live = live.borrow();
+        let card = live.cards.iter().find(|(card_id, _)| card_id == id);
+        let (Some(root), Some((_, card))) = (live.root.clone(), card) else {
+            return;
+        };
+        (root, card.clone())
+    };
+    let Some(bounds) = card.compute_bounds(&root) else {
+        return;
+    };
+    let adjustment = scroll.vadjustment();
+    let top = f64::from(bounds.y()) + f64::from(root.margin_top());
+    let bottom = top + f64::from(bounds.height());
+    let (value, page) = (adjustment.value(), adjustment.page_size());
+    if top < value || bottom - top > page {
+        adjustment.set_value(top.floor());
+    } else if bottom > value + page {
+        adjustment.set_value((bottom - page).ceil());
+    }
+}
+
 /// Scrolls the list just enough to show `widget`.
 fn scroll_to(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) {
     let Some(viewport) = scroll.child() else {
@@ -709,6 +737,7 @@ impl Keyboard {
         };
         let expanded = !self.collapsed.get();
         (self.sample_cards)();
+        let before = self.model.borrow().selected_id();
         let action = self
             .model
             .borrow_mut()
@@ -740,30 +769,50 @@ impl Keyboard {
                     return gtk4::glib::Propagation::Stop;
                 }
             }
-            if let Action::Select(id) = &action {
-                // No redraw: moving the focus scrolls the card into view.
-                let card = {
-                    let live = self.live.borrow();
-                    mark_selected(&live, Some(id));
-                    live.cards
-                        .iter()
-                        .find(|(card_id, _)| card_id == id)
-                        .map(|(_, card)| card.clone())
-                };
-                if let Some(card) = card {
-                    card.grab_focus();
-                }
-            } else {
+            // A selection is shown below, with the other effects of the arrows.
+            if !matches!(action, Action::Select(_)) {
                 if let Action::Approve(id) | Action::Deny(id) = &action {
                     clear_signal(&self.live, id);
                 }
                 (self.act)(action);
             }
         }
+        if matches!(mapped, Key::Up | Key::Down) && expanded {
+            self.show_selection(before);
+        }
         // A selection the model dropped loses its mark with it.
         let selected = self.model.borrow().selected_id();
         mark_selected(&self.live.borrow(), selected.as_deref());
         gtk4::glib::Propagation::Stop
+    }
+
+    /// After an arrow: the selected card on screen, or the first request when
+    /// none was selected. `before` is the selection the arrow started from.
+    fn show_selection(&self, before: Option<String>) {
+        let selected = self
+            .model
+            .borrow()
+            .selected_id()
+            .or_else(|| self.model.borrow().first_request(SystemTime::now()));
+        let Some(id) = selected else {
+            return;
+        };
+        // At an end of the list the selection stays, and so does the focus.
+        if before.as_ref() != Some(&id) {
+            self.model.borrow_mut().select(Some(id.clone()));
+            let card = {
+                let live = self.live.borrow();
+                mark_selected(&live, Some(&id));
+                live.cards
+                    .iter()
+                    .find(|(card_id, _)| *card_id == id)
+                    .map(|(_, card)| card.clone())
+            };
+            if let Some(card) = card {
+                view::grab_focus_without_scroll(&card);
+            }
+        }
+        show_card(&id, &self.live, &self.scroll);
     }
 }
 
@@ -3484,6 +3533,114 @@ mod tests {
             };
             assert_eq!(click(t0 + Duration::from_millis(499)), None);
             assert_eq!(click(t0 + Duration::from_millis(500)), Some("approve"));
+        });
+    }
+
+    fn arrow(keyboard: &Keyboard, key: gtk4::gdk::Key) {
+        keyboard.window_key(key, Instant::now());
+        // The frame that puts the new position on screen.
+        run_for(Duration::from_millis(50));
+    }
+
+    const UP: gtk4::gdk::Key = gtk4::gdk::Key::Up;
+    const DOWN: gtk4::gdk::Key = gtk4::gdk::Key::Down;
+
+    /// Where the top of card `id` is, in the visible area of the list.
+    fn card_top(screen: &Screen, id: &str) -> f32 {
+        let viewport = screen.scroll.child().unwrap();
+        screen.card(id).compute_bounds(&viewport).unwrap().y()
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn arrow_shows_selected_card() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, _) = long_list();
+            let keyboard = keyboard(&screen);
+            for (key, n) in (2..=8)
+                .map(|n| (DOWN, n))
+                .chain((1..=7).rev().map(|n| (UP, n)))
+            {
+                let id = format!("r{n}");
+                arrow(&keyboard, key);
+                assert_eq!(screen.marked(), [id.as_str()]);
+                assert_eq!(screen.focused(), Some(screen.card(&id)));
+                assert!(fully_visible(&screen.card(&id), &screen.scroll), "{id}");
+            }
+            assert!(screen.asked.borrow().is_empty());
+
+            let body = vec!["echo line"; 60].join("\n");
+            let screen = Screen::new(&["r1", "r2", "r3"], &body);
+            screen.settle(Instant::now());
+            screen.select("r1");
+            let keyboard = self::keyboard(&screen);
+            for (key, id) in [(DOWN, "r2"), (DOWN, "r3"), (UP, "r2")] {
+                arrow(&keyboard, key);
+                assert!(screen.card(id).height() > screen.scroll.height());
+                assert!(card_top(&screen, id).abs() <= 1.0, "{key:?} to {id}");
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn arrow_at_end_scrolls_back() {
+        crate::gtk_test::with_gtk(|| {
+            for (selected, key) in [("r1", UP), ("r8", DOWN), ("r1", DOWN)] {
+                // With the list still, and with the wheel taking it away.
+                for moving in [false, true] {
+                    let (screen, _) = long_list();
+                    screen.select(selected);
+                    let adjustment = screen.scroll.vadjustment();
+                    let keyboard = keyboard(&screen);
+                    let want = match (selected, key) {
+                        ("r1", DOWN) => "r2",
+                        _ => selected,
+                    };
+                    if moving {
+                        wheel_to_the_end(&screen);
+                    } else if selected == "r8" {
+                        adjustment.set_value(0.0);
+                    } else {
+                        adjustment.set_value(adjustment.upper() - adjustment.page_size());
+                    }
+                    run_for(Duration::from_millis(50));
+                    // `r8` is on screen at the end the wheel leaves the list.
+                    if !(moving && selected == "r8") {
+                        assert!(!fully_visible(&screen.card(selected), &screen.scroll));
+                    }
+                    arrow(&keyboard, key);
+                    run_for(Duration::from_millis(500));
+                    assert_eq!(screen.marked(), [want], "{selected} {key:?}");
+                    assert!(
+                        fully_visible(&screen.card(want), &screen.scroll),
+                        "{selected} {key:?} moving={moving}"
+                    );
+                    assert!(screen.asked.borrow().is_empty());
+                }
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn arrow_without_selection_picks_first() {
+        crate::gtk_test::with_gtk(|| {
+            for key in [UP, DOWN] {
+                let (screen, _) = long_list();
+                screen.model.borrow_mut().select(None);
+                mark_selected(&screen.live.borrow(), None);
+                gtk4::prelude::GtkWindowExt::set_focus(&screen.window, None::<&gtk4::Widget>);
+                let adjustment = screen.scroll.vadjustment();
+                adjustment.set_value(adjustment.upper() - adjustment.page_size());
+                run_for(Duration::from_millis(50));
+                arrow(&keyboard(&screen), key);
+                assert_eq!(screen.model.borrow().selected_id().as_deref(), Some("r1"));
+                assert_eq!(screen.marked(), ["r1"]);
+                assert_eq!(screen.focused(), Some(screen.card("r1")));
+                assert!(fully_visible(&screen.card("r1"), &screen.scroll));
+                assert!(screen.asked.borrow().is_empty());
+            }
         });
     }
 

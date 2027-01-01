@@ -135,11 +135,12 @@ T9 → T10
 
 **Done when**:
 
-- [ ] C11, C12 e C34 têm teste de janela
-- [ ] `no_action_without_visible_selection` passa sem mudança
+- [x] C11, C12 e C34 têm teste de janela
+- [x] `no_action_without_visible_selection` passa sem mudança
 
 **Tests**: integration
 **Gate**: full
+**Status**: Implemented
 
 ### T5: Selecionar pelo clique durante o redesenho
 

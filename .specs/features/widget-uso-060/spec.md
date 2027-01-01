@@ -206,7 +206,7 @@ Concorrência e ordem: WUSO-02 e WUSO-04. Transições de estado: WUSO-01. Valid
 | -------------- | ----- | ----- | ------ |
 | WUSO-01 | P1: Saber que o aperto foi ignorado | Execute | Implemented |
 | WUSO-02 | P1: Enter depois de rolar com a roda | Execute | Implemented |
-| WUSO-03 | P1: Setas mantêm o cartão visível | Tasks | In Tasks |
+| WUSO-03 | P1: Setas mantêm o cartão visível | Execute | Implemented |
 | WUSO-04 | P1: Clique no corpo durante o redesenho | Tasks | In Tasks |
 | WUSO-05 | P2: Foco inicial | Tasks | In Tasks |
 | WUSO-06 | P2: Textos | Tasks | In Tasks |

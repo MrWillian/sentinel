@@ -336,6 +336,17 @@ impl Model {
         }
     }
 
+    /// The first request of the list that can still be answered, in the order
+    /// the list shows them.
+    pub fn first_request(&self, now: SystemTime) -> Option<String> {
+        self.view(now)
+            .sessions
+            .iter()
+            .flat_map(|row| row.requests.iter())
+            .find(|request| request.notice.is_none())
+            .map(|request| request.id.clone())
+    }
+
     pub fn select(&mut self, id: Option<String>) {
         self.selected = id;
     }
