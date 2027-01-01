@@ -217,7 +217,7 @@ async fn unknown_agent_is_a_400_and_creates_no_session() {
         "session_id": "s1",
         "cwd": "/p/a",
         "hook_event": "Stop",
-        "agent": "grok",
+        "agent": "outro-agente",
     })
     .to_string();
     let perm = json!({
@@ -226,7 +226,7 @@ async fn unknown_agent_is_a_400_and_creates_no_session() {
         "hook_event": "PermissionRequest",
         "tool": "Bash",
         "input": { "command": "ls" },
-        "agent": "grok",
+        "agent": "outro-agente",
     })
     .to_string();
     assert_eq!(d.call("POST", "/v1/event", Some(&event)).await.0, 400);
@@ -391,7 +391,7 @@ async fn unrecognized_event_keeps_the_last_known_state() {
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_agent_name_is_recorded_as_desconhecido_never_the_body_text() {
     let d = Daemon::start("integration-unknown", config(30)).await;
-    let secret = "grok-<script>alert(1)</script>";
+    let secret = "intruso-<script>alert(1)</script>";
     let body = json!({
         "session_id": "s1",
         "cwd": "/p/a",
@@ -404,7 +404,7 @@ async fn unknown_agent_name_is_recorded_as_desconhecido_never_the_body_text() {
     let list: Vec<Value> = serde_json::from_str(&raw).unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0]["agent"], "desconhecido");
-    assert!(!raw.contains("grok"), "{raw}");
+    assert!(!raw.contains("intruso"), "{raw}");
     assert!(!raw.contains("script"), "{raw}");
     assert!(!raw.contains(secret), "{raw}");
     assert!(sessions(&d).await.is_empty());

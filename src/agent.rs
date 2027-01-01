@@ -7,6 +7,7 @@ pub enum Agent {
     Claude,
     Opencode,
     Cursor,
+    Grok,
 }
 
 /// An argument of `/proc/<pid>/cmdline` that identifies the Cursor CLI: the
@@ -14,7 +15,7 @@ pub enum Agent {
 const CURSOR_MARKER: (&str, &str) = ("/cursor-agent/versions/", "/index.js");
 
 impl Agent {
-    pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Opencode, Agent::Cursor];
+    pub const ALL: [Agent; 4] = [Agent::Claude, Agent::Opencode, Agent::Cursor, Agent::Grok];
 
     /// `None` for any other name. `opencode2` is not one: it is a `comm` of opencode.
     pub fn from_wire(name: &str) -> Option<Agent> {
@@ -26,6 +27,7 @@ impl Agent {
             Agent::Claude => "claude",
             Agent::Opencode => "opencode",
             Agent::Cursor => "cursor",
+            Agent::Grok => "grok",
         }
     }
 
@@ -34,16 +36,18 @@ impl Agent {
             Agent::Claude => "Claude",
             Agent::Opencode => "opencode",
             Agent::Cursor => "Cursor",
+            Agent::Grok => "Grok",
         }
     }
 
     /// The `/proc/<pid>/comm` names of the agent's process, measured in the spike.
-    /// Empty for the Cursor, whose `comm` is `MainThread` like any Node program.
+    /// Empty for the Cursor, whose `comm` is `MainThread` like any Node program,
+    /// and for the Grok, whose `comm` is the name of the link that started it.
     pub fn comms(self) -> &'static [&'static str] {
         match self {
             Agent::Claude => &["claude"],
             Agent::Opencode => &["opencode", "opencode2", "opencode.exe"],
-            Agent::Cursor => &[],
+            Agent::Cursor | Agent::Grok => &[],
         }
     }
 
@@ -52,7 +56,7 @@ impl Agent {
     pub fn cmdline_marker(self) -> Option<(&'static str, &'static str)> {
         match self {
             Agent::Cursor => Some(CURSOR_MARKER),
-            Agent::Claude | Agent::Opencode => None,
+            Agent::Claude | Agent::Opencode | Agent::Grok => None,
         }
     }
 
@@ -62,18 +66,25 @@ impl Agent {
             Agent::Claude => ("claude", "--resume"),
             Agent::Opencode => ("opencode", "-s"),
             Agent::Cursor => ("agent", "--resume"),
+            Agent::Grok => ("grok", "--resume"),
         };
         [program.into(), flag.into(), session_id.into()]
     }
 
     /// Whether a decision taken outside the agent's terminal reaches it.
     pub fn can_decide(self) -> bool {
-        self != Agent::Cursor
+        !matches!(self, Agent::Cursor | Agent::Grok)
     }
 
     /// Why the agent is only observed, in plain words.
     pub fn observe_reason(self) -> Option<&'static str> {
-        (!self.can_decide()).then_some("o Cursor não avisa o Sentinel quando pede permissão")
+        match self {
+            Agent::Claude | Agent::Opencode => None,
+            Agent::Cursor => Some("o Cursor não avisa o Sentinel quando pede permissão"),
+            Agent::Grok => {
+                Some("o Sentinel só observa o Grok; a permissão é respondida no terminal")
+            }
+        }
     }
 }
 
@@ -92,7 +103,7 @@ mod tests {
             assert_eq!(agent.label(), label);
             assert_eq!(Agent::from_wire(wire), Some(agent));
         }
-        for unknown in ["opencode2", "Claude", "grok", ""] {
+        for unknown in ["opencode2", "Claude", "outro-agente", ""] {
             assert_eq!(Agent::from_wire(unknown), None, "{unknown:?}");
         }
         assert_eq!(Agent::default(), Agent::Claude);
@@ -109,6 +120,19 @@ mod tests {
             Agent::Cursor.observe_reason(),
             Some("o Cursor não avisa o Sentinel quando pede permissão")
         );
+    }
+
+    #[test]
+    fn grok_has_its_own_wire_and_label() {
+        assert_eq!(Agent::from_wire("grok"), Some(Agent::Grok));
+        assert_eq!(Agent::Grok.wire(), "grok");
+        assert_eq!(Agent::Grok.label(), "Grok");
+        assert!(!Agent::Grok.can_decide());
+        assert_eq!(
+            Agent::Grok.observe_reason(),
+            Some("o Sentinel só observa o Grok; a permissão é respondida no terminal")
+        );
+        assert_eq!(Agent::Grok.resume_command("d"), ["grok", "--resume", "d"]);
     }
 
     #[test]

@@ -18,6 +18,7 @@ struct Cli {
 enum HookAgent {
     Claude,
     Cursor,
+    Grok,
 }
 
 #[derive(Subcommand)]
@@ -65,6 +66,7 @@ fn main() {
             let agent = match agent {
                 HookAgent::Claude => Agent::Claude,
                 HookAgent::Cursor => Agent::Cursor,
+                HookAgent::Grok => Agent::Grok,
             };
             std::process::exit(sentinel::hook::run_agent(
                 agent,
@@ -130,7 +132,9 @@ fn main() {
 
 fn parse_choice(agents: &[String], skips: &[String]) -> Result<installer::agents::Choice, String> {
     let parse = |name: &str| {
+        // The installer learns the Grok in the next phase (GRK-06).
         Agent::from_wire(name)
+            .filter(|agent| *agent != Agent::Grok)
             .ok_or_else(|| format!("agente desconhecido: {name} (use claude, opencode ou cursor)"))
     };
     let mut choice = installer::agents::Choice::default();

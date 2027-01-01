@@ -106,9 +106,9 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Os testes da tabela "Frozen-suite" do design usam `outro-agente` ou `intruso`
-- [ ] Sufixo de nome repetido sai do fim do id para o Grok
-- [ ] Gate Full passa
+- [x] Os testes da tabela "Frozen-suite" do design usam `outro-agente` ou `intruso`
+- [x] Sufixo de nome repetido sai do fim do id para o Grok
+- [x] Gate Full passa
 
 **Tests**: unit
 **Gate**: full

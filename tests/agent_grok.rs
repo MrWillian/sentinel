@@ -127,3 +127,110 @@ fn claude_stop_failure_snake_case_stays_on_the_claude_path() {
     assert_eq!(input.hook_event_name, "StopFailure");
     assert!(input.transcript_path.is_some());
 }
+
+const SESSION: &str = "0a1b2c3d-1111-4222-8333-444455556666";
+
+fn event(session_id: &str, cwd: &str, hook_event: &str) -> Value {
+    json!({
+        "session_id": session_id,
+        "cwd": cwd,
+        "hook_event": hook_event,
+        "agent": "grok",
+    })
+}
+
+async fn post(d: &Daemon, body: &Value) {
+    let (status, answer) = d.call("POST", "/v1/event", Some(&body.to_string())).await;
+    assert_eq!(status, 202, "{answer}");
+}
+
+async fn sessions(d: &Daemon) -> Vec<Value> {
+    let (status, body) = d.call("GET", "/v1/sessions", None).await;
+    assert_eq!(status, 200, "{body}");
+    let value: Value = serde_json::from_str(&body).unwrap();
+    value["sessions"].as_array().unwrap().clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_never_waits_or_counts_amber() {
+    let d = Daemon::start("grok-never-waits", config(3)).await;
+    let ask = json!({
+        "session_id": SESSION, "cwd": "/tmp/p", "hook_event": "PermissionRequest",
+        "tool": "Bash", "input": { "command": "ls" }, "agent": "grok",
+    });
+    let mut notice = event(SESSION, "/tmp/p", "Notification");
+    notice["notification_type"] = json!("permission_prompt");
+
+    // Neither one creates a card.
+    let (status, answer) = d
+        .call("POST", "/v1/permission", Some(&ask.to_string()))
+        .await;
+    assert_eq!(status, 200, "{answer}");
+    post(&d, &notice).await;
+    assert_eq!(sessions(&d).await, Vec::<Value>::new());
+
+    // Nor moves one that is running.
+    post(&d, &event(SESSION, "/tmp/p", "UserPromptSubmit")).await;
+    let (status, answer) = d
+        .call("POST", "/v1/permission", Some(&ask.to_string()))
+        .await;
+    assert_eq!(status, 200, "{answer}");
+    post(&d, &notice).await;
+    let listed = sessions(&d).await;
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0]["state"], "rodando");
+    assert_eq!(listed[0]["pending"], json!([]));
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_card_is_observe_only() {
+    let d = Daemon::start("grok-observe", config(3)).await;
+    post(&d, &event(SESSION, "/tmp/p", "UserPromptSubmit")).await;
+    let listed = sessions(&d).await;
+    assert_eq!(listed[0]["id"], format!("grok:{SESSION}"));
+    assert_eq!(listed[0]["agent"], "grok");
+    assert_eq!(listed[0]["observe_only"], true);
+    assert_eq!(
+        listed[0]["observe_reason"],
+        "o Sentinel só observa o Grok; a permissão é respondida no terminal"
+    );
+    assert_eq!(listed[0]["pending"], json!([]));
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_duplicate_names_use_the_id_tail() {
+    let d = Daemon::start("grok-names", config(3)).await;
+    let first = "0a1b2c3d-1111-4222-8333-444455556666";
+    let second = "0a1b2c3d-1111-4222-8333-44445555abcd";
+    for id in [first, second] {
+        post(&d, &event(id, "/tmp/proj", "UserPromptSubmit")).await;
+    }
+    let mut names: Vec<String> = sessions(&d)
+        .await
+        .iter()
+        .map(|s| s["name"].as_str().unwrap().to_string())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["proj (6666)", "proj (abcd)"]);
+    d.stop().await;
+}
+
+/// The same id from the Claude and the Grok is two sessions.
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_and_claude_with_one_id_are_two_sessions() {
+    let d = Daemon::start("grok-same-id", config(3)).await;
+    post(&d, &event(SESSION, "/tmp/p", "UserPromptSubmit")).await;
+    let mut claude = event(SESSION, "/tmp/p", "UserPromptSubmit");
+    claude.as_object_mut().unwrap().remove("agent");
+    post(&d, &claude).await;
+    let mut ids: Vec<String> = sessions(&d)
+        .await
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .collect();
+    ids.sort();
+    assert_eq!(ids, [SESSION.to_string(), format!("grok:{SESSION}")]);
+    d.stop().await;
+}

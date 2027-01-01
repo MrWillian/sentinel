@@ -181,7 +181,7 @@ impl Default for PendingRender {
 fn short_id(session: &Session, n: usize) -> String {
     let id = &session.id;
     let skip = match session.agent {
-        Agent::Opencode => id.chars().count().saturating_sub(n),
+        Agent::Opencode | Agent::Grok => id.chars().count().saturating_sub(n),
         Agent::Claude | Agent::Cursor => 0,
     };
     id.chars().skip(skip).take(n).collect()
@@ -283,7 +283,8 @@ impl State {
     pub fn session_key(agent: Agent, session_id: &str) -> String {
         match agent {
             Agent::Claude => {
-                if session_id.starts_with("opencode:") || session_id.starts_with("cursor:") {
+                let reserved = ["opencode:", "cursor:", "grok:"];
+                if reserved.iter().any(|prefix| session_id.starts_with(prefix)) {
                     format!("claude:{session_id}")
                 } else {
                     session_id.to_string()
@@ -927,8 +928,8 @@ impl State {
     /// session has the same folder name. Unknown sessions show their id.
     ///
     /// They are the first 4, except for opencode, whose ids start with `ses_`
-    /// and a timestamp: there the last 4 tell them apart, or the last 6 when
-    /// the 4 are still shared.
+    /// and a timestamp, and for the Grok, which follows it (GRK-01): there the
+    /// last 4 tell them apart, or the last 6 when the 4 are still shared.
     pub fn display_name(&self, session_id: &str) -> String {
         let Some(s) = self.sessions.get(session_id) else {
             return session_id.to_string();
@@ -943,7 +944,9 @@ impl State {
             return s.project.clone();
         }
         let mut short = short_id(s, 4);
-        if s.agent == Agent::Opencode && others.iter().any(|o| short_id(o, 4) == short) {
+        if matches!(s.agent, Agent::Opencode | Agent::Grok)
+            && others.iter().any(|o| short_id(o, 4) == short)
+        {
             short = short_id(s, 6);
         }
         format!("{} ({short})", s.project)

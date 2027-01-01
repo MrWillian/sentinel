@@ -52,7 +52,7 @@ pub fn run_agent(
             0
         }
         // opencode integrates through its plugin, not a hook.
-        Agent::Opencode => {
+        Agent::Opencode | Agent::Grok => {
             let mut raw = String::new();
             let _ = stdin.read_to_string(&mut raw);
             0
