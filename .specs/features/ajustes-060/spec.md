@@ -8,7 +8,7 @@ Base do código: `main` em `4fdd49c`.
 
 ## Goals
 
-- [ ] O pedido de aprovação do Claude mostra o caminho inteiro e os campos que mudam o alcance da chamada.
+- [ ] O pedido de aprovação do Claude mostra o assunto inteiro e os campos que mudam o alcance da chamada.
 - [ ] O aviso do `Abrir` nomeia o agente da sessão.
 - [ ] Daemon, hooks, `status`, plugin e widget nunca assumem portas diferentes por causa de um `config.json` inválido.
 - [ ] Os testes de janela e os testes de porta passam de forma repetível.
@@ -36,13 +36,13 @@ Base do código: `main` em `4fdd49c`.
 | P2: as linhas novas contam para os limites de 200 e 4.000 | Contam | A AD-072 conta todo o texto que a pessoa precisa ler | n - pergunta P2 |
 | P3: textos das linhas novas | Os citados nos critérios AJM-03 a AJM-06 | Recomendação | n - pergunta P3 |
 | P4: `replace_all` passa a aparecer, o que muda a AD-009, a AD-072 e um teste da suíte congelada | Aparece | Está no escopo pedido; falta a exceção no `dev/frozen-suite.sh` | n - pergunta P4 |
-| P5: exceção na suíte congelada para os testes de porta | Só a troca que tira a dependência da porta liberada | Há precedente em `FLAKE_EXCEPTIONS` | n - pergunta P5 |
-| O que conta como "caminho" no Write e no Edit | O `file_path` mostrado; o novo conteúdo continua com o corte da AD-009 e não conta | O pedido fala do caminho | y - pedido |
-| Aviso de notificação cortada com caminho longo | O texto atual, `Veja o comando inteiro no widget ou no terminal.` | É o mesmo aviso para toda ferramenta desde a AD-072 | y - código |
+| Exceção na suíte congelada para os testes de porta | Restrita às funções e linhas trocadas, com teste de aceitação e de recusa | Decisão técnica do Tech Lead; a exceção de P4, se o dono disser sim, segue a mesma forma | y - Tech Lead |
+| O que conta no limite do Write e do Edit | O assunto mostrado, seja o caminho ou outro texto; o novo conteúdo continua com o corte da AD-009 e não conta | Pedido e correção do Tech Lead | y - Tech Lead |
+| Aviso de notificação cortada com assunto longo | O texto atual, `Veja o comando inteiro no widget ou no terminal.` | É o mesmo aviso para toda ferramenta desde a AD-072 | y - código |
 | `path` ausente ou vazio no Grep e no Glob | Nenhuma linha | A busca usa a pasta da sessão, que o cartão já identifica | y - código |
-| Nome do agente no aviso | `Claude` ou `Cursor`, o rótulo de `Agent::label` | O opencode tem aviso próprio e não usa esses textos | y - código |
+| Nome do agente no aviso | O rótulo do agente da sessão, `Agent::label` | O opencode tem aviso próprio e não usa esses textos | y - código |
 
-**Open questions:** P1 a P5, na seção "Perguntas em aberto".
+**Open questions:** P1 a P4, na seção "Perguntas em aberto".
 
 ---
 
@@ -64,26 +64,25 @@ Recomendação: `Pasta da busca: <caminho>`, `Substitui todas as ocorrências`, 
 **P4. O `replace_all` do Edit passa a aparecer?**
 Hoje a AD-072 o mantém oculto e o teste `edit_replace_all_not_shown` fixa isso. Recomendação: mostrar, registrar a decisão nova e abrir a exceção desse teste.
 
-**P5. A suíte congelada ganha exceção para os testes de porta?**
-Recomendação: sim, restrita às funções e às linhas trocadas.
-
 ---
 
 ## User Stories
 
-### P1: Caminho longo no Write e no Edit ⭐ MVP
+### P1: Assunto longo no Write e no Edit ⭐ MVP
 
-**User Story**: Como dev que aprova uma escrita, quero ver o caminho inteiro do arquivo, para saber o que vai mudar.
+**User Story**: Como dev que aprova uma escrita, quero ver inteiro o assunto do pedido, em geral o caminho do arquivo, para saber o que vai mudar.
 
-**Why P1**: Hoje o caminho com mais de 200 caracteres aparece cortado no widget e a notificação ainda aprova.
+**Why P1**: O caminho do Write e do Edit ainda não segue os limites da AD-072.
+
+O assunto é o texto mostrado depois do nome da ferramenta: o caminho ou outro texto. A linha `Novo conteúdo:` não entra na conta.
 
 **Acceptance Criteria**:
 
-1. WHEN um Write ou Edit do Claude tem caminho entre 201 e 4.000 caracteres visíveis THEN o widget SHALL mostrar o caminho inteiro (AJM-01).
-2. WHEN esse caminho passa de 200 caracteres visíveis THEN a notificação SHALL mostrar o caminho cortado, o aviso de corte e, dos botões de decisão, só "Negar" (AJM-01).
-3. IF o caminho passa de 4.000 caracteres visíveis THEN o Sentinel SHALL aceitar só "Negar" fora do terminal, na notificação, no widget e no POST de decisão (AJM-01).
-4. IF o caminho passa de 4.000 caracteres visíveis THEN o widget SHALL mostrar o caminho cortado, a linha `Novo conteúdo:` e `Para aprovar, responda no terminal.` (AJM-01).
-5. WHEN o caminho tem até 200 caracteres visíveis THEN o Sentinel SHALL oferecer os botões de hoje, qualquer que seja o tamanho do novo conteúdo (AJM-01).
+1. WHEN o assunto de um Write ou Edit do Claude tem entre 201 e 4.000 caracteres visíveis THEN o widget SHALL mostrar o assunto inteiro (AJM-01).
+2. WHEN esse assunto passa de 200 caracteres visíveis THEN a notificação SHALL mostrar o assunto cortado, o aviso de corte e, dos botões de decisão, só "Negar" (AJM-01).
+3. IF o assunto passa de 4.000 caracteres visíveis THEN o Sentinel SHALL aceitar só "Negar" fora do terminal, na notificação, no widget e no POST de decisão (AJM-01).
+4. IF o assunto passa de 4.000 caracteres visíveis THEN o widget SHALL mostrar o assunto cortado, a linha `Novo conteúdo:` quando houver e `Para aprovar, responda no terminal.` (AJM-01).
+5. WHEN o assunto tem até 200 caracteres visíveis THEN o Sentinel SHALL oferecer os botões de hoje, qualquer que seja o tamanho do novo conteúdo (AJM-01).
 
 **Independent Test**: Pedir um Write num caminho de 300 caracteres: a notificação só nega e o widget mostra o caminho inteiro.
 
@@ -91,15 +90,19 @@ Recomendação: sim, restrita às funções e às linhas trocadas.
 
 **User Story**: Como dev com sessões de agentes diferentes, quero que o aviso diga qual agente está rodando.
 
-**Why P1**: Numa sessão do Cursor o aviso fala do Claude.
+**Why P1**: O aviso precisa nomear o agente da sessão.
+
+O `<rótulo>` é o `Agent::label` do agente da sessão. O Cursor é o exemplo abaixo; um agente que entre na mesma versão, como o Grok, segue a mesma regra. O opencode tem aviso próprio.
 
 **Acceptance Criteria**:
 
-1. WHEN o `Abrir` de uma sessão do Cursor não consegue focar e o processo está vivo THEN o aviso SHALL começar com `O Cursor ainda está rodando fora do Orca` (AJM-02).
-2. WHEN o `Abrir` de uma sessão do Cursor não conhece o processo THEN o aviso SHALL começar com `Não sei se o Cursor ainda está rodando` (AJM-02).
+1. WHEN o `Abrir` de uma sessão não consegue focar e o processo está vivo THEN o aviso SHALL começar com `O <rótulo> ainda está rodando fora do Orca` (numa sessão do Cursor, `O Cursor ainda está rodando fora do Orca`) (AJM-02).
+2. WHEN o `Abrir` de uma sessão não conhece o processo THEN o aviso SHALL começar com `Não sei se o <rótulo> ainda está rodando` (AJM-02).
 3. The aviso de uma sessão do Claude SHALL manter os textos de hoje (AJM-02).
 
 **Independent Test**: Acionar `Abrir` numa sessão do Cursor fora do Orca e ler o aviso.
+
+---
 
 ### P2: Pedido de aprovação mais completo
 
@@ -128,9 +131,33 @@ Recomendação: sim, restrita às funções e às linhas trocadas.
 
 **User Story**: Como dev que edita o `config.json`, quero saber que ele está errado, em vez de ter partes do Sentinel falando em portas diferentes.
 
-**Why P1**: Hoje um campo com tipo errado faz os programas em Rust usarem a porta padrão e o plugin do opencode usar a porta do arquivo.
+**Why P1**: Daemon, clientes e plugin precisam ler o mesmo arquivo do mesmo jeito.
 
-Inválido: o arquivo existe e não pode ser lido, não é um objeto JSON, ou tem `port` fora de 1 a 65535, `timeout_secs` ou `session_ttl_mins` que não sejam inteiros sem sinal. Chave desconhecida não invalida. `widget_renderer` mantém a regra atual. Arquivo ausente usa os padrões.
+O arquivo é lido como um valor JSON e validado campo a campo. É inválido quando existe e:
+
+- não pode ser lido, não é UTF-8, está vazio, começa com BOM, não é JSON ou não é um objeto;
+- tem `port` que não seja um inteiro de 1 a 65535;
+- tem `timeout_secs` ou `session_ttl_mins` que não seja um inteiro de 0 a 9007199254740991.
+
+Um número com parte fracionária zero (`9000.0`, `9e3`) é inteiro. `null` num desses três campos é inválido. Numa chave repetida vale a última ocorrência. Chave desconhecida não invalida. `widget_renderer` mantém a regra atual. Arquivo ausente usa os padrões.
+
+Tabela de casos, a mesma para Rust e plugin:
+
+| Caso | Resultado |
+| ---- | --------- |
+| Arquivo ausente | padrões |
+| `{}` e chave desconhecida | válido |
+| `{"port": 9000}`, `{"port": 9000.0}`, `{"port": 9e3}` | válido, porta 9000 |
+| `port` igual a `9000.5`, `0`, `65536`, `"9000"` ou `null` | inválido |
+| `port` igual a `1` ou `65535` | válido |
+| `timeout_secs` ou `session_ttl_mins` igual a `0` ou `9007199254740991` | válido |
+| `timeout_secs` ou `session_ttl_mins` negativo, fracionário, acima de 9007199254740991, texto ou `null` | inválido |
+| `{"port": "x", "port": 9000}` | válido, porta 9000 |
+| `{"port": 9000, "port": null}` | inválido |
+| BOM no início | inválido |
+| Bytes que não são UTF-8, também dentro de uma chave desconhecida | inválido |
+| Arquivo vazio, JSON incompleto, `[]` ou `9000` | inválido |
+| Arquivo sem permissão de leitura | inválido |
 
 **Acceptance Criteria**:
 
@@ -140,7 +167,10 @@ Inválido: o arquivo existe e não pode ser lido, não é um objeto JSON, ou tem
 4. IF o `config.json` é inválido THEN o plugin do opencode SHALL não abrir conexão (AJM-12).
 5. IF o `config.json` é inválido THEN `sentinel install` SHALL concluir a instalação com o aviso `aviso: config.json inválido: <motivo>; o daemon não sobe até o arquivo ser corrigido` (AJM-13).
 6. IF o widget abre com o `config.json` inválido THEN o widget SHALL mostrar `config.json inválido` no lugar do estado desconectado e não abrir conexão (AJM-14).
-7. The daemon, os hooks, o `status`, o plugin e o widget SHALL classificar o mesmo arquivo como válido ou inválido do mesmo jeito (AJM-15).
+7. The daemon, os hooks, o `status`, o plugin e o widget SHALL classificar cada caso da tabela do mesmo jeito e ler dele os mesmos valores (AJM-15).
+8. IF o daemon sai por `config.json` inválido THEN o código de saída SHALL ser 78 (AJM-09).
+9. The unidade systemd SHALL declarar `RestartPreventExitStatus=78`, mantendo `Restart=on-failure` (AJM-09).
+10. WHEN o arquivo é corrigido e o serviço é reiniciado THEN o daemon SHALL subir (AJM-09).
 
 **Independent Test**: Pôr `"timeout_secs": "30"` junto de `"port": 9000` e rodar `sentinel status`, o daemon e um pedido do opencode: nenhum se conecta à porta 7777 nem à 9000.
 
@@ -185,7 +215,7 @@ Validação e limites: AJM-01, AJM-08, AJM-09. Falha parcial: AJM-10 a AJM-14. D
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
-| AJM-01 | P1: Caminho longo | Tasks | In Tasks |
+| AJM-01 | P1: Assunto longo | Tasks | In Tasks |
 | AJM-02 | P1: Aviso do Abrir | Tasks | In Tasks |
 | AJM-03 | P2: Pedido completo | Tasks | In Tasks |
 | AJM-04 | P2: Pedido completo | Tasks | In Tasks |
@@ -211,13 +241,13 @@ Validação e limites: AJM-01, AJM-08, AJM-09. Falha parcial: AJM-10 a AJM-14. D
 
 ## Sources
 
-- Pedido com o escopo em seis itens.
+- Pedido com o escopo em seis itens e correções do Tech Lead no PR 131.
 - AD-006, AD-009, AD-028, AD-058, AD-070, AD-072 e AD-073 em `.specs/STATE.md`.
 - `.specs/features/widget-uso-060/` (PR 129).
 - `.specs/features/abrir-origem/spec.md`, ABR-45.
 
 ## Success Criteria
 
-- [ ] Um pedido com caminho, pasta, instrução ou trecho é aprovado com tudo à vista ou só no terminal.
+- [ ] Um pedido com assunto, pasta, instrução ou trecho é aprovado com tudo à vista ou só no terminal.
 - [ ] Com `config.json` inválido, nenhum programa do Sentinel abre conexão.
 - [ ] 20 rodadas seguidas dos testes de janela sem falha.

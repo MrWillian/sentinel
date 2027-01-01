@@ -14,7 +14,16 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 **Run unit**: `dev/cargo test --workspace --all-targets --locked`
 **Run janela**: `sh dev/window-tests.sh`
 
-Implementação prevista: Dev Pleno. As perguntas P1 a P5 da spec precisam de resposta antes de T2 a T4 e T7 a T19. T12 e T14 a T18 começam depois que o código de `widget-uso-060` entrar na `main`.
+Implementação prevista: Dev Pleno. T1 a T6 não dependem de pergunta. P1 precisa de resposta antes de T7 a T12 e T20; P2 e P3, antes de T15 a T18; P4, antes de T16; T19 registra todas.
+
+## Divisão em PRs
+
+| PR | Tarefas | Quando |
+| -- | ------- | ------ |
+| A | T1 | PR pequeno próprio, o primeiro depois da tag e antes do código de `widget-uso-060`; não depende de pergunta nem do PR do widget |
+| B | T2 a T6 (testes) | Depois de A |
+| C | T7 a T11 e T20 (configuração) | Depois da resposta de P1 |
+| D | T12 a T19 | Depois que o código de `widget-uso-060` entrar na `main` |
 
 ---
 
@@ -54,7 +63,9 @@ T5 → T6
 ### Phase 2: Configuração
 
 ```
+T20
 T7 → T8
+T20 → T8
 T7 → T9
 T7 → T10
 T7 → T11
@@ -79,7 +90,13 @@ T17 → T18
 ### Phase 5: Registro
 
 ```
+T4 → T19
 T8 → T19
+T9 → T19
+T10 → T19
+T11 → T19
+T12 → T19
+T20 → T19
 T13 → T19
 T14 → T19
 T18 → T19
@@ -98,6 +115,7 @@ T18 → T19
 
 **Done when**:
 
+- [ ] Vai num PR próprio (A), o primeiro depois da tag e antes do código de `widget-uso-060`
 - [ ] A falha com todos juntos foi reproduzida e a mensagem registrada no PR
 - [ ] C27 e C28 passam
 - [ ] 20 rodadas seguidas sem falha
@@ -115,7 +133,7 @@ T18 → T19
 **Done when**:
 
 - [ ] C29 passa
-- [ ] A exceção aceita só a troca feita e tem teste de aceitação e de recusa
+- [ ] A exceção fica restrita à função e às linhas trocadas, com teste de aceitação e de recusa (decisão do Tech Lead)
 
 **Tests**: unit
 **Gate**: build
@@ -130,7 +148,7 @@ T18 → T19
 **Done when**:
 
 - [ ] C30 passa
-- [ ] A exceção aceita só a troca feita
+- [ ] A exceção fica restrita à função e às linhas trocadas, com teste de aceitação e de recusa (decisão do Tech Lead)
 
 **Tests**: unit
 **Gate**: build
@@ -145,7 +163,7 @@ T18 → T19
 **Done when**:
 
 - [ ] C31 passa
-- [ ] A exceção aceita só a troca feita
+- [ ] A exceção fica restrita à função e às linhas trocadas, com teste de aceitação e de recusa (decisão do Tech Lead)
 
 **Tests**: unit
 **Gate**: build
@@ -167,7 +185,7 @@ T18 → T19
 
 ### T6: Medir as falhas sem causa conhecida
 
-**What**: Rodar cada teste listado no design como sem causa, isolado, na suíte e sob carga, e registrar
+**What**: Rodar cada teste listado no design como sem causa, e `update_installed_newer_than_latest_does_nothing`, isolado, na suíte e sob carga, e registrar
 **Where**: `.specs/features/ajustes-060/flakes.md`
 **Depends on**: T2, T4, T5
 **Requirement**: AJM-19
@@ -182,7 +200,7 @@ T18 → T19
 
 ### T7: Ler o config.json com motivo do erro
 
-**What**: `Config::try_load` classifica ausente, válido e inválido, com a tabela de casos compartilhada
+**What**: `Config::try_load` lê para `serde_json::Value`, valida campo a campo e classifica ausente, válido e inválido, com a tabela de casos compartilhada
 **Where**: `src/config.rs`
 **Depends on**: None
 **Requirement**: AJM-15
@@ -191,22 +209,23 @@ T18 → T19
 
 - [ ] Cada caso de inválido da spec tem teste
 - [ ] C25 passa
-- [ ] `Config::load` não muda
+- [ ] `Config::load` mantém a assinatura e dá os mesmos valores que `try_load` num arquivo válido
 
 **Tests**: unit
 **Gate**: quick
 
 ### T8: Daemon recusa config inválido
 
-**What**: O daemon escreve a mensagem e sai antes de abrir a porta
+**What**: O daemon escreve a mensagem e sai com o código 78 antes de abrir a porta
 **Where**: `src/daemon/mod.rs`
-**Depends on**: T7
+**Depends on**: T7, T20
 **Requirement**: AJM-09
 
 **Done when**:
 
 - [ ] C19 passa
-- [ ] O que `systemctl --user status` mostra depois dos reinícios está no PR
+- [ ] C37 e C39 passam
+- [ ] Medido e escrito no PR: com o arquivo inválido o serviço não reinicia; depois de corrigido, `systemctl --user restart` sobe normalmente
 
 **Tests**: unit
 **Gate**: build
@@ -283,16 +302,16 @@ T18 → T19
 **Tests**: unit
 **Gate**: build
 
-### T14: Limites no caminho do Write e do Edit
+### T14: Limites no assunto do Write e do Edit
 
-**What**: O caminho segue 200 e 4.000. Depende do widget-uso-060 na `main`
+**What**: O assunto mostrado segue 200 e 4.000. Depende do widget-uso-060 na `main`
 **Where**: `src/render.rs`
 **Depends on**: None
 **Requirement**: AJM-01
 
 **Done when**:
 
-- [ ] C1 a C5 passam
+- [ ] C1 a C5 e C36 passam
 
 **Tests**: unit
 **Gate**: build
@@ -322,7 +341,7 @@ T18 → T19
 **Done when**:
 
 - [ ] C10 e C11 passam
-- [ ] A exceção aceita só a troca feita
+- [ ] A exceção fica restrita à função e às linhas trocadas, com teste de aceitação e de recusa
 
 **Tests**: unit
 **Gate**: build
@@ -357,9 +376,9 @@ T18 → T19
 
 ### T19: Registrar a decisão
 
-**What**: AD nova com as respostas de P1 a P5, dizendo o que muda na AD-009 e na AD-072; atualizar a ABR-45
+**What**: AD nova com as respostas de P1 a P4 e a decisão do Tech Lead sobre a exceção na suíte congelada, dizendo o que muda na AD-009 e na AD-072; atualizar a ABR-45
 **Where**: `.specs/STATE.md`
-**Depends on**: T8, T13, T14, T18
+**Depends on**: T4, T8, T9, T10, T11, T12, T13, T14, T18, T20
 **Requirement**: AJM-01, AJM-04
 
 **Done when**:
@@ -370,29 +389,44 @@ T18 → T19
 **Tests**: none
 **Gate**: build
 
+### T20: Não reiniciar o daemon com config inválido
+
+**What**: A unidade ganha `RestartPreventExitStatus=78`
+**Where**: `src/installer/systemd.rs`
+**Depends on**: None
+**Requirement**: AJM-09
+
+**Done when**:
+
+- [ ] C38 passa
+- [ ] `Restart=on-failure` continua
+
+**Tests**: unit
+**Gate**: build
+
 ---
 
 ## Checks
 
-**C1** - Caminho de 201 a 4.000 aparece inteiro no widget (AJM-01, AC 1)
+**C1** - Assunto de 201 a 4.000 aparece inteiro no widget (AJM-01, AC 1)
 Proof: run unit | test render::tests::long_write_path_is_whole_in_the_widget ... ok
 
-**C2** - Caminho acima de 200: notificação só nega (AJM-01, AC 2)
+**C2** - Assunto acima de 200: notificação só nega (AJM-01, AC 2)
 Proof: run unit | test render::tests::long_write_path_notification_only_denies ... ok
 
-**C3** - Caminho acima de 4.000: POST só aceita Negar (AJM-01, AC 3)
+**C3** - Assunto acima de 4.000: POST só aceita Negar (AJM-01, AC 3)
 Proof: run unit | test huge_write_path_is_terminal_only ... ok
 
-**C4** - Caminho acima de 4.000 mostra corte, novo conteúdo e linha do terminal (AJM-01, AC 4)
+**C4** - Assunto acima de 4.000 mostra corte, novo conteúdo e linha do terminal (AJM-01, AC 4)
 Proof: run unit | test render::tests::huge_write_path_keeps_the_content_line ... ok
 
-**C5** - Caminho curto com conteúdo longo mantém os botões (AJM-01, AC 5)
+**C5** - Assunto curto com conteúdo longo mantém os botões (AJM-01, AC 5)
 Proof: run unit | test render::tests::short_path_with_long_content_keeps_buttons ... ok
 
-**C6** - Aviso de processo vivo nomeia o Cursor (AJM-02, AC 1)
+**C6** - Aviso de processo vivo usa o rótulo do agente (Cursor) (AJM-02, AC 1)
 Proof: run unit | test focus::tests::a_live_cursor_notice_names_the_cursor ... ok
 
-**C7** - Aviso de processo desconhecido nomeia o Cursor (AJM-02, AC 2)
+**C7** - Aviso de processo desconhecido usa o rótulo do agente (Cursor) (AJM-02, AC 2)
 Proof: run unit | test focus::tests::an_unknown_cursor_notice_names_the_cursor ... ok
 
 **C8** - Avisos do Claude não mudam (AJM-02, AC 3)
@@ -446,10 +480,10 @@ Proof: run unit | test install_warns_about_an_invalid_config ... ok
 **C24** - Widget mostra config inválido (AJM-14, AC 6)
 Proof: run janela | test ui::tests::an_invalid_config_is_shown ... ok
 
-**C25** - Rust classifica a tabela de casos (AJM-15, AC 7)
+**C25** - Rust classifica a tabela de casos e lê os mesmos valores (AJM-15, AC 7)
 Proof: run unit | test config::tests::the_case_table_is_classified ... ok
 
-**C26** - Plugin classifica a mesma tabela (AJM-15, AC 7)
+**C26** - Plugin classifica a mesma tabela e lê os mesmos valores (AJM-15, AC 7)
 Proof: run unit | test plugin_classifies_the_config_case_table ... ok
 
 **C27** - O script roda cada teste de x11 em processo próprio (AJM-16, AC 1)
@@ -471,13 +505,25 @@ Proof: run unit | test the_port_stays_reserved_until_the_hook_is_spawned ... ok
 Proof: run unit | test hook::tests::the_body_carries_the_claude_pid_and_starttime_from_the_chain ... ok
 
 **C33** - As medições estão registradas (AJM-19, AC 5)
-Proof: walk - flakes.md tem rodadas, falhas e causa por teste
+Proof: walk - flakes.md tem rodadas, falhas e causa por teste, incluído `update_installed_newer_than_latest_does_nothing`
 
 **C34** - Read só com limit mostra `primeiras <limit> linhas` (AJM-06, AC 7)
 Proof: run unit | test render::tests::read_range_with_limit_only ... ok
 
 **C35** - As linhas novas têm os escapes do assunto no widget e na notificação (AJM-07, AC 9)
 Proof: run unit | test render::tests::new_lines_are_escaped_like_the_subject ... ok
+
+**C36** - Um Write cujo assunto não é o caminho segue os mesmos limites (AJM-01, AC 1)
+Proof: run unit | test render::tests::write_subject_that_is_not_a_path_follows_the_limits ... ok
+
+**C37** - O daemon sai com o código 78 no config inválido (AJM-09, AC 8)
+Proof: run unit | test daemon_exits_78_on_an_invalid_config ... ok
+
+**C38** - A unidade declara `RestartPreventExitStatus=78` e mantém `Restart=on-failure` (AJM-09, AC 9)
+Proof: run unit | test installer::systemd::tests::the_unit_does_not_restart_on_exit_78 ... ok
+
+**C39** - Depois de corrigir o arquivo, o restart sobe o daemon (AJM-09, AC 10)
+Proof: walk - com o arquivo corrigido, `systemctl --user restart` deixa o serviço ativo
 
 ---
 
