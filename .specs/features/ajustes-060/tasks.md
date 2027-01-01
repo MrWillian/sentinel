@@ -9,20 +9,21 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `.specs/features/ajustes-060/design.md`
-**Status**: Draft
+**Status**: Approved
+**Approved**: 2027-01-01 - user: "Spec aprovada."
 **Build**: `dev/cargo build --workspace --all-targets --locked; dev/cargo clippy --workspace --all-targets --locked -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets --locked`
 **Run janela**: `sh dev/window-tests.sh`
 
-Implementação prevista: Dev Pleno. T1 a T6 não dependem de pergunta. P1 precisa de resposta antes de T7 a T12 e T20; P2 e P3, antes de T15 a T18; P4, antes de T16; T19 registra todas.
+Implementação prevista: Dev Pleno.
 
 ## Divisão em PRs
 
 | PR | Tarefas | Quando |
 | -- | ------- | ------ |
-| A | T1 | PR pequeno próprio, o primeiro depois da tag e antes do código de `widget-uso-060`; não depende de pergunta nem do PR do widget |
+| A | T1 | PR pequeno próprio, o primeiro depois da tag e antes do código de `widget-uso-060`; não depende do PR do widget |
 | B | T2 a T6 (testes) | Depois de A |
-| C | T7 a T11 e T20 (configuração) | Depois da resposta de P1 |
+| C | T7 a T11 e T20 (configuração) | Depois de B |
 | D | T12 a T19 | Depois que o código de `widget-uso-060` entrar na `main` |
 
 ---
@@ -185,7 +186,7 @@ T18 → T19
 
 ### T6: Medir as falhas sem causa conhecida
 
-**What**: Rodar cada teste listado no design como sem causa, e `update_installed_newer_than_latest_does_nothing`, isolado, na suíte e sob carga, e registrar
+**What**: Rodar cada teste listado no design como sem causa, além de `update_installed_newer_than_latest_does_nothing` e `plugin_connection_lost_closes_the_pending`, isolado, na suíte e sob carga, e registrar
 **Where**: `.specs/features/ajustes-060/flakes.md`
 **Depends on**: T2, T4, T5
 **Requirement**: AJM-19
@@ -376,14 +377,14 @@ T18 → T19
 
 ### T19: Registrar a decisão
 
-**What**: AD nova com as respostas de P1 a P4 e a decisão do Tech Lead sobre a exceção na suíte congelada, dizendo o que muda na AD-009 e na AD-072; atualizar a ABR-45
+**What**: AD nova com o que a spec aprovada fixa e a decisão do Tech Lead sobre a exceção na suíte congelada, dizendo o que muda na AD-009 e na AD-072; atualizar a ABR-45
 **Where**: `.specs/STATE.md`
 **Depends on**: T4, T8, T9, T10, T11, T12, T13, T14, T18, T20
 **Requirement**: AJM-01, AJM-04
 
 **Done when**:
 
-- [ ] A AD cita cada resposta
+- [ ] A AD cita o `config.json` inválido, as linhas novas nos limites, os textos e o `replace_all`
 - [ ] `README.md` cita o comportamento do config inválido
 
 **Tests**: none
@@ -505,7 +506,7 @@ Proof: run unit | test the_port_stays_reserved_until_the_hook_is_spawned ... ok
 Proof: run unit | test hook::tests::the_body_carries_the_claude_pid_and_starttime_from_the_chain ... ok
 
 **C33** - As medições estão registradas (AJM-19, AC 5)
-Proof: walk - flakes.md tem rodadas, falhas e causa por teste, incluído `update_installed_newer_than_latest_does_nothing`
+Proof: walk - flakes.md tem rodadas, falhas e causa por teste, incluídos `update_installed_newer_than_latest_does_nothing` e `plugin_connection_lost_closes_the_pending`
 
 **C34** - Read só com limit mostra `primeiras <limit> linhas` (AJM-06, AC 7)
 Proof: run unit | test render::tests::read_range_with_limit_only ... ok

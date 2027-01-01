@@ -1,5 +1,7 @@
 # Ajustes menores da 0.6.0 Specification
 
+**Approved**: 2027-01-01 - user: "Spec aprovada."
+
 ## Problem Statement
 
 Alguns pontos do Sentinel mostram menos do que o pedido contém, nomeiam o agente errado ou se comportam de formas diferentes conforme o programa que lê a configuração. Os testes de janela também não passam quando rodam num único processo. Esta feature (versão alvo 0.6.0) ajusta esses pontos.
@@ -32,37 +34,17 @@ Base do código: `main` em `4fdd49c`.
 
 | Assumption / decision | Chosen default | Rationale | Confirmed? |
 | --------------------- | -------------- | --------- | ---------- |
-| P1: o que fazer com um `config.json` inválido | Ninguém assume porta padrão: o daemon não sobe e os clientes não se conectam, com mensagem | Recomendação; é decisão de produto | n - pergunta P1 |
-| P2: as linhas novas contam para os limites de 200 e 4.000 | Contam | A AD-072 conta todo o texto que a pessoa precisa ler | n - pergunta P2 |
-| P3: textos das linhas novas | Os citados nos critérios AJM-03 a AJM-06 | Recomendação | n - pergunta P3 |
-| P4: `replace_all` passa a aparecer, o que muda a AD-009, a AD-072 e um teste da suíte congelada | Aparece | Está no escopo pedido; falta a exceção no `dev/frozen-suite.sh` | n - pergunta P4 |
-| Exceção na suíte congelada para os testes de porta | Restrita às funções e linhas trocadas, com teste de aceitação e de recusa | Decisão técnica do Tech Lead; a exceção de P4, se o dono disser sim, segue a mesma forma | y - Tech Lead |
+| `config.json` inválido | O daemon para e mostra o erro; o agente pergunta no terminal; ninguém assume porta padrão | Opção A, resposta do dono | y - dono |
+| Linhas novas (prompt do WebFetch etc.) | Contam para os limites; o pedido é aprovado no widget com o texto inteiro, dentro dos limites da AD-072 | Resposta do dono | y - dono |
+| Textos das linhas novas | Os citados nos critérios AJM-03 a AJM-06 | Parte da spec aprovada | y - spec aprovada |
+| `replace_all` aparece, o que muda a AD-009, a AD-072 e um teste da suíte congelada | Aparece; exceção restrita à função e às linhas trocadas, com teste de aceitação e de recusa | Parte da spec aprovada | y - spec aprovada |
+| Exceção na suíte congelada para os testes de porta | Restrita às funções e linhas trocadas, com teste de aceitação e de recusa | Decisão técnica do Tech Lead | y - Tech Lead |
 | O que conta no limite do Write e do Edit | O assunto mostrado, seja o caminho ou outro texto; o novo conteúdo continua com o corte da AD-009 e não conta | Pedido e correção do Tech Lead | y - Tech Lead |
 | Aviso de notificação cortada com assunto longo | O texto atual, `Veja o comando inteiro no widget ou no terminal.` | É o mesmo aviso para toda ferramenta desde a AD-072 | y - código |
 | `path` ausente ou vazio no Grep e no Glob | Nenhuma linha | A busca usa a pasta da sessão, que o cartão já identifica | y - código |
 | Nome do agente no aviso | O rótulo do agente da sessão, `Agent::label` | O opencode tem aviso próprio e não usa esses textos | y - código |
 
-**Open questions:** P1 a P4, na seção "Perguntas em aberto".
-
----
-
-## Perguntas em aberto
-
-Nenhuma é decisão do dono. Os critérios seguem a recomendação e mudam se a resposta for outra.
-
-**P1. O que o Sentinel faz com um `config.json` que existe e é inválido?**
-- A (recomendada): ninguém assume porta padrão. O daemon não sobe, os hooks e o plugin não fazem nada (o agente pergunta no terminal), e `status`, `install` e widget dizem o que está errado.
-- B: cada programa aproveita os campos válidos e usa o padrão só nos inválidos, com aviso. Continua funcionando, mas um erro de sintaxe ainda leva à porta padrão.
-- C: manter o padrão para o arquivo inteiro e só avisar. Não resolve o daemon já em execução em outra porta.
-
-**P2. O prompt do WebFetch e as outras linhas novas contam para 200 e 4.000?**
-Recomendação: sim. Consequência: a notificação de um WebFetch com prompt longo perde "Aprovar" e "Sempre permitir".
-
-**P3. Os textos das linhas novas servem?**
-Recomendação: `Pasta da busca: <caminho>`, `Substitui todas as ocorrências`, `Instrução: <prompt>`, `Trecho: a partir da linha <offset>, no máximo <limit> linhas`.
-
-**P4. O `replace_all` do Edit passa a aparecer?**
-Hoje a AD-072 o mantém oculto e o teste `edit_replace_all_not_shown` fixa isso. Recomendação: mostrar, registrar a decisão nova e abrir a exceção desse teste.
+**Open questions:** none - all resolved or logged above.
 
 ---
 

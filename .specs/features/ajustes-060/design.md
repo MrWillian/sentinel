@@ -15,7 +15,7 @@ O `**Run janela**` de `widget-uso-060` roda todo o widget num processo, o que in
 - As linhas novas saem de uma função única por ferramenta, só para `Agent::Claude`, usada por `content_lines`, `excerpt_lines` e pela conta de `reads_more_than`. Assim notificação, widget, POST de decisão e "Sempre permitir" usam a mesma regra.
 - A conta soma os valores mostrados, sem os rótulos, como já faz com patches e argumentos.
 - `Write` e `Edit` do Claude: `reads_more_than` passa a contar o assunto mostrado, seja qual for o texto dele (`subject()` devolve o caminho ou o `input` inteiro), e o widget o mostra inteiro até 4.000. O corte do novo conteúdo continua. `excerpt_lines` passa a incluir `Novo conteúdo:`, que hoje só `content_lines` tem.
-- O teste `claude_write_and_edit_keep_their_excerpt_and_buttons` é posterior à base da suíte congelada e é atualizado direto. `edit_replace_all_not_shown` é da base; se a resposta de P4 for sim, ganha exceção restrita à função e às linhas trocadas, com teste de aceitação e de recusa.
+- O teste `claude_write_and_edit_keep_their_excerpt_and_buttons` é posterior à base da suíte congelada e é atualizado direto. `edit_replace_all_not_shown` é da base; ganha exceção restrita à função e às linhas trocadas, com teste de aceitação e de recusa.
 
 ## `config.json` (AJM-09 a AJM-15)
 
@@ -51,6 +51,7 @@ A medir na T1 (nada foi executado para esta spec):
 | `owner_change_close_does_not_dismiss_new_request` | Uma falha registrada no PR 128; usa `sleep` de 50 ms antes da asserção. Causa não confirmada | T6 |
 | `hook_malformed_user_prompt_submit_is_silent` | 1 em 33 em `widget-interface/verification.md`; prazo de 2 s. Causa não investigada | T6 |
 | `update_installed_newer_than_latest_does_nothing` (`tests/update_cli.rs`) | Falhas registradas nos PRs 123 e 125; o PR 117 deu diretório próprio ao teste. Medir se voltou | T6 |
+| `plugin_connection_lost_closes_the_pending` (`tests/agent_opencode.rs`) | 1 falha em 2 rodadas completas; 20 de 20 isolado. Causa não investigada | T6 |
 
 Testes que soltam uma porta e esperam conexão recusada (`agent_cursor`, `status_cli`, `version_cli`, `update_cli`, `agent_opencode_plugin`) têm a mesma janela, sem falha registrada. A T6 mede; `refusing_base()` de `update_cli` é o modelo se algum falhar.
 
@@ -58,7 +59,7 @@ Testes que soltam uma porta e esperam conexão recusada (`agent_cursor`, `status
 
 | Concern | Location | Impact | Mitigation |
 | ------- | -------- | ------ | ---------- |
-| Testes da base da suíte congelada não podem mudar de corpo | `dev/frozen-suite.sh` | T2, T3, T4 e T16 reprovam o gate | Exceção restrita às funções e linhas trocadas, com teste de aceitação e de recusa em `tests/frozen_suite_sh.rs` (testes de porta: decisão do Tech Lead; T16: depende de P4) |
+| Testes da base da suíte congelada não podem mudar de corpo | `dev/frozen-suite.sh` | T2, T3, T4 e T16 reprovam o gate | Exceção restrita às funções e linhas trocadas, com teste de aceitação e de recusa em `tests/frozen_suite_sh.rs` (testes de porta: decisão do Tech Lead; T16: spec aprovada) |
 | Cartão mais alto | `widget/src/view.rs` | Mais rolagem e espera da AD-073 | Implementar depois do PR do widget |
 | `sentinel update` roda `install` | `src/update/mod.rs` | Um erro no `config.json` não pode impedir atualizar | AJM-13 avisa e segue |
 
@@ -68,4 +69,4 @@ Testes que soltam uma porta e esperam conexão recusada (`agent_cursor`, `status
 | -------- | ------ | --------- |
 | Onde separar os testes de janela | Script em `dev/` | Não muda teste congelado |
 | Exceção na suíte congelada | Restrita às funções e linhas trocadas, com teste de aceitação e de recusa | Decisão técnica do Tech Lead |
-| Registro de decisão | AD a numerar na implementação, com as respostas de P1 a P4 e a decisão da exceção | Outro PR em aberto também vai numerar ADs |
+| Registro de decisão | AD a numerar na implementação, com o que a spec aprovada fixa e a decisão da exceção | Outro PR em aberto também vai numerar ADs |
