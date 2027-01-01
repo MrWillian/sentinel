@@ -10,7 +10,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 **Design**: `.specs/features/ajustes-060/design.md`
 **Status**: Approved
-**Approved**: 2027-01-01 - user: "Spec aprovada."
+**Approved**: 2027-01-01 - user: "Aprovo; você mergeia depois da tag"
 **Build**: `dev/cargo build --workspace --all-targets --locked; dev/cargo clippy --workspace --all-targets --locked -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets --locked`
 **Run janela**: `sh dev/window-tests.sh`

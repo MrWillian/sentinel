@@ -522,8 +522,8 @@ Proof: run unit | ✔ forbidden sentences are absent
 **C43** - Sem promessa fora do produto (WEB-16, Promessa AC 3)
 Proof: run unit | ✔ no unsupported promises
 
-**C44** - Cursor e opencode só no FAQ, sem data (WEB-12, Promessa AC 4)
-Proof: run unit | ✔ other agents appear only in the faq
+**C44** - Cada agente é citado com o que dá para fazer nele, só no FAQ e no Download (WEB-12, Promessa AC 4)
+Proof: run unit | ✔ other agents are named with what each can do
 
 **C45** - Nenhum logotipo de terceiro: as imagens são as da lista do site (WEB-17, Promessa AC 5)
 Proof: run unit | ✔ only own images are shipped
@@ -582,8 +582,8 @@ Proof: run unit | ✔ webp fallback follows avif
 **C63** - Nenhuma fonte web (WEBNF-04, Leve AC 3)
 Proof: run unit | ✔ no web font is loaded
 
-**C64** - O FAQ tem as cinco perguntas do PRD nos dois idiomas (WEB-05, Entender AC 1)
-Proof: run unit | ✔ faq has the five questions
+**C64** - O FAQ tem as seis perguntas (as cinco do PRD e a do botão Abrir, de 2027-01-01) nos dois idiomas (WEB-05, Entender AC 1)
+Proof: run unit | ✔ faq has the six questions
 
 **C65** - A dica aparece só na primeira visita sem `pt*`, e nunca com `localStorage` bloqueado, escolha gravada ou navegador `pt` (WEB-04, Idiomas AC 5 a AC 7)
 Proof: run e2e | ✓ language hint only on a first non portuguese visit
@@ -613,6 +613,7 @@ Proof: run unit | ✔ the published build refuses the test fixture
 **Settled mid-build:**
 
 - FAQ com Cursor e opencode fica como está (Tech Lead, 2026-12-24): "em desenvolvimento" é verdade e não promete nada; sem data, versão ou instrução de instalação em nenhuma parte do site.
+- Substituído em 2027-01-01 (Tech Lead, textos da `v0.5.0`): o FAQ e o Download dizem o que cada agente faz; ver WEB-12.
 - T11 (Dev Sênior, review do PR 104): o job de deploy define `SITE_DEPLOY=1`, com um teste que prove isso, porque a recusa da fixture depende dele.
 - T11 a T13 (Dev Sênior): os workflows que constroem o site usam `setup-node`; a imagem de dev tem Node 18 e o site pede 22.23.4 ou mais novo.
 - `npm audit` reavaliado na fase 3: 6 alertas (3 moderados, 3 altos), todos em dependências de build e teste (via Astro e, agora, o Lighthouse CI); `--omit=dev` limpo. O site publicado é estático e não leva nenhuma delas.

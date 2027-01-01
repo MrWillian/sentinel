@@ -9,14 +9,14 @@ const pages = {
     lang: 'pt-BR',
     url: root,
     title: 'Sentinel: aprove as ações do seu agente de IA sem sair do que está fazendo',
-    words: ['Claude Code', 'aprovar permissões', 'notificação', 'widget', 'Linux'],
+    words: ['agente de IA', 'aprovar permissões', 'notificação', 'widget', 'Linux'],
   },
   en: {
     file: 'en/index.html',
     lang: 'en',
     url: `${root}en/`,
     title: "Sentinel: approve your AI agent's actions without leaving what you are doing",
-    words: ['Claude Code', 'permission approval', 'desktop notifications', 'Linux'],
+    words: ['AI agent', 'permission approval', 'desktop notifications', 'Linux'],
   },
 };
 

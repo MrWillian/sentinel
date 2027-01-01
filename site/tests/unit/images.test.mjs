@@ -17,8 +17,8 @@ const distance = (a, b) => a.reduce((sum, value, i) => sum + Math.abs(value - b[
 
 test('hero has its parts and button targets', () => {
   for (const [lang, html, expected] of [
-    ['pt', pt, ['Para Claude Code no Linux', 'Seu agente de IA pede permissão. Você responde sem sair do que está fazendo.', 'Você aprova ou nega com um clique.', 'v9.8.7 · gratuito · código aberto (Apache-2.0)']],
-    ['en', en, ['For Claude Code on Linux', 'Your AI agent asks for permission. You answer without leaving what you are doing.', 'You approve or deny with one click.', 'v9.8.7 · free · open source (Apache-2.0)']],
+    ['pt', pt, ['Para agentes de IA no Linux', 'Seu agente de IA pede permissão. Você responde sem sair do que está fazendo.', 'Você aprova ou nega com um clique.', 'v9.8.7 · gratuito · código aberto (Apache-2.0)']],
+    ['en', en, ['For AI agents on Linux', 'Your AI agent asks for permission. You answer without leaving what you are doing.', 'You approve or deny with one click.', 'v9.8.7 · free · open source (Apache-2.0)']],
   ]) {
     const hero = section(html, 'hero');
     for (const part of expected) assert.ok(text(hero).includes(part), `${lang}: ${part}`);
