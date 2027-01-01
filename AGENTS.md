@@ -25,9 +25,11 @@ Gates do CI ([`ci.yml`](.github/workflows/ci.yml)): build, clippy, fmt, ícones,
 ## Fluxo
 
 - Um PR por fase.
-- Merge com merge commit, nunca rebase.
+- Merge com merge commit, nunca squash nem rebase.
 - A suíte congelada passa ao fim de cada task (AD-058). Um teste existente só muda pelas exceções escritas em [`dev/frozen-suite.sh`](dev/frozen-suite.sh), como um campo novo em literal de struct. Uma exceção nova precisa de aprovação registrada na decisão.
 - PR de código passa por QA antes do merge.
+- PR só de documentação dispensa QA; a review continua.
+- Quem mergeia apaga o workspace e a branch.
 - O repositório é público: texto neutro em código, docs, commits e PRs, sem descrever falhas de segurança e sem caminho pessoal.
 
 ## Onde ler

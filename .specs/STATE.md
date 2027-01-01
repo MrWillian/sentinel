@@ -81,12 +81,4 @@ Uma decisão por arquivo, em `decisions/AD-NNN.md`, com o título `### AD-NNN` e
 
 ## Handoff
 
-- **Feature**: widget-ajustes (`.specs/features/widget-ajustes/`)
-- **Phase / Task**: Fase 4, T11 a seguir (T9 e T10 prontas)
-- **Completed**: T1–T4 e T5–T7 na `main` (#48 em `c4c7010`, #49 em `74a6179`); correção do laço de expiração `0e7d71b`; helper de testes de GTK `52620b5`; comentário do rearme `dbe9466`; T9 `74df6f9` e T10 `6cfd767` no ramo `fase4-resize`
-- **In-progress** (file:line): none
-- **Next step**: T11 em `widget/src/ui.rs`: o `paint` deixa de impor 340x620 a cada redesenho e abre/expande no tamanho salvo e limitado
-- **Blockers**: none. T8 aprovada pelo dono em 2026-12-13; fase 4 liberada
-- **Uncommitted files**: none
-- **Branch**: fase4-resize (empurrado; PR a abrir quando o dono pedir ou ao fim da fase)
-
+Nenhum em aberto. O andamento fica nas tasks de cada feature e nos PRs.
