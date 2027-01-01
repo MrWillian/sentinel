@@ -102,11 +102,12 @@ T9 → T10
 
 **Done when**:
 
-- [ ] C1 a C6 têm teste de janela
-- [ ] Pedido que sai e pílula recolhida descartam o sinal
+- [x] C1 a C6 têm teste de janela
+- [x] Pedido que sai e pílula recolhida descartam o sinal
 
 **Tests**: integration
 **Gate**: full
+**Status**: Implemented
 
 ### T3: Levar a lista até o botão mesmo em movimento
 

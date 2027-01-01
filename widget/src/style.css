@@ -116,6 +116,11 @@
   box-shadow: 0 0 0 2px @sentinel_fg;
 }
 
+/* A press was ignored: the band says so, without changing the card's size. */
+.request-card.press-ignored .request-band {
+  font-weight: 900;
+}
+
 /* The pulse that plays when a request arrives; the widget sets the delay. */
 @keyframes arrive {
   from {

@@ -27,7 +27,11 @@ pub struct RequestCardWidgets {
     pub id: String,
     pub card: gtk4::Widget,
     pub buttons: Vec<(model::ButtonAction, gtk4::Button)>,
+    /// The text of the amber band, `BAND_TEXT` unless a signal replaces it.
+    pub band: gtk4::Label,
 }
+
+pub const BAND_TEXT: &str = "⚠ Pede permissão";
 
 /// The expanded view tree and its permission cards.
 pub struct BuiltView {
@@ -776,7 +780,7 @@ fn request_card_with(
     let symbol = symbol_widget_on(session, 28, None, agents::Surface::Amber);
     symbol.set_valign(gtk4::Align::Center);
     band.append(&symbol);
-    let label = gtk4::Label::new(Some("⚠ Pede permissão"));
+    let label = gtk4::Label::new(Some(BAND_TEXT));
     label.set_halign(gtk4::Align::Start);
     label.set_hexpand(true);
     label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
@@ -841,6 +845,7 @@ fn request_card_with(
         id: request.id.clone(),
         card: card.clone().upcast(),
         buttons: button_widgets,
+        band: label,
     });
     card
 }
