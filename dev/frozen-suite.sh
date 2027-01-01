@@ -22,12 +22,14 @@ tests/install.rs:unloadable_widget_is_skipped_and_install_succeeds
 tests/install.rs:uninstall_removes_both_binaries_and_restores_settings
 "
 # Tests whose exact text may follow a listed old line -> new line swap: the
-# focus notice of AD-067 (ABR-45) and the update warning assertion that now
-# proves no warning when the rollback restore succeeds.
+# focus notice of AD-067 (ABR-45), the settings test whose event list follows
+# AD-074 (StopFailure) and the update warning assertion that now proves no
+# warning when the rollback restore succeeds.
 NOTICE_EXCEPTIONS="
 src/focus.rs:missing_terminal_and_missing_cwd_fall_back_to_the_notice
 src/focus.rs:fallback_copies_dir_or_shows_session_path
 src/focus.rs:a_session_without_a_known_claude_only_shows_the_notice
+src/installer/settings.rs:permission_hook_timeout_is_timeout_plus_10
 tests/update_cli.rs:update_failed_install_that_changed_a_binary_says_so
 "
 # The two update_cli tests whose dropped-listener port could be reused by
@@ -98,6 +100,8 @@ function added_field(s) {
   # test files the feature touches.
   if (s ~ /^ *workspace: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/ui.rs"
   if (s ~ /^ *(symbol|place): None,$/) return file == "widget/src/view.rs"
+  # AD-074 (2026-12-26): StopFailure hook entry in tests/install.rs.
+  if (file == "tests/install.rs" && s == "        \"StopFailure\": [{ \"hooks\": [{ \"type\": \"command\", \"command\": command.as_str() }] }],") return 1
   # The "Sempre permitir" rule got its own field: `None` in the old literals, and
   # the one old test of the button hint now sets it.
   if (s ~ /^ *always_rule: None,$/) return file == "src/daemon/stream.rs" || file == "widget/src/model.rs" || file == "widget/src/ui.rs" || file == "widget/src/view.rs"
@@ -159,9 +163,11 @@ function long_markup_assert(head, i, nh) {
     head[i + 6] == "                n.body" &&
     head[i + 7] == "            );"
 }
-# Number of head lines that replace base[j] at head[i] under AD-067 (ABR-45),
-# or 0 when the pair is not one of the approved notice swaps.
+# Number of head lines that replace base[j] at head[i] under AD-067 (ABR-45)
+# or AD-074, or 0 when the pair is not one of the approved swaps.
 function notice_match(base, head, j, i, nb, nh) {
+  if (base[j] == "            for event in [\"Notification\", \"Stop\", \"UserPromptSubmit\"] {" &&
+      head[i] == "            for event in [\"Notification\", \"Stop\", \"StopFailure\", \"UserPromptSubmit\"] {") return 1
   if (base[j] == "            format!(\"Sessão em {}\", session.display())") {
     if (head[i] == "            format!(\"Não sei se o Claude ainda está rodando, então não retomo a sessão. {}\", session.display())") return 1
     if (i + 3 <= nh &&

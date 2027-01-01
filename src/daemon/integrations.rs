@@ -15,7 +15,7 @@ pub const UNKNOWN_AGENT: &str = "desconhecido";
 pub fn is_recognized_event(event: &str) -> bool {
     matches!(
         event,
-        "Stop" | "UserPromptSubmit" | "Notification" | "PermissionRequest"
+        "Stop" | "StopFailure" | "UserPromptSubmit" | "Notification" | "PermissionRequest"
     )
 }
 

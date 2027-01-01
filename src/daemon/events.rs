@@ -83,7 +83,7 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
         match body.hook_event.as_str() {
             "UserPromptSubmit" => st.set_snippet(&key, None),
             // `None` clears it: a `NO_REPLY` reply leaves no snippet (AD-047).
-            "Stop" if !deferred => {
+            "Stop" | "StopFailure" if !deferred => {
                 st.set_snippet(&key, render::snippet(&body, None));
             }
             "Notification" => {
