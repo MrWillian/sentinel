@@ -126,8 +126,8 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Todas as linhas da tabela têm teste sobre fixture real
-- [ ] Gate Quick passa
+- [x] Todas as linhas da tabela têm teste sobre fixture real
+- [x] Gate Quick passa
 
 **Tests**: unit
 **Gate**: quick

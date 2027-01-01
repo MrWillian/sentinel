@@ -2,7 +2,8 @@
 //! writes to stdout, so Cursor never gets a decision from Sentinel (AGE-04).
 
 use crate::agent::Agent;
-use crate::agents::cursor::{translate, Translated};
+use crate::agents::cursor::translate;
+use crate::agents::Translated;
 use crate::config::{Config, Paths};
 use crate::portcheck::Ownership;
 use crate::procinfo::ProcRoot;
