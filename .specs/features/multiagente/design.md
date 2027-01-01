@@ -279,6 +279,6 @@ struct IntegrationInfo { agent: String, since: String /* RFC 3339 */ }
 | Congelar a suíte | `dev/frozen-suite.sh` compara, para cada arquivo de `tests/`, `src/**` e `widget/src/**`, o corpo de cada teste e de cada helper de teste de `f5a276e` com o de `HEAD` por nome (a região é `tests/**` inteiro, os arquivos `*_tests.rs` e o bloco `#[cfg(test)]` até o fim do arquivo). Aceita só linhas acrescentadas que dão valor a um campo da lista fechada e a exceção estreita caminho:fn de cinco testes de `tests/install.rs`, somente quando o corpo no HEAD é igual ao de referência em `ebe9101`; qualquer linha apagada ou alterada, um `assert` afrouxado ou um nome que sumiu falha. Testes novos são aceitos | "Sem alterar testes" vira uma verificação que roda, e o que ela prova é o que a spec promete (AGE-17) |
 | `node` na imagem de desenvolvimento | Entra só em `dev/Dockerfile` (e na CI, que usa a imagem); fica no README | Dependência nova do ambiente de desenvolvimento: o binário e quem instala não precisam de `node` |
 | Rótulo no widget | Regra por contagem de agentes distintos na lista, calculada em `model.rs` | Roda onde os testes alcançam; o daemon usa a mesma regra para a notificação |
-| Sem versão nova | A 0.5.0 só na release | Pedido do dono; `Cargo.toml` fica em `0.4.1` |
+| Sem versão nova | A 0.5.0 só na release | Pedido do dono; o `Cargo.toml` passou a `0.5.0` no PR da release |
 
 > **Project-level decisions** que esta feature fixa: AD-057 a AD-063 em `.specs/STATE.md`.

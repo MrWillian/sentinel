@@ -39,7 +39,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 ## Execution Plan
 
-Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. A implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `f5a276e` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`), com a exceção estreita da T2 para os cinco testes de `tests/install.rs` que igualam a referência `ebe9101`. A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão fica em `0.4.1` e a 0.5.0 é da release.
+Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. A implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `f5a276e` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`), com a exceção estreita da T2 para os cinco testes de `tests/install.rs` que igualam a referência `ebe9101`. A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão sobe para `0.5.0` no PR da release, não nesta fase.
 
 
 ### Phase 1: Spike da etapa 0 (para e espera a decisão)
@@ -768,7 +768,7 @@ T29 → T30 → T31
 
 ### T31: Documentação
 
-**What**: Documentar no README os agentes suportados, `--agent` e `--skip-agent`, o que o `uninstall` remove e o que é só observação; a versão fica em `0.4.1`.
+**What**: Documentar no README os agentes suportados, `--agent` e `--skip-agent`, o que o `uninstall` remove e o que é só observação; a versão sobe para `0.5.0` no PR da release, não nesta task.
 **Where**: `README.md`
 **Depends on**: T30
 **Reuses**: `README.md` (seção de instalação)
@@ -778,7 +778,7 @@ T29 → T30 → T31
 
 - [x] O README descreve os três agentes, o que cada um faz e o que não faz (Cursor só observa), as flags e a escolha gravada
 - [x] O README anota que o `node` entra na imagem de `dev/` só para testar o plugin do opencode, e que quem instala o Sentinel não precisa dele
-- [x] `Cargo.toml` continua em `0.4.1`; a 0.5.0 fica para a release
+- [x] Esta task não mudou a versão; o `Cargo.toml` passou a `0.5.0` no PR da release
 - [x] Gate build passa
 
 **Tests**: none
