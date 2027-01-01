@@ -212,7 +212,7 @@ Validação e limites: AJM-01, AJM-08, AJM-09. Falha parcial: AJM-10 a AJM-14. D
 | AJM-13 | P1: Uma porta só | Tasks | In Tasks |
 | AJM-14 | P1: Uma porta só | Tasks | In Tasks |
 | AJM-15 | P1: Uma porta só | Tasks | In Tasks |
-| AJM-16 | P2: Testes repetíveis | Tasks | In Tasks |
+| AJM-16 | P2: Testes repetíveis | Execute | Implemented |
 | AJM-17 | P2: Testes repetíveis | Tasks | In Tasks |
 | AJM-18 | P2: Testes repetíveis | Tasks | In Tasks |
 | AJM-19 | P2: Testes repetíveis | Tasks | In Tasks |
