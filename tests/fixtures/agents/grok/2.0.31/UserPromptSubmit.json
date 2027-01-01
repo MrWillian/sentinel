@@ -1,0 +1,13 @@
+{
+  "hookEventName": "user_prompt_submit",
+  "sessionId": "c08cd570-bb02-4e96-ae0b-a0d45d796575",
+  "cwd": "/tmp/p",
+  "workspaceRoot": "/tmp/p",
+  "timestamp": "2027-01-01T17:26:33.229554152+00:00",
+  "promptId": "332cbf15-3dd8-4ec0-bd95-ea46951ebce6",
+  "permissionMode": "auto",
+  "prompt": "say hi from a",
+  "hook_event_name": "UserPromptSubmit",
+  "session_id": "c08cd570-bb02-4e96-ae0b-a0d45d796575",
+  "permission_mode": "auto"
+}

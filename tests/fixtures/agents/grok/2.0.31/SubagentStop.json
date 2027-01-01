@@ -1,0 +1,23 @@
+{
+  "hookEventName": "subagent_stop",
+  "sessionId": "4dc3c068-c1a8-4f71-9b1c-1671b50639d0",
+  "cwd": "/tmp/p",
+  "workspaceRoot": "/tmp/p",
+  "timestamp": "2027-01-01T17:29:05.709565230+00:00",
+  "transcriptPath": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/c08cd570-bb02-4e96-ae0b-a0d45d796575/subagents/4dc3c068-c1a8-4f71-9b1c-1671b50639d0/4dc3c068-c1a8-4f71-9b1c-1671b50639d0.jsonl",
+  "promptId": "a26cd402-5ba3-43e7-ac51-1ab196acb392",
+  "permissionMode": "auto",
+  "phase": "gate",
+  "subagentId": "4dc3c068-c1a8-4f71-9b1c-1671b50639d0",
+  "subagentType": "general-purpose",
+  "stopHookActive": false,
+  "lastAssistantMessage": "ok from fake model",
+  "hook_event_name": "SubagentStop",
+  "session_id": "4dc3c068-c1a8-4f71-9b1c-1671b50639d0",
+  "transcript_path": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/c08cd570-bb02-4e96-ae0b-a0d45d796575/subagents/4dc3c068-c1a8-4f71-9b1c-1671b50639d0/4dc3c068-c1a8-4f71-9b1c-1671b50639d0.jsonl",
+  "permission_mode": "auto",
+  "stop_hook_active": false,
+  "last_assistant_message": "ok from fake model",
+  "agent_id": "4dc3c068-c1a8-4f71-9b1c-1671b50639d0",
+  "agent_type": "general-purpose"
+}

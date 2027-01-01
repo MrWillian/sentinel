@@ -1,0 +1,16 @@
+{
+  "hookEventName": "session_end",
+  "sessionId": "4dc3c068-c1a8-4f71-9b1c-1671b50639d0",
+  "cwd": "/tmp/p",
+  "workspaceRoot": "/tmp/p",
+  "timestamp": "2027-01-01T17:29:05.727817533+00:00",
+  "transcriptPath": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/c08cd570-bb02-4e96-ae0b-a0d45d796575/subagents/4dc3c068-c1a8-4f71-9b1c-1671b50639d0/4dc3c068-c1a8-4f71-9b1c-1671b50639d0.jsonl",
+  "permissionMode": "auto",
+  "reason": "shutdown",
+  "subagentType": "general-purpose",
+  "hook_event_name": "SessionEnd",
+  "session_id": "4dc3c068-c1a8-4f71-9b1c-1671b50639d0",
+  "transcript_path": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/c08cd570-bb02-4e96-ae0b-a0d45d796575/subagents/4dc3c068-c1a8-4f71-9b1c-1671b50639d0/4dc3c068-c1a8-4f71-9b1c-1671b50639d0.jsonl",
+  "permission_mode": "auto",
+  "agent_type": "general-purpose"
+}

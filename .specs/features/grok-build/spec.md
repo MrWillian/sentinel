@@ -46,6 +46,7 @@ As linhas com `n` são decisões desta spec que o dono confirma ou troca ao apro
 | Hook do Cursor dentro do Grok | `sentinel hook --agent cursor` sai sem fazer nada quando `GROK_HOOK_EVENT` está no ambiente | Quem ligou `cursor_hook_entries` teria um cartão `Cursor` duplicado para cada sessão do Grok | n |
 | Texto do motivo | `o Sentinel só observa o Grok; a permissão é respondida no terminal` | O Grok avisa sobre pedido de permissão (`permission_prompt`), então o texto do Cursor ("não avisa") seria falso | n |
 | Turno com erro ou cancelado | `Terminou`, sem texto próprio; o resumo é o `lastAssistantMessage`, e sem ele `Turno encerrado.` | Não acrescenta campo ao contrato. O PRD delega o texto à spec | n |
+| Líder compartilhado (`--leader`) | Sem `agent_pid` e sem origem; `Abrir` procura o worktree do Orca pelo `cwd` e, sem ele, mostra a pasta e o comando | `spike.md`: pid e ambiente são do primeiro terminal | y - dono, 2027-01-01 |
 | `GROK_HOME` | Quando definido e absoluto, é a pasta do Grok no lugar de `~/.grok` | É a variável documentada do Grok; gravar em `~/.grok` não teria efeito | n |
 | `Abrir` do Cursor antigo em máquina com Grok | Usa o `cursor-agent` de `~/.local/share/cursor-agent/versions/<mais nova>/`, nunca o `agent` do `PATH` quando há essa pasta | Com o Grok instalado, `agent` no `PATH` é o Grok | n |
 | Sessão do Grok sem relato de fim | Fica `Rodando` até o próximo turno ou o prazo de inatividade | A documentação lista turnos sem relato (rewind, turno substituído, saída da sessão). Assinar `idle_prompt` fica fora dos quatro eventos | n |
@@ -103,7 +104,7 @@ As linhas com `n` são decisões desta spec que o dono confirma ou troca ao apro
 17. IF o payload do Grok não tem `sessionId` ou `hookEventName`, ou é um `Stop` sem `reason` THEN o daemon SHALL registrar `integração grok: eventos não reconhecidos` sem criar cartão (GRK-08).
 18. WHEN o hook do Claude recebe um payload nativo do Grok THEN ele SHALL sair sem saída e sem criar sessão, com o Grok integrado ou não (GRK-11).
 19. IF `GROK_HOOK_EVENT` está no ambiente THEN `sentinel hook --agent cursor` SHALL sair com código 0 sem enviar evento (GRK-11).
-20. WHEN duas sessões do Grok têm o mesmo nome THEN o sufixo SHALL sair do fim do id, porque o começo de um UUIDv7 é o horário (GRK-01).
+20. WHEN duas sessões do Grok têm o mesmo nome THEN o sufixo SHALL sair do fim do id, como no opencode; o `sessionId` é um UUID v4 (GRK-01).
 
 **Independent Test**: Alimentar `sentinel hook --agent grok` com as fixtures: o cartão vai de `Rodando` a `Terminou`, com `Grok`, hexágono e sem botões.
 
@@ -151,6 +152,8 @@ As linhas com `n` são decisões desta spec que o dono confirma ou troca ao apro
 4. WHEN `Abrir` é usado numa sessão do Grok com origem Orca THEN o daemon SHALL seguir a regra da AD-048 (GRK-05).
 5. WHEN `Abrir` retoma uma sessão do Cursor e `~/.local/share/cursor-agent/versions/<v>/cursor-agent` existe THEN o daemon SHALL usar o da versão mais nova com `--resume <id>` (GRK-05).
 6. IF não há Cursor antigo nessa pasta e o Grok está instalado THEN `Abrir` de uma sessão do Cursor SHALL mostrar o aviso com o diretório, sem retomar (GRK-05).
+7. IF os argumentos de qualquer ancestral do hook têm `agent leader` THEN o hook SHALL enviar o evento sem `agent_pid` e sem origem, qualquer que seja o nome do executável (GRK-05).
+8. WHEN `Abrir` é usado numa sessão do Grok sem `agent_pid` e sem origem THEN o daemon SHALL ativar o worktree do Orca que contém o `cwd` da sessão e, sem ele, mostrar o diretório e `grok --resume <id>`, sem abrir terminal e sem usar pid nem ambiente de processo (GRK-05).
 
 **Independent Test**: Com um terminal falso, `Abrir` numa sessão do Grok morta registra `grok --resume <id>`.
 

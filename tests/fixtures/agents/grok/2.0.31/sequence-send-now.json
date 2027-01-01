@@ -1,0 +1,51 @@
+[
+  {
+    "hookEventName": "user_prompt_submit",
+    "sessionId": "eb49d63b-c7ff-4cd5-a590-38bdab79ab33",
+    "cwd": "/tmp/p",
+    "workspaceRoot": "/tmp/p",
+    "timestamp": "2027-01-01T17:30:47.444490332+00:00",
+    "promptId": "1ccb681e-8ced-4b80-9581-830d12d45e8c",
+    "permissionMode": "auto",
+    "prompt": "SLOW first",
+    "hook_event_name": "UserPromptSubmit",
+    "session_id": "eb49d63b-c7ff-4cd5-a590-38bdab79ab33",
+    "permission_mode": "auto"
+  },
+  {
+    "hookEventName": "user_prompt_submit",
+    "sessionId": "eb49d63b-c7ff-4cd5-a590-38bdab79ab33",
+    "cwd": "/tmp/p",
+    "workspaceRoot": "/tmp/p",
+    "timestamp": "2027-01-01T17:30:54.114862671+00:00",
+    "transcriptPath": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/eb49d63b-c7ff-4cd5-a590-38bdab79ab33/eb49d63b-c7ff-4cd5-a590-38bdab79ab33.jsonl",
+    "promptId": "182bdcd8-e9aa-40f9-bbae-8aab6f6a01d0",
+    "permissionMode": "auto",
+    "prompt": "second now",
+    "hook_event_name": "UserPromptSubmit",
+    "session_id": "eb49d63b-c7ff-4cd5-a590-38bdab79ab33",
+    "transcript_path": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/eb49d63b-c7ff-4cd5-a590-38bdab79ab33/eb49d63b-c7ff-4cd5-a590-38bdab79ab33.jsonl",
+    "permission_mode": "auto"
+  },
+  {
+    "hookEventName": "stop",
+    "sessionId": "eb49d63b-c7ff-4cd5-a590-38bdab79ab33",
+    "cwd": "/tmp/p",
+    "workspaceRoot": "/tmp/p",
+    "timestamp": "2027-01-01T17:30:54.232049539+00:00",
+    "transcriptPath": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/eb49d63b-c7ff-4cd5-a590-38bdab79ab33/eb49d63b-c7ff-4cd5-a590-38bdab79ab33.jsonl",
+    "promptId": "182bdcd8-e9aa-40f9-bbae-8aab6f6a01d0",
+    "permissionMode": "auto",
+    "reason": "end_turn",
+    "stopHookActive": false,
+    "lastAssistantMessage": "ok from fake model",
+    "backgroundTasks": [],
+    "sessionCrons": [],
+    "hook_event_name": "Stop",
+    "session_id": "eb49d63b-c7ff-4cd5-a590-38bdab79ab33",
+    "transcript_path": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/eb49d63b-c7ff-4cd5-a590-38bdab79ab33/eb49d63b-c7ff-4cd5-a590-38bdab79ab33.jsonl",
+    "permission_mode": "auto",
+    "stop_hook_active": false,
+    "last_assistant_message": "ok from fake model"
+  }
+]
