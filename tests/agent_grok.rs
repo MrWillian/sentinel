@@ -6,6 +6,8 @@ mod common;
 
 use common::*;
 use sentinel::agents::claude::is_foreign_payload;
+use sentinel::agents::grok::translate;
+use sentinel::agents::Translated;
 use sentinel::config::Paths;
 use sentinel::protocol::HookInput;
 use serde_json::{json, Value};
@@ -541,4 +543,118 @@ fn claude_hook_ignores_grok_2_0_31_payloads_silently() {
     let error = listener.accept().expect_err("the hook connected");
     assert_eq!(error.kind(), ErrorKind::WouldBlock);
     let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+/// Sends what the hook would send for `payload`, without its time budget.
+async fn report(d: &Daemon, payload: &Value) {
+    let Translated::Event(body) = translate(payload) else {
+        panic!("not an event: {payload}");
+    };
+    post(d, &serde_json::to_value(body).unwrap()).await;
+}
+
+fn payload(raw: &str) -> Value {
+    serde_json::from_str(raw).unwrap()
+}
+
+/// The fixture `name` as the turn `turn`.
+fn of_turn(raw: &str, turn: &str) -> Value {
+    let mut value = payload(raw);
+    value["promptId"] = json!(turn);
+    value
+}
+
+async fn state_of_native(d: &Daemon) -> String {
+    sessions(d).await[0]["state"].as_str().unwrap().to_string()
+}
+
+/// Notifications shown, once any that was still on its way has arrived.
+async fn settled(d: &Daemon, at_least: usize) -> usize {
+    d.wait_shown(at_least, SOON).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    d.fake.shown().len()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_repeated_end_is_ignored() {
+    let d = Daemon::start("grok-repeated", config(3)).await;
+    report(&d, &of_turn(native!("UserPromptSubmit"), "turn-a")).await;
+    report(&d, &of_turn(native!("Stop"), "turn-a")).await;
+    assert_eq!(settled(&d, 1).await, 1);
+    // A `StopCancelled` after the `Stop` of the same turn.
+    report(&d, &of_turn(native!("StopCancelled"), "turn-a")).await;
+    assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
+    assert_eq!(state_of_native(&d).await, "terminou");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_end_without_prompt_id_notifies() {
+    let d = Daemon::start("grok-no-id", config(3)).await;
+    let mut end = payload(native!("Stop"));
+    end.as_object_mut().unwrap().remove("promptId");
+    for n in 1..=2 {
+        report(&d, &end).await;
+        assert_eq!(settled(&d, n).await, n, "{:?}", d.fake.shown());
+    }
+    assert_eq!(state_of_native(&d).await, "terminou");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_ended_turns_are_bounded() {
+    let d = Daemon::start("grok-bounded", config(3)).await;
+    for n in 0..12 {
+        report(&d, &of_turn(native!("Stop"), &format!("turn-{n}"))).await;
+    }
+    let state = d.state.lock().await;
+    let session = state.session(NATIVE).unwrap();
+    let kept: Vec<&str> = session.ended_turns.iter().map(String::as_str).collect();
+    let newest: Vec<String> = (4..12).map(|n| format!("turn-{n}")).collect();
+    assert_eq!(kept, newest);
+    drop(state);
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_late_end_of_a_replaced_turn_keeps_running() {
+    let d = Daemon::start("grok-late", config(3)).await;
+    // The four reports of a cancel and a next prompt, with the end of the
+    // cancelled turn arriving after the next prompt.
+    let turns = payload(native!("sequence-cancel-then-next"));
+    let [first, cancelled, next, done] = &turns.as_array().unwrap()[..] else {
+        panic!("{turns}");
+    };
+    report(&d, first).await;
+    report(&d, next).await;
+    report(&d, cancelled).await;
+    assert_eq!(state_of_native(&d).await, "rodando");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(d.fake.shown().len(), 0, "{:?}", d.fake.shown());
+
+    report(&d, done).await;
+    assert_eq!(state_of_native(&d).await, "terminou");
+    assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_send_now_replaces_the_open_turn() {
+    let d = Daemon::start("grok-send-now", config(3)).await;
+    let turns = payload(native!("sequence-send-now"));
+    let [first, second, done] = &turns.as_array().unwrap()[..] else {
+        panic!("{turns}");
+    };
+    let session = format!("grok:{}", first["sessionId"].as_str().unwrap());
+    let replaced = first["promptId"].as_str().unwrap();
+    report(&d, first).await;
+    assert!(!d.state.lock().await.turn_ended(&session, replaced));
+    report(&d, second).await;
+    assert!(d.state.lock().await.turn_ended(&session, replaced));
+    assert_eq!(state_of_native(&d).await, "rodando");
+
+    report(&d, done).await;
+    assert_eq!(state_of_native(&d).await, "terminou");
+    assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
+    d.stop().await;
 }

@@ -165,9 +165,9 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Stop + StopCancelled do mesmo id notifica uma vez; relato atrasado não tira de `Rodando`; sem id notifica
-- [ ] Com `2.0.31/sequence-send-now.json`, o `UserPromptSubmit` novo encerra o turno anterior, que não tem relato de fim
-- [ ] Gate Full passa
+- [x] Stop + StopCancelled do mesmo id notifica uma vez; relato atrasado não tira de `Rodando`; sem id notifica
+- [x] Com `2.0.31/sequence-send-now.json`, o `UserPromptSubmit` novo encerra o turno anterior, que não tem relato de fim
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full

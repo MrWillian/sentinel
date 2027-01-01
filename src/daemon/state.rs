@@ -102,6 +102,8 @@ pub struct Session {
     /// Turns whose end already arrived, newest last, for an agent that names
     /// them ([`ENDED_TURNS`] at most).
     pub ended_turns: VecDeque<String>,
+    /// The turn running now, for the Grok only: the next one replaces it.
+    pub open_turn: Option<String>,
     pub phase_since: Instant,
     /// Wall clock of `phase_since`, for `state_since` in the snapshot.
     pub phase_since_wall: SystemTime,
@@ -364,6 +366,7 @@ impl State {
             origin: None,
             workspace: None,
             ended_turns: VecDeque::new(),
+            open_turn: None,
         });
         s.agent = agent;
         s.cwd = cwd.to_string();
@@ -405,8 +408,24 @@ impl State {
             .is_some_and(|s| s.ended_turns.iter().any(|ended| ended == turn))
     }
 
+    /// `turn` starts. One still open is given up as ended: Grok may report its
+    /// end late, or never (GRK-03).
+    pub fn start_turn(&mut self, session_id: &str, turn: &str) {
+        let Some(s) = self.sessions.get_mut(session_id) else {
+            return;
+        };
+        if let Some(replaced) = s.open_turn.replace(turn.to_string()) {
+            if replaced != turn {
+                self.end_turn(session_id, &replaced);
+            }
+        }
+    }
+
     pub fn end_turn(&mut self, session_id: &str, turn: &str) {
         if let Some(s) = self.sessions.get_mut(session_id) {
+            if s.open_turn.as_deref() == Some(turn) {
+                s.open_turn = None;
+            }
             if s.ended_turns.len() == ENDED_TURNS {
                 s.ended_turns.pop_front();
             }
