@@ -1,0 +1,302 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "layout": {
+    "mode": "auto"
+  },
+  "meta": {
+    "title": "sentinel update e rollback",
+    "locale": "pt-BR",
+    "output": "update.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/MrWillian/sentinel",
+      "revision": "4fdd49c137117e6ed2a54a2cd7b8e613de63bac1"
+    },
+    "parentHref": "visao-geral.html",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "lanes": [
+    {
+      "id": "net",
+      "label": "Antes de mudar"
+    },
+    {
+      "id": "ins",
+      "label": "Troca"
+    },
+    {
+      "id": "ex",
+      "label": "Parar ou desfazer",
+      "variant": "exception"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "sums",
+      "lane": "net",
+      "col": 0,
+      "type": "external",
+      "label": "SHA256SUMS",
+      "sublabel": "última ou --version",
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 149,
+          "end_line": 150
+        }
+      ]
+    },
+    {
+      "id": "cmp",
+      "lane": "net",
+      "col": 1,
+      "type": "backend",
+      "label": "Comparar",
+      "sublabel": "--check só avisa",
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 176,
+          "end_line": 199
+        }
+      ]
+    },
+    {
+      "id": "tar",
+      "lane": "net",
+      "col": 2,
+      "type": "security",
+      "label": "Baixa e confere",
+      "sublabel": "SHA-256 e versão",
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 896,
+          "end_line": 901
+        },
+        {
+          "path": "src/update/mod.rs",
+          "line": 921
+        }
+      ]
+    },
+    {
+      "id": "down",
+      "lane": "ins",
+      "col": 2,
+      "type": "backend",
+      "label": "Alvo < 0.5.0?",
+      "sublabel": "sim: tira hooks",
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 926,
+          "end_line": 930
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "lane": "ins",
+      "col": 3,
+      "type": "backend",
+      "label": "install do pacote",
+      "sublabel": "troca os binários",
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 939
+        }
+      ]
+    },
+    {
+      "id": "rec",
+      "lane": "ins",
+      "col": 4,
+      "type": "backend",
+      "label": "Repõe o estado",
+      "sublabel": "serviço e widget",
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 831,
+          "end_line": 854
+        }
+      ]
+    },
+    {
+      "id": "stop",
+      "lane": "ex",
+      "col": 1,
+      "type": "external",
+      "label": "Nada muda",
+      "sublabel": "check ou mesma versão",
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 180
+        }
+      ]
+    },
+    {
+      "id": "bad",
+      "lane": "ex",
+      "col": 2,
+      "type": "security",
+      "label": "Erro",
+      "sublabel": "nada trocado",
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 898
+        }
+      ]
+    },
+    {
+      "id": "fail",
+      "lane": "ex",
+      "col": 3,
+      "type": "security",
+      "label": "install falhou",
+      "sublabel": "repõe e informa",
+      "sources": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 955,
+          "end_line": 983
+        },
+        {
+          "path": "src/update/mod.rs",
+          "line": 672,
+          "end_line": 687
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "sums",
+      "to": "cmp",
+      "label": "lido",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 166
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "cmp",
+      "to": "tar",
+      "label": "trocar",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 197
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "tar",
+      "to": "down",
+      "label": "confere",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 925,
+          "end_line": 927
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "down",
+      "to": "run",
+      "label": "segue",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 938,
+          "end_line": 939
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "run",
+      "to": "rec",
+      "label": "sucesso",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 971
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "cmp",
+      "to": "stop",
+      "label": "sem troca",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 177,
+          "end_line": 179
+        }
+      ]
+    },
+    {
+      "from": "tar",
+      "to": "bad",
+      "label": "não bate",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 896,
+          "end_line": 900
+        }
+      ],
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "from": "run",
+      "to": "fail",
+      "label": "saiu com erro",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 955,
+          "end_line": 957
+        }
+      ],
+      "variant": "security",
+      "role": "error"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Rollback automático",
+      "items": [
+        "Antes de voltar para uma versão < 0.5.0, hooks do Cursor e plugin do opencode são guardados e removidos; se o install falhar, binários e integrações voltam.",
+        "Nas demais versões, a falha é informada e o estado do serviço e do widget é reposto."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Rollback manual",
+      "items": [
+        "sentinel update --version vX.Y.Z instala uma versão antiga. Antes da 0.4.0 não há update: volta-se com o comando wget.",
+        "Serviço parado ou desativado continua assim; o widget só reabre se estava aberto. Um lock impede duas atualizações juntas."
+      ]
+    }
+  ]
+}

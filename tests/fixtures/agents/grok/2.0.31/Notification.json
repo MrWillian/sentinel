@@ -1,0 +1,17 @@
+{
+  "hookEventName": "notification",
+  "sessionId": "5d0b393a-95bd-4c9c-89ce-f7fd09a9d7ad",
+  "cwd": "/tmp/q",
+  "workspaceRoot": "/tmp/q",
+  "timestamp": "2027-01-01T17:28:02.307166895+00:00",
+  "transcriptPath": "/tmp/grok-home/agent-host/projects/tmp-q/agent-transcripts/5d0b393a-95bd-4c9c-89ce-f7fd09a9d7ad/5d0b393a-95bd-4c9c-89ce-f7fd09a9d7ad.jsonl",
+  "permissionMode": "auto",
+  "notificationType": "idle_prompt",
+  "message": "Waiting for your next prompt",
+  "level": "info",
+  "hook_event_name": "Notification",
+  "session_id": "5d0b393a-95bd-4c9c-89ce-f7fd09a9d7ad",
+  "transcript_path": "/tmp/grok-home/agent-host/projects/tmp-q/agent-transcripts/5d0b393a-95bd-4c9c-89ce-f7fd09a9d7ad/5d0b393a-95bd-4c9c-89ce-f7fd09a9d7ad.jsonl",
+  "permission_mode": "auto",
+  "notification_type": "idle_prompt"
+}

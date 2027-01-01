@@ -61,7 +61,7 @@ flowchart LR
 
 ### `hook/grok.rs`
 
-Igual a `hook/cursor.rs`: traduz, confere o dono da porta (AD-008), envia `POST /v1/event`, nunca escreve no stdout, sai 0. Processo: `find_agent(self_pid, Agent::Grok)`; sem marcador, `None`.
+Igual a `hook/cursor.rs`: traduz, confere o dono da porta (AD-008), envia `POST /v1/event`, nunca escreve no stdout, sai 0. Processo: antes de tudo, se os argumentos de qualquer ancestral têm `agent leader` (em sequência), não há `agent_pid` nem origem, sem olhar o nome do executável. Senão, `find_agent(self_pid, Agent::Grok)`; sem marcador, `None`.
 
 `hook/cursor.rs` e `hook.rs`: o ramo `Agent::Cursor` sai cedo quando `GROK_HOOK_EVENT` existe (variável reservada que o Grok injeta em todo hook). O hook do Claude não muda: o filtro do PR 112 usa só chaves que o Claude Code nunca manda (`hookEventName`, `sessionId`, `workspaceRoot`, ou `promptId` sem `transcript_path`).
 
@@ -102,7 +102,7 @@ Igual a `hook/cursor.rs`: traduz, confere o dono da porta (AD-008), envia `POST 
 
 ### `focus`
 
-`Target.agent` já escolhe o comando. Para o Cursor, o programa é o `cursor-agent` da versão mais nova em `~/.local/share/cursor-agent/versions` (maior nome de pasta), passado como argumento posicional ao `bash -lc`, nunca interpolado. Sem essa pasta: `agent` como hoje, salvo quando o Grok está presente, caso em que sai o aviso com o diretório.
+`Target.agent` já escolhe o comando. Sessão do Grok sem `agent_pid` e sem origem (líder compartilhado ou processo não achado) segue a regra do opencode: worktree do Orca que contém o `cwd` e, sem ele, aviso com o diretório e `grok --resume <id>`, sem terminal novo e sem ler ambiente de processo. Para o Cursor, o programa é o `cursor-agent` da versão mais nova em `~/.local/share/cursor-agent/versions` (maior nome de pasta), passado como argumento posicional ao `bash -lc`, nunca interpolado. Sem essa pasta: `agent` como hoje, salvo quando o Grok está presente, caso em que sai o aviso com o diretório.
 
 ### `widget`
 
@@ -163,6 +163,7 @@ Os testes do PR 112 que esperam o aviso "ainda não é suportado" (`tests/agent_
 | ------- | -------- | ------ | ---------- |
 | Exit 2 de hook bloqueia o pedido no Grok, e o `clap` sai 2 em `--agent` desconhecido | `src/main.rs:30-33` | Volta de versão trava o Grok | `\|\| true` e `grok::uninstall` |
 | Hooks rodando num `host-server` compartilhado | guia do Grok, "daemon route" | `Abrir` no terminal ou worktree errado | Pergunta 1 do spike |
+| Queda do líder compartilhado sem `agent_pid` | `spike.md` | Sessão fica `Rodando` até o prazo de inatividade | Risco aceito |
 | Sem `agent_pid`, o `Abrir` de fora do Orca só mostra aviso | `src/focus.rs` (ABR-45) | GRK-05 não se cumpre | O marcador é condição do spike; sem ele, volta ao dono |
 | `write_bytes_atomic` segue links | `src/installer/agents/mod.rs` | Escrever fora da pasta do Grok | Conferir o link antes; teste com link válido e quebrado |
 | O `hooks.json` do Cursor é escrito através do link (preserva o link), e o `sentinel.js` nunca é seguido | `installer/agents/cursor.rs`, `opencode.rs` | A regra "igual à dos dois" é ambígua | O `sentinel.json` segue a do `sentinel.js`, a mais estrita; o Cursor não muda aqui |

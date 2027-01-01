@@ -6,6 +6,7 @@ const KEY = 'sentinel.lang';
 
 // Copy: the button appears only now that it can work.
 const announcer = document.getElementById('copied')!;
+let announcing: number | undefined;
 for (const button of document.querySelectorAll<HTMLButtonElement>('button.copy')) {
   const label = button.textContent;
   let restore: number | undefined;
@@ -13,12 +14,16 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('button.copy')
   button.addEventListener('click', async () => {
     const code = button.parentElement!.querySelector('code')!;
     announcer.textContent = '';
+    clearTimeout(announcing);
     try {
       await navigator.clipboard.writeText(code.textContent!);
     } catch {
-      // Denied or absent: leave the command selected, and do not claim it was copied. No other
-      // notice on purpose: the spec (WEB-06) asks for the selection only.
+      // Denied or absent: leave the command selected, do not claim it was copied, and say so to
+      // who does not see the selection.
       getSelection()!.selectAllChildren(code);
+      // Written later: emptied and refilled in one go, a screen reader sees no change and stays
+      // silent on the second try.
+      announcing = window.setTimeout(() => (announcer.textContent = button.dataset.failed!), 100);
       return;
     }
     announcer.textContent = button.textContent = button.dataset.done!;

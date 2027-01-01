@@ -1,0 +1,285 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Estados de uma sessão",
+    "locale": "pt-BR",
+    "output": "estados-sessao.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/MrWillian/sentinel",
+      "revision": "4fdd49c137117e6ed2a54a2cd7b8e613de63bac1"
+    },
+    "parentHref": "visao-geral.html"
+  },
+  "mainPath": [
+    "nova",
+    "rodando",
+    "pede",
+    "esperando"
+  ],
+  "states": [
+    {
+      "id": "nova",
+      "type": "start",
+      "label": "Sessão nova",
+      "sublabel": "primeiro evento",
+      "sources": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 336,
+          "end_line": 349
+        }
+      ]
+    },
+    {
+      "id": "rodando",
+      "type": "active",
+      "label": "Rodando",
+      "sublabel": "o agente trabalha",
+      "sources": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 35
+        },
+        {
+          "path": "src/daemon/state.rs",
+          "line": 35
+        }
+      ]
+    },
+    {
+      "id": "pede",
+      "type": "decision",
+      "label": "Pede permissão",
+      "sublabel": "há pedido aberto",
+      "sources": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 417,
+          "end_line": 423
+        }
+      ]
+    },
+    {
+      "id": "esperando",
+      "type": "waiting",
+      "label": "Esperando você",
+      "sublabel": "responda no terminal",
+      "sources": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 54
+        },
+        {
+          "path": "src/render.rs",
+          "line": 710,
+          "end_line": 715
+        }
+      ]
+    },
+    {
+      "id": "terminou",
+      "type": "success",
+      "label": "Terminou",
+      "sublabel": "o turno acabou",
+      "sources": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 34
+        }
+      ]
+    },
+    {
+      "id": "dispensada",
+      "type": "neutral",
+      "label": "Dispensada",
+      "sublabel": "você descartou",
+      "sources": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 883,
+          "end_line": 896
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "from": "nova",
+      "to": "rodando",
+      "label": "prompt",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 35
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "nova",
+      "to": "terminou",
+      "label": "Stop",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 34
+        }
+      ]
+    },
+    {
+      "from": "nova",
+      "to": "esperando",
+      "label": "outro",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 359
+        }
+      ]
+    },
+    {
+      "from": "rodando",
+      "to": "terminou",
+      "label": "Stop",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 34
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "terminou",
+      "to": "dispensada",
+      "label": "Dispensar",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 883,
+          "end_line": 896
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "rodando",
+      "to": "pede",
+      "label": "pedido",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 421
+        }
+      ]
+    },
+    {
+      "from": "pede",
+      "to": "rodando",
+      "label": "decidido",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 44,
+          "end_line": 48
+        }
+      ]
+    },
+    {
+      "from": "pede",
+      "to": "esperando",
+      "label": "sem decisão",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 54
+        }
+      ]
+    },
+    {
+      "from": "rodando",
+      "to": "esperando",
+      "label": "aviso",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 36,
+          "end_line": 38
+        }
+      ]
+    },
+    {
+      "from": "esperando",
+      "to": "rodando",
+      "label": "novo prompt",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 35
+        }
+      ]
+    },
+    {
+      "from": "terminou",
+      "to": "rodando",
+      "label": "novo prompt",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 35
+        }
+      ]
+    },
+    {
+      "from": "dispensada",
+      "to": "rodando",
+      "label": "novo prompt",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 35
+        }
+      ]
+    },
+    {
+      "from": "esperando",
+      "to": "dispensada",
+      "label": "Dispensar",
+      "citations": [
+        {
+          "path": "src/daemon/state.rs",
+          "line": 883,
+          "end_line": 896
+        }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Entrada e saída da lista",
+      "items": [
+        "Sem pedido aberto e sem evento por 60 min (session_ttl_mins), ela sai da lista."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "O que não está desenhado",
+      "items": [
+        "Um prompt novo ou um Stop mudam a fase a partir de qualquer estado. Stop com pedido aberto do opencode cancela o pedido e leva a Terminou.",
+        "Dispensar não vale enquanto a sessão está Rodando."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Por agente",
+      "items": [
+        "Cursor só passa por Rodando, Terminou e Dispensada.",
+        "Pede permissão se sobrepõe à fase: com o pedido resolvido, a fase vem do desfecho."
+      ]
+    }
+  ]
+}

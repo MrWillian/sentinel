@@ -674,3 +674,130 @@ async fn a_permission_request_stores_the_origin() {
     d.fake.click(shown[1].0, "deny");
     assert_eq!(req.await.unwrap().1["decision"], "deny");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notification_action_not_offered_is_ignored_and_request_stays_open() {
+    let d = Daemon::start("notif-no-approve", config(30)).await;
+    // opencode edit without its patch: the notification only offers Negar.
+    let body = json!({
+        "session_id": "no-approve",
+        "cwd": "/p/a",
+        "hook_event": "PermissionRequest",
+        "tool": "edit",
+        "agent": "opencode",
+        "input": { "resources": ["work/file.txt"] },
+    })
+    .to_string();
+    let req = ask(d.addr, body);
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    let labels: Vec<&str> = shown[0]
+        .1
+        .actions
+        .iter()
+        .map(|(_, label)| label.as_str())
+        .collect();
+    assert_eq!(labels, ["Negar"]);
+
+    d.fake.click(shown[0].0, "approve");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        !req.is_finished(),
+        "approve was not offered and must be ignored"
+    );
+    assert_eq!(pending_count(&d).await, 1);
+
+    d.fake.click(shown[0].0, "deny");
+    assert_eq!(req.await.unwrap().1["decision"], "deny");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cut_command_notification_accepts_only_its_remaining_actions() {
+    let d = Daemon::start("notif-cut", config(30)).await;
+    let cmd = "a".repeat(201);
+    let req = ask(d.addr, permission_json("cut", "/p/a", &cmd, true));
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    let labels: Vec<&str> = shown[0]
+        .1
+        .actions
+        .iter()
+        .map(|(_, label)| label.as_str())
+        .collect();
+    assert_eq!(labels, ["Negar"]);
+
+    for key in ["approve", "always"] {
+        d.fake.click(shown[0].0, key);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(
+            !req.is_finished(),
+            "{key} was not offered and must be ignored"
+        );
+        assert_eq!(pending_count(&d).await, 1, "{key}");
+    }
+
+    d.fake.click(shown[0].0, "deny");
+    assert_eq!(
+        req.await.unwrap().1,
+        json!({ "decision": "deny", "reason": DENY_REASON })
+    );
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn long_command_denies_by_notification_and_post_and_refuses_approval() {
+    let d = Daemon::start("long-deny", config(30)).await;
+    let cmd = "a".repeat(4001);
+
+    // Notification path: only Negar is offered; the unoffered actions are ignored.
+    let req = ask(d.addr, permission_json("long-click", "/p/a", &cmd, true));
+    let shown = d.wait_shown(1, Duration::from_secs(2)).await;
+    let labels: Vec<&str> = shown[0]
+        .1
+        .actions
+        .iter()
+        .map(|(_, label)| label.as_str())
+        .collect();
+    assert_eq!(labels, ["Negar"]);
+    assert!(shown[0]
+        .1
+        .body
+        .contains("Para aprovar, responda no terminal."));
+    d.fake.click(shown[0].0, "approve");
+    d.fake.click(shown[0].0, "always");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(!req.is_finished(), "unoffered action resolved the request");
+    assert_eq!(pending_count(&d).await, 1);
+    d.fake.click(shown[0].0, "deny");
+    let (status, v) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(v, json!({ "decision": "deny", "reason": DENY_REASON }));
+
+    // POST path: Approve and Always are 409, Deny is accepted.
+    let req = ask(d.addr, permission_json("long-post", "/p/a", &cmd, true));
+    d.wait_shown(2, Duration::from_secs(2)).await;
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    let sessions: Value = serde_json::from_str(&raw).unwrap();
+    let session = sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "long-post")
+        .unwrap();
+    let p = &session["pending"][0];
+    assert_eq!(p["can_decide"], true);
+    assert_eq!(p["can_approve"], false);
+    assert_eq!(p["can_always"], false);
+    let id = p["id"].as_str().unwrap();
+    let route = format!("/v1/requests/{id}/decision");
+    for action in ["approve", "always"] {
+        let body = json!({ "action": action }).to_string();
+        assert_eq!(d.call("POST", &route, Some(&body)).await.0, 409);
+    }
+    assert_eq!(pending_count(&d).await, 1);
+    let deny = json!({ "action": "deny" }).to_string();
+    assert_eq!(d.call("POST", &route, Some(&deny)).await.0, 200);
+    let (status, v) = req.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(v, json!({ "decision": "deny", "reason": DENY_REASON }));
+    d.stop().await;
+}

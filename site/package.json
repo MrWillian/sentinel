@@ -11,15 +11,18 @@
     "test:unit": "SITE_RELEASE_FIXTURE=tests/fixtures/release.json astro build && node --test --test-reporter=spec \"tests/unit/*.test.mjs\"",
     "preview": "astro preview",
     "test:e2e": "SITE_RELEASE_FIXTURE=tests/fixtures/release.json astro build && playwright test",
-    "capture": "node scripts/capture.mjs"
+    "capture": "node scripts/capture.mjs",
+    "test:budget": "astro build && lhci autorun"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@axe-core/playwright": "^4.14.1",
+    "@lhci/cli": "^0.18.0",
     "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.8",
     "astro": "^7.5.3",
     "sharp": "^0.34.5",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "yaml": "^2.9.1"
   }
 }

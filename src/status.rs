@@ -3,7 +3,7 @@
 use crate::config::{Config, Paths};
 use crate::portcheck::{self, Ownership};
 use crate::protocol::{IntegrationInfo, SessionsResponse};
-use crate::render::{truncate, LIMIT};
+use crate::render::{truncate, visible, LIMIT};
 use crate::token;
 use std::io::{self, Write};
 use std::time::Duration;
@@ -74,16 +74,29 @@ fn format(resp: &SessionsResponse) -> String {
         s.push_str(&format!(
             "{}\n  diretório: {}\n  último evento: {}\n  pendentes: {}\n",
             session.name,
-            session.cwd,
-            session.last_event,
+            visible(&session.cwd).concat(),
+            visible(&session.last_event).concat(),
             session.pending.len()
         ));
         for p in &session.pending {
-            s.push_str(&format!(
-                "  - {}: {}\n",
-                p.tool,
-                truncate(&p.subject, LIMIT)
-            ));
+            let tool = visible(&p.tool).concat();
+            let subject = truncate(&visible(&p.subject).concat(), LIMIT);
+            if session.observe_only || !p.can_decide {
+                match session.observe_reason.as_deref() {
+                    Some(reason) => s.push_str(&format!(
+                        "  - {}: {} (só se responde no terminal: {})\n",
+                        tool,
+                        subject,
+                        visible(reason).concat()
+                    )),
+                    None => s.push_str(&format!(
+                        "  - {}: {} (só se responde no terminal)\n",
+                        tool, subject
+                    )),
+                }
+            } else {
+                s.push_str(&format!("  - {}: {}\n", tool, subject));
+            }
         }
     }
     s
@@ -236,6 +249,73 @@ mod tests {
     }
 
     #[test]
+    fn status_marks_pending_that_cannot_be_decided_as_terminal_only() {
+        let json = r#"{
+            "sessions": [
+                {
+                    "id": "cursor:c1",
+                    "name": "cursor-work",
+                    "cwd": "/p/c",
+                    "last_event": "UserPromptSubmit",
+                    "state": "pede_permissao",
+                    "agent": "cursor",
+                    "observe_only": true,
+                    "observe_reason": "o Cursor não avisa o Sentinel quando pede permissão",
+                    "pending": [{
+                        "tool": "Bash",
+                        "subject": "ls",
+                        "can_always": false,
+                        "can_decide": false
+                    }]
+                },
+                {
+                    "id": "opencode:s1",
+                    "name": "oc",
+                    "cwd": "/p/o",
+                    "last_event": "PermissionRequest",
+                    "state": "pede_permissao",
+                    "agent": "opencode",
+                    "observe_only": false,
+                    "pending": [{
+                        "tool": "shell",
+                        "subject": "touch per_1",
+                        "can_always": false,
+                        "can_decide": false
+                    }]
+                },
+                {
+                    "id": "s1",
+                    "name": "claude",
+                    "cwd": "/p/a",
+                    "last_event": "PermissionRequest",
+                    "pending": [{ "tool": "Bash", "subject": "npm test" }]
+                }
+            ]
+        }"#;
+        let resp: SessionsResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            format(&resp),
+            concat!(
+                "cursor-work\n",
+                "  diretório: /p/c\n",
+                "  último evento: UserPromptSubmit\n",
+                "  pendentes: 1\n",
+                "  - Bash: ls (só se responde no terminal: o Cursor não avisa o Sentinel quando pede permissão)\n",
+                "oc\n",
+                "  diretório: /p/o\n",
+                "  último evento: PermissionRequest\n",
+                "  pendentes: 1\n",
+                "  - shell: touch per_1 (só se responde no terminal)\n",
+                "claude\n",
+                "  diretório: /p/a\n",
+                "  último evento: PermissionRequest\n",
+                "  pendentes: 1\n",
+                "  - Bash: npm test\n",
+            )
+        );
+    }
+
+    #[test]
     fn status_is_unchanged_without_integration_notes() {
         let json = r#"{
             "sessions": [{
@@ -313,5 +393,36 @@ mod tests {
         );
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn status_escapes_cwd_event_tool_and_subject() {
+        let resp: SessionsResponse = serde_json::from_value(serde_json::json!({
+            "sessions": [{
+                "id": "s1",
+                "name": "alpha",
+                "cwd": "/p/\u{202e}a\nb",
+                "last_event": "Stop\nX",
+                "pending": [{
+                    "tool": "Bash\t",
+                    "subject": "ls\u{202e}\nrm"
+                }]
+            }]
+        }))
+        .unwrap();
+        let text = format(&resp);
+        assert_eq!(
+            text,
+            concat!(
+                "alpha\n",
+                "  diretório: /p/\\u{202e}a\\nb\n",
+                "  último evento: Stop\\nX\n",
+                "  pendentes: 1\n",
+                "  - Bash\\t: ls\\u{202e}\\nrm\n",
+            )
+        );
+        for raw in ['\u{202e}', '\t'] {
+            assert!(!text.contains(raw), "{text:?}");
+        }
     }
 }

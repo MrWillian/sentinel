@@ -39,7 +39,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 ## Execution Plan
 
-Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. A implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `f5a276e` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`), com a exceção estreita da T2 para os cinco testes de `tests/install.rs` que igualam a referência `ebe9101`. A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão fica em `0.4.1` e a 0.5.0 é da release.
+Um PR por fase, quando o dono pedir. A T1 decide se as fases 2 a 6 existem: termina em `Decisão: seguir` ou `Decisão: voltar ao dono`, e só com `seguir` a T2 começa. A implementação pode começar a partir de 2026-12-20 (AD-064, que substitui a janela de 24/12 do AD-057). As fases 2 e 3 são o núcleo agnóstico: a suíte de `f5a276e` tem de passar sem teste alterado ao fim de cada task (`sh dev/frozen-suite.sh`), com a exceção estreita da T2 para os cinco testes de `tests/install.rs` que igualam a referência `ebe9101`. A fase 4 é o opencode e a 5 é o Cursor, nessa ordem. A fase 6 mede a memória e documenta; a versão sobe para `0.5.0` no PR da release, não nesta fase.
 
 
 ### Phase 1: Spike da etapa 0 (para e espera a decisão)
@@ -755,10 +755,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] O harness sintético gera sessões com `agent` `claude`, `opencode` e `cursor` (ajuste em `dev/perf/`, no mesmo commit)
-- [ ] `PERF_IMAGE=noble dev/perf/container.sh <widget> --runs 5 --renderer cairo --sessions 10` (display virtual, nada na tela do dono); mediana e mín–máx de Anonymous + Swap e de RSS contra 25 MB e 80 MB
-- [ ] Se passar de 25 MB ou de 80 MB, o commit diz e o worker para e volta ao coordenador
-- [ ] Gate build passa
+- [x] O harness sintético gera sessões com `agent` `claude`, `opencode` e `cursor` (ajuste em `dev/perf/`, no mesmo commit)
+- [x] `PERF_IMAGE=noble dev/perf/container.sh <widget> --runs 5 --renderer cairo --sessions 10` (display virtual, nada na tela do dono); mediana e mín–máx de Anonymous + Swap e de RSS contra 25 MB e 80 MB
+- [x] Se passar de 25 MB ou de 80 MB, o commit diz e o worker para e volta ao coordenador
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -768,7 +768,7 @@ T29 → T30 → T31
 
 ### T31: Documentação
 
-**What**: Documentar no README os agentes suportados, `--agent` e `--skip-agent`, o que o `uninstall` remove e o que é só observação; a versão fica em `0.4.1`.
+**What**: Documentar no README os agentes suportados, `--agent` e `--skip-agent`, o que o `uninstall` remove e o que é só observação; a versão sobe para `0.5.0` no PR da release, não nesta task.
 **Where**: `README.md`
 **Depends on**: T30
 **Reuses**: `README.md` (seção de instalação)
@@ -776,10 +776,10 @@ T29 → T30 → T31
 
 **Done when**:
 
-- [ ] O README descreve os três agentes, o que cada um faz e o que não faz (Cursor só observa), as flags e a escolha gravada
-- [ ] O README anota que o `node` entra na imagem de `dev/` só para testar o plugin do opencode, e que quem instala o Sentinel não precisa dele
-- [ ] `Cargo.toml` continua em `0.4.1`; a 0.5.0 fica para a release
-- [ ] Gate build passa
+- [x] O README descreve os três agentes, o que cada um faz e o que não faz (Cursor só observa), as flags e a escolha gravada
+- [x] O README anota que o `node` entra na imagem de `dev/` só para testar o plugin do opencode, e que quem instala o Sentinel não precisa dele
+- [x] Esta task não mudou a versão; o `Cargo.toml` passou a `0.5.0` no PR da release
+- [x] Gate build passa
 
 **Tests**: none
 **Gate**: build
@@ -1053,6 +1053,15 @@ Proof: run unit | test duplicate_state_event_id_notifies_once ... ok
 **C88** - Com `{decision: null}` o plugin não chama `ctx.permission.reply` (AGE-06, AGE-14, casos de borda)
 Proof: run unit | test plugin_does_not_reply_when_the_decision_is_null ... ok
 
+**C89** - Depois de uma resposta recusada pelo opencode, o widget não mostra botões no pedido (AGE-06, opencode AC 19)
+Proof: run unit | test model::tests::refused_reply_has_no_buttons_after_the_stream_events ... ok
+
+**C90** - `POST /v1/event` do Cursor com `PermissionRequest` ou `Notification` não cria sessão em `Esperando você` nem move uma sessão conhecida para lá; esses eventos de agente observe-only são ignorados (AGE-04, Cursor AC 3, ressalva 1 do QA)
+Proof: run unit | test cursor_unknown_permission_and_notification_events_create_no_session ... ok
+
+**C91** - `sentinel status` diz que um pedido sem decisão só se responde no terminal, mostrando o `observe_reason` quando houver (ressalva 2 do QA)
+Proof: run unit | test status_marks_pending_that_cannot_be_decided_as_terminal_only ... ok
+
 ---
 
 ## Handoff
@@ -1060,8 +1069,10 @@ Proof: run unit | test plugin_does_not_reply_when_the_decision_is_null ... ok
 The feature's live state, written as it happens - a compaction gives no warning.
 
 **Settled mid-build:** none
-**Dispatched:** none
-**Walked:** none
+**Dispatched:** 2026-12-24, Verifier round 1, `HEAD` 01b74a1, returned
+**Dispatched (round 2):** 2026-12-25, Verifier round 2 (independent), `HEAD` 5652524, returned PASS
+**Open item:** flaky por carga, não bloqueante; abrir um item para isolar antes que apareça como falha aleatória na CI. Seis testes de `src/hook.rs` (`hook::tests`, os que passam por `forward_with_proc`: `the_body_carries_the_claude_pid_and_starttime_from_the_chain`, `a_chain_without_claude_sends_no_pid`, `the_chain_environment_gives_an_orca_origin`, `the_origin_leaves_out_a_variable_that_is_not_set`, `a_chain_without_orca_markers_sends_no_origin`, `an_unreadable_environment_is_skipped`) falham em `expect("forward")` quando falta CPU. Medido em 2026-12-25: sem limite, 0 de 20 rodadas; `--cpus 1` com 8 laços ocupados, 0 de 20; `--cpus 0.2` ou `0.05` com os laços, 20 de 20. A causa provável é o `post_event` estourar os 80 ms de `EVENT_TIMEOUT` (ou os 200 ms de `HEALTH_TIMEOUT`); o teste pode esperar mais sem mudar o prazo do hook em produção.
+**Walked:** 2026-12-24, contêiner `sentinel-perf:noble`, HOME vazio, Xvfb (nada na tela do dono). Núcleo: `POST /v1/event` com `agent: "opencode"` e sem `agent` lista os dois, cada cartão com o rótulo; o cartão do Cursor mostra `Só observação neste agente`. Cursor: os payloads reais pelo `sentinel hook --agent cursor` levam o cartão de `Rodando` a `Terminou`, sem botão de aprovar ou negar; a dica do rótulo não foi aberta na tela. Instalação: `install` duas vezes e `uninstall` com `hooks.json` do Orca e do rtk devolvem o conteúdo e a ordem de antes; `--skip-agent claude` sai 2. opencode: o ciclo com o servidor falso fica nos testes (C58, C59). Spike e memória: `spike.md` e `measurements.md` abertos e conferidos.
 
 ---
 

@@ -1,8 +1,8 @@
 //! The `Abrir` rule for a session whose origin is Orca (AD-048).
 
 use super::{
-    contains, copy, run_with_timeout_any, run_with_timeout_in_status, FocusEnv, FocusOutcome,
-    OnTimeout, Target, ORCA_TIMEOUT,
+    contains, copy, run_with_timeout_any, run_with_timeout_in_status, Cancel, FocusEnv,
+    FocusOutcome, OnTimeout, Target, ORCA_TIMEOUT,
 };
 use crate::notifier::Notifier;
 use crate::protocol::{NotificationSpec, SessionOrigin, Urgency};
@@ -54,14 +54,30 @@ pub(super) fn valid_worktree_id(id: &str) -> bool {
 }
 
 /// `result.worktree.displayName` of `worktree show`. `None` for an unusable id,
-/// a CLI that did not answer in time, or a reply without the name.
-pub(crate) fn worktree_display_name(cli: &Path, id: &str) -> Option<String> {
-    display_name_within(cli, id, ORCA_TIMEOUT)
+/// a CLI that did not answer in time, or a reply without the name. The lookup
+/// stops when `cancel` is set, killing the child's process group too; the
+/// daemon sets the flag on shutdown.
+pub(crate) fn worktree_display_name_cancellable(
+    cli: &Path,
+    id: &str,
+    cancel: &Cancel,
+) -> Option<String> {
+    display_name_within_cancel(cli, id, ORCA_TIMEOUT, Some(cancel))
 }
 
-/// [`worktree_display_name`] with the time limit given. A CLI that passes it is
-/// killed with everything it spawned.
+/// [`worktree_display_name_cancellable`] with the time limit given. A CLI that
+/// passes it is killed with everything it spawned.
+#[cfg(test)]
 pub(super) fn display_name_within(cli: &Path, id: &str, limit: Duration) -> Option<String> {
+    display_name_within_cancel(cli, id, limit, None)
+}
+
+fn display_name_within_cancel(
+    cli: &Path,
+    id: &str,
+    limit: Duration,
+    cancel: Option<&Cancel>,
+) -> Option<String> {
     if !valid_worktree_id(id) {
         return None;
     }
@@ -71,6 +87,7 @@ pub(super) fn display_name_within(cli: &Path, id: &str, limit: Duration) -> Opti
         &["worktree", "show", "--worktree", &selector, "--json"],
         limit,
         OnTimeout::KillGroup,
+        cancel,
     )?;
     let json: serde_json::Value = serde_json::from_slice(&output).ok()?;
     if json.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {

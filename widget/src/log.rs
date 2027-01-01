@@ -6,6 +6,7 @@
 use sentinel::config::Paths;
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::PathBuf;
 
 /// Rotate once the file passes this size, so a long-running widget cannot fill
@@ -33,7 +34,15 @@ impl Log {
     pub fn write(&self, line: &str) {
         self.rotate_if_needed();
         if let Some(dir) = self.path.parent() {
-            let _ = fs::create_dir_all(dir);
+            let mut builder = fs::DirBuilder::new();
+            builder.recursive(true).mode(0o700);
+            let _ = builder.create(dir);
+            if fs::metadata(dir)
+                .map(|meta| meta.permissions().mode() & 0o777 != 0o700)
+                .unwrap_or(false)
+            {
+                let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+            }
         }
         let stamp = gtk4::glib::DateTime::now_local()
             .ok()

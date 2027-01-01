@@ -1,0 +1,487 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Sentinel: visão geral",
+    "locale": "pt-BR",
+    "output": "visao-geral.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "repository": {
+      "url": "https://github.com/MrWillian/sentinel",
+      "revision": "4fdd49c137117e6ed2a54a2cd7b8e613de63bac1"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Interfaces: widget e CLI"
+        },
+        "backend": {
+          "label": "Processos do Sentinel"
+        },
+        "database": {
+          "label": "Arquivos locais"
+        },
+        "cloud": {
+          "label": "GitHub Releases"
+        },
+        "external": {
+          "label": "Agentes e desktop"
+        }
+      }
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 5,
+    "cellW": 170,
+    "gapX": 105,
+    "gapY": 80
+  },
+  "components": [
+    {
+      "id": "claude",
+      "type": "external",
+      "label": "Claude Code",
+      "sublabel": "chama hooks",
+      "row": 0,
+      "col": 0,
+      "sources": [
+        {
+          "path": "src/installer/settings.rs",
+          "line": 8
+        }
+      ],
+      "href": "permissao.html"
+    },
+    {
+      "id": "cursor",
+      "type": "external",
+      "label": "Cursor CLI",
+      "sublabel": "só observação",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        {
+          "path": "src/installer/agents/cursor.rs",
+          "line": 8
+        },
+        {
+          "path": "src/agent.rs",
+          "line": 70,
+          "end_line": 72
+        }
+      ]
+    },
+    {
+      "id": "opencode",
+      "type": "external",
+      "label": "opencode v2",
+      "sublabel": "carrega o plugin",
+      "row": 2,
+      "col": 0,
+      "sources": [
+        {
+          "path": "src/installer/agents/opencode.rs",
+          "line": 9,
+          "end_line": 11
+        }
+      ],
+      "href": "permissao.html"
+    },
+    {
+      "id": "hook",
+      "type": "backend",
+      "label": "sentinel hook",
+      "sublabel": "processo curto",
+      "row": 0,
+      "col": 1,
+      "sources": [
+        {
+          "path": "src/main.rs",
+          "line": 62,
+          "end_line": 69
+        },
+        {
+          "path": "src/hook.rs",
+          "line": 34,
+          "end_line": 41
+        }
+      ],
+      "href": "permissao.html"
+    },
+    {
+      "id": "plugin",
+      "type": "backend",
+      "label": "Plugin sentinel.js",
+      "sublabel": "dentro do opencode",
+      "row": 2,
+      "col": 1,
+      "sources": [
+        {
+          "path": "src/installer/agents/opencode_plugin.js",
+          "line": 11,
+          "end_line": 12
+        },
+        {
+          "path": "src/installer/agents/opencode_plugin.js",
+          "line": 60,
+          "end_line": 69
+        }
+      ],
+      "href": "permissao.html"
+    },
+    {
+      "id": "orca",
+      "type": "external",
+      "label": "Orca e terminais",
+      "sublabel": "destino do Abrir",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        {
+          "path": "src/focus.rs",
+          "line": 176,
+          "end_line": 183
+        },
+        {
+          "path": "src/focus/orca.rs",
+          "line": 270,
+          "end_line": 277
+        }
+      ],
+      "href": "abrir.html"
+    },
+    {
+      "id": "daemon",
+      "type": "backend",
+      "label": "sentinel daemon",
+      "sublabel": "systemd do usuário",
+      "row": 1,
+      "col": 2,
+      "sources": [
+        {
+          "path": "src/daemon/server.rs",
+          "line": 99,
+          "end_line": 111
+        },
+        {
+          "path": "src/installer/systemd.rs",
+          "line": 27,
+          "end_line": 28
+        }
+      ],
+      "drilldowns": [
+        {
+          "label": "Pedido de permissão",
+          "href": "permissao.html"
+        },
+        {
+          "label": "Estados da sessão",
+          "href": "estados-sessao.html"
+        },
+        {
+          "label": "Módulos do código",
+          "href": "modulos.html"
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "type": "database",
+      "label": "Arquivos locais",
+      "sublabel": "token, config, log",
+      "row": 2,
+      "col": 2,
+      "sources": [
+        {
+          "path": "src/config.rs",
+          "line": 50,
+          "end_line": 64
+        },
+        {
+          "path": "src/eventlog.rs",
+          "line": 95,
+          "end_line": 109
+        }
+      ]
+    },
+    {
+      "id": "notif",
+      "type": "external",
+      "label": "Notificações",
+      "sublabel": "D-Bus do desktop",
+      "row": 0,
+      "col": 3,
+      "sources": [
+        {
+          "path": "src/notifier/dbus.rs",
+          "line": 13,
+          "end_line": 15
+        }
+      ],
+      "href": "permissao.html"
+    },
+    {
+      "id": "widget",
+      "type": "frontend",
+      "label": "Widget GTK",
+      "sublabel": "app flutuante",
+      "row": 1,
+      "col": 3,
+      "sources": [
+        {
+          "path": "widget/src/sse.rs",
+          "line": 168,
+          "end_line": 175
+        },
+        {
+          "path": "widget/src/api.rs",
+          "line": 22
+        }
+      ],
+      "href": "estados-sessao.html"
+    },
+    {
+      "id": "cli",
+      "type": "frontend",
+      "label": "CLI sentinel",
+      "sublabel": "install, update, status",
+      "row": 2,
+      "col": 3,
+      "sources": [
+        {
+          "path": "src/main.rs",
+          "line": 24,
+          "end_line": 57
+        }
+      ],
+      "drilldowns": [
+        {
+          "label": "Instalação",
+          "href": "instalacao.html"
+        },
+        {
+          "label": "Update e rollback",
+          "href": "update.html"
+        }
+      ]
+    },
+    {
+      "id": "github",
+      "type": "cloud",
+      "label": "GitHub Releases",
+      "sublabel": "tarball + SHA256SUMS",
+      "row": 2,
+      "col": 4,
+      "sources": [
+        {
+          "path": "src/version.rs",
+          "line": 10,
+          "end_line": 13
+        },
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 49
+        }
+      ],
+      "href": "entrega.html"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Sua máquina: sessão de usuário no Linux",
+      "wraps": [
+        "claude",
+        "cursor",
+        "opencode",
+        "hook",
+        "plugin",
+        "orca",
+        "daemon",
+        "files",
+        "notif",
+        "widget",
+        "cli"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "API em 127.0.0.1 + token",
+      "wraps": [
+        "daemon"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "claude",
+      "to": "hook",
+      "label": "eventos",
+      "citations": [
+        {
+          "path": "src/installer/settings.rs",
+          "line": 8
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "cursor",
+      "to": "hook",
+      "label": "2 eventos",
+      "citations": [
+        {
+          "path": "src/installer/agents/cursor.rs",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "from": "opencode",
+      "to": "plugin",
+      "label": "eventos",
+      "citations": [
+        {
+          "path": "src/installer/agents/opencode_plugin.js",
+          "line": 218
+        }
+      ]
+    },
+    {
+      "from": "hook",
+      "to": "daemon",
+      "label": "HTTP",
+      "citations": [
+        {
+          "path": "src/hook.rs",
+          "line": 180
+        },
+        {
+          "path": "src/hook.rs",
+          "line": 206,
+          "end_line": 215
+        }
+      ],
+      "variant": "security"
+    },
+    {
+      "from": "plugin",
+      "to": "daemon",
+      "label": "HTTP",
+      "citations": [
+        {
+          "path": "src/installer/agents/opencode_plugin.js",
+          "line": 11
+        },
+        {
+          "path": "src/daemon/server.rs",
+          "line": 106
+        }
+      ],
+      "variant": "security"
+    },
+    {
+      "from": "daemon",
+      "to": "orca",
+      "label": "Abrir",
+      "citations": [
+        {
+          "path": "src/daemon/session_actions.rs",
+          "line": 34
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "files",
+      "label": "lê e grava",
+      "citations": [
+        {
+          "path": "src/daemon/mod.rs",
+          "line": 42
+        },
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 344
+        }
+      ]
+    },
+    {
+      "from": "daemon",
+      "to": "notif",
+      "label": "avisos",
+      "citations": [
+        {
+          "path": "src/daemon/permission.rs",
+          "line": 286
+        }
+      ],
+      "variant": "emphasis"
+    },
+    {
+      "from": "widget",
+      "to": "daemon",
+      "label": "SSE, POST",
+      "citations": [
+        {
+          "path": "widget/src/sse.rs",
+          "line": 169
+        },
+        {
+          "path": "widget/src/api.rs",
+          "line": 22
+        }
+      ],
+      "variant": "security"
+    },
+    {
+      "from": "cli",
+      "to": "daemon",
+      "label": "status",
+      "citations": [
+        {
+          "path": "src/status.rs",
+          "line": 49
+        }
+      ],
+      "variant": "security"
+    },
+    {
+      "from": "cli",
+      "to": "github",
+      "label": "HTTPS",
+      "citations": [
+        {
+          "path": "src/update/mod.rs",
+          "line": 151,
+          "end_line": 158
+        },
+        {
+          "path": "src/version.rs",
+          "line": 48
+        }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Fronteiras de confiança",
+      "items": [
+        "O daemon escuta só em 127.0.0.1 e recusa (401) pedido sem o token Bearer.",
+        "Só sentinel version e sentinel update falam com a rede, e só quando você digita o comando.",
+        "Hook, widget, status e plugin do opencode conferem o dono da porta antes de enviar o token."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Como navegar",
+      "items": [
+        "Clique num nó para abrir o diagrama relacionado. No daemon e na CLI, o clique abre uma ficha com a lista dos diagramas.",
+        "O clique numa notificação volta ao daemon pelo mesmo D-Bus. Quem grava hooks e plugin nos agentes é o sentinel install."
+      ]
+    }
+  ]
+}

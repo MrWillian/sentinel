@@ -1549,6 +1549,27 @@ fn eventually(mut done: impl FnMut() -> bool) -> bool {
     done()
 }
 
+/// `Command::spawn` retried while the executable is busy (`ETXTBSY`).
+/// Another test thread may fork between our write of a fixture executable and
+/// our spawn; the child inherits the write fd until it execs (`CLOEXEC` only
+/// closes it at exec), and `execve` refuses the file meanwhile. Retried only
+/// for that errno, within a time budget so a real error still fails the test.
+fn spawn_retrying(command: &mut Command) -> std::io::Result<std::process::Child> {
+    const BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+    let started = std::time::Instant::now();
+    loop {
+        match command.spawn() {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && started.elapsed() < BUDGET =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            other => return other,
+        }
+    }
+}
+
 #[test]
 fn install_starts_the_widget_in_a_graphical_session() {
     let paths = home_with("gui-start", Some(EXISTING));
@@ -1626,7 +1647,7 @@ fn uninstall_stops_only_the_installed_widget() {
     std::fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
     let spawn = |path: &Path| {
         std::fs::copy("/bin/sleep", path).unwrap();
-        Command::new(path).arg("60").spawn().unwrap()
+        spawn_retrying(Command::new(path).arg("60")).unwrap()
     };
     let mut ours = spawn(&installed);
     let mut theirs = spawn(&elsewhere);
@@ -1649,6 +1670,40 @@ fn uninstall_stops_only_the_installed_widget() {
         widget::running(&proc_root, uid + 1, &installed),
         Vec::<u32>::new()
     );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+/// The ETXTBSY flake made deterministic: `execve` refuses a file that is open
+/// for writing. A sibling test thread's fork inherits the write fd of a fixture
+/// just written (it closes at exec), so the spawn gets `ExecutableFileBusy`
+/// until the holder closes it; the retry must wait it out.
+#[test]
+fn spawn_retrying_waits_while_the_executable_is_being_written() {
+    use std::io::Write;
+    let paths = home_with("spawn-etxtbsy", None);
+    let exe = paths.home.join("sleepy");
+    std::fs::copy("/bin/sleep", &exe).unwrap();
+    let (opened, open_now) = std::sync::mpsc::channel();
+    let writer = exe.clone();
+    let holder = std::thread::spawn(move || {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&writer)
+            .unwrap();
+        let _ = file.write_all(b"");
+        opened.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        drop(file);
+    });
+    open_now.recv().unwrap();
+    let mut command = Command::new(&exe);
+    command.arg("60");
+    let mut child =
+        spawn_retrying(&mut command).expect("the retry must outlast a transient ETXTBSY");
+    assert!(child.try_wait().unwrap().is_none());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    holder.join().unwrap();
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 

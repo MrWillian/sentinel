@@ -1,5 +1,5 @@
 //! Claude Code's real `StopFailure` payload ends the turn as `Terminou`
-//! (AD-072): adapter, hook, daemon and installer.
+//! (AD-074): adapter, hook, daemon and installer.
 
 mod common;
 

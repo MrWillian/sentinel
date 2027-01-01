@@ -1,0 +1,15 @@
+{
+  "conversation_id": "bb15baf8-99f3-4f99-9c5b-29551739b7ce",
+  "generation_id": "6e6eb0fc-025b-4ac8-b6cb-f175b841b955",
+  "model": "",
+  "session_id": "bb15baf8-99f3-4f99-9c5b-29551739b7ce",
+  "hook_event_name": "stop",
+  "cursor_version": "headless",
+  "workspace_roots": [
+    "/tmp/p"
+  ],
+  "user_email": null,
+  "transcript_path": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/bb15baf8-99f3-4f99-9c5b-29551739b7ce/bb15baf8-99f3-4f99-9c5b-29551739b7ce.jsonl",
+  "status": "completed",
+  "loop_count": 0
+}

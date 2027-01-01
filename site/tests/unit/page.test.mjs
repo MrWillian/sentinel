@@ -75,12 +75,12 @@ test('confirmed security sentences are verbatim', () => {
     pt: [
       'Sem telemetria. O Sentinel só acessa o GitHub quando você instala, consulta a versão ou atualiza.',
       'O daemon só escuta em 127.0.0.1 (porta 7777, configurável) e exige um token local.',
-      'Se o Sentinel estiver parado, o Claude Code funciona como sempre: o pedido de permissão aparece no terminal e nada é aprovado sozinho.',
+      'Se o Sentinel estiver parado, o agente funciona como sempre e segue as próprias regras de permissão; o Sentinel não aprova nada sozinho.',
     ],
     en: [
       'No telemetry. Sentinel only reaches GitHub when you install, check the version or update.',
       'The daemon listens only on 127.0.0.1 (port 7777, configurable) and requires a local token.',
-      'If Sentinel is stopped, Claude Code works as usual: the permission prompt shows in the terminal and nothing is approved on its own.',
+      'If Sentinel is stopped, your agent works as usual and follows its own permission rules; Sentinel approves nothing on its own.',
     ],
   };
   for (const [html, list] of [[pt, sentences.pt], [en, sentences.en]]) {
@@ -128,12 +128,32 @@ test('read before running is open with manual check', () => {
   }
 });
 
+test('opening a session is promised only where it works', () => {
+  for (const [html, step, answer] of [
+    [
+      pt,
+      'Aprove, negue ou abra a sessão: no Orca, o Sentinel vai direto ao workspace; fora dele, tenta trazer o terminal para a frente.',
+      'Como funciona o botão Abrir? No Orca, abre o workspace da sessão. Fora do Orca, no X11, traz o terminal para a frente, exceto em sessões dentro do tmux ou do GNU screen reanexado. No Wayland, o Sentinel não consegue trazer a janela para a frente. Se a sessão já fechou, abre um gnome-terminal com ela retomada. Com o opencode fora do Orca, mostra a pasta e o comando para retomar.',
+    ],
+    [
+      en,
+      'Approve, deny, or open the session: in Orca, Sentinel goes straight to the workspace; elsewhere, it tries to bring the terminal to the front.',
+      "How does the Open button work? In Orca, it opens the session's workspace. Outside Orca, on X11, it brings the terminal to the front, except for sessions inside tmux or a reattached GNU screen. On Wayland, Sentinel cannot bring the window to the front. If the session already closed, it opens gnome-terminal with it resumed. With opencode outside Orca, it shows the folder and the command to resume.",
+    ],
+  ]) {
+    assert.ok(text(section(html, 'how')).includes(step), text(section(html, 'how')));
+    assert.ok(text(section(html, 'faq')).includes(answer), text(section(html, 'faq')));
+  }
+});
+
 test('requirements list the supported system', () => {
-  const shared = ['Linux x86_64', 'systemctl --user', 'D-Bus', 'wget', 'curl', 'tar', 'gzip', 'sha256sum', 'GTK 4.8', 'libadwaita 1.2', 'XWayland', 'Claude Code 2.1.326', 'Ubuntu 24.04', 'Debian 12', 'Ubuntu 22.04', 'Fedora', 'Arch', 'KDE'];
+  const shared = ['Linux x86_64', 'systemctl --user', 'D-Bus', 'wget', 'curl', 'tar', 'gzip', 'sha256sum', 'gnome-terminal', 'GTK 4.8', 'libadwaita 1.2', 'XWayland', 'Claude Code 2.1.326', 'Ubuntu 24.04', 'Debian 12', 'Ubuntu 22.04', 'Fedora', 'Arch', 'KDE'];
   for (const [lang, html] of both) {
     const table = text(section(html, 'download').match(/<table[\s\S]*?<\/table>/)[0]);
     for (const item of shared) assert.ok(table.includes(item), `${lang}: ${item}`);
   }
+  assert.ok(text(section(pt, 'download')).includes('gnome-terminal (só para abrir uma sessão já fechada)'));
+  assert.ok(text(section(en, 'download')).includes('gnome-terminal (only to open a session that already closed)'));
   assert.match(text(section(pt, 'download')), /Ubuntu 22\.04 não é suportado\. Fedora, Arch e KDE não foram testados/);
   assert.match(text(section(en, 'download')), /Ubuntu 22\.04 is not supported\. Fedora, Arch and KDE have not been tested/);
 });
@@ -141,11 +161,21 @@ test('requirements list the supported system', () => {
 test('installer effects and sentinel commands are listed', () => {
   for (const [lang, html] of both) {
     const download = text(section(html, 'download'));
-    for (const item of ['~/.local/bin', '~/.claude/settings.json', 'autostart']) assert.ok(download.includes(item), `${lang}: ${item}`);
+    for (const item of ['~/.local/bin', '~/.claude/settings.json', '~/.config/opencode/plugins/sentinel.js', '~/.cursor/hooks.json', 'autostart']) assert.ok(download.includes(item), `${lang}: ${item}`);
     const list = commands(section(html, 'download'));
     for (const command of ['sentinel update --check', 'sentinel update', 'sentinel uninstall']) assert.ok(list.includes(command), `${lang}: ${command}`);
     assert.ok(list.some((c) => c.endsWith('&& sentinel status')), lang);
   }
+});
+
+test('uninstall names what it removes from each agent', () => {
+  assert.ok(text(section(pt, 'download')).includes('Desinstalar remove os hooks do Claude Code, o plugin do opencode, as entradas do Cursor, o serviço, o autostart, os ícones e os binários'));
+  assert.ok(text(section(en, 'download')).includes('Uninstalling removes the Claude Code hooks, the opencode plugin, the Cursor entries, the service, autostart, icons and binaries'));
+});
+
+test('long requests say where they can be approved', () => {
+  assert.ok(text(section(pt, 'sessions')).includes('comando longo só se aprova no widget, ou no terminal acima de 4.000 caracteres'));
+  assert.ok(text(section(en, 'sessions')).includes('long commands are approved only in the widget, or in the terminal above 4,000 characters'));
 });
 
 test('both pages show the release version and link', () => {
@@ -175,18 +205,25 @@ test('no unsupported promises', () => {
   assert.ok(text(section(en, 'faq')).includes('Does it work on Mac or Windows? Today, Linux only.'));
 });
 
-test('other agents appear only in the faq', () => {
-  for (const [html, entry] of [
-    [pt, 'Funciona com Cursor e opencode? Estão em desenvolvimento, sem data fechada.'],
-    [en, 'Does it work with Cursor and opencode? They are in development, with no fixed date.'],
+test('other agents are named with what each can do', () => {
+  for (const [html, entry, requirement] of [
+    [
+      pt,
+      'Com quais agentes funciona? Com o Claude Code e o opencode v2 você aprova e nega pelo Sentinel. Com o Cursor CLI, o Sentinel só acompanha as sessões: mostra quando rodam e terminam, mas não aprova nem nega.',
+      'Claude Code 2.1.326 ou mais novo; opencode v2 e Cursor CLI, opcionais',
+    ],
+    [
+      en,
+      'Which agents does it work with? With Claude Code and opencode v2 you approve and deny from Sentinel. With the Cursor CLI, Sentinel only follows your sessions: it shows when they run and finish, but does not approve or deny.',
+      'Claude Code 2.1.326 or newer; opencode v2 and Cursor CLI, optional',
+    ],
   ]) {
     const faq = text(section(html, 'faq'));
     assert.ok(faq.includes(entry), faq);
-    // Nowhere else, head and structured data included.
-    const rest = html.replace(section(html, 'faq'), '');
-    assert.doesNotMatch(rest, /cursor|opencode/i);
-    assert.equal(count(faq, 'Cursor'), 1);
-    assert.equal(count(faq, 'opencode'), 1);
+    assert.ok(text(section(html, 'download')).includes(requirement), requirement);
+    // Only where the limits of each agent are told: head and structured data name none.
+    const rest = html.replace(section(html, 'faq'), '').replace(section(html, 'download'), '');
+    assert.doesNotMatch(rest, /cursor(?!:)|opencode/i);
   }
 });
 
@@ -206,8 +243,8 @@ test('only own images are shipped', async () => {
 test('footer has links contact and trademark note', () => {
   const repo = 'https://github.com/MrWillian/sentinel';
   for (const [html, note] of [
-    [pt, 'Claude Code é marca da Anthropic. O Sentinel é um projeto independente.'],
-    [en, 'Claude Code is a trademark of Anthropic. Sentinel is an independent project.'],
+    [pt, 'Claude Code é marca da Anthropic. Os nomes dos demais agentes pertencem aos seus donos. O Sentinel é um projeto independente.'],
+    [en, 'Claude Code is a trademark of Anthropic. The names of the other agents belong to their owners. Sentinel is an independent project.'],
   ]) {
     const footer = html.match(/<footer[\s\S]*?<\/footer>/)[0];
     assert.deepEqual([...footer.matchAll(/href="([^"]*)"/g)].map((m) => m[1]), [
@@ -221,18 +258,20 @@ test('footer has links contact and trademark note', () => {
   }
 });
 
-test('faq has the five questions', () => {
+test('faq has the six questions', () => {
   const summaries = (html) => [...section(html, 'faq').matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>/g)].map((m) => text(m[1]));
   assert.deepEqual(summaries(pt), [
     'Funciona no Mac ou no Windows?',
-    'Funciona com Cursor e opencode?',
+    'Com quais agentes funciona?',
+    'Como funciona o botão Abrir?',
     'Preciso de conta ou pago algo?',
     'Funciona na minha distribuição?',
     'Como desinstalo?',
   ]);
   assert.deepEqual(summaries(en), [
     'Does it work on Mac or Windows?',
-    'Does it work with Cursor and opencode?',
+    'Which agents does it work with?',
+    'How does the Open button work?',
     'Do I need an account or to pay?',
     'Does it work on my distribution?',
     'How do I uninstall it?',

@@ -1,0 +1,19 @@
+{
+  "hookEventName": "stop_failure",
+  "sessionId": "c08cd570-bb02-4e96-ae0b-a0d45d796575",
+  "cwd": "/tmp/p",
+  "workspaceRoot": "/tmp/p",
+  "timestamp": "2027-01-01T17:28:53.908967909+00:00",
+  "transcriptPath": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/c08cd570-bb02-4e96-ae0b-a0d45d796575/c08cd570-bb02-4e96-ae0b-a0d45d796575.jsonl",
+  "promptId": "957c9d0b-ddd1-4434-9bb4-fce6a5aa17f3",
+  "permissionMode": "auto",
+  "error": "invalid_request",
+  "errorDetails": "API error (status 400 Bad Request): invalid_request_error: fake failure",
+  "lastAssistantMessage": "Turn failed: API error (status 400 Bad Request): invalid_request_error: fake failure",
+  "hook_event_name": "StopFailure",
+  "session_id": "c08cd570-bb02-4e96-ae0b-a0d45d796575",
+  "transcript_path": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/c08cd570-bb02-4e96-ae0b-a0d45d796575/c08cd570-bb02-4e96-ae0b-a0d45d796575.jsonl",
+  "permission_mode": "auto",
+  "last_assistant_message": "Turn failed: API error (status 400 Bad Request): invalid_request_error: fake failure",
+  "error_details": "API error (status 400 Bad Request): invalid_request_error: fake failure"
+}

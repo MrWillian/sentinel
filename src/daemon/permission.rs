@@ -46,6 +46,11 @@ pub(crate) async fn decide(
         return Err(StatusCode::BAD_REQUEST);
     };
     app.ctx.integrations.lock().await.note_recognized(agent);
+    // An agent that is only observed gets no decision, and its request says
+    // nothing about the session: it is neither created nor moved (AGE-04).
+    if !agent.can_decide() {
+        return Ok(Json(DecisionResponse::default()));
+    }
     let started = Instant::now();
     let (pid, starttime) = body.process();
     let key = State::session_key(agent, &body.session_id);
@@ -66,37 +71,36 @@ pub(crate) async fn decide(
             None,
         );
         st.set_origin(&key, body.origin.clone(), pid.is_some());
-        if !agent.can_decide() {
-            None
-        } else {
-            let name = st.display_name(&key);
-            let label = (st.agents_in_use() >= 2).then(|| agent.label());
-            let spec = render::permission_with_label(&body, &name, label);
-            let subject = render::body_subject(&body);
-            let (id, rx) = st.add_pending_rendered(
-                &key,
-                &body.tool,
-                &subject,
-                started,
-                PendingRender {
-                    title: spec.title.clone(),
-                    // The stream and the widget render no markup, so they get the
-                    // unescaped body; `spec.body` stays escaped for the notification.
-                    body: render::permission_plain(&body),
-                    can_always: render::can_always(&body),
-                    created_at: std::time::SystemTime::now(),
-                },
-            );
-            if let Some(external) = external {
-                st.set_external(id, external);
-            }
-            Some((id, rx, spec))
+        let name = st.display_name(&key);
+        let label = (st.agents_in_use() >= 2).then(|| agent.label());
+        let spec = render::permission_with_label(&body, &name, label);
+        let notification_actions: Vec<String> =
+            spec.actions.iter().map(|(key, _)| key.clone()).collect();
+        let subject = render::stream_subject(&body);
+        let (id, rx) = st.add_pending_rendered(
+            &key,
+            &render::visible(&body.tool).concat(),
+            &subject,
+            started,
+            PendingRender {
+                title: spec.title.clone(),
+                // The stream and the widget render no markup, so they get the
+                // unescaped body; `spec.body` stays escaped for the notification.
+                body: render::permission_plain(&body),
+                can_always: render::can_always(&body),
+                always_rule: render::always_rule(&body),
+                can_approve: render::can_approve(&body),
+                created_at: std::time::SystemTime::now(),
+            },
+        );
+        st.set_notification_actions(id, notification_actions);
+        if let Some(external) = external {
+            st.set_external(id, external);
         }
+        (id, rx, spec)
     };
-    workspace::ensure(&app.ctx.state, &key).await;
-    let Some((id, mut rx, spec)) = pending else {
-        return Ok(Json(DecisionResponse::default()));
-    };
+    workspace::ensure(&app.ctx.state, &key, &app.ctx.cancel).await;
+    let (id, mut rx, spec) = pending;
     let body = Arc::new(body);
     let notif_gen = app.ctx.state.lock().await.notif_generation();
     let mut guard = PendingGuard {
@@ -438,7 +442,11 @@ pub(crate) async fn on_event(app: &App, event: &NotifierEvent) -> bool {
     let mut st = app.ctx.state.lock().await;
     match st.request_by_notif(notif) {
         Some(req) => {
-            st.resolve(req, resolution);
+            // An action the notification did not offer is ignored and the
+            // request stays open, as on the decision route.
+            if st.allows_notification_action(req, resolution) {
+                st.resolve(req, resolution);
+            }
             true
         }
         None => {

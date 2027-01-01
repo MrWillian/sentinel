@@ -13,13 +13,37 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 mod orca;
-pub(crate) use orca::worktree_display_name;
+pub(crate) use orca::worktree_display_name_cancellable;
 
 /// How long the Orca CLI may take to list or activate a worktree.
 const ORCA_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A flag shared with a running query: setting it stops the child and, for a
+/// query that opens nothing, its whole process group. The daemon sets it on
+/// SIGINT/SIGTERM so a hung lookup finishes well inside a second.
+#[derive(Debug, Clone, Default)]
+pub struct Cancel {
+    flag: Arc<AtomicBool>,
+}
+
+impl Cancel {
+    pub fn new() -> Cancel {
+        Cancel::default()
+    }
+
+    pub fn cancel(&self) {
+        self.flag.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.flag.load(Ordering::SeqCst)
+    }
+}
 
 /// The environment that decides the path, passed in so tests need no global env.
 #[derive(Debug, Clone, Default)]
@@ -327,7 +351,7 @@ fn run_with_timeout(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
 /// Keeps the stdout of a failed exit too: the Orca CLI exits 1 and still prints
 /// its JSON error (ABR-40, ABR-43), and the with-origin path reads that JSON.
 fn run_with_timeout_any(program: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    run_with_timeout_in_status(program, args, ORCA_TIMEOUT, OnTimeout::KillChild)
+    run_with_timeout_in_status(program, args, ORCA_TIMEOUT, OnTimeout::KillChild, None)
         .map(|(_, stdout)| stdout)
 }
 
@@ -341,17 +365,101 @@ enum OnTimeout {
     KillGroup,
 }
 
+/// Kills the process group led by `id`, created by us with `process_group(0)`.
+fn kill_owned_group(id: u32) {
+    if let Ok(group) = libc::pid_t::try_from(id) {
+        // SAFETY: a plain syscall. Only a child we started as its own group
+        // leader reaches this; the group id is that child's pid, never the
+        // daemon's own group.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+    }
+}
+
 /// Kills what [`OnTimeout`] says and waits for the child.
 fn stop(child: &mut std::process::Child, on_timeout: OnTimeout) {
     if on_timeout == OnTimeout::KillGroup {
-        if let Ok(group) = libc::pid_t::try_from(child.id()) {
-            // SAFETY: a plain syscall. The child leads its group and is not
-            // reaped yet, so the id cannot name another group.
-            unsafe { libc::kill(-group, libc::SIGKILL) };
-        }
+        // The child leads its group and is not reaped yet, so the id cannot
+        // name another group.
+        kill_owned_group(child.id());
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// A keeper process for a CLI child that owns a process group. It blocks on
+/// the read end of a pipe whose write end only the daemon holds. If the daemon
+/// is killed with SIGKILL the kernel closes that end, the keeper wakes and
+/// kills the CLI's group, so no descendant of the CLI survives the daemon.
+/// On a normal return dropping the guard closes the write end and the keeper
+/// exits after the group was already killed or the CLI already exited.
+struct GroupGuard {
+    death: Option<std::fs::File>,
+    keeper: Option<std::process::Child>,
+}
+
+impl GroupGuard {
+    fn spawn(pgid: u32) -> Option<GroupGuard> {
+        use std::os::unix::io::FromRawFd;
+        let mut fds = [0; 2];
+        // SAFETY: plain pipe2 call with a two-element array.
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+            return None;
+        }
+        // SAFETY: both descriptors came from pipe2 and are owned here.
+        let read = unsafe { std::fs::File::from_raw_fd(fds[0]) };
+        let write = unsafe { std::fs::File::from_raw_fd(fds[1]) };
+        // `read` blocks until the daemon writes "done" on a normal return, or
+        // until EOF when the daemon dies (including SIGKILL). Only the EOF
+        // path kills the negative group id given as $1.
+        let script =
+            "if IFS= read -r _; then exit 0; fi\nkill -s KILL -- -\"$1\" 2>/dev/null || true\n";
+        let keeper = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .arg("sentinel-orca-group-keeper")
+            .arg(pgid.to_string())
+            .stdin(Stdio::from(read))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        Some(GroupGuard {
+            death: Some(write),
+            keeper: Some(keeper),
+        })
+    }
+}
+
+impl Drop for GroupGuard {
+    fn drop(&mut self) {
+        if let Some(mut death) = self.death.take() {
+            let _ = death.write_all(b"done\n");
+            drop(death);
+        }
+        if let Some(mut keeper) = self.keeper.take() {
+            let _ = keeper.wait();
+        }
+    }
+}
+
+/// Sets `PR_SET_PDEATHSIG` to SIGKILL so the child we start dies with the
+/// daemon even on SIGKILL. The ppid check closes the race where the daemon
+/// died between fork and `prctl`.
+fn die_with_parent(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: only async-signal-safe syscalls run in the forked child here.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                libc::raise(libc::SIGKILL);
+            }
+            Ok(())
+        });
+    }
 }
 
 /// `execve` fails with `ETXTBSY` while the file is open for writing by some
@@ -381,7 +489,8 @@ fn spawn_retrying(command: &mut Command) -> std::io::Result<std::process::Child>
 /// child exits the daemon reads for 200 ms more and drops the reader thread: it
 /// kills nothing, so a lingering grandchild may outlive the call (AD-028).
 fn run_with_timeout_in(program: &Path, args: &[&str], limit: Duration) -> Option<Vec<u8>> {
-    let (success, stdout) = run_with_timeout_in_status(program, args, limit, OnTimeout::KillChild)?;
+    let (success, stdout) =
+        run_with_timeout_in_status(program, args, limit, OnTimeout::KillChild, None)?;
     success.then_some(stdout)
 }
 
@@ -390,7 +499,11 @@ fn run_with_timeout_in_status(
     args: &[&str],
     limit: Duration,
     on_timeout: OnTimeout,
+    cancel: Option<&Cancel>,
 ) -> Option<(bool, Vec<u8>)> {
+    if cancel.is_some_and(|flag| flag.is_cancelled()) {
+        return None;
+    }
     let mut command = Command::new(program);
     command
         .args(args)
@@ -400,6 +513,7 @@ fn run_with_timeout_in_status(
     if on_timeout == OnTimeout::KillGroup {
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
     }
+    die_with_parent(&mut command);
     let mut child = match spawn_retrying(&mut command) {
         Ok(child) => child,
         // Never silent: a spawn that fails is why `Abrir` falls back to the
@@ -408,6 +522,14 @@ fn run_with_timeout_in_status(
             eprintln!("sentinel focus: {} não executou: {e}", program.display());
             return None;
         }
+    };
+    // Only the group created by `process_group(0)` gets a keeper. A child with
+    // no group of its own (AD-028: activate may open the Orca app) is left to
+    // `PR_SET_PDEATHSIG` alone.
+    let _group_guard = if on_timeout == OnTimeout::KillGroup {
+        GroupGuard::spawn(child.id())
+    } else {
+        None
     };
     // Read in chunks and stream them: waiting for end-of-stream never returns
     // while a descendant holds the write end, and the output already produced
@@ -431,8 +553,15 @@ fn run_with_timeout_in_status(
     let mut stdout = Vec::new();
     let mut eof = false;
     let status = loop {
+        if cancel.is_some_and(|flag| flag.is_cancelled()) {
+            stop(&mut child, on_timeout);
+            return None;
+        }
         // Drain whatever has arrived, bounded by the deadline.
         loop {
+            if cancel.is_some_and(|flag| flag.is_cancelled()) {
+                break;
+            }
             let left = limit.saturating_sub(started.elapsed());
             if left.is_zero() {
                 break;
@@ -445,6 +574,10 @@ fn run_with_timeout_in_status(
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
             }
+        }
+        if cancel.is_some_and(|flag| flag.is_cancelled()) {
+            stop(&mut child, on_timeout);
+            return None;
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -465,8 +598,13 @@ fn run_with_timeout_in_status(
             }
         }
     };
-    // The child has exited. Collect what is still buffered in the pipe, but do
-    // not wait for EOF: a lingering grandchild may never close it.
+    // The child has exited. In the group-kill path, kill whatever it left in
+    // the group we created also on success, so no descendant survives the call.
+    if on_timeout == OnTimeout::KillGroup {
+        kill_owned_group(child.id());
+    }
+    // Collect what is still buffered in the pipe, but do not wait for EOF: a
+    // lingering grandchild may never close it.
     if !eof {
         let deadline = std::time::Instant::now() + Duration::from_millis(200);
         while let Ok(chunk) =
@@ -551,7 +689,11 @@ extern "C" {
 }
 
 /// Pipes `dir` into the clipboard tool; true when it exits successfully.
+/// A path with a control character is not copied.
 fn copy(tool: &Path, args: &[&str], dir: &str) -> bool {
+    if dir.chars().any(char::is_control) {
+        return false;
+    }
     let mut command = Command::new(tool);
     command
         .args(args)
@@ -626,6 +768,11 @@ fn x11_focus(display: &str, pid: u32) -> Option<()> {
     )
     .ok()?;
     conn.flush().ok()?;
+    // Wait for the server to process the SendEvent before disconnecting:
+    // closing right after the write could drop the request before the WM sees it.
+    // The event is already sent; a failed round trip must not make `Abrir` fall
+    // through to opening another terminal.
+    let _ = x11rb::wrapper::ConnectionExt::sync(&conn);
     Some(())
 }
 
@@ -1365,6 +1512,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&bin);
     }
 
+    /// Cancel (the daemon's SIGINT/SIGTERM path) stops a hung workspace query
+    /// and kills the CLI's process group well inside a second.
+    #[test]
+    fn a_cancelled_workspace_query_kills_the_process_group() {
+        let bin = bin_with("orca-cancel-show", None);
+        write_tool(
+            &bin,
+            "orca",
+            "#!/bin/sh\n\
+             dir=$(dirname \"$0\")\n\
+             echo $$ > \"$dir/cli.pid\"\n\
+             sleep 60 &\n\
+             echo $! > \"$dir/child.pid\"\n\
+             wait\n",
+        );
+        let cancel = Cancel::new();
+        let flag = cancel.clone();
+        let waiting = bin.clone();
+        let canceller = std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            while !waiting.join("child.pid").exists() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(3),
+                    "the CLI did not start its child"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            flag.cancel();
+        });
+        let started = std::time::Instant::now();
+        let name = orca::worktree_display_name_cancellable(&bin.join("orca"), "w", &cancel);
+        let elapsed = started.elapsed();
+        canceller.join().unwrap();
+        assert_eq!(name, None);
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "the cancelled query took {elapsed:?}"
+        );
+        let pid = |file: &str| -> i32 {
+            std::fs::read_to_string(bin.join(file))
+                .expect("the CLI wrote its pid")
+                .trim()
+                .parse()
+                .unwrap()
+        };
+        assert_eq!(process_state(pid("cli.pid")), None);
+        let child = pid("child.pid");
+        let started = std::time::Instant::now();
+        while !matches!(process_state(child).as_deref(), None | Some("Z")) {
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "the CLI's child is still running: {:?}",
+                process_state(child)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
     /// The grandchild that holds stdout must survive the call: the fix for the
     /// hang is to stop reading, not to kill the group.
     #[test]
@@ -1888,5 +2094,165 @@ mod tests {
         assert!(cli_calls(&bin).lines().any(|l| l == "arg:activate"));
         let _ = std::fs::remove_dir_all(&bin);
         let _ = std::fs::remove_dir_all(&session);
+    }
+
+    /// A private X server on a free display, killed on drop.
+    struct Xvfb(std::process::Child, String);
+
+    impl Xvfb {
+        /// `None` when Xvfb is not installed; tests skip instead of failing
+        /// when run outside `dev/cargo` (whose image installs it).
+        fn start() -> Option<Xvfb> {
+            use std::io::BufRead;
+            let mut child = match Command::new("Xvfb")
+                .args(["-displayfd", "1", "-nolisten", "tcp"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                Ok(child) => child,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+                Err(error) => panic!("Xvfb: {error}"),
+            };
+            let mut number = String::new();
+            std::io::BufReader::new(child.stdout.take().unwrap())
+                .read_line(&mut number)
+                .unwrap();
+            assert!(!number.trim().is_empty(), "Xvfb did not start");
+            Some(Xvfb(child, format!(":{}", number.trim())))
+        }
+    }
+
+    impl Drop for Xvfb {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// The test is the window manager: every focus that reports success must
+    /// have reached it, although `x11_focus` disconnects as soon as it returns.
+    /// Requires Xvfb; run via `dev/cargo` if it is not installed.
+    #[test]
+    fn x11_focus_reaches_the_window_manager_60_times_out_of_60() {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{
+            AtomEnum, ChangeWindowAttributesAux, ConnectionExt, EventMask, PropMode, WindowClass,
+        };
+        use x11rb::protocol::Event;
+        use x11rb::wrapper::ConnectionExt as _;
+
+        let Some(server) = Xvfb::start() else {
+            eprintln!("skipping X11 focus test: Xvfb not found (run via dev/cargo)");
+            return;
+        };
+        let (wm, screen) = x11rb::connect(Some(&server.1)).unwrap();
+        let root = wm.setup().roots[screen].root;
+        let atom = |name: &[u8]| wm.intern_atom(false, name).unwrap().reply().unwrap().atom;
+        let active = atom(b"_NET_ACTIVE_WINDOW");
+        let redirect = ChangeWindowAttributesAux::new()
+            .event_mask(EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY);
+        wm.change_window_attributes(root, &redirect).unwrap();
+        let window = wm.generate_id().unwrap();
+        wm.create_window(
+            0,
+            window,
+            root,
+            0,
+            0,
+            10,
+            10,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            0,
+            &Default::default(),
+        )
+        .unwrap();
+        wm.change_property32(
+            PropMode::REPLACE,
+            window,
+            atom(b"_NET_WM_PID"),
+            AtomEnum::CARDINAL,
+            &[std::process::id()],
+        )
+        .unwrap();
+        wm.change_property32(
+            PropMode::REPLACE,
+            root,
+            atom(b"_NET_CLIENT_LIST"),
+            AtomEnum::WINDOW,
+            &[window],
+        )
+        .unwrap();
+        wm.sync().unwrap();
+
+        let mut lost = Vec::new();
+        for attempt in 1..=60 {
+            assert!(x11_focus(&server.1, std::process::id()).is_some());
+            let deadline = std::time::Instant::now() + Duration::from_millis(500);
+            loop {
+                match wm.poll_for_event().unwrap() {
+                    Some(Event::ClientMessage(m)) if m.type_ == active && m.window == window => {
+                        break
+                    }
+                    Some(_) => {}
+                    None if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(1))
+                    }
+                    None => {
+                        lost.push(attempt);
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(lost.is_empty(), "lost {} of 60: {lost:?}", lost.len());
+    }
+
+    /// The workspace query now kills the group it created also when the CLI
+    /// exits successfully: a child the CLI left behind must not survive.
+    #[test]
+    fn a_successful_workspace_query_kills_the_group_it_created() {
+        let bin = bin_with("orca-success-group", None);
+        write_tool(
+            &bin,
+            "orca",
+            "#!/bin/sh\n\
+             dir=$(dirname \"$0\")\n\
+             echo $$ > \"$dir/cli.pid\"\n\
+             sleep 60 >/dev/null 2>&1 &\n\
+             echo $! > \"$dir/child.pid\"\n\
+             printf '%s' '{\"ok\":true,\"result\":{\"worktree\":{\"displayName\":\"pronto\"}}}'\n",
+        );
+        let name = orca::display_name_within(&bin.join("orca"), "w", Duration::from_secs(5));
+        assert_eq!(name.as_deref(), Some("pronto"));
+        let pid = |file: &str| -> i32 {
+            std::fs::read_to_string(bin.join(file))
+                .expect("the CLI wrote its pid")
+                .trim()
+                .parse()
+                .unwrap()
+        };
+        assert_eq!(process_state(pid("cli.pid")), None);
+        let child = pid("child.pid");
+        let started = std::time::Instant::now();
+        while !matches!(process_state(child).as_deref(), None | Some("Z")) {
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "the CLI's child survived the successful query: {:?}",
+                process_state(child)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[test]
+    fn a_path_with_a_control_character_is_not_copied() {
+        for dir in ["/p/a\nb", "/p/a\rb", "/p/a\tb", "/p/a\u{1b}b"] {
+            // `true` would succeed for any path that reached it.
+            assert!(!copy(Path::new("/bin/true"), &[], dir), "{dir:?}");
+        }
     }
 }

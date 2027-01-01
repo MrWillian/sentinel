@@ -6,6 +6,7 @@ use common::*;
 use sentinel::procinfo::ProcId;
 use serde_json::{json, Value};
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 fn fake_process(tag: &str, name: &str) -> (std::path::PathBuf, Child, u32, u64) {
     let dir = std::env::temp_dir().join(format!(
@@ -254,9 +255,15 @@ async fn agent_routes_require_the_token() {
     })
     .to_string();
     let wrong = format!("Bearer {}", "f".repeat(64));
+    let envelope = json!({
+        "event": { "type": "session.execution.started", "data": { "sessionID": "s1" } },
+        "directory": "/p/a",
+    })
+    .to_string();
     for (path, body) in [
         ("/v1/event", event.as_str()),
         ("/v1/permission", perm.as_str()),
+        ("/v1/agents/opencode/event", envelope.as_str()),
     ] {
         let (status, _) = http(d.addr, "POST", path, None, Some(body)).await;
         assert_eq!(status, 401, "{path} without token");
@@ -470,4 +477,72 @@ async fn warning_stays_until_restart_without_a_recognized_event() {
     let restarted = Daemon::start("integration-restarted", config(30)).await;
     assert!(integrations(&restarted).await.is_empty());
     restarted.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_daemon_names_the_agent_only_with_two_agents_in_use() {
+    let d = Daemon::start("agent-label", config(30)).await;
+    let claude = stop_event_json("s1", "/p/a", "fim");
+    assert_eq!(d.call("POST", "/v1/event", Some(&claude)).await.0, 202);
+    let shown = d.wait_shown(1, Duration::from_secs(5)).await;
+    assert_eq!(shown[0].1.title, "a");
+    assert_eq!(shown[0].1.body, "fim");
+
+    let other = json!({
+        "session_id": "s2",
+        "cwd": "/p/b",
+        "hook_event": "Stop",
+        "last_assistant_message": "feito",
+        "agent": "opencode",
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&other)).await.0, 202);
+    let shown = d.wait_shown(2, Duration::from_secs(5)).await;
+    assert_eq!(shown[1].1.title, "opencode · b");
+    assert_eq!(shown[1].1.body, "opencode: feito");
+
+    let ask = permission_json("s1", "/p/a", "ls", false);
+    let addr = d.addr;
+    let request = tokio::spawn(async move {
+        let auth = format!("Bearer {TOKEN}");
+        http(addr, "POST", "/v1/permission", Some(&auth), Some(&ask)).await
+    });
+    let shown = d.wait_shown(3, Duration::from_secs(5)).await;
+    assert_eq!(shown[2].1.title, "Claude · a");
+    assert!(
+        shown[2].1.body.starts_with("Claude: "),
+        "{}",
+        shown[2].1.body
+    );
+    request.abort();
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn status_command_prints_the_integration_line_of_the_daemon() {
+    let d = Daemon::start("agent-status", config(30)).await;
+    let body = json!({
+        "session_id": "s1",
+        "cwd": "/p/a",
+        "hook_event": "FutureEvent",
+        "agent": "opencode",
+    })
+    .to_string();
+    assert_eq!(d.call("POST", "/v1/event", Some(&body)).await.0, 202);
+    std::fs::create_dir_all(&d.paths.config_dir).unwrap();
+    std::fs::write(d.paths.token_file(), TOKEN).unwrap();
+    let (paths, mut cfg) = (d.paths.clone(), config(30));
+    cfg.port = d.addr.port();
+    let printed = tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        assert_eq!(sentinel::status::run(&paths, &cfg, &mut out), 0);
+        String::from_utf8(out).unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(
+        printed.contains("integração opencode: eventos não reconhecidos desde "),
+        "{printed}"
+    );
+    d.stop().await;
 }

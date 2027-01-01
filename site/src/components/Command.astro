@@ -14,5 +14,5 @@ const { lang, command } = Astro.props;
   {/* A long command scrolls sideways: the keyboard has to be able to reach it. */}
   <code tabindex="0">{command}</code>
   {/* Hidden until the script is there to make it work. */}
-  <button type="button" class="copy" data-done={t(lang, 'copy.done')} hidden>{t(lang, 'copy.button')}</button>
+  <button type="button" class="copy" data-done={t(lang, 'copy.done')} data-failed={t(lang, 'copy.failed')} hidden>{t(lang, 'copy.button')}</button>
 </div>

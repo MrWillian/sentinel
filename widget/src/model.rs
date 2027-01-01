@@ -120,6 +120,7 @@ impl Model {
                 self.sessions = body.sessions;
                 self.seen.clear();
                 self.arrivals.clear();
+                self.selected = None;
             }
             StreamEvent::Session(info) => {
                 if let Some(slot) = self.sessions.iter_mut().find(|s| s.id == info.id) {
@@ -179,9 +180,11 @@ impl Model {
             id: req.id,
             created_at: req.created_at,
             can_always: req.can_always,
+            always_rule: req.always_rule,
             title: req.title,
             body: req.body,
-            can_decide: !session.observe_only,
+            can_decide: req.can_decide && !session.observe_only,
+            can_approve: req.can_approve && !session.observe_only,
         };
         if let Some(slot) = session.pending.iter_mut().find(|p| p.id == pending.id) {
             *slot = pending;
@@ -285,21 +288,51 @@ impl Model {
         pulse::elapsed(*arrived, now, animations)
     }
 
-    /// Enter aprova, Esc nega, setas trocam o pedido selecionado.
-    /// Sem um pedido visível selecionado, nenhuma tecla faz nada (WID-18, WID-46).
+    /// Enter aprova, Esc nega, setas trocam o pedido selecionado, only for
+    /// actions the card actually offers. Without a visible selected request,
+    /// no key does anything (WID-18, WID-46).
     pub fn key(&mut self, key: Key, now: SystemTime) -> Option<Action> {
-        self.sweep(now);
-        let ids = self.visible_request_ids(now);
-        let current = self.selected.clone()?;
-        if !ids.iter().any(|id| id == &current) {
-            self.selected = None;
+        self.key_with_expanded(key, now, true)
+    }
+
+    /// [`Self::key`] with the widget mode: collapsed, only the pill is visible,
+    /// so Enter and Escape decide nothing.
+    pub fn key_with_expanded(
+        &mut self,
+        key: Key,
+        now: SystemTime,
+        expanded: bool,
+    ) -> Option<Action> {
+        if !expanded && matches!(key, Key::Enter | Key::Escape) {
             return None;
         }
+        self.sweep(now);
+        let view = self.view(now);
+        let requests: Vec<&RequestView> = view
+            .sessions
+            .iter()
+            .flat_map(|row| row.requests.iter())
+            .filter(|request| request.notice.is_none())
+            .collect();
+        let current = self.selected.clone()?;
+        let Some(request) = requests.iter().find(|request| request.id == current) else {
+            self.selected = None;
+            return None;
+        };
+        let offers =
+            |wanted: ButtonAction| request.buttons.iter().any(|button| button.action == wanted);
         match key {
-            Key::Enter => Some(Action::Approve(current)),
-            Key::Escape => Some(Action::Deny(current)),
-            Key::Up => self.shift(&ids, &current, -1),
-            Key::Down => self.shift(&ids, &current, 1),
+            Key::Enter if offers(ButtonAction::Approve) => Some(Action::Approve(current)),
+            Key::Escape if offers(ButtonAction::Deny) => Some(Action::Deny(current)),
+            Key::Enter | Key::Escape => None,
+            Key::Up => {
+                let ids: Vec<String> = requests.iter().map(|r| r.id.clone()).collect();
+                self.shift(&ids, &current, -1)
+            }
+            Key::Down => {
+                let ids: Vec<String> = requests.iter().map(|r| r.id.clone()).collect();
+                self.shift(&ids, &current, 1)
+            }
         }
     }
 
@@ -363,16 +396,6 @@ impl Model {
         let id = ids[next as usize].clone();
         self.selected = Some(id.clone());
         Some(Action::Select(id))
-    }
-
-    fn visible_request_ids(&self, now: SystemTime) -> Vec<String> {
-        self.view(now)
-            .sessions
-            .into_iter()
-            .flat_map(|row| row.requests)
-            .filter(|request| request.notice.is_none())
-            .map(|request| request.id)
-            .collect()
     }
 }
 
@@ -881,29 +904,29 @@ fn request_buttons(pending: &PendingInfo, notice: Option<&'static str>) -> Vec<A
     if notice.is_some() || !pending.can_decide {
         return Vec::new();
     }
-    let mut buttons = vec![
-        ActionButton {
+    let mut buttons = Vec::new();
+    if pending.can_approve {
+        buttons.push(ActionButton {
             label: SHORT_APPROVE,
             tooltip: APPROVE.to_string(),
             style: ButtonStyle::Suggested,
             action: ButtonAction::Approve,
-        },
-        ActionButton {
-            label: SHORT_DENY,
-            tooltip: DENY.to_string(),
-            style: ButtonStyle::Destructive,
-            action: ButtonAction::Deny,
-        },
-    ];
-    if pending.can_always {
-        let rule = pending
-            .body
-            .lines()
-            .find_map(|line| line.strip_prefix("Sempre permitir: "))
-            .unwrap_or("");
+        });
+    }
+    buttons.push(ActionButton {
+        label: SHORT_DENY,
+        tooltip: DENY.to_string(),
+        style: ButtonStyle::Destructive,
+        action: ButtonAction::Deny,
+    });
+    if pending.can_approve && pending.can_always {
+        let tooltip = match &pending.always_rule {
+            Some(rule) => format!("{ALWAYS}: {rule}"),
+            None => ALWAYS.to_string(),
+        };
         buttons.push(ActionButton {
             label: SHORT_ALWAYS,
-            tooltip: format!("{ALWAYS}: {rule}"),
+            tooltip,
             style: ButtonStyle::Plain,
             action: ButtonAction::Always,
         });
@@ -1103,7 +1126,9 @@ mod tests {
             title: "Bash".into(),
             body: "ls".into(),
             can_decide: true,
+            can_approve: true,
             can_always,
+            always_rule: None,
             created_at: "2026-11-29T12:00:00.000Z".into(),
         }
     }
@@ -1571,7 +1596,10 @@ mod tests {
             body: "ls".into(),
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: false,
+            always_rule: None,
             status: "resolved".into(),
+            can_decide: true,
+            can_approve: true,
         }));
         let view = model.view(at("2026-11-29T12:00:00.000Z"));
         assert!(view.sessions[0].requests.is_empty());
@@ -2093,6 +2121,81 @@ mod tests {
     }
 
     #[test]
+    fn long_command_body_reaches_the_card_whole() {
+        let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut long = pending("long", false);
+        let command = "x".repeat(5000);
+        long.body = format!("Bash: {command}");
+        info.pending = vec![long];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let line = &view.sessions[0].requests[0].lines[0];
+        assert_eq!(line.tool.as_deref(), Some("Bash"));
+        assert_eq!(line.text, command);
+    }
+
+    #[test]
+    fn request_without_approval_keeps_only_deny() {
+        let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut no_approve = pending("no", true);
+        no_approve.can_approve = false;
+        info.pending = vec![no_approve];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        let labels = |view: &ViewModel| -> Vec<&'static str> {
+            view.sessions[0].requests[0]
+                .buttons
+                .iter()
+                .map(|b| b.label)
+                .collect()
+        };
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        assert_eq!(labels(&view), vec![SHORT_DENY]);
+
+        let mut event = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
+        event.pending.push(pending("r", true));
+        model.apply(StreamEvent::Session(event));
+        model.apply(StreamEvent::Request(RequestEvent {
+            id: "r".into(),
+            session_id: "s".into(),
+            tool: "edit".into(),
+            subject: "a".into(),
+            title: "t".into(),
+            body: "edit: a".into(),
+            created_at: "2026-11-29T12:00:00.000Z".into(),
+            can_always: true,
+            always_rule: None,
+            status: "pending".into(),
+            can_decide: true,
+            can_approve: false,
+        }));
+        let view = model.view(at("2026-11-29T12:00:00.000Z"));
+        let request = view.sessions[0]
+            .requests
+            .iter()
+            .find(|r| r.id == "r")
+            .unwrap();
+        assert_eq!(
+            request.buttons.iter().map(|b| b.label).collect::<Vec<_>>(),
+            vec![SHORT_DENY]
+        );
+    }
+
+    #[test]
+    fn the_always_hint_reads_only_the_rule_field() {
+        let mut request = pending("r", true);
+        request.body = "mcp__x__y: a\nSempre permitir: outra\nSempre permitir: regra".into();
+        request.always_rule = Some("regra".into());
+        let buttons = request_buttons(&request, None);
+        assert_eq!(buttons[2].tooltip, "Sempre permitir: regra");
+
+        request.always_rule = None;
+        let buttons = request_buttons(&request, None);
+        assert_eq!(buttons[2].tooltip, "Sempre permitir");
+    }
+
+    #[test]
     fn request_card_lines_buttons_and_order() {
         let mut info = session("s", "s", "rodando", "2026-11-29T12:00:00.000Z");
         let mut single = pending("one", false);
@@ -2100,6 +2203,7 @@ mod tests {
         single.created_at = "2026-11-29T11:57:00.000Z".into();
         let mut triple = pending("three", true);
         triple.body = "Bash: npm test\n\u{26a0} fora do sandbox\nSempre permitir: npm test".into();
+        triple.always_rule = Some("npm test".into());
         triple.created_at = "2026-11-29T11:58:00.000Z".into();
         info.pending = vec![single, triple];
         let mut model = Model::new();
@@ -2278,7 +2382,10 @@ mod tests {
             body: "ls".into(),
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: false,
+            always_rule: None,
             status: "pending".into(),
+            can_decide: true,
+            can_approve: true,
         })
     }
 
@@ -2412,7 +2519,10 @@ mod tests {
             body: "ls".into(),
             created_at: "2026-11-29T12:00:00.000Z".into(),
             can_always: false,
+            always_rule: None,
             status: "resolved".into(),
+            can_decide: true,
+            can_approve: true,
         })
     }
 
@@ -2544,6 +2654,32 @@ mod tests {
             .text_parts
             .iter()
             .all(|(text, _)| !text.contains("pendente") && !text.contains("esperando")));
+    }
+
+    #[test]
+    fn refused_reply_has_no_buttons_after_the_stream_events() {
+        let t = "2026-11-29T12:00:00.000Z";
+        let before = SessionsResponse {
+            sessions: vec![session("s1", "a", "rodando", t)],
+        };
+        let mut after = before.clone();
+        let mut req = pending("r1", true);
+        req.can_decide = false;
+        after.sessions[0].state = "pede_permissao".into();
+        after.sessions[0].pending.push(req);
+
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(before.clone()));
+        let events = sentinel::daemon::stream::diff(&before, &after);
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, StreamEvent::Request(r) if !r.can_decide)));
+        for event in events {
+            model.apply(event);
+        }
+        let view = model.view(at("2026-11-29T12:00:30.000Z"));
+        assert_eq!(view.sessions[0].requests.len(), 1);
+        assert!(view.sessions[0].requests[0].buttons.is_empty());
     }
 
     #[test]
@@ -2910,5 +3046,65 @@ mod tests {
                 ("app (cd34)", Some("workspace tern")),
             ]
         );
+    }
+
+    #[test]
+    fn a_new_snapshot_clears_the_selection() {
+        let mut info = session("s1", "a", "rodando", T0);
+        info.pending = vec![pending("r1", false)];
+        let mut model = Model::new();
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![info.clone()],
+        }));
+        model.select(Some("r1".into()));
+        assert_eq!(model.selected_id().as_deref(), Some("r1"));
+        model.apply(StreamEvent::Snapshot(SessionsResponse {
+            sessions: vec![info],
+        }));
+        assert_eq!(model.selected_id(), None);
+        assert_eq!(model.key(Key::Enter, at(T0)), None);
+    }
+
+    #[test]
+    fn collapsed_widget_ignores_enter_and_escape() {
+        let mut model = with_requests(&["r1"]);
+        let now = at(T0);
+        model.select(Some("r1".into()));
+        assert_eq!(model.key_with_expanded(Key::Enter, now, false), None);
+        assert_eq!(model.key_with_expanded(Key::Escape, now, false), None);
+        assert_eq!(model.selected_id().as_deref(), Some("r1"));
+        assert_eq!(
+            model.key_with_expanded(Key::Enter, now, true),
+            Some(Action::Approve("r1".into()))
+        );
+        assert_eq!(
+            model.key_with_expanded(Key::Escape, now, true),
+            Some(Action::Deny("r1".into()))
+        );
+    }
+
+    #[test]
+    fn keys_only_trigger_actions_the_card_offers() {
+        let now = at("2026-11-29T12:00:00.000Z");
+        let mut info = session("s1", "a", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut no_approve = pending("r1", true);
+        no_approve.can_approve = false;
+        info.pending.push(no_approve);
+        let mut model = Model::new();
+        model.apply(StreamEvent::Session(info));
+        model.select(Some("r1".into()));
+        assert_eq!(model.key(Key::Enter, now), None);
+        assert_eq!(model.key(Key::Escape, now), Some(Action::Deny("r1".into())));
+
+        // A refused opencode reply has no buttons at all: both keys are ignored.
+        let mut refused = session("s2", "b", "rodando", "2026-11-29T12:00:00.000Z");
+        let mut req = pending("r2", false);
+        req.can_decide = false;
+        req.can_approve = false;
+        refused.pending.push(req);
+        model.apply(StreamEvent::Session(refused));
+        model.select(Some("r2".into()));
+        assert_eq!(model.key(Key::Enter, now), None);
+        assert_eq!(model.key(Key::Escape, now), None);
     }
 }

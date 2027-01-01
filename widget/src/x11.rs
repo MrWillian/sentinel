@@ -388,6 +388,41 @@ impl X11 {
         self.schedule_retry();
     }
 
+    /// Which of `codes` are physically down right now, whichever window had
+    /// focus when they went down. `None` when the server cannot be asked.
+    pub fn keys_down(&self, codes: &[u32]) -> Option<Vec<u32>> {
+        let outcome = self.with(|handle| {
+            handle
+                .conn
+                .query_keymap()
+                .map_err(connection)?
+                .reply()
+                .map_err(classify)
+        })?;
+        match outcome {
+            Ok(reply) => Some(
+                codes
+                    .iter()
+                    .copied()
+                    .filter(|&code| {
+                        reply
+                            .keys
+                            .get(code as usize / 8)
+                            .is_some_and(|byte| byte & (1 << (code % 8)) != 0)
+                    })
+                    .collect(),
+            ),
+            Err(failure) => {
+                self.log
+                    .write(&format!("x11: querying the keyboard failed: {failure}"));
+                if failure.is_connection() {
+                    self.drop_connection();
+                }
+                None
+            }
+        }
+    }
+
     /// Moves the window to `origin`, on the shared connection.
     pub fn place(&self, xid: u32, origin: (i32, i32)) {
         if origin.0 == 0 && origin.1 == 0 {

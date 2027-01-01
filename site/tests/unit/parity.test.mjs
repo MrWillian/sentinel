@@ -86,13 +86,13 @@ test('faq parity fails on a question or a placeholder of one language only', asy
     mutate: (root) => edit(root, 'src/content/en/faq.md', (s) => `${s}\n## One more?\n\nYes.\n`),
   });
   assert.equal(extra.ok, false);
-  assert.match(extra.output, /block "faq\.md" has 5 questions in pt and 6 in en/);
+  assert.match(extra.output, /block "faq\.md" has 6 questions in pt and 7 in en/);
 
   const marker = await buildCopy(t, {
     mutate: (root) => edit(root, 'src/content/en/faq.md', (s) => s.replace('{cmd.uninstall}', 'it')),
   });
   assert.equal(marker.ok, false);
-  assert.match(marker.output, /question 5 has different placeholders/);
+  assert.match(marker.output, /question 6 has different placeholders/);
 });
 
 test('a placeholder missing from product.json fails even in both languages', async (t) => {

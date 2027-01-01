@@ -21,6 +21,53 @@ pub struct Handlers {
     pub select: Pick,
 }
 
+/// The permission card and its action buttons, kept so the window can track
+/// where each card sits and which request a pointer press belongs to.
+pub struct RequestCardWidgets {
+    pub id: String,
+    pub card: gtk4::Widget,
+    pub buttons: Vec<(model::ButtonAction, gtk4::Button)>,
+}
+
+/// The expanded view tree and its permission cards.
+pub struct BuiltView {
+    pub root: gtk4::Widget,
+    pub requests: Vec<RequestCardWidgets>,
+}
+
+fn ancestor_viewport(widget: &gtk4::Widget) -> Option<gtk4::Viewport> {
+    let mut parent = widget.parent();
+    while let Some(current) = parent {
+        if let Some(viewport) = current.downcast_ref::<gtk4::Viewport>() {
+            return Some(viewport.clone());
+        }
+        parent = current.parent();
+    }
+    None
+}
+
+/// Start of the widget name of each header and session button. The name is what
+/// finds the same control again in a rebuilt tree.
+pub const CONTROL_PREFIX: &str = "sentinel-";
+
+/// Moves keyboard focus without letting the scrolled list jump to the widget.
+/// Clicking a partly visible card should not scroll the button away from the
+/// pointer before the release.
+pub fn grab_focus_without_scroll(widget: &gtk4::Widget) -> bool {
+    let viewport = ancestor_viewport(widget);
+    let previous = viewport
+        .as_ref()
+        .map(|viewport| viewport.is_scroll_to_focus());
+    if let Some(viewport) = &viewport {
+        viewport.set_scroll_to_focus(false);
+    }
+    let focused = widget.grab_focus();
+    if let (Some(viewport), Some(previous)) = (viewport, previous) {
+        viewport.set_scroll_to_focus(previous);
+    }
+    focused
+}
+
 pub fn app_icon() -> gtk4::gdk::Texture {
     gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_static(include_bytes!(
         "../assets/sentinel-128.png"
@@ -52,17 +99,27 @@ pub fn apply_window_icon(window: &libadwaita::ApplicationWindow) {
     window.connect_realize(apply);
 }
 
-pub fn build(vm: &ViewModel, handlers: &Handlers, selected: Option<&str>) -> gtk4::Widget {
-    build_with_notices(vm, handlers, selected, &[])
+pub fn build(vm: &ViewModel, handlers: &Handlers, _selected: Option<&str>) -> gtk4::Widget {
+    build_with_notices(vm, handlers, _selected, &[])
 }
 
 /// [`Self::build`] with the integration notice lines of the expanded header.
 pub fn build_with_notices(
     vm: &ViewModel,
     handlers: &Handlers,
-    selected: Option<&str>,
+    _selected: Option<&str>,
     integration_notices: &[String],
 ) -> gtk4::Widget {
+    build_with_cards(vm, handlers, integration_notices).root
+}
+
+/// Builds the expanded view and returns its permission cards for hit testing
+/// and position tracking.
+pub fn build_with_cards(
+    vm: &ViewModel,
+    handlers: &Handlers,
+    integration_notices: &[String],
+) -> BuiltView {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     root.add_css_class("sentinel");
     root.set_hexpand(true);
@@ -70,14 +127,18 @@ pub fn build_with_notices(
     append_integration_notices(&header_block, integration_notices);
     root.append(&header_block);
     root.append(&summary_row(&vm.header.summary));
+    let mut requests = Vec::new();
     if let Some(title) = vm.empty {
         root.append(&empty_page(title));
     } else {
         for group in &vm.groups {
-            root.append(&group_block(group, handlers, selected));
+            root.append(&group_block_with(group, handlers, &mut requests));
         }
     }
-    root.upcast()
+    BuiltView {
+        root: root.upcast(),
+        requests,
+    }
 }
 
 /// Widest the collapsed pill may be: the expanded window's width (AD-024,
@@ -249,6 +310,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
         .icon_name("view-pin-symbolic")
         .tooltip_text("Fixar: trava a posição e mantém no topo")
         .build();
+    pin.set_widget_name(&format!("{CONTROL_PREFIX}pin"));
     pin.add_css_class("flat");
     pin.set_valign(gtk4::Align::Center);
     pin.update_property(&[Property::Label("Fixar: trava a posição e mantém no topo")]);
@@ -263,6 +325,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
         .icon_name("pan-down-symbolic")
         .tooltip_text("Recolher")
         .build();
+    collapse.set_widget_name(&format!("{CONTROL_PREFIX}collapse"));
     collapse.add_css_class("flat");
     collapse.set_valign(gtk4::Align::Center);
     collapse.update_property(&[Property::Label("Recolher")]);
@@ -276,6 +339,7 @@ fn header(header: &model::HeaderView, handlers: &Handlers) -> gtk4::Box {
         .icon_name("window-close-symbolic")
         .tooltip_text("Fechar o widget")
         .build();
+    close.set_widget_name(&format!("{CONTROL_PREFIX}close"));
     close.add_css_class("flat");
     close.set_valign(gtk4::Align::Center);
     close.update_property(&[Property::Label("Fechar o widget")]);
@@ -329,9 +393,23 @@ fn symbol_accessible_name(session: &model::SessionView) -> &str {
 /// with the state in a dot on its corner when `tone` is given. A system that
 /// cannot decode the drawing shows the name instead.
 fn symbol_widget(session: &model::SessionView, size: i32, tone: Option<Tone>) -> gtk4::Widget {
+    symbol_widget_on(session, size, tone, agents::Surface::Card)
+}
+
+/// The symbol drawn on the surface that holds it: the card or the amber
+/// request band, which needs the high-contrast tile in the dark theme.
+fn symbol_widget_on(
+    session: &model::SessionView,
+    size: i32,
+    tone: Option<Tone>,
+    surface: agents::Surface,
+) -> gtk4::Widget {
     let name = symbol_accessible_name(session);
     let dark = libadwaita::StyleManager::default().is_dark();
-    let drawing: gtk4::Widget = match session.symbol.and_then(|s| agents::texture(s, dark)) {
+    let drawing: gtk4::Widget = match session
+        .symbol
+        .and_then(|s| agents::texture_on(s, dark, surface))
+    {
         Some(texture) => {
             let image = gtk4::Image::from_paintable(Some(&texture));
             image.set_pixel_size(size);
@@ -470,7 +548,22 @@ fn group_has_title(group: &model::GroupView) -> bool {
         .any(|session| !request_only(session, group.tone))
 }
 
-fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&str>) -> gtk4::Box {
+// Frozen tests still call the old signatures; production uses the `_with` forms.
+#[cfg(test)]
+fn group_block(
+    group: &model::GroupView,
+    handlers: &Handlers,
+    _selected: Option<&str>,
+) -> gtk4::Box {
+    let mut requests = Vec::new();
+    group_block_with(group, handlers, &mut requests)
+}
+
+fn group_block_with(
+    group: &model::GroupView,
+    handlers: &Handlers,
+    requests: &mut Vec<RequestCardWidgets>,
+) -> gtk4::Box {
     let block = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     block.add_css_class("group");
     if group_has_title(group) {
@@ -481,16 +574,16 @@ fn group_block(group: &model::GroupView, handlers: &Handlers, selected: Option<&
         block.append(&title);
     }
     for session in &group.sessions {
-        block.append(&session_card(session, group.tone, handlers, selected));
+        block.append(&session_card_with(session, group.tone, handlers, requests));
     }
     block
 }
 
-fn session_card(
+fn session_card_with(
     session: &model::SessionView,
     tone: Tone,
     handlers: &Handlers,
-    selected: Option<&str>,
+    requests: &mut Vec<RequestCardWidgets>,
 ) -> gtk4::Box {
     if session.layout == model::CardLayout::Compact {
         // A finished session never holds a pending request (the model puts it
@@ -509,7 +602,7 @@ fn session_card(
             stack.append(&line);
         }
         for request in &session.requests {
-            stack.append(&request_card(request, session, handlers, selected));
+            stack.append(&request_card_with(request, session, handlers, requests));
         }
         return stack;
     }
@@ -578,7 +671,7 @@ fn session_card(
         card.append(&button);
     }
     for request in &session.requests {
-        card.append(&request_card(request, session, handlers, selected));
+        card.append(&request_card_with(request, session, handlers, requests));
     }
     card
 }
@@ -636,15 +729,28 @@ fn done_name_label(session: &model::SessionView) -> gtk4::Label {
 /// The permission card (V3-04): an amber band with `Pede permissão` and the
 /// time, the session name, the whole body in a mono block (AD-020) and the three
 /// buttons. The border and glow come from `.request-card` in the stylesheet.
+// Frozen tests still call the old signature; production uses `request_card_with`.
+#[cfg(test)]
 fn request_card(
     request: &model::RequestView,
     session: &model::SessionView,
     handlers: &Handlers,
-    selected: Option<&str>,
+    _selected: Option<&str>,
+) -> gtk4::Box {
+    let mut requests = Vec::new();
+    request_card_with(request, session, handlers, &mut requests)
+}
+
+fn request_card_with(
+    request: &model::RequestView,
+    session: &model::SessionView,
+    handlers: &Handlers,
+    requests: &mut Vec<RequestCardWidgets>,
 ) -> gtk4::Box {
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     card.add_css_class("request-card");
     card.set_focusable(true);
+    card.set_focus_on_click(false);
     // Clip the band to the rounded corners.
     card.set_overflow(gtk4::Overflow::Hidden);
     let id = request.id.clone();
@@ -655,20 +761,19 @@ fn request_card(
     let id = request.id.clone();
     let on_select = Rc::clone(&handlers.select);
     let click = gtk4::GestureClick::new();
-    click.connect_released(move |_, _, _, _| on_select(&id));
+    click.connect_pressed(move |gesture, _, _, _| {
+        let card = gesture.widget();
+        grab_focus_without_scroll(&card);
+        on_select(&id);
+    });
     card.add_controller(click);
-    if selected == Some(request.id.as_str()) {
-        card.connect_map(|card| {
-            card.grab_focus();
-        });
-    }
     if let Some(ms) = request.pulse_ms {
         arriving(&card, ms);
     }
 
     let band = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     band.add_css_class("request-band");
-    let symbol = symbol_widget(session, 28, None);
+    let symbol = symbol_widget_on(session, 28, None, agents::Surface::Amber);
     symbol.set_valign(gtk4::Align::Center);
     band.append(&symbol);
     let label = gtk4::Label::new(Some("⚠ Pede permissão"));
@@ -709,6 +814,7 @@ fn request_card(
     if !request.lines.is_empty() {
         body.append(&code_block(&request.lines));
     }
+    let mut button_widgets = Vec::new();
     if !request.buttons.is_empty() {
         let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         row.set_homogeneous(true);
@@ -716,14 +822,26 @@ fn request_card(
         for action in &request.buttons {
             let button = action_button(action);
             let request_id = request.id.clone();
+            let focus_id = request.id.clone();
+            let on_select = Rc::clone(&handlers.select);
+            let button_focus = gtk4::EventControllerFocus::new();
+            button_focus.connect_enter(move |_| on_select(&focus_id));
+            button.add_controller(button_focus);
+            let action_kind = action.action;
             let action = action.clone();
             let on_request = Rc::clone(&handlers.request);
             button.connect_clicked(move |_| on_request(&request_id, &action));
+            button_widgets.push((action_kind, button.clone()));
             row.append(&button);
         }
         body.append(&row);
     }
     card.append(&body);
+    requests.push(RequestCardWidgets {
+        id: request.id.clone(),
+        card: card.clone().upcast(),
+        buttons: button_widgets,
+    });
     card
 }
 
@@ -753,22 +871,41 @@ fn code_block(lines: &[CodeLine]) -> gtk4::Box {
     block
 }
 
+/// The palette colour of the tool name in a code block. It has to be one of
+/// `sentinel_*` (so a theme switch resolves the other theme's cyan) and keep
+/// at least 4.5:1 as text on the code surface in both themes.
+const CODE_TOOL_COLOR: &str = "sentinel_cyan";
+
 /// One body line. Tool and text share a single wrapping label so the tool can
 /// never take room from the text: the label always gets the full block width,
 /// breaks on word (and on character when a word does not fit) and never
 /// ellipsizes (AD-020).
 fn code_line(line: &CodeLine) -> gtk4::Label {
+    let (tone, spans) = code_line_style(line);
+    let text = if line.warning || line.tool.is_none() {
+        line.text.clone()
+    } else {
+        match &line.tool {
+            Some(tool) if !line.text.is_empty() => format!("{tool} · {}", line.text),
+            Some(tool) => tool.clone(),
+            None => line.text.clone(),
+        }
+    };
+    let expand = line.warning || line.tool.is_none() || !line.text.is_empty();
+    mono_label(&text, tone, expand, &spans)
+}
+
+/// The CSS classes and Pango colour spans a code line uses. The tool name
+/// takes the palette cyan, both when it is alone (`tool` class, resolved by
+/// `style.css`) and when it shares the label with the command (`spans`).
+fn code_line_style(line: &CodeLine) -> (&'static str, Vec<(usize, usize, &'static str)>) {
     if line.warning {
-        return mono_label(&line.text, "warning", true, &[]);
+        return ("warning", Vec::new());
     }
     match &line.tool {
-        Some(tool) if !line.text.is_empty() => {
-            let text = format!("{tool} · {}", line.text);
-            let end = tool.len();
-            mono_label(&text, "monospace", true, &[(0, end, "accent_color")])
-        }
-        Some(tool) => mono_label(tool, "accent", false, &[]),
-        None => mono_label(&line.text, "monospace", true, &[]),
+        Some(tool) if !line.text.is_empty() => ("none", vec![(0, tool.len(), CODE_TOOL_COLOR)]),
+        Some(_) => ("tool", Vec::new()),
+        None => ("none", Vec::new()),
     }
 }
 
@@ -776,7 +913,8 @@ fn code_line(line: &CodeLine) -> gtk4::Label {
 fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str)]) -> gtk4::Label {
     let label = gtk4::Label::new(Some(text));
     label.add_css_class("monospace");
-    if tone != "monospace" {
+    label.add_css_class("code-line");
+    if tone != "none" {
         label.add_css_class(tone);
     }
     label.set_valign(gtk4::Align::Start);
@@ -795,7 +933,7 @@ fn mono_label(text: &str, tone: &str, expand: bool, spans: &[(usize, usize, &str
         // The theme colours only resolve once the label is attached to a
         // displayed tree, so the span attributes are applied on `map`. A theme
         // switch rebuilds the tree, which maps the label again, so the tool
-        // keeps its accent without a second hook here.
+        // takes the other theme's palette cyan without a second hook here.
         let spans: Vec<(u32, u32, String)> = spans
             .iter()
             .map(|(start, end, color)| (*start as u32, *end as u32, (*color).to_string()))
@@ -852,6 +990,10 @@ fn card_action_button(
     handlers: &Handlers,
 ) -> gtk4::Button {
     let button = action_button(action);
+    button.set_widget_name(&format!(
+        "{CONTROL_PREFIX}{:?}-{}",
+        action.action, session.id
+    ));
     let session_id = session.id.clone();
     let action = action.clone();
     let on_session = Rc::clone(&handlers.session);
@@ -1209,6 +1351,88 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn focusing_a_partial_card_without_scroll_keeps_the_list_in_place() {
+        crate::gtk_test::with_gtk(|| {
+            let window = gtk4::Window::builder()
+                .default_width(300)
+                .default_height(200)
+                .build();
+            let scroll = gtk4::ScrolledWindow::builder()
+                .vexpand(true)
+                .hexpand(true)
+                .build();
+            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            let top = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            top.set_size_request(-1, 180);
+            column.append(&top);
+            let target = gtk4::Button::with_label("target");
+            target.set_size_request(-1, 60);
+            column.append(&target);
+            scroll.set_child(Some(&column));
+            window.set_child(Some(&scroll));
+            window.present();
+            gtk4::test_widget_wait_for_draw(&window);
+            let before = scroll.vadjustment().value();
+            let viewport = ancestor_viewport(target.upcast_ref::<gtk4::Widget>())
+                .expect("the scrolled window wraps its child in a viewport");
+            grab_focus_without_scroll(target.upcast_ref());
+            gtk4::test_widget_wait_for_draw(&window);
+            assert_eq!(scroll.vadjustment().value(), before);
+            assert_eq!(
+                window.focus_widget().as_ref(),
+                Some(target.upcast_ref::<gtk4::Widget>())
+            );
+            assert!(
+                viewport.is_scroll_to_focus(),
+                "keyboard focus navigation still scrolls to the selected card"
+            );
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn keyboard_focus_scrolls_a_partly_visible_card_into_view() {
+        crate::gtk_test::with_gtk(|| {
+            let window = gtk4::Window::builder()
+                .default_width(300)
+                .default_height(200)
+                .build();
+            let scroll = gtk4::ScrolledWindow::builder()
+                .vexpand(true)
+                .hexpand(true)
+                .build();
+            let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            let top = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            top.set_size_request(-1, 260);
+            column.append(&top);
+            let target = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            target.set_focusable(true);
+            target.set_size_request(-1, 60);
+            column.append(&target);
+            scroll.set_child(Some(&column));
+            window.set_child(Some(&scroll));
+            window.present();
+            gtk4::test_widget_wait_for_draw(&window);
+            let before = scroll.vadjustment().value();
+            target.grab_focus();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while scroll.vadjustment().value() <= before && std::time::Instant::now() < deadline {
+                gtk4::test_widget_wait_for_draw(&window);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(
+                scroll.vadjustment().value() > before,
+                "keyboard focus must still scroll the selected card into view"
+            );
+            assert_eq!(
+                window.focus_widget().as_ref(),
+                Some(target.upcast_ref::<gtk4::Widget>())
+            );
+        });
+    }
+
+    #[test]
     fn the_symbol_name_is_the_agent_name_on_the_card() {
         for (symbol, agent, name) in [
             (agents::Symbol::Claude, None, "Claude"),
@@ -1220,6 +1444,30 @@ mod tests {
             session.symbol = Some(symbol);
             session.agent = agent.map(str::to_string);
             assert_eq!(symbol_accessible_name(&session), name, "{symbol:?}");
+        }
+    }
+
+    /// True when GTK's own accessibility check reports the Label value equals
+    /// `expected`; it fails with the actual value in the message otherwise.
+    fn accessible_label_is(widget: &gtk4::Widget, expected: &str) -> bool {
+        use gtk4::glib::translate::ToGlibPtr;
+        let accessible: &gtk4::Accessible = widget.upcast_ref();
+        let expected = std::ffi::CString::new(expected).unwrap();
+        // SAFETY: a plain GTK test query; the vararg is the expected string
+        // for an accessible property of type string. The returned string (on
+        // mismatch) is freed with g_free.
+        let mismatch = unsafe {
+            gtk4::ffi::gtk_test_accessible_check_property(
+                accessible.to_glib_none().0,
+                gtk4::ffi::GTK_ACCESSIBLE_PROPERTY_LABEL,
+                expected.as_ptr(),
+            )
+        };
+        if mismatch.is_null() {
+            true
+        } else {
+            unsafe { gtk4::glib::ffi::g_free(mismatch as *mut std::ffi::c_void) };
+            false
         }
     }
 
@@ -1247,10 +1495,56 @@ mod tests {
                     "tooltip {symbol:?}"
                 );
                 assert!(
-                    gtk4::test_accessible_has_property(&child, gtk4::AccessibleProperty::Label),
-                    "accessible label {symbol:?}"
+                    accessible_label_is(&child, name),
+                    "accessible label value is not {name:?} for {symbol:?}"
                 );
             }
+            manager.set_color_scheme(libadwaita::ColorScheme::Default);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored on the host"]
+    fn the_request_band_uses_the_amber_surface_texture_in_the_dark_theme() {
+        crate::gtk_test::with_gtk(|| {
+            let manager = libadwaita::StyleManager::default();
+            manager.set_color_scheme(libadwaita::ColorScheme::ForceDark);
+            let mut session = view_of("a", true);
+            session.symbol = Some(agents::Symbol::Claude);
+            let handlers = Handlers {
+                request: Rc::new(|_, _| {}),
+                session: Rc::new(|_, _| {}),
+                pin: Rc::new(|| {}),
+                collapse: Rc::new(|| {}),
+                expand: Rc::new(|| {}),
+                close: Rc::new(|| {}),
+                select: Rc::new(|_| {}),
+            };
+            let card = request_card(&session.requests[0], &session, &handlers, None);
+            let band = card
+                .first_child()
+                .and_downcast::<gtk4::Box>()
+                .expect("band");
+            let symbol = band
+                .first_child()
+                .and_downcast::<gtk4::Overlay>()
+                .expect("symbol");
+            let image = symbol.child().and_downcast::<gtk4::Image>().expect("image");
+            let drawn = image.paintable().expect("paintable");
+            let amber = agents::texture_on(agents::Symbol::Claude, true, agents::Surface::Amber)
+                .expect("amber svg");
+            let card = agents::texture_on(agents::Symbol::Claude, true, agents::Surface::Card)
+                .expect("card svg");
+            assert_eq!(
+                drawn,
+                amber.upcast::<gtk4::gdk::Paintable>(),
+                "the request band must draw the Surface::Amber texture"
+            );
+            assert_ne!(
+                drawn,
+                card.upcast::<gtk4::gdk::Paintable>(),
+                "the request band must not draw the card texture"
+            );
             manager.set_color_scheme(libadwaita::ColorScheme::Default);
         });
     }
@@ -1272,5 +1566,40 @@ mod tests {
             }
             assert_eq!(labels, 2);
         });
+    }
+
+    #[test]
+    fn the_code_tool_uses_the_palette_cyan_at_4_5_to_1_in_both_themes() {
+        use crate::palette::{colors, contrast, define_colors, Theme};
+        let line = CodeLine {
+            tool: Some("Bash".into()),
+            text: "ls -la".into(),
+            warning: false,
+        };
+        let (_, spans) = code_line_style(&line);
+        assert_eq!(spans, vec![(0, 4, CODE_TOOL_COLOR)]);
+        let alone = code_line_style(&CodeLine {
+            tool: Some("Bash".into()),
+            text: String::new(),
+            warning: false,
+        });
+        assert_eq!(alone.0, "tool");
+        assert_eq!(spans[0].2, "sentinel_cyan");
+        for theme in [Theme::Light, Theme::Dark] {
+            let palette = colors(theme);
+            assert!(
+                define_colors(theme).contains(&format!(
+                    "@define-color sentinel_cyan {};",
+                    palette.cyan.to_hex()
+                )),
+                "{theme:?} does not define sentinel_cyan"
+            );
+            let ratio = contrast(palette.cyan, palette.code);
+            assert!(
+                ratio >= 4.5,
+                "{theme:?}: tool on code = {ratio:.2}, below 4.5:1"
+            );
+        }
+        assert_ne!(colors(Theme::Light).cyan, colors(Theme::Dark).cyan);
     }
 }

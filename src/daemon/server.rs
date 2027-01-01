@@ -7,6 +7,7 @@ use crate::daemon::{
     agents, decision, events, integrations, permission, seen, session_actions, stream,
 };
 use crate::eventlog::EventLog;
+use crate::focus::Cancel;
 use crate::notifier::{Notifier, NotifierEvent};
 use crate::token;
 use axum::extract::{Request, State as AxState};
@@ -35,6 +36,8 @@ pub struct Ctx {
     pub token: String,
     /// Connected `GET /v1/stream` clients. Permission requests stay quiet while it is non-zero.
     pub clients: watch::Sender<usize>,
+    /// Set on shutdown so a hung Orca workspace lookup stops and kills its group.
+    pub cancel: Cancel,
 }
 
 impl Ctx {
@@ -53,6 +56,7 @@ impl Ctx {
             config,
             token,
             clients: watch::channel(0).0,
+            cancel: Cancel::new(),
         }
     }
 }
@@ -89,6 +93,7 @@ pub async fn serve(
         ctx,
         shutdown: stop_rx,
     };
+    let cancel = app.ctx.cancel.clone();
     let dispatcher = tokio::spawn(dispatch(app.clone(), app.ctx.notifier.subscribe()));
     let expirer = tokio::spawn(expire_sessions(app.ctx.state.clone()));
     let router = Router::new()
@@ -108,6 +113,7 @@ pub async fn serve(
     let result = axum::serve(listener, router)
         .with_graceful_shutdown(async move {
             shutdown.await;
+            cancel.cancel();
             let _ = stop_tx.send(true);
         })
         .await;

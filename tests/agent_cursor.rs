@@ -6,10 +6,11 @@ use common::*;
 use sentinel::agent::Agent;
 use sentinel::config::Paths;
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 macro_rules! fixture {
     ($name:literal) => {
@@ -141,14 +142,40 @@ async fn unrecognized_cursor_payload_exits_zero_and_flags_the_agent() {
 }
 
 /// The body of the one `POST` the hook makes, read by a daemon stand-in.
+/// The hook may give up before sending anything (it has an 80 ms budget); EOF
+/// must fail the test instead of spinning forever, and every wait has a short
+/// deadline so a starved runner fails instead of hanging the suite.
 fn one_post(listener: TcpListener) -> std::thread::JoinHandle<Value> {
+    const TIMEOUT: Duration = Duration::from_secs(5);
+    listener.set_nonblocking(true).unwrap();
     std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
+        let deadline = Instant::now() + TIMEOUT;
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "the hook did not connect");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => panic!("accepting the hook connection: {e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "the hook connected after the deadline");
+        stream.set_read_timeout(Some(left)).unwrap();
+        stream.set_write_timeout(Some(TIMEOUT)).unwrap();
         let mut reader = BufReader::new(stream);
         let mut length = 0;
         loop {
             let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
+            let read = reader
+                .read_line(&mut line)
+                .unwrap_or_else(|e| panic!("reading the request headers: {e}"));
+            assert!(
+                read > 0,
+                "the hook closed the connection before the headers ended: {line:?}"
+            );
             if line == "\r\n" {
                 break;
             }
@@ -157,7 +184,9 @@ fn one_post(listener: TcpListener) -> std::thread::JoinHandle<Value> {
             }
         }
         let mut body = vec![0; length];
-        reader.read_exact(&mut body).unwrap();
+        reader
+            .read_exact(&mut body)
+            .unwrap_or_else(|e| panic!("reading the request body: {e}"));
         reader
             .get_mut()
             .write_all(b"HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\n\r\n")
@@ -333,6 +362,79 @@ async fn cursor_session_never_waits_or_asks() {
     assert_eq!(status, 200, "{answer}");
     let session = card(&d, "rodando").await;
     assert_eq!(session["pending"], json!([]));
+    // Nor does one for a session the daemon never saw create a card (AC 3).
+    let mut unknown = ask.clone();
+    unknown["session_id"] = json!("never-seen");
+    let (status, answer) = d
+        .call("POST", "/v1/permission", Some(&unknown.to_string()))
+        .await;
+    assert_eq!(status, 200, "{answer}");
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    assert!(!raw.contains("never-seen"), "{raw}");
+    assert!(!raw.contains("esperando"), "{raw}");
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_unknown_permission_and_notification_events_create_no_session() {
+    let d = Daemon::start("cursor-observe-events", config(3)).await;
+    for (n, event) in [
+        json!({
+            "session_id": "never-seen-permission",
+            "cwd": "/tmp/p",
+            "hook_event": "PermissionRequest",
+            "tool": "Bash",
+            "input": { "command": "ls" },
+            "agent": "cursor",
+        }),
+        json!({
+            "session_id": "never-seen-notification",
+            "cwd": "/tmp/p",
+            "hook_event": "Notification",
+            "notification_type": "idle_prompt",
+            "message": "oi",
+            "agent": "cursor",
+        }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (status, answer) = d.call("POST", "/v1/event", Some(&event.to_string())).await;
+        assert_eq!(status, 202, "case {n}: {answer}");
+    }
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    assert!(!raw.contains("never-seen"), "{raw}");
+    assert!(!raw.contains("esperando"), "{raw}");
+
+    let prompt = json!({
+        "session_id": "known",
+        "cwd": "/tmp/p",
+        "hook_event": "UserPromptSubmit",
+        "agent": "cursor",
+    });
+    assert_eq!(
+        d.call("POST", "/v1/event", Some(&prompt.to_string()))
+            .await
+            .0,
+        202
+    );
+    let notice = json!({
+        "session_id": "known",
+        "cwd": "/tmp/p",
+        "hook_event": "Notification",
+        "notification_type": "idle_prompt",
+        "message": "oi",
+        "agent": "cursor",
+    });
+    assert_eq!(
+        d.call("POST", "/v1/event", Some(&notice.to_string()))
+            .await
+            .0,
+        202
+    );
+    let sessions = get(&d, "/v1/sessions").await;
+    assert_eq!(sessions["sessions"][0]["state"], "rodando", "{sessions}");
+    assert_eq!(sessions["sessions"][0]["pending"], json!([]), "{sessions}");
     d.stop().await;
 }
 
@@ -499,5 +601,29 @@ async fn a_cursor_stop_without_generation_id_notifies() {
     payload.as_object_mut().unwrap().remove("generation_id");
     hook(&paths, &CURSOR, &payload.to_string()).await;
     assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_observe_only_refuses_every_decision() {
+    let d = Daemon::start("cursor-refuses", config(30)).await;
+    let ask = json!({
+        "session_id": "82de43f6-e238-472b-87b1-b119402cd225", "cwd": "/tmp/p",
+        "hook_event": "PermissionRequest", "tool": "Bash",
+        "input": { "command": "ls" }, "agent": "cursor",
+    });
+    let (status, _) = d
+        .call("POST", "/v1/permission", Some(&ask.to_string()))
+        .await;
+    assert_eq!(status, 200);
+    for (id, action) in [("r-1", "approve"), ("r-1", "deny"), ("r-1", "always")] {
+        let body = json!({ "action": action }).to_string();
+        let (status, _) = d
+            .call("POST", &format!("/v1/requests/{id}/decision"), Some(&body))
+            .await;
+        assert_eq!(status, 409, "{action}");
+    }
+    let (_, raw) = d.call("GET", "/v1/sessions", None).await;
+    assert!(!raw.contains("pending"), "{raw}");
     d.stop().await;
 }

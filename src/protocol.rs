@@ -180,6 +180,9 @@ pub struct PendingInfo {
     pub created_at: String,
     #[serde(default)]
     pub can_always: bool,
+    /// The rule "Sempre permitir" would store, as the widget shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_rule: Option<String>,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -187,6 +190,9 @@ pub struct PendingInfo {
     /// Whether a decision here reaches the agent.
     #[serde(default = "yes")]
     pub can_decide: bool,
+    /// Whether the request may offer Aprovar/Sempre permitir (AD-072).
+    #[serde(default = "yes")]
+    pub can_approve: bool,
 }
 
 impl Default for PendingInfo {
@@ -197,9 +203,11 @@ impl Default for PendingInfo {
             id: String::new(),
             created_at: String::new(),
             can_always: false,
+            always_rule: None,
             title: String::new(),
             body: String::new(),
             can_decide: true,
+            can_approve: true,
         }
     }
 }
@@ -278,7 +286,16 @@ pub struct RequestEvent {
     pub body: String,
     pub created_at: String,
     pub can_always: bool,
+    /// The rule "Sempre permitir" would store, as the widget shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_rule: Option<String>,
     pub status: String,
+    /// Same as [`PendingInfo::can_decide`]; on the wire only when `false`.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub can_decide: bool,
+    /// Same as [`PendingInfo::can_approve`]; on the wire only when `false`.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub can_approve: bool,
 }
 
 /// One server-sent event. The event name is the variant; `data` is the payload.
