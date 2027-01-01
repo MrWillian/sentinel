@@ -934,7 +934,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             if !is_activation_key(key) {
                 return gtk4::glib::Propagation::Proceed;
             }
-            new_press.set(held_keys.borrow_mut().press(code));
+            new_press.set(held_keys.borrow_mut().press(code) == guard::Press::New);
             let Some(focused) = gtk4::prelude::GtkWindowExt::focus(&window_for_keys) else {
                 return gtk4::glib::Propagation::Proceed;
             };

@@ -9,7 +9,10 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `.specs/features/widget-uso-060/design.md`
-**Status**: Draft
+**Status**: Approved
+**Approved**: 2026-12-31 - user: "Aprovo; você mergeia depois da tag"
+
+A aprovação é do PR 129 (spec, design e tasks). T12 e T13 entraram em 2027-01-01, por decisão do Tech Lead, a partir do review do PR 130.
 **Build**: `dev/cargo build --workspace --all-targets --locked; dev/cargo clippy --workspace --all-targets --locked -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets --locked`
 **Run janela**: `sh dev/window-tests.sh`
@@ -83,11 +86,12 @@ T9 → T10
 
 **Done when**:
 
-- [ ] Testes cobrem os três resultados e a liberação da tecla
-- [ ] `guard::tests` passa sem afrouxar nenhuma asserção de aprovação
+- [x] Testes cobrem os três resultados e a liberação da tecla
+- [x] `guard::tests` passa sem afrouxar nenhuma asserção de aprovação
 
 **Tests**: unit
 **Gate**: quick
+**Status**: Implemented
 
 ### T2: Mostrar o sinal de aperto ignorado
 
