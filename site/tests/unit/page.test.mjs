@@ -174,8 +174,8 @@ test('uninstall names what it removes from each agent', () => {
 });
 
 test('long requests say where they can be approved', () => {
-  assert.ok(text(section(pt, 'sessions')).includes('texto longo só se aprova no widget, ou no terminal acima de 4.000 caracteres'));
-  assert.ok(text(section(en, 'sessions')).includes('long text is approved only in the widget, or in the terminal above 4,000 characters'));
+  assert.ok(text(section(pt, 'sessions')).includes('comando longo só se aprova no widget, ou no terminal acima de 4.000 caracteres'));
+  assert.ok(text(section(en, 'sessions')).includes('long commands are approved only in the widget, or in the terminal above 4,000 characters'));
 });
 
 test('both pages show the release version and link', () => {

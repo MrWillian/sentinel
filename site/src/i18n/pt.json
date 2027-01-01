@@ -30,7 +30,7 @@
   "state.waiting": "Esperando você",
   "state.running": "Rodando",
   "state.done": "Terminou",
-  "feature.decide": "Aprovar ou negar pela notificação ou pelo widget; texto longo só se aprova no widget, ou no terminal acima de 4.000 caracteres",
+  "feature.decide": "Aprovar ou negar pela notificação ou pelo widget; comando longo só se aprova no widget, ou no terminal acima de 4.000 caracteres",
   "feature.open": "Abrir a sessão com um clique",
   "feature.widget": "Widget sempre visível, que recolhe numa pílula",
   "feature.keys": "Atalhos: Enter aprova, Esc nega",

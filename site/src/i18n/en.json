@@ -30,7 +30,7 @@
   "state.waiting": "Waiting for you",
   "state.running": "Running",
   "state.done": "Finished",
-  "feature.decide": "Approve or deny from the notification or the widget; long text is approved only in the widget, or in the terminal above 4,000 characters",
+  "feature.decide": "Approve or deny from the notification or the widget; long commands are approved only in the widget, or in the terminal above 4,000 characters",
   "feature.open": "Open the session with one click",
   "feature.widget": "An always-visible widget that collapses into a pill",
   "feature.keys": "Shortcuts: Enter approves, Esc denies",
