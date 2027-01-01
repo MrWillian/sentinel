@@ -1,10 +1,20 @@
 # Uso do widget por teclado e clique Specification
 
+**Approved**: 2026-12-31 - user: "Aprovo; você mergeia depois da tag"
+
 ## Problem Statement
 
-No widget do PR 127, um aperto de Enter pode ser ignorado sem nenhum sinal, o teclado começa no alfinete em vez de no pedido, parte dos cliques no corpo do cartão se perde quando a lista redesenha e três textos não dizem o que acontece. Esta feature (versão alvo 0.6.0) corrige o uso por teclado e clique sem afrouxar nenhuma regra de aprovação.
+No widget, um aperto de Enter pode ser ignorado sem nenhum sinal, o teclado não começa em nenhum pedido, parte dos cliques no corpo do cartão se perde quando a lista redesenha e três textos não dizem o que acontece. Esta feature (versão alvo 0.6.0) corrige o uso por teclado e clique sem afrouxar nenhuma regra de aprovação.
 
-Base do código: PR 127, head `4203208`. A implementação começa depois que ele entrar na `main`.
+Base do código: `main` em `f7e93b3`, com os PRs 127 e 130.
+
+O PR 130 já entrega parte do item de foco (WUSO-05), conferido no código de `widget/src/ui.rs`:
+
+- Depois que a lista atualiza, o foco volta ao mesmo botão do mesmo pedido, sem rolar a lista nem ativar a janela, e a seleção fica como estava. Nos botões de sessão e do cabeçalho o foco volta ao mesmo controle.
+- Se o botão não existe mais, ou não aceita o foco, nada fica focado e nada fica selecionado.
+- Ao abrir a janela, nada vem focado: o foco que o GTK põe sozinho no primeiro botão é retirado, e a ordem do Tab fica como era.
+
+Sobra de WUSO-05 selecionar o primeiro pedido, com a confirmação.
 
 ## Goals
 
@@ -120,7 +130,7 @@ D1 a D7 foram decididas pelo dono. As demais linhas dizem quem decidiu.
 
 **User Story**: Como dev, quero que o widget abra já no primeiro pedido, para responder pelo teclado sem precisar do mouse.
 
-**Why P2**: Hoje o foco cai no alfinete, e o primeiro Enter ou espaço fixa a janela.
+**Why P2**: Hoje nada vem focado ao abrir, e responder pelo teclado exige um clique ou Tab antes.
 
 **Acceptance Criteria**:
 
@@ -146,6 +156,8 @@ D1 a D7 foram decididas pelo dono. As demais linhas dizem quem decidiu.
 20. WHEN um snapshot novo do daemon chega THEN o widget SHALL limpar a seleção, como na AD-073, sem repetir a seleção automática (WUSO-05).
 21. The widget SHALL fazer a seleção automática no máximo uma vez por abertura e uma vez por expansão (WUSO-05).
 22. WHEN um Esc acontece com a seleção confirmada THEN o widget SHALL negar na hora, inclusive logo depois de a janela ganhar o foco; o Esc é acompanhado só como a tecla que confirmou a seleção e nunca entra nas teclas presumidas presas no ganho de foco (`activation_codes`) (WUSO-05).
+23. IF o usuário já focou um controle antes da primeira lista THEN o widget SHALL manter o foco onde está, sem seleção automática (WUSO-05).
+24. IF o foco está num controle que o widget não reconhece quando a lista atualiza THEN o widget SHALL não focar nada e limpar a seleção (WUSO-05).
 
 **Independent Test**: Com um pedido na fila, abrir o widget e apertar Enter na hora: nada é aprovado. Esperar, apertar de novo: o primeiro pedido é aprovado.
 
@@ -205,7 +217,7 @@ Concorrência e ordem: WUSO-02 e WUSO-04. Transições de estado: WUSO-01. Valid
 
 ## Sources
 
-- Observações de QA e review dos PRs 125, 126 e 127, e o pedido do Tech Lead com o escopo fechado em seis itens.
+- Observações de QA e review dos PRs 125, 126 e 127, o PR 130, e o pedido do Tech Lead com o escopo fechado em seis itens.
 - AD-058, AD-070 a AD-073 em `.specs/STATE.md` (a emenda de teclado da AD-073 está no PR 127).
 - [Permissões no opencode v2](https://v2.opencode.ai/permissions): alcance do `always` (D5).
 

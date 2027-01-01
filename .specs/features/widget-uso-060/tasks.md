@@ -12,9 +12,9 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 **Status**: Draft
 **Build**: `dev/cargo build --workspace --all-targets --locked; dev/cargo clippy --workspace --all-targets --locked -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets --locked`
-**Run janela**: `dev/cargo --version && docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work -e CARGO_HOME=/work/.cargo sentinel-dev:1.95-x11 xvfb-run -a cargo test -p sentinel-widget --locked -- --include-ignored --test-threads=1`
+**Run janela**: `sh dev/window-tests.sh`
 
-Pré-requisito: PR 127 na `main`. D1 a D7 estão confirmadas pelo dono.
+Pré-requisito: `dev/window-tests.sh` na `main`. O script é a T1 da spec `ajustes-060` (PR 131); sem ele o `**Run janela**` não roda. D1 a D7 estão confirmadas pelo dono.
 
 ---
 
@@ -54,6 +54,8 @@ T1 → T11
 T11 → T6
 T2 → T6
 T4 → T6
+T6 → T12
+T13
 T7 → T8
 T9
 ```
@@ -150,7 +152,7 @@ T9 → T10
 
 ### T6: Abrir no primeiro pedido
 
-**What**: Selecionar e focar o primeiro cartão de pedido, não confirmado, na abertura e ao expandir a pílula, no máximo uma vez em cada, sem rolar nem ativar a janela; aplicar a regra de confirmação da T11; sem pedido, não deixar nada focado
+**What**: Selecionar e focar o primeiro cartão de pedido, não confirmado, na abertura e ao expandir a pílula, no máximo uma vez em cada, sem rolar nem ativar a janela; aplicar a regra de confirmação da T11; sem pedido, manter a janela sem foco, como o PR 130 já deixa
 **Where**: `widget/src/ui.rs`
 **Depends on**: T2, T4, T11
 **Requirement**: WUSO-05
@@ -238,6 +240,35 @@ T9 → T10
 
 **Tests**: unit
 **Gate**: quick
+
+### T12: Fixar por teste o foco na abertura e no redesenho
+
+**What**: Testes de janela para a abertura sem pedido, a chegada da primeira lista e o foco em controle desconhecido; comentário ou `debug_assert` de que o nome de cada controle é único
+**Where**: `widget/src/ui.rs`
+**Depends on**: T6
+**Requirement**: WUSO-05
+
+**Done when**:
+
+- [ ] C50 e C51 têm teste de janela
+- [ ] Nome de controle único está registrado em comentário ou `debug_assert` onde os controles são coletados
+
+**Tests**: integration
+**Gate**: full
+
+### T13: Alinhar o texto da AD-073
+
+**What**: Dizer na AD-073 que o botão do pedido volta a ter o foco depois do redesenho com a seleção mantida, e que o foco inicial do GTK é retirado ao abrir
+**Where**: `.specs/STATE.md`
+**Depends on**: None
+**Requirement**: WUSO-05
+
+**Done when**:
+
+- [ ] A AD-073 descreve os dois comportamentos como o código os faz, sem mudar as demais regras
+
+**Tests**: none
+**Gate**: build
 
 ---
 
@@ -389,6 +420,12 @@ Proof: run unit | gate_confirmed_press_passes ... ok
 
 **C49** - Função pura: o Esc só fica retido enquanto é a tecla que confirmou; com a seleção confirmada nega na hora, mesmo logo após o ganho de foco, e não está em `activation_codes` (WUSO-05, AC 22)
 Proof: run unit | gate_escape_only_tracked_as_confirming_key ... ok
+
+**C50** - Ao abrir sem lista nada fica focado e o primeiro Tab foca o primeiro botão; quando a primeira lista traz pedido, o primeiro cartão é selecionado, e o foco não sai de um controle que o usuário já focou (WUSO-05, AC 4 e 23)
+Proof: run janela | open_without_focus_then_first_list ... ok
+
+**C51** - Foco num controle desconhecido, depois do redesenho: nada focado e seleção limpa (WUSO-05, AC 24)
+Proof: run janela | focus_on_unknown_control_goes_nowhere ... ok
 
 ---
 
