@@ -1,6 +1,6 @@
 # Ajustes menores da 0.6.0 Specification
 
-**Approved**: 2027-01-01 - user: "Spec aprovada."
+**Approved**: 2027-01-01 - user: "Aprovo; você mergeia depois da tag"
 
 ## Problem Statement
 

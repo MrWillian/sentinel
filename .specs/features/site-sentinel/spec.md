@@ -2,6 +2,7 @@
 
 **Status**: Aprovada pelo dono em 2026-12-24
 **Approved**: 2026-12-24 - user: "Aprovo a spec e o Gmail"
+**Textos da 0.5.0**: em 2027-01-01 o Tech Lead conferiu os textos do PM contra o código da `v0.5.0`; o dono lê o texto final antes do primeiro deploy
 **Entrega**: independente das releases do produto; o primeiro deploy público depende do OK do dono
 
 ## Problem Statement
@@ -22,7 +23,7 @@ O Sentinel só se descobre e se instala pelo README do GitHub, em inglês, com a
 | ------- | ------ |
 | Conta, blog, documentação completa, área de usuário | PRD, escopo de uma página |
 | Qualquer mudança no build Rust ou no conteúdo do tarball | Decisão do Tech Lead; o site vive em `site/` |
-| Prometer opencode, Cursor, aarch64, pacotes de distro, assinatura ou atualização automática | Até a 0.5.0 o produto é só Claude Code |
+| Prometer aprovação no Cursor, opencode v1, aarch64, pacotes de distro, assinatura ou atualização automática | A `v0.5.0` só observa o Cursor CLI e não suporta o opencode v1; o resto não existe |
 | Logotipos de terceiros | WEB-17 |
 | Seletor manual de tema claro/escuro | A página segue o tema do sistema |
 | Interface do produto em inglês | Outra feature |
@@ -75,9 +76,9 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 | WEB-07 | A seção "Prefere ler antes de rodar?" fica aberta por padrão, com os três passos (baixar, ler, rodar) e a instalação manual com `sha256sum -c --ignore-missing SHA256SUMS`. |
 | WEB-08 | A versão atual, a data e o link do pacote vêm da release mais recente, lidos no momento da publicação da página, sem edição manual. A página é republicada quando uma release sai. Se a leitura falhar, a publicação falha e o site anterior continua no ar: a página nunca mostra uma versão errada ou vazia. |
 | WEB-09 | O comando de instalação aponta para o script da `main` e a instalação de uma versão fixa usa `SENTINEL_VERSION=<versão> sh`. |
-| WEB-10 | A seção de requisitos lista: Linux x86_64 com `systemctl --user`, sessão D-Bus e serviço de notificações; `wget` ou `curl`, `tar`, `gzip`, `sha256sum`; `gnome-terminal` (só para abrir uma sessão já fechada); widget com GTK 4.8 e libadwaita 1.2 (X11, ou Wayland via XWayland); Claude Code 2.1.326 ou mais novo; testado em Ubuntu 24.04 (completo) e Debian 12 (widget); Ubuntu 22.04 não é suportado; Fedora, Arch e KDE não foram testados. |
+| WEB-10 | A seção de requisitos lista: Linux x86_64 com `systemctl --user`, sessão D-Bus e serviço de notificações; `wget` ou `curl`, `tar`, `gzip`, `sha256sum`; `gnome-terminal` (só para abrir uma sessão já fechada); widget com GTK 4.8 e libadwaita 1.2 (X11, ou Wayland via XWayland); Claude Code 2.1.326 ou mais novo, com opencode v2 e Cursor CLI opcionais; testado em Ubuntu 24.04 (completo) e Debian 12 (widget); Ubuntu 22.04 não é suportado; Fedora, Arch e KDE não foram testados. |
 | WEB-11 | A seção de segurança diz com clareza que o checksum detecta arquivo corrompido, mas não prova quem publicou, porque ainda não há assinatura. |
-| WEB-12 | Cursor e opencode aparecem só como "em desenvolvimento, sem data fechada", em texto, sem logotipo (WEB-17). |
+| WEB-12 | Claude Code e opencode v2 aparecem como agentes em que se aprova e nega; o Cursor CLI, como só acompanhamento (mostra quando as sessões rodam e terminam, sem aprovar nem negar). Nomes só em texto, sem logotipo (WEB-17). |
 | WEB-13 | O contato público no rodapé é `williansoares.dev@gmail.com`, publicado a pedido do dono, mais o link para as issues. Quando houver domínio próprio, pode virar um endereço do projeto. |
 | WEB-14 | O rodapé traz a nota de marca: "Claude Code é marca da Anthropic. O Sentinel é um projeto independente." (e o equivalente em inglês). |
 | WEB-15 | A imagem do widget na página é uma captura real do produto (tema escuro e claro), com texto alternativo. |
@@ -91,12 +92,12 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 | WEBNF-05 | Acessibilidade: WCAG 2.2 AA, nos temas claro e escuro; foco visível; link para pular ao conteúdo; seletor de idioma em `nav` com nome acessível, `lang` de destino em cada link e `aria-current` no atual; respeita `prefers-reduced-motion`; o botão `Copiar` é um aprimoramento (sem JavaScript o comando continua visível e selecionável) e anuncia "Copiado"; verificação automática com axe na CI e passeio de teclado no QA |
 | WEBNF-06 | Responsividade: usável a partir de 360 px de largura |
 | WEBNF-07 | Privacidade: sem cookies de rastreamento, sem scripts de terceiros que identifiquem o visitante, sem fontes carregadas de terceiros. A página cumpre o que o produto promete |
-| WEBNF-08 | SEO e compartilhamento: `<html lang>` correto, `title`, `description`, URL canônica e `hreflang` `pt-BR`, `en` e `x-default` (a raiz); Open Graph e Twitter com a imagem do widget e a frase principal, por idioma; `sitemap.xml` com as duas URLs e `robots.txt`; dados estruturados `SoftwareApplication` (Linux, gratuito, versão atual). Títulos: PT "Sentinel: aprove as ações do seu agente de IA sem sair do que está fazendo"; EN "Sentinel: approve your AI agent's actions without leaving what you are doing". O texto contém naturalmente: Claude Code, aprovar permissões, notificação, widget, Linux; em inglês, Claude Code, permission approval, desktop notifications, Linux. |
+| WEBNF-08 | SEO e compartilhamento: `<html lang>` correto, `title`, `description`, URL canônica e `hreflang` `pt-BR`, `en` e `x-default` (a raiz); Open Graph e Twitter com a imagem do widget e a frase principal, por idioma; `sitemap.xml` com as duas URLs e `robots.txt`; dados estruturados `SoftwareApplication` (Linux, gratuito, versão atual). Títulos: PT "Sentinel: aprove as ações do seu agente de IA sem sair do que está fazendo"; EN "Sentinel: approve your AI agent's actions without leaving what you are doing". A descrição contém naturalmente: agente de IA, aprovar permissões, notificação, widget, Linux; em inglês, AI agent, permission approval, desktop notifications, Linux; Claude Code aparece no texto da página (textos do PM para a `v0.5.0`, 2027-01-01). |
 | WEBNF-09 | Fontes e imagens com licença que permita uso, sem logos de terceiros |
 
 **O que a página não pode prometer**
 
-- Cursor e opencode além de "em desenvolvimento, sem data fechada".
+- Aprovar ou negar no Cursor, ou suporte ao opencode v1.
 - Mac, Windows, distribuições não testadas, outros agentes.
 - Qualquer oferta além de "gratuito e de código aberto (Apache-2.0)".
 - Assinatura dos pacotes (ainda não existe).
@@ -166,7 +167,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 4. IF a área de transferência é negada ou não existe THEN a página SHALL selecionar o texto do comando, SHALL NOT anunciar "Copiado" e SHALL anunciar por `aria-live` "Não foi possível copiar; selecione o comando" (em inglês, "Could not copy; select the command"), de novo a cada clique (WEB-06, WEBNF-05; Tech Lead, 2026-12-24).
 5. WHILE não há JavaScript a página SHALL mostrar os comandos visíveis e selecionáveis e SHALL NOT mostrar botão `Copiar` (WEBNF-05).
 6. The bloco "Prefere ler antes de rodar?" SHALL vir aberto, com baixar, `less` e `sh`, e a conferência manual com `sha256sum -c --ignore-missing SHA256SUMS` (WEB-07).
-7. The seção Download SHALL listar os requisitos do WEB-10: sistema, ferramentas, widget, agente (Claude Code 2.1.326 ou mais novo) e distribuições testadas (WEB-10).
+7. The seção Download SHALL listar os requisitos do WEB-10: sistema, ferramentas, widget, agente (Claude Code 2.1.326 ou mais novo; opencode v2 e Cursor CLI opcionais) e distribuições testadas (WEB-10).
 8. The seção Download SHALL dizer o que o instalador faz e mostrar `sentinel status`, `sentinel update --check`, `sentinel update` e `sentinel uninstall` (WEB-01).
 9. The seção Segurança SHALL dizer que o checksum detecta arquivo corrompido e não prova quem publicou, porque não há assinatura (WEB-11).
 
@@ -223,7 +224,7 @@ Trazidos do PRD para a spec se ler sozinha. Os `NF-nn` aparecem como `WEBNF-nn`.
 1. The seção Segurança SHALL trazer, palavra por palavra, as três frases confirmadas do PRD, em cada idioma (WEB-16).
 2. The páginas SHALL NOT conter "nada sai da sua máquina", "nothing leaves your machine" nem "fail-open" (WEB-16).
 3. The páginas SHALL NOT prometer Mac, Windows, aarch64, pacotes de distribuição, assinatura, atualização automática, outra oferta além de gratuito e código aberto, números de usuários ou apoio de empresa (WEB-16).
-4. The páginas SHALL citar Cursor e opencode só na pergunta do FAQ, como "em desenvolvimento, sem data fechada" (WEB-12).
+4. The páginas SHALL dizer que se aprova e nega com Claude Code e opencode v2 e que o Cursor CLI é só acompanhado, e SHALL citar Cursor e opencode só no FAQ e na seção Download (requisitos, o que o instalador faz e desinstalar) (WEB-12).
 5. The páginas SHALL NOT ter logotipo de terceiro (WEB-17).
 6. The rodapé SHALL ter repositório, licença, versões, issues, o contato do WEB-13 e a nota de marca do WEB-14 no idioma da página (WEB-13, WEB-14, WEB-18).
 7. WHEN uma página é carregada THEN o navegador SHALL NOT fazer pedido a outra origem nem gravar cookie (WEBNF-07).
@@ -379,7 +380,7 @@ Os textos abaixo são a referência para os dois idiomas. O **português é a fo
 
 | Parte | Português | Inglês |
 | --- | --- | --- |
-| Etiqueta | Para Claude Code no Linux | For Claude Code on Linux |
+| Etiqueta | Para agentes de IA no Linux | For AI agents on Linux |
 | Título | Seu agente de IA pede permissão. Você responde sem sair do que está fazendo. | Your AI agent asks for permission. You answer without leaving what you are doing. |
 | Subtítulo | Avisos na área de trabalho e um widget flutuante mostram o que cada sessão precisa. Você aprova ou nega com um clique. | Desktop notifications and a floating widget show what each session needs. You approve or deny with one click. |
 | Botões | Instalar no Linux · Ver no GitHub | Install on Linux · View on GitHub |
@@ -389,13 +390,13 @@ Os textos abaixo são a referência para os dois idiomas. O **português é a fo
 | Como funciona (título) | Como funciona | How it works |
 | Passo 1 | Instale com um comando. Sem sudo e sem conta. Tudo vai para a sua pasta pessoal. | Install with one command. No sudo, no account. Everything goes into your home folder. |
 | Passo 2 | O agente pede permissão. O Sentinel avisa: no widget, ou por notificação quando o widget está fechado. | The agent asks for permission. Sentinel alerts you: in the widget, or by notification when the widget is closed. |
-| Passo 3 | Você decide. Aprove, negue ou abra a sessão: no Orca, o Sentinel vai direto ao workspace. Fora dele, no X11, traz o terminal para a frente, exceto em sessões dentro do tmux. Se a sessão já fechou, abre um gnome-terminal com ela retomada. | You decide. Approve, deny, or open the session: in Orca, Sentinel goes straight to the workspace. Outside it, on X11, it brings the terminal to the front, except for sessions inside tmux. If the session already closed, it opens gnome-terminal with it resumed. |
+| Passo 3 | Você decide. Aprove, negue ou abra a sessão: no Orca, o Sentinel vai direto ao workspace; fora dele, tenta trazer o terminal para a frente. | You decide. Approve, deny, or open the session: in Orca, Sentinel goes straight to the workspace; elsewhere, it tries to bring the terminal to the front. |
 | Sessões (título e abertura) | O que você vê em cada sessão. Quatro estados, sempre na mesma ordem de urgência. | What you see in each session. Four states, always in the same order of urgency. |
 | Estados | Pede permissão · Esperando você · Rodando · Terminou | Asking permission · Waiting for you · Running · Finished |
-| Recursos | Aprovar ou negar pela notificação ou pelo widget · Abrir a sessão com um clique · Widget sempre visível, que recolhe numa pílula · Atalhos: Enter aprova, Esc nega · Atualização com um comando: `sentinel update` · Tema claro e escuro do sistema | Approve or deny from the notification or the widget · Open the session with one click · An always-visible widget that collapses into a pill · Shortcuts: Enter approves, Esc denies · Update with one command: `sentinel update` · System light and dark theme |
+| Recursos | Aprovar ou negar pela notificação ou pelo widget; texto longo só se aprova no widget, ou no terminal acima de 4.000 caracteres · Abrir a sessão com um clique · Widget sempre visível, que recolhe numa pílula · Atalhos: Enter aprova, Esc nega · Atualização com um comando: `sentinel update` · Tema claro e escuro do sistema | Approve or deny from the notification or the widget; long text is approved only in the widget, or in the terminal above 4,000 characters · Open the session with one click · An always-visible widget that collapses into a pill · Shortcuts: Enter approves, Esc denies · Update with one command: `sentinel update` · System light and dark theme |
 | Segurança (título) | Feito para rodar só na sua máquina | Built to run only on your machine |
 | Segurança (itens) | Sem conta e sem nuvem · Só `sentinel version` e `sentinel update` usam a rede, e só quando você digita · Nunca atualiza sozinho · Instalação sem sudo: tudo na sua pasta pessoal · Checksum SHA-256 conferido antes de instalar · Código aberto (Apache-2.0), para você auditar · Desinstala removendo só o que instalou | No account, no cloud · Only `sentinel version` and `sentinel update` use the network, and only when you type them · It never updates itself · No sudo: everything in your home folder · SHA-256 checksum verified before installing · Open source (Apache-2.0), so you can audit it · Uninstall removes only what it installed |
-| Segurança (frases confirmadas no código, 24/12) | Sem telemetria. O Sentinel só acessa o GitHub quando você instala, consulta a versão ou atualiza. · O daemon só escuta em 127.0.0.1 (porta 7777, configurável) e exige um token local. · Se o Sentinel estiver parado, o Claude Code funciona como sempre: o pedido de permissão aparece no terminal e nada é aprovado sozinho. | No telemetry. Sentinel only reaches GitHub when you install, check the version or update. · The daemon listens only on 127.0.0.1 (port 7777, configurable) and requires a local token. · If Sentinel is stopped, Claude Code works as usual: the permission prompt shows in the terminal and nothing is approved on its own. |
+| Segurança (frases confirmadas no código, 24/12; a terceira, 01/01/2027 na `v0.5.0`) | Sem telemetria. O Sentinel só acessa o GitHub quando você instala, consulta a versão ou atualiza. · O daemon só escuta em 127.0.0.1 (porta 7777, configurável) e exige um token local. · Se o Sentinel estiver parado, o agente funciona como sempre e segue as próprias regras de permissão; o Sentinel não aprova nada sozinho. | No telemetry. Sentinel only reaches GitHub when you install, check the version or update. · The daemon listens only on 127.0.0.1 (port 7777, configurable) and requires a local token. · If Sentinel is stopped, your agent works as usual and follows its own permission rules; Sentinel approves nothing on its own. |
 | Segurança (aviso) | O checksum detecta arquivo corrompido, mas não prova quem publicou: ainda não há assinatura. Por isso o código e o instalador estão abertos para leitura. | The checksum detects a corrupted file, but it does not prove who published it: there is no signature yet. That is why the code and the installer are open to read. |
 | Download (título e abertura) | Download para Linux. Um comando baixa, confere o hash, instala e abre o widget. Versão atual: `<versão>`. | Download for Linux. One command downloads, checks the hash, installs and opens the widget. Current version: `<version>`. |
 | Passo 1 | 1. Instale | 1. Install |
@@ -404,10 +405,11 @@ Os textos abaixo são a referência para os dois idiomas. O **português é a fo
 | Ler antes | Prefere ler antes de rodar? Baixe o script, leia com `less` e rode com `sh`. Instalação manual: baixe o tarball e o `SHA256SUMS` na página da versão e rode `sha256sum -c --ignore-missing SHA256SUMS`. | Prefer to read it first? Download the script, read it with `less`, then run it with `sh`. Manual install: download the tarball and `SHA256SUMS` from the release page and run `sha256sum -c --ignore-missing SHA256SUMS`. |
 | Requisitos (título) | Requisitos | Requirements |
 | Requisitos (linhas) | Sistema · Ferramentas · Widget · Agente · Testado (conteúdo em WEB-10) | System · Tools · Widget · Agent · Tested (content in WEB-10) |
-| O que o instalador faz | Binários em `~/.local/bin`; hooks do Claude Code em `~/.claude/settings.json` (com backup); serviço de usuário habilitado; widget no autostart. | Binaries in `~/.local/bin`; Claude Code hooks in `~/.claude/settings.json` (with a backup); user service enabled; widget in autostart. |
-| Atualizar e desinstalar | Comandos `sentinel update --check`, `sentinel update` e `sentinel uninstall`. Desinstalar remove hooks, serviço, autostart, ícones e binários, e mantém suas configurações e os backups. | Commands `sentinel update --check`, `sentinel update` and `sentinel uninstall`. Uninstalling removes hooks, service, autostart, icons and binaries, and keeps your settings and backups. |
+| O que o instalador faz | Binários em `~/.local/bin`; hooks do Claude Code em `~/.claude/settings.json` (com backup); se detectados, o plugin do opencode em `~/.config/opencode/plugins/sentinel.js` e as entradas do Cursor em `~/.cursor/hooks.json`; serviço de usuário habilitado; widget no autostart. | Binaries in `~/.local/bin`; Claude Code hooks in `~/.claude/settings.json` (with a backup); when detected, the opencode plugin in `~/.config/opencode/plugins/sentinel.js` and the Cursor entries in `~/.cursor/hooks.json`; user service enabled; widget in autostart. |
+| Atualizar e desinstalar | Comandos `sentinel update --check`, `sentinel update` e `sentinel uninstall`. Desinstalar remove os hooks do Claude Code, o plugin do opencode, as entradas do Cursor, o serviço, o autostart, os ícones e os binários, e mantém suas configurações e os backups. | Commands `sentinel update --check`, `sentinel update` and `sentinel uninstall`. Uninstalling removes the Claude Code hooks, the opencode plugin, the Cursor entries, the service, autostart, icons and binaries, and keeps your settings and backups. |
 | FAQ 1 | Funciona no Mac ou no Windows? Hoje só no Linux. | Does it work on Mac or Windows? Today, Linux only. |
-| FAQ 2 | Funciona com Cursor e opencode? Estão em desenvolvimento, sem data fechada. | Does it work with Cursor and opencode? They are in development, with no fixed date. |
+| FAQ 2 | Com quais agentes funciona? Com o Claude Code e o opencode v2 você aprova e nega pelo Sentinel. Com o Cursor CLI, o Sentinel só acompanha as sessões: mostra quando rodam e terminam, mas não aprova nem nega. | Which agents does it work with? With Claude Code and opencode v2 you approve and deny from Sentinel. With the Cursor CLI, Sentinel only follows your sessions: it shows when they run and finish, but does not approve or deny. |
+| FAQ do Abrir (depois da FAQ 2) | Como funciona o botão Abrir? No Orca, abre o workspace da sessão. Fora do Orca, no X11, traz o terminal para a frente, exceto em sessões dentro do tmux ou do GNU screen reanexado. No Wayland, o Sentinel não consegue trazer a janela para a frente. Se a sessão já fechou, abre um gnome-terminal com ela retomada. Com o opencode fora do Orca, mostra a pasta e o comando para retomar. | How does the Open button work? In Orca, it opens the session's workspace. Outside Orca, on X11, it brings the terminal to the front, except for sessions inside tmux or a reattached GNU screen. On Wayland, Sentinel cannot bring the window to the front. If the session already closed, it opens gnome-terminal with it resumed. With opencode outside Orca, it shows the folder and the command to resume. |
 | FAQ 3 | Preciso de conta ou pago algo? Não. É gratuito e de código aberto. | Do I need an account or to pay? No. It is free and open source. |
 | FAQ 4 | Funciona na minha distribuição? Testamos Ubuntu 24.04 e Debian 12. Outras podem funcionar, mas ainda não foram testadas. | Does it work on my distribution? We tested Ubuntu 24.04 and Debian 12. Others may work, but have not been tested. |
 | FAQ 5 | Como desinstalo? Rode `sentinel uninstall`. Ele mantém as suas configurações e os backups. | How do I uninstall it? Run `sentinel uninstall`. It keeps your settings and backups. |
