@@ -1116,8 +1116,11 @@ fn update_rollback_with_real_binary_restores_state_and_verifies_version() {
         plugin_before
     );
     assert!(out.err.contains("restauração concluída"), "{}", out.err);
+    // The restored binary is the real one, so it reports the version of this package.
+    let restored = env!("CARGO_PKG_VERSION");
     assert!(
-        out.err.contains("estado verificado: ficou a v0.4.1"),
+        out.err
+            .contains(&format!("estado verificado: ficou a v{restored}")),
         "{}",
         out.err
     );
@@ -1129,7 +1132,7 @@ fn update_rollback_with_real_binary_restores_state_and_verifies_version() {
     );
     assert!(
         out.err
-            .contains("widget: v0.4.1 (restaurado: não precisou)"),
+            .contains(&format!("widget: v{restored} (restaurado: não precisou)")),
         "{}",
         out.err
     );
