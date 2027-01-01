@@ -8,8 +8,34 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of the previous one. Other events never share a group.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the scope decision
+        run: dev/ci-scope.sh --selftest
+      - name: Does this change need the Rust build?
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: dev/ci-scope.sh "$BASE" | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: scope
+    # Only an explicit `false` skips: a scope job that failed leaves no output and still builds.
+    if: ${{ !cancelled() && needs.scope.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -38,3 +64,19 @@ jobs:
           name: dist
           path: dist/
           if-no-files-found: error
+
+  # The check the owner can require on main.
+  ci-gate:
+    needs: [scope, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Result
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          CODE: ${{ needs.scope.outputs.code }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          [ "$SCOPE" = success ] || exit 1
+          if [ "$CODE" = false ]; then [ "$BUILD" = skipped ]; else [ "$BUILD" = success ]; fi
