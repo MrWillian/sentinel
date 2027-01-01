@@ -1,5 +1,7 @@
 # Sentinel — Tutorial de Arquitetura
 
+> **Documento desatualizado.** Ele cobre só o Claude Code e uma versão anterior da linha de comando. A referência atual da arquitetura é [arquitetura/README.md](arquitetura/README.md).
+
 Nov 23, 2026 · @will-code
 
 ## Visão geral
