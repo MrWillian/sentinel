@@ -1,0 +1,21 @@
+{
+  "hookEventName": "stop",
+  "sessionId": "c08cd570-bb02-4e96-ae0b-a0d45d796575",
+  "cwd": "/tmp/p",
+  "workspaceRoot": "/tmp/p",
+  "timestamp": "2027-01-01T17:26:33.492044434+00:00",
+  "transcriptPath": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/c08cd570-bb02-4e96-ae0b-a0d45d796575/c08cd570-bb02-4e96-ae0b-a0d45d796575.jsonl",
+  "promptId": "332cbf15-3dd8-4ec0-bd95-ea46951ebce6",
+  "permissionMode": "auto",
+  "reason": "end_turn",
+  "stopHookActive": false,
+  "lastAssistantMessage": "ok from fake model",
+  "backgroundTasks": [],
+  "sessionCrons": [],
+  "hook_event_name": "Stop",
+  "session_id": "c08cd570-bb02-4e96-ae0b-a0d45d796575",
+  "transcript_path": "/tmp/grok-home/agent-host/projects/tmp-p/agent-transcripts/c08cd570-bb02-4e96-ae0b-a0d45d796575/c08cd570-bb02-4e96-ae0b-a0d45d796575.jsonl",
+  "permission_mode": "auto",
+  "stop_hook_active": false,
+  "last_assistant_message": "ok from fake model"
+}

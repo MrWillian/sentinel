@@ -1,0 +1,15 @@
+{
+  "hookEventName": "user_prompt_submit",
+  "sessionId": "4dc3c068-c1a8-4f71-9b1c-1671b50639d0",
+  "cwd": "/tmp/p",
+  "workspaceRoot": "/tmp/p",
+  "timestamp": "2027-01-01T17:29:05.628701191+00:00",
+  "promptId": "a26cd402-5ba3-43e7-ac51-1ab196acb392",
+  "permissionMode": "auto",
+  "prompt": "reply ok",
+  "subagentType": "general-purpose",
+  "hook_event_name": "UserPromptSubmit",
+  "session_id": "4dc3c068-c1a8-4f71-9b1c-1671b50639d0",
+  "permission_mode": "auto",
+  "agent_type": "general-purpose"
+}
