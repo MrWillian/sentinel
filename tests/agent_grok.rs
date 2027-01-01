@@ -9,9 +9,10 @@ use sentinel::agents::claude::is_foreign_payload;
 use sentinel::config::Paths;
 use sentinel::protocol::HookInput;
 use serde_json::{json, Value};
-use std::io::Write;
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 macro_rules! fixture {
     ($name:literal) => {
@@ -233,4 +234,311 @@ async fn grok_and_claude_with_one_id_are_two_sessions() {
     ids.sort();
     assert_eq!(ids, [SESSION.to_string(), format!("grok:{SESSION}")]);
     d.stop().await;
+}
+
+macro_rules! native {
+    ($name:literal) => {
+        include_str!(concat!("fixtures/agents/grok/2.0.31/", $name, ".json"))
+    };
+}
+
+const GROK: [&str; 2] = ["--agent", "grok"];
+const SOON: Duration = Duration::from_secs(5);
+
+/// The session of the 2.0.31 turn fixtures.
+const NATIVE: &str = "grok:c08cd570-bb02-4e96-ae0b-a0d45d796575";
+
+/// Runs `sentinel hook` with `args` and the extra environment `env`.
+async fn hook(paths: &Paths, args: &[&str], env: &[(&str, &str)], stdin: &str) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sentinel"));
+    command.arg("hook").args(args);
+    let env: Vec<(String, String)> = env
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let (home, stdin) = (paths.home.clone(), stdin.to_string());
+    tokio::task::spawn_blocking(move || {
+        // `feed` clears the environment, so the extras go in through `env`.
+        let mut wrapper = Command::new("env");
+        for (key, value) in &env {
+            wrapper.arg(format!("{key}={value}"));
+        }
+        wrapper.arg(command.get_program()).args(command.get_args());
+        feed(wrapper, &home, &stdin)
+    })
+    .await
+    .unwrap()
+}
+
+fn assert_silent_success(out: &Output, case: &str) {
+    assert_eq!(out.status.code(), Some(0), "{case}: {:?}", out.status);
+    for (stream, bytes) in [("stdout", &out.stdout), ("stderr", &out.stderr)] {
+        assert!(
+            bytes.is_empty(),
+            "{case}: hook wrote to {stream}: {:?}",
+            String::from_utf8_lossy(bytes)
+        );
+    }
+}
+
+/// The hook gives up after its 80 ms budget, so under load the daemon may still
+/// be handling the event when it exits.
+async fn get_until(d: &Daemon, path: &str, ready: impl Fn(&Value) -> bool) -> Value {
+    let mut last = Value::Null;
+    for _ in 0..500 {
+        let (status, body) = d.call("GET", path, None).await;
+        assert_eq!(status, 200, "{body}");
+        last = serde_json::from_str(&body).unwrap();
+        if ready(&last) {
+            return last;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{path} never got there: {last}");
+}
+
+async fn card(d: &Daemon, state: &str) -> Value {
+    let sessions = get_until(d, "/v1/sessions", |v| {
+        v["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == NATIVE && s["state"] == state)
+    })
+    .await;
+    sessions["sessions"][0].clone()
+}
+
+async fn observed(tag: &str) -> (Daemon, Paths) {
+    let d = Daemon::start(tag, config(3)).await;
+    let paths = hook_home(&format!("{tag}-hook"), d.addr.port());
+    (d, paths)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_fixtures_go_from_running_to_done() {
+    let (d, paths) = observed("grok-turn").await;
+    for (case, prompt, end) in [
+        ("stop", native!("UserPromptSubmit"), native!("Stop")),
+        (
+            "failure",
+            native!("UserPromptSubmit"),
+            native!("StopFailure"),
+        ),
+    ] {
+        assert_silent_success(&hook(&paths, &GROK, &[], prompt).await, case);
+        let running = card(&d, "rodando").await;
+        assert_eq!(running["agent"], "grok", "{case}");
+        assert_eq!(running["cwd"], "/tmp/p", "{case}");
+        assert_silent_success(&hook(&paths, &GROK, &[], end).await, case);
+        card(&d, "terminou").await;
+    }
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_summary_is_clean() {
+    let (d, paths) = observed("grok-summary").await;
+    let mut end: Value = serde_json::from_str(native!("Stop")).unwrap();
+    end["lastAssistantMessage"] = json!("linha 1\n\nlinha 2\r\n\t fim");
+    hook(&paths, &GROK, &[], &end.to_string()).await;
+    let session = card(&d, "terminou").await;
+    assert_eq!(session["snippet"], "linha 1 linha 2 fim");
+    let shown = d.wait_shown(1, SOON).await;
+    assert_eq!(shown.len(), 1);
+
+    // A silent reply leaves no summary and no notification (AD-047).
+    end["promptId"] = json!("silent-turn");
+    end["lastAssistantMessage"] = json!("NO_REPLY");
+    hook(&paths, &GROK, &[], &end.to_string()).await;
+    get_until(&d, "/v1/sessions", |v| {
+        v["sessions"][0]["snippet"].is_null()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(d.fake.shown().len(), 1, "{:?}", d.fake.shown());
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_end_without_text_notifies_turn_ended() {
+    let (d, paths) = observed("grok-no-text").await;
+    hook(&paths, &GROK, &[], native!("StopCancelled")).await;
+    let session = card(&d, "terminou").await;
+    assert!(session["snippet"].is_null(), "{session}");
+    let shown = d.wait_shown(1, SOON).await;
+    assert_eq!(shown[0].1.body, "Turno encerrado.");
+    d.stop().await;
+}
+
+/// The body of the one `POST` the hook makes, read by a daemon stand-in.
+fn one_post(listener: TcpListener) -> std::thread::JoinHandle<String> {
+    listener.set_nonblocking(true).unwrap();
+    std::thread::spawn(move || {
+        let deadline = Instant::now() + SOON;
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "the hook did not connect");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => panic!("accepting the hook connection: {e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream.set_read_timeout(Some(SOON)).unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            let read = reader.read_line(&mut line).unwrap();
+            assert!(read > 0, "closed before the headers ended");
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        reader
+            .get_mut()
+            .write_all(b"HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\n\r\n")
+            .unwrap();
+        String::from_utf8(body).unwrap()
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_body_carries_no_prompt_or_transcript() {
+    // The second prompt of a session is the one that names the transcript.
+    let sequence: Value = serde_json::from_str(native!("sequence-send-now")).unwrap();
+    let prompt = &sequence[1];
+    assert!(prompt["transcriptPath"].is_string());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let paths = hook_home("grok-body", listener.local_addr().unwrap().port());
+    let posted = one_post(listener);
+    assert_silent_success(
+        &hook(&paths, &GROK, &[], &prompt.to_string()).await,
+        "prompt",
+    );
+    let raw = posted.join().unwrap();
+    for secret in [
+        prompt["prompt"].as_str().unwrap(),
+        "transcripts",
+        ".jsonl",
+        "permissionMode",
+        "timestamp",
+    ] {
+        assert!(!raw.contains(secret), "{secret}: {raw}");
+    }
+    let body: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(body["transcript_path"], Value::Null);
+    assert_eq!(body["message"], Value::Null);
+    assert_eq!(body["generation_id"], prompt["promptId"]);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_hook_is_silent_and_succeeds() {
+    let (d, paths) = observed("grok-silent").await;
+    let cases = [
+        ("recognized", native!("UserPromptSubmit")),
+        ("ignored", native!("StopShutdown")),
+        ("unreadable", "not json"),
+        ("empty", ""),
+    ];
+    for (case, stdin) in cases {
+        assert_silent_success(&hook(&paths, &GROK, &[], stdin).await, case);
+    }
+    // As the installed command runs it, inside Grok's hook environment.
+    let env = [("GROK_HOOK_EVENT", "stop")];
+    assert_silent_success(&hook(&paths, &GROK, &env, native!("Stop")).await, "env");
+    card(&d, "terminou").await;
+    d.stop().await;
+
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let paths = hook_home("grok-silent-down", closed);
+    for (case, stdin) in cases {
+        assert_silent_success(&hook(&paths, &GROK, &[], stdin).await, case);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_unknown_shape_is_an_integration_notice() {
+    let stop: Value = serde_json::from_str(native!("Stop")).unwrap();
+    for field in ["sessionId", "hookEventName", "reason"] {
+        let (d, paths) = observed("grok-unknown").await;
+        let mut payload = stop.clone();
+        payload.as_object_mut().unwrap().remove(field);
+        assert_silent_success(&hook(&paths, &GROK, &[], &payload.to_string()).await, field);
+        let notes = get_until(&d, "/v1/integrations", |v| *v != json!([])).await;
+        assert_eq!(notes.as_array().unwrap().len(), 1, "{field}: {notes}");
+        assert_eq!(notes[0]["agent"], "grok", "{field}");
+        let (_, sessions) = d.call("GET", "/v1/sessions", None).await;
+        let sessions: Value = serde_json::from_str(&sessions).unwrap();
+        assert_eq!(sessions["sessions"], json!([]), "{field}");
+        d.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_hook_is_silent_inside_grok() {
+    // What Grok sends to a `~/.cursor/hooks.json` entry it imports.
+    let imported = native!("CursorEntryStop");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let paths = hook_home("grok-cursor", listener.local_addr().unwrap().port());
+    let env = [("GROK_HOOK_EVENT", "stop")];
+    let out = hook(&paths, &["--agent", "cursor"], &env, imported).await;
+    assert_silent_success(&out, "inside grok");
+    let error = listener.accept().expect_err("the hook connected");
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    let _ = std::fs::remove_dir_all(&paths.home);
+
+    // Without the variable the same payload is the Cursor's, and is sent.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let paths = hook_home("grok-cursor-own", listener.local_addr().unwrap().port());
+    let posted = one_post(listener);
+    let out = hook(&paths, &["--agent", "cursor"], &[], imported).await;
+    assert_silent_success(&out, "outside grok");
+    let body: Value = serde_json::from_str(&posted.join().unwrap()).unwrap();
+    assert_eq!(body["agent"], "cursor");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+/// The 2.0.31 envelope, which may name a transcript, is still not Claude's.
+#[test]
+fn claude_hook_ignores_grok_2_0_31_payloads_silently() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let paths = hook_home("grok-import-new", listener.local_addr().unwrap().port());
+    let sequence: Value = serde_json::from_str(native!("sequence-send-now")).unwrap();
+    let mut payloads = sequence.as_array().unwrap().clone();
+    for raw in [
+        native!("UserPromptSubmit"),
+        native!("Stop"),
+        native!("StopFailure"),
+        native!("StopCancelled"),
+        native!("StopShutdown"),
+        native!("Notification"),
+    ] {
+        payloads.push(serde_json::from_str(raw).unwrap());
+    }
+    for payload in payloads {
+        assert!(is_foreign_payload(&payload), "{payload}");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sentinel"));
+        command.arg("hook");
+        let out = feed(command, &paths.home, &payload.to_string());
+        assert_silent_success(&out, "claude hook");
+    }
+    let error = listener.accept().expect_err("the hook connected");
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    let _ = std::fs::remove_dir_all(&paths.home);
 }

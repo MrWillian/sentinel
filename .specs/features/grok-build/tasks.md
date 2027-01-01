@@ -145,9 +145,9 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Saída vazia e código 0 com daemon vivo, fora do ar e payload ruim
-- [ ] O hook do Claude segue ignorando o payload nativo
-- [ ] Gate Full passa
+- [x] Saída vazia e código 0 com daemon vivo, fora do ar e payload ruim
+- [x] O hook do Claude segue ignorando o payload nativo
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full
