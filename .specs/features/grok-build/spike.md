@@ -2,7 +2,7 @@
 
 **Spec**: `.specs/features/grok-build/spec.md` (P1: Spike do Grok, AC 1 a 7)
 **Base**: `main` em `ffdafdb` (v0.5.0 publicada)
-**Resultado**: os hooks nativos funcionam e o payload bate com o design. Na TUI padrão e no `grok -p` o hook é descendente do `grok` do terminal. No modo de líder compartilhado (`--leader`), os hooks de todos os terminais rodam sob o líder criado pelo primeiro, com o ambiente dele. Pelo critério do design, isso volta ao dono. Decisão no fim do arquivo.
+**Resultado**: os hooks nativos funcionam e o payload bate com o design. Na TUI padrão e no `grok -p` o hook é descendente do `grok` do terminal. No modo de líder compartilhado (`--leader`), os hooks de todos os terminais rodam sob o líder criado pelo primeiro, com o ambiente dele. Pelo critério do design, isso voltou ao dono, que aprovou uma regra para esse modo. Decisão no fim do arquivo.
 
 ## Como foi medido
 
@@ -92,23 +92,31 @@ O `StopCancelled` chegando depois do próximo `UserPromptSubmit`, que o guia des
 
 ## O que não foi medido
 
-- Instalação real pela troca do Cursor CLI, com os nomes de `$GROK_HOME/bin` e `downloads/` que ela cria.
-- Conta logada: `features.shared_daemon`, e se alguma configuração remota liga o líder compartilhado sem `--leader`.
-- `StopCancelled` atrasado, depois do próximo `UserPromptSubmit`.
+Entram no teste do dono antes da tag:
+
+- **Conta logada**: `features.shared_daemon`, e se alguma configuração remota liga o líder compartilhado sem `--leader`.
+- **Instalação real pela troca do Cursor CLI**, com os nomes que ela cria em `$GROK_HOME/bin` e `downloads/`. Até lá, o nome `agent-host` do `exe` é hipótese.
+- **`StopCancelled` atrasado**, depois do próximo `UserPromptSubmit`.
+
+Ficam sem medição:
+
 - `grok agent stdio` e `grok agent serve` (chat de um cliente ACP).
 - Trabalho em segundo plano que acorda a sessão depois do `Stop`: `backgroundTasks` veio sempre vazio.
 - `PermissionRequest` importado do Claude.
 
+## Riscos e pendências registrados
+
+- **Queda do líder**: sem `agent_pid`, o cartão só termina por relato do Grok. O `SIGKILL` no terminal ainda gerou `Stop` e `SessionEnd`; a queda do próprio líder não foi medida. Risco aceito: a sessão pode ficar `Rodando` até o prazo de inatividade.
+- O comentário de `src/agents/claude.rs` e as fixtures `2.0.25` dizem que o payload não traz `transcript_path`; o da `2.0.31` traz. Ficam desatualizados até a task de código.
+
 ## Decisão
 
-A pergunta 1 do design tem duas respostas. Na rota padrão, o pid e o ambiente são do terminal. Com `--leader` (e, pelo guia, com `features.shared_daemon` numa conta logada), são do primeiro terminal: `Abrir` iria ao worktree errado. O design manda voltar ao dono quando um servidor compartilhado roda os hooks.
+A pergunta 1 do design tem duas respostas. Na rota padrão, o pid e o ambiente são do terminal. Com `--leader` (e, pelo guia, com `features.shared_daemon` numa conta logada), são do primeiro terminal. Por isso o spike voltou ao dono.
 
-O líder é identificável: é um ancestral com `agent leader` nos argumentos. Proposta para o dono:
+Em 01/01/2027 o dono respondeu "Sim, pode seguir" à pergunta "Posso seguir com o Grok na 0.6.0, com essa regra para o modo compartilhado?". A regra:
 
 - rota padrão e `-p`: `agent_pid`, `agent_starttime` e origem normalmente;
-- líder compartilhado: sem `agent_pid` e sem origem; o cartão aparece e termina certo, e o `Abrir` segue o caso sem processo (Abrir AC 2).
+- líder compartilhado: sem `agent_pid` e sem origem. O `Abrir` segue a regra do opencode em `src/focus.rs`: procura o worktree do Orca que contém o `cwd` da sessão (o payload o traz certo) e, se não achar, mostra a pasta e o comando para retomar. Nunca usa o pid nem o ambiente do líder.
 
-Com isso aprovado, o design muda na T9 (regra do marcador) e T2 a T8 seguem como estão.
-
-Marcador: o primeiro ancestral do hook cujo `exe` se chama `agent-host` ou começa com `agent-host-`; se os argumentos dele forem `agent leader`, não há processo de terminal (sem `agent_pid` e sem origem)
-Decisão: voltar ao dono
+Marcador: se os argumentos de qualquer ancestral do hook tiverem `agent leader`, há líder compartilhado (sem `agent_pid` e sem origem), qualquer que seja o nome do executável; senão, o processo é o primeiro ancestral cujo `exe` se chama `agent-host` ou começa com `agent-host-` (nome a confirmar numa instalação real)
+Decisão: seguir

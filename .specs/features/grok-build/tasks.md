@@ -88,9 +88,9 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] `spike.md` responde às quatro perguntas do design e traz as linhas `Marcador:` e `Decisão:`
-- [ ] Fixtures reais e sanitizadas em `tests/fixtures/agents/grok/<versão>/`
-- [ ] Nenhum segredo, e-mail ou caminho do dono no diff
+- [x] `spike.md` responde às quatro perguntas do design e traz as linhas `Marcador:` e `Decisão:`
+- [x] Fixtures reais e sanitizadas em `tests/fixtures/agents/grok/<versão>/`
+- [x] Nenhum segredo, e-mail ou caminho do dono no diff
 
 **Tests**: none
 **Gate**: build
@@ -166,6 +166,7 @@ T12 → T13 → T14
 **Done when**:
 
 - [ ] Stop + StopCancelled do mesmo id notifica uma vez; relato atrasado não tira de `Rodando`; sem id notifica
+- [ ] Com `2.0.31/sequence-send-now.json`, o `UserPromptSubmit` novo encerra o turno anterior, que não tem relato de fim
 - [ ] Gate Full passa
 
 **Tests**: integration
@@ -241,6 +242,7 @@ T12 → T13 → T14
 **Done when**:
 
 - [ ] `/proc` falso: acha o Grok e não toma outro programa por ele
+- [ ] Ancestral com `agent leader` nos argumentos, com qualquer nome de executável: sem `agent_pid` e sem origem
 - [ ] Gate Full passa
 
 **Tests**: integration
@@ -259,6 +261,7 @@ T12 → T13 → T14
 **Done when**:
 
 - [ ] Grok morto retoma com `grok --resume`; Cursor usa o launcher antigo; sem ele e com Grok, só o aviso
+- [ ] Grok sem `agent_pid` e sem origem: worktree do Orca pelo `cwd`; sem ele, aviso com a pasta e o comando, sem terminal e sem ler ambiente
 - [ ] Gate Full passa
 
 **Tests**: integration
@@ -491,6 +494,15 @@ Proof: `grep -q -- "--skip-agent grok" README.md`
 
 **C51** - FAQ pt e en listam o Grok (GRK-12, Memória AC 3)
 Proof: `sh -c 'grep -q "Grok Build" site/src/content/pt/faq.md && grep -q "Grok Build" site/src/content/en/faq.md'`
+
+**C52** - Líder compartilhado: sem `agent_pid` e sem origem, com qualquer nome de executável (GRK-05, Abrir AC 7)
+Proof: run rust | grok_shared_leader_sends_no_pid_or_origin ... ok
+
+**C53** - Sem pid e sem origem: worktree pelo `cwd`; sem ele, pasta e comando (GRK-05, Abrir AC 8)
+Proof: run rust | grok_without_pid_opens_by_cwd_or_shows_the_command ... ok
+
+**C54** - No "send now", o prompt novo encerra o turno anterior (GRK-03, Sessão AC 9)
+Proof: run rust | grok_send_now_replaces_the_open_turn ... ok
 
 ---
 
