@@ -116,10 +116,10 @@ T18 → T19
 
 **Done when**:
 
-- [ ] Vai num PR próprio (A), o primeiro depois da tag e antes do código de `widget-uso-060`
-- [ ] A falha com todos juntos foi reproduzida e a mensagem registrada no PR
-- [ ] C27 e C28 passam
-- [ ] 20 rodadas seguidas sem falha
+- [x] Vai num PR próprio (A), o primeiro depois da tag e antes do código de `widget-uso-060`
+- [x] A falha com todos juntos foi reproduzida e a mensagem registrada no PR
+- [x] C27 e C28 passam
+- [x] 20 rodadas seguidas sem falha
 
 **Tests**: integration
 **Gate**: full
@@ -532,4 +532,4 @@ Proof: walk - com o arquivo corrigido, `systemctl --user restart` deixa o servi�
 
 **Settled mid-build:** none
 **Dispatched:** none
-**Walked:** none
+**Walked:** C28 (T1): asserção quebrada num teste de `x11::tests` e noutro de `view::tests`; o script saiu com 1 nos dois casos
