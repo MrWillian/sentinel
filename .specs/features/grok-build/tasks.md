@@ -204,8 +204,8 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Matriz testada: só Grok; Grok e Cursor antigo; só Cursor; outro programa `grok`; `--agent` e `--skip-agent`
-- [ ] Gate Full passa
+- [x] Matriz testada: só Grok; Grok e Cursor antigo; só Cursor; outro programa `grok`; `--agent` e `--skip-agent`
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full

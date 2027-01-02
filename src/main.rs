@@ -132,10 +132,9 @@ fn main() {
 
 fn parse_choice(agents: &[String], skips: &[String]) -> Result<installer::agents::Choice, String> {
     let parse = |name: &str| {
-        // The installer learns the Grok in the next phase (GRK-06).
-        Agent::from_wire(name)
-            .filter(|agent| *agent != Agent::Grok)
-            .ok_or_else(|| format!("agente desconhecido: {name} (use claude, opencode ou cursor)"))
+        Agent::from_wire(name).ok_or_else(|| {
+            format!("agente desconhecido: {name} (use claude, opencode, cursor ou grok)")
+        })
     };
     let mut choice = installer::agents::Choice::default();
     for name in agents {

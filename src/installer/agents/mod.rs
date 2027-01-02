@@ -155,78 +155,98 @@ pub fn resolve(detected: &[Agent], choice: &Choice) -> Vec<Agent> {
         .collect()
 }
 
-/// Agents present on this machine besides the base Claude: opencode when its
-/// config folder or a binary is there, Cursor when `~/.cursor` or its CLI is there.
-/// A Grok Build launcher on `PATH` only triggers a warning; `~/.cursor` alone
-/// still means Cursor (it can be the editor).
-pub fn detect(paths: &Paths, path_var: Option<&OsStr>) -> Vec<Agent> {
+/// Agents present on this machine besides the base Claude. opencode: its config
+/// folder or a binary. Cursor: the legacy CLI, or `~/.cursor` on a machine
+/// without Grok (with Grok, the folder alone does not mean the Cursor). Grok:
+/// its folder or a launcher that resolves to Grok Build.
+pub fn detect(paths: &Paths, path_var: Option<&OsStr>, grok_home: Option<&Path>) -> Vec<Agent> {
     let mut detected = Vec::new();
     let opencode = paths.home.join(".config/opencode").exists()
         || on_path(path_var, &["opencode", "opencode2"]);
     if opencode {
         detected.push(Agent::Opencode);
     }
-    let legacy_cursor = cursor_paths(path_var).0;
-    let cursor = paths.home.join(".cursor").exists() || legacy_cursor;
+    let grok = grok_present(paths, path_var, grok_home);
+    let cursor = legacy_cursor(paths, path_var) || (paths.home.join(".cursor").exists() && !grok);
     if cursor {
         detected.push(Agent::Cursor);
+    }
+    if grok {
+        detected.push(Agent::Grok);
     }
     detected
 }
 
-/// Whether Grok Build is present as a config folder or as a `cursor-agent`/
-/// `agent` launcher on `PATH`. The installer only warns about it for now.
-pub fn grok_present(paths: &Paths, path_var: Option<&OsStr>) -> bool {
-    paths.home.join(".grok").exists() || cursor_paths(path_var).1
+fn grok_present(paths: &Paths, path_var: Option<&OsStr>, grok_home: Option<&Path>) -> bool {
+    grok::home(paths, grok_home).is_dir()
+        || cursor_launchers(path_var).1
+        // The name `grok` is not proof: only where it leads to counts.
+        || executables(path_var, &["grok"]).any(|file| is_grok_build(&file))
 }
 
-/// `(legacy Cursor on PATH, Grok on PATH)`. A path can hold both.
-fn cursor_paths(path_var: Option<&OsStr>) -> (bool, bool) {
-    let Some(path_var) = path_var else {
-        return (false, false);
-    };
+/// The Cursor CLI from before Grok Build: an installed version, or a
+/// `cursor-agent`/`agent` launcher that is not Grok.
+fn legacy_cursor(paths: &Paths, path_var: Option<&OsStr>) -> bool {
+    let versions = paths.home.join(".local/share/cursor-agent/versions");
+    let installed = std::fs::read_dir(versions)
+        .is_ok_and(|entries| entries.flatten().any(|entry| entry.path().is_dir()));
+    installed || cursor_launchers(path_var).0
+}
+
+/// `(legacy Cursor on PATH, Grok on PATH)` among the launchers both ship. A
+/// path can hold both.
+fn cursor_launchers(path_var: Option<&OsStr>) -> (bool, bool) {
     let mut legacy = false;
     let mut grok = false;
-    for dir in std::env::split_paths(path_var) {
-        for name in ["cursor-agent", "agent"] {
-            let path = dir.join(name);
-            if !is_executable(&path) {
-                continue;
-            }
-            if is_grok_binary(&path) {
-                grok = true;
-            } else {
-                legacy = true;
-            }
+    for path in executables(path_var, &["cursor-agent", "agent"]) {
+        if is_grok_binary(&path) {
+            grok = true;
+        } else {
+            legacy = true;
         }
     }
     (legacy, grok)
 }
 
-/// Grok Build ships its launchers as links to `~/.grok/bin/agent-host` (or
-/// to its downloaded `agent-host-*` binary). Follow the links and look at the
-/// target, never executing the binary.
-fn is_grok_binary(file: &Path) -> bool {
+/// Grok Build ships its launchers as links into `~/.grok` or to its
+/// downloaded `agent-host` binary. Follow the links and look at the target,
+/// never executing the binary.
+fn is_grok_build(file: &Path) -> bool {
     let resolved = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
-    if resolved
+    resolved
         .components()
         .any(|component| component.as_os_str() == OsStr::new(".grok"))
-    {
-        return true;
-    }
-    let Some(name) = resolved.file_name().and_then(OsStr::to_str) else {
-        return false;
-    };
-    let name = name.to_ascii_lowercase();
-    name.contains("grok") || name.starts_with("agent-host")
+        || target_name(&resolved).starts_with("agent-host")
+}
+
+/// [`is_grok_build`] for `cursor-agent` and `agent`, where a target named after
+/// Grok is enough.
+fn is_grok_binary(file: &Path) -> bool {
+    let resolved = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    is_grok_build(file) || target_name(&resolved).contains("grok")
+}
+
+fn target_name(file: &Path) -> String {
+    file.file_name()
+        .and_then(OsStr::to_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+/// The executables named `names` in the folders of `PATH`.
+fn executables<'a>(
+    path_var: Option<&'a OsStr>,
+    names: &'a [&'a str],
+) -> impl Iterator<Item = PathBuf> + 'a {
+    path_var
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .flat_map(move |dir| names.iter().map(move |name| dir.join(name)))
+        .filter(|path| is_executable(path))
 }
 
 fn on_path(path_var: Option<&OsStr>, names: &[&str]) -> bool {
-    let Some(path_var) = path_var else {
-        return false;
-    };
-    std::env::split_paths(path_var)
-        .any(|dir| names.iter().any(|name| is_executable(&dir.join(name))))
+    executables(path_var, names).next().is_some()
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -279,12 +299,12 @@ mod tests {
         let empty_bin = paths.home.join("empty-bin");
         std::fs::create_dir_all(&empty_bin).unwrap();
         let path_var: OsString = empty_bin.clone().into_os_string();
-        assert!(detect(&paths, Some(&path_var)).is_empty());
-        assert!(resolve(&detect(&paths, None), &Choice::default()).is_empty());
+        assert!(detect(&paths, Some(&path_var), None).is_empty());
+        assert!(resolve(&detect(&paths, None, None), &Choice::default()).is_empty());
 
         std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
-        assert_eq!(detect(&paths, None), vec![Agent::Cursor]);
-        assert!(!detect(&paths, None).contains(&Agent::Opencode));
+        assert_eq!(detect(&paths, None, None), vec![Agent::Cursor]);
+        assert!(!detect(&paths, None, None).contains(&Agent::Opencode));
 
         // A binary on PATH detects the agent even without its config folder.
         let bin = paths.home.join("bin");
@@ -295,7 +315,7 @@ mod tests {
         perms.set_mode(0o755);
         std::fs::set_permissions(&opencode, perms).unwrap();
         let path_var: OsString = bin.into_os_string();
-        let detected = detect(&paths, Some(&path_var));
+        let detected = detect(&paths, Some(&path_var), None);
         assert!(detected.contains(&Agent::Opencode), "{detected:?}");
         assert!(detected.contains(&Agent::Cursor), "{detected:?}");
         assert!(!resolve(&[], &Choice::default()).contains(&Agent::Opencode));

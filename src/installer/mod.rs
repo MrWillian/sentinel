@@ -312,14 +312,12 @@ fn integrate_agents(
     report: &mut Report,
 ) -> Result<(), String> {
     let path_var = sys.path_var();
-    if agents::grok_present(paths, path_var.as_deref()) {
-        report.warnings.push(
-            "Grok Build detectado, mas ainda não é suportado pelo Sentinel; nenhuma integração foi criada para ele"
-                .to_string(),
-        );
-    }
     let mut detected = vec![Agent::Claude];
-    detected.extend(agents::detect(paths, path_var.as_deref()));
+    detected.extend(agents::detect(
+        paths,
+        path_var.as_deref(),
+        sys.grok_home().as_deref(),
+    ));
     let applied = agents::resolve(&detected, choice);
     let mut integrated = record
         .get("agents")
@@ -411,6 +409,17 @@ fn integrate_agents(
                 }
             }
         }
+    }
+    // Entries of an earlier install on a machine where only Grok is left: they
+    // stay, as Grok is no reason to change that file, and Grok reads it too.
+    if applied.contains(&Agent::Grok)
+        && !applied.contains(&Agent::Cursor)
+        && agents::cursor::has_sentinel_hooks(paths)
+    {
+        report.warnings.push(format!(
+            "Cursor antigo não detectado, mas as entradas do Sentinel continuam em {} e o Grok pode citá-las como erro; para removê-las rode `sentinel install --skip-agent cursor`",
+            agents::cursor::hooks_file(paths).display()
+        ));
     }
     agents::write_record(record, choice, Value::Object(integrated));
     std::fs::write(install_record(paths), record.to_string()).map_err(|e| {
