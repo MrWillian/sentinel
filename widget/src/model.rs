@@ -1063,10 +1063,16 @@ fn state_rank(state: &str) -> u8 {
     }
 }
 
-/// The pin does two things: it keeps the window above others and it locks its
-/// position ([`draggable`]). A pinned widget does not move.
+/// Whether a drag moves the window. The pin does two things: it keeps the window
+/// above others and it locks the expanded window where it is (AD-029). The pill
+/// moves with the pin on too (AD-075).
+pub fn window_draggable(pinned: bool, collapsed: bool) -> bool {
+    collapsed || !pinned
+}
+
+/// [`window_draggable`] for the header, which only exists expanded.
 pub fn draggable(pinned: bool) -> bool {
-    !pinned
+    window_draggable(pinned, false)
 }
 
 /// Whole minutes: `agora`, `3 min`, `1 h 5 min`.
@@ -2360,6 +2366,17 @@ mod tests {
         assert!(!down.header.connected);
         assert_eq!(down.header.down_text, Some("Daemon parado"));
         assert!(!down.header.pinned);
+    }
+
+    #[test]
+    fn the_pill_drags_with_the_pin_on_and_the_expanded_window_does_not() {
+        assert!(window_draggable(false, false), "unpinned and expanded");
+        assert!(
+            !window_draggable(true, false),
+            "pinned and expanded is locked"
+        );
+        assert!(window_draggable(false, true), "unpinned pill");
+        assert!(window_draggable(true, true), "pinned pill");
     }
 
     #[test]

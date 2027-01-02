@@ -524,6 +524,9 @@ fn activation_codes(display: &gtk4::gdk::Display) -> Vec<u32> {
     .collect()
 }
 
+/// How long the window has to be still before a move is written.
+const MOVE_SETTLED: Duration = Duration::from_millis(200);
+
 pub fn run(renderer: WidgetRenderer) {
     let app = libadwaita::Application::builder()
         .application_id("com.sentinel.Widget")
@@ -1318,6 +1321,51 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
             apply_pin(&x11, &log, xid, pinned.get());
         }
     });
+    // A drag ends inside the window manager, with no release for us, so the
+    // position is written when the window stops moving: a session can end
+    // without ever closing the window (AD-075). One timeout per burst of moves,
+    // none while the window is still.
+    x11.on_moved(Rc::new({
+        let window = window.clone();
+        let paths = paths.clone();
+        let collapsed = Rc::clone(&collapsed);
+        let pinned = Rc::clone(&pinned);
+        let origin = Rc::clone(&origin);
+        let x11 = Rc::clone(&x11);
+        let managed = Rc::clone(&managed);
+        let pending: Rc<RefCell<Option<gtk4::glib::SourceId>>> = Rc::default();
+        move || {
+            // Before the manager takes the window over, its position is not yet
+            // the restored one and must not replace the saved one.
+            if !managed.get() {
+                return;
+            }
+            if let Some(source) = pending.borrow_mut().take() {
+                source.remove();
+            }
+            let window = window.clone();
+            let paths = paths.clone();
+            let collapsed = Rc::clone(&collapsed);
+            let pinned = Rc::clone(&pinned);
+            let origin = Rc::clone(&origin);
+            let x11 = Rc::clone(&x11);
+            let slot = Rc::clone(&pending);
+            let source = gtk4::glib::timeout_add_local_once(MOVE_SETTLED, move || {
+                slot.borrow_mut().take();
+                if current_origin(&x11, &window).is_some_and(|now| now != origin.get()) {
+                    save_placement(
+                        &x11,
+                        &window,
+                        &paths,
+                        &origin,
+                        collapsed.get(),
+                        pinned.get(),
+                    );
+                }
+            });
+            *pending.borrow_mut() = Some(source);
+        }
+    }));
     window.connect_close_request({
         let window = window.clone();
         let paths = paths.clone();
@@ -1693,12 +1741,7 @@ fn paint(
             live.buttons.clear();
         }
         let pill = view::build_pill(view_model, &handlers);
-        // The collapsed window has no header, so the pill itself is the drag
-        // area (WID-42). Its click gesture still expands on release. The rule
-        // lives in the model, the same one the header reads.
-        let area = view::drag_area(pill.upcast_ref(), model::draggable(pinned_flag.get()));
-        area.add_css_class("pill-surface");
-        body.append(&area);
+        body.append(&view::pill_area(&pill, pinned_flag.get()));
         // The window takes the pill's own width and height, so the collapsed
         // state never keeps the 340 px column or a stretched pill — and never
         // grows past the expanded width, whatever the system font measures
@@ -1731,6 +1774,12 @@ fn paint(
     window.set_size_request(geometry::MIN.width, geometry::MIN.height);
     if mode_changed {
         let size = expanded_size.get();
+        // Expanding from the pill, wherever it was dragged to: the pinned
+        // window cannot be pulled back by hand (AD-075). `last_pill` is `None`
+        // when the widget opens already expanded.
+        if let Some(pill) = last_pill.get() {
+            bring_inside(x11, window, paths, origin, pinned_flag.get(), pill, size);
+        }
         let resizable = geometry::resizable(pinned_flag.get(), collapsed);
         resize(window, size.width, size.height, resizable);
     }
@@ -1912,6 +1961,44 @@ fn handlers_for(
     }
 }
 
+/// Moves the still pill sized window so that the expanded `size` fits in the
+/// work area of the monitor under the middle of the pill, and saves where it
+/// went. Moving before the resize keeps the manager from seeing a window that
+/// is off the screen.
+fn bring_inside(
+    x11: &X11,
+    window: &libadwaita::ApplicationWindow,
+    paths: &Paths,
+    origin: &Rc<Cell<(i32, i32)>>,
+    pinned: bool,
+    pill: (i32, i32),
+    size: geometry::Size,
+) {
+    let Some(xid) = x11_xid(window) else {
+        return;
+    };
+    let Some(at) = x11.origin(xid) else {
+        return;
+    };
+    let scale = window.scale_factor();
+    let middle = (at.0 + pill.0 * scale / 2, at.1 + pill.1 * scale / 2);
+    let target = geometry::keep_inside(at, size, workarea_for(middle), scale);
+    if target == at {
+        return;
+    }
+    x11.place(xid, target);
+    origin.set(target);
+    let _ = persist::save(
+        paths,
+        &persist::Placement {
+            x: target.0,
+            y: target.1,
+            collapsed: false,
+            pinned,
+        },
+    );
+}
+
 fn save_placement(
     x11: &X11,
     window: &libadwaita::ApplicationWindow,
@@ -2026,9 +2113,8 @@ fn close_widget(
 }
 
 /// Marks the window as taken over by the window manager and moves it to the
-/// saved position, once. The move is read-then-act (`position_needs_restore`),
-/// so a window already in place is left alone, and it happens only here so the
-/// owner can move the window freely afterwards.
+/// saved position, once. It happens only here, so the owner can move the window
+/// freely afterwards.
 fn settle(x11: &X11, log: &Log, origin: &Rc<Cell<(i32, i32)>>, managed: &Rc<Cell<bool>>, xid: u32) {
     if !managed.replace(true) {
         log.write(&format!("pin: the window manager took {xid:#x} over"));
@@ -2043,8 +2129,11 @@ fn settle(x11: &X11, log: &Log, origin: &Rc<Cell<(i32, i32)>>, managed: &Rc<Cell
         log.write(&format!(
             "pin: the window is at {now:?}, not {saved:?}; restoring"
         ));
-        x11.place(xid, saved);
     }
+    // Asked for even when the window is already there: Mutter may still place a
+    // window that never asked for a position, and that move would be saved over
+    // the owner's (AD-075). `place` ignores "nothing saved".
+    x11.place(xid, saved);
 }
 
 /// Asks for the pin's state, reading `_NET_WM_STATE` first so a rewrite by the
@@ -2091,7 +2180,10 @@ fn apply_pin(x11: &X11, log: &Log, xid: u32, pinned: bool) {
 
 fn current_origin(x11: &X11, window: &libadwaita::ApplicationWindow) -> Option<(i32, i32)> {
     let xid = x11_xid(window)?;
+    // `(0, 0)` means "nothing saved" (`x11::position_needs_restore`), so a
+    // window dragged to that corner is remembered one pixel below it.
     x11.origin(xid)
+        .map(|at| if at == (0, 0) { (0, 1) } else { at })
 }
 
 #[cfg(test)]
