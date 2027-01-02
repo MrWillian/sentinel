@@ -333,6 +333,7 @@ T12 → T13 → T14
 
 - [ ] `faq.md` nos dois idiomas, sem logotipo e sem data futura; `npm --prefix site run test:unit` passa
 - [ ] O PR desta task só entra junto da release, com o OK do dono
+- [ ] Release: baixar `FIRST_WITH_GROK` (`src/update/mod.rs`) de `0.7.0` para `0.6.0` se o Grok sai na `0.6.0`
 
 **Tests**: unit
 **Gate**: build
