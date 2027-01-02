@@ -57,12 +57,13 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
     {
         let mut st = app.ctx.state.lock().await;
         st.expire(now);
-        // Only the Cursor ends a turn twice. A repeated end is ignored whole:
-        // no state change, even if the next turn is already running.
+        // The Cursor and the Grok can end a turn twice, or late. A repeated end
+        // is ignored whole: no state change, even if the next turn is already
+        // running.
         let turn = body
             .generation_id
             .as_deref()
-            .filter(|_| agent == Agent::Cursor && body.hook_event == "Stop");
+            .filter(|_| matches!(agent, Agent::Cursor | Agent::Grok) && body.hook_event == "Stop");
         if turn.is_some_and(|turn| st.turn_ended(&key, turn)) {
             return StatusCode::ACCEPTED;
         }
@@ -79,6 +80,11 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
         st.set_origin(&key, body.origin.clone(), pid.is_some());
         if let Some(turn) = turn {
             st.end_turn(&key, turn);
+        }
+        if agent == Agent::Grok && body.hook_event == "UserPromptSubmit" {
+            if let Some(turn) = body.generation_id.as_deref() {
+                st.start_turn(&key, turn);
+            }
         }
         match body.hook_event.as_str() {
             "UserPromptSubmit" => st.set_snippet(&key, None),

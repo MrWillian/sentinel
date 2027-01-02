@@ -346,6 +346,8 @@ fn integrate_agents(
                         report.warnings.push(format!("Cursor: {e}"));
                     }
                 },
+                // No installer for the Grok yet (GRK-06).
+                Agent::Grok => {}
                 Agent::Opencode => match agents::opencode::install(paths) {
                     Ok((meta, warning)) => {
                         report
@@ -375,7 +377,7 @@ fn integrate_agents(
                         .warnings
                         .extend(warning.map(|w| format!("opencode: {w}")));
                 }),
-                Agent::Claude => Ok(()),
+                Agent::Claude | Agent::Grok => Ok(()),
             };
             if let Err(e) = removed {
                 report.warnings.push(format!("{}: {e}", agent.label()));

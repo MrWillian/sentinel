@@ -1443,7 +1443,7 @@ mod tests {
             (agents::Symbol::Claude, None, "Claude"),
             (agents::Symbol::Cursor, None, "Cursor"),
             (agents::Symbol::Opencode, None, "opencode"),
-            (agents::Symbol::Outro, Some("grok"), "grok"),
+            (agents::Symbol::Outro, Some("outro-agente"), "outro-agente"),
         ] {
             let mut session = view_of("a", false);
             session.symbol = Some(symbol);
@@ -1486,7 +1486,7 @@ mod tests {
                 (agents::Symbol::Claude, None, "Claude"),
                 (agents::Symbol::Cursor, None, "Cursor"),
                 (agents::Symbol::Opencode, None, "opencode"),
-                (agents::Symbol::Outro, Some("grok"), "grok"),
+                (agents::Symbol::Outro, Some("outro-agente"), "outro-agente"),
             ] {
                 let mut session = view_of("a", false);
                 session.symbol = Some(symbol);

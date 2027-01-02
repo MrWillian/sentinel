@@ -262,7 +262,9 @@ async fn unrecognized_opencode_event_is_flagged_and_other_sessions_keep_working(
     assert_eq!(session(&d, "s1").await["state"], "terminou");
 
     // An agent nobody knows is a 400; the body text never becomes a name.
-    let (status, _) = d.call("POST", "/v1/agents/grok/event", Some("{}")).await;
+    let (status, _) = d
+        .call("POST", "/v1/agents/outro-agente/event", Some("{}"))
+        .await;
     assert_eq!(status, 400);
     assert!(integrations(&d)
         .await

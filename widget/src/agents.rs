@@ -35,7 +35,7 @@ pub fn look(wire: &str) -> (Symbol, String) {
             Some(Agent::Claude) => Symbol::Claude,
             Some(Agent::Cursor) => Symbol::Cursor,
             Some(Agent::Opencode) => Symbol::Opencode,
-            None => Symbol::Outro,
+            Some(Agent::Grok) | None => Symbol::Outro,
         },
     };
     (symbol, symbol.name().unwrap_or(wire).to_string())
@@ -130,7 +130,7 @@ mod tests {
             ),
             // A hexagon.
             (
-                "grok",
+                "outro-agente",
                 Symbol::Outro,
                 r#"d="M16 6.5l8.2 4.75v9.5L16 25.5l-8.2-4.75v-9.5z""#,
             ),
@@ -142,10 +142,11 @@ mod tests {
                 assert!(text.contains(shape), "{wire} dark={dark}: {text}");
             }
         }
-        for agent in Agent::ALL {
+        // The Grok takes the hexagon and gets its name with its own task.
+        for agent in [Agent::Claude, Agent::Cursor, Agent::Opencode] {
             assert_eq!(look(agent.wire()).1, agent.label());
         }
-        assert_eq!(look("grok").1, "grok");
+        assert_eq!(look("outro-agente").1, "outro-agente");
     }
 
     #[test]

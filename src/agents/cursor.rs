@@ -3,18 +3,9 @@
 //! The session is only observed: nothing here is ever a wait or a permission
 //! request (AGE-04).
 
+use super::{filled, Translated};
 use crate::protocol::EventBody;
 use serde_json::Value;
-
-/// What one hook payload means to the daemon.
-#[derive(Debug, Clone)]
-pub enum Translated {
-    Event(Box<EventBody>),
-    /// Known, and it changes nothing.
-    Ignore,
-    /// A shape this version of Sentinel does not read.
-    Unrecognized,
-}
 
 /// `beforeSubmitPrompt` starts a turn and `stop`, whatever its `status`, ends it.
 pub fn translate(payload: &Value) -> Translated {
@@ -49,10 +40,6 @@ pub fn translate(payload: &Value) -> Translated {
         origin: None,
         generation_id: filled(&payload["generation_id"]).map(str::to_string),
     }))
-}
-
-fn filled(value: &Value) -> Option<&str> {
-    value.as_str().filter(|text| !text.is_empty())
 }
 
 #[cfg(test)]
