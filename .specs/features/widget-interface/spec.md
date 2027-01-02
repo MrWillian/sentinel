@@ -124,7 +124,7 @@ Fora do escopo continua o acima: tray, animações, outras ferramentas, responde
 3. The cabeçalho SHALL mostrar o ponto, `Sentinel` e o selo `N sessões` (`1 sessão` no singular) com o total de sessões visíveis (UIW-19).
 4. WHILE o stream está conectado the ponto SHALL ser azul (cor de destaque); WHILE está caído the ponto SHALL ser cinza e o cabeçalho SHALL mostrar `Daemon parado` (UIW-20).
 5. WHEN o usuário clica no alfinete THEN o widget SHALL alternar o sempre no topo (AD-012), mostrar o alfinete azul quando ligado e cinza quando desligado, e gravar o estado no `widget.json` (UIW-21).
-6. WHILE o alfinete está ligado the widget SHALL travar a posição da janela, sem alça de arraste no cabeçalho nem na pílula recolhida (UIW-21, AD-029).
+6. WHILE o alfinete está ligado the widget SHALL travar a posição da janela expandida, sem alça de arraste no cabeçalho; a pílula recolhida SHALL arrastar com o alfinete ligado ou desligado, sem mudar o estado dele (UIW-21, AD-029, AD-075).
 7. WHEN o widget abre THEN ele SHALL restaurar o estado do alfinete gravado; sem estado gravado, ligado (UIW-22).
 8. WHEN o usuário clica o `×` do cabeçalho THEN o widget SHALL gravar `x`, `y`, `collapsed` e `pinned` e encerrar o processo do widget, sem derrubar o daemon (UIW-43, AD-030).
 9. The `×` do cabeçalho SHALL ter o tooltip e o nome acessível `Fechar o widget`, distintos de `Dispensar` do card (UIW-43, AD-030).

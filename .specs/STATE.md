@@ -32,7 +32,7 @@ Uma decisão por arquivo, em `decisions/AD-NNN.md`, com o título `### AD-NNN` e
 - [AD-026](decisions/AD-026.md) · Ícone do widget · superseded by AD-066
 - [AD-027](decisions/AD-027.md) · Regra única do Sempre permitir · active
 - [AD-028](decisions/AD-028.md) · Ordem de tentativas do Abrir · active (ver AD-048)
-- [AD-029](decisions/AD-029.md) · Alfinete trava a posição · active
+- [AD-029](decisions/AD-029.md) · Alfinete trava a posição · active; a parte da pílula ajustada pela AD-075
 - [AD-030](decisions/AD-030.md) · Botão de fechar o widget · active
 - [AD-031](decisions/AD-031.md) · Widget em instância única · active
 - [AD-032](decisions/AD-032.md) · Meta de memória do widget leve · active
@@ -78,6 +78,7 @@ Uma decisão por arquivo, em `decisions/AD-NNN.md`, com o título `### AD-NNN` e
 - [AD-072](decisions/AD-072.md) · Comando longo no widget e na notificação · active
 - [AD-073](decisions/AD-073.md) · Espera nos botões de aprovação · active
 - [AD-074](decisions/AD-074.md) · Evento StopFailure no Claude · active
+- [AD-075](decisions/AD-075.md) · Pílula arrasta com o alfinete ligado · active
 
 ## Handoff
 

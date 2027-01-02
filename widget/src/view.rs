@@ -229,6 +229,15 @@ pub fn build_pill(vm: &ViewModel, handlers: &Handlers) -> gtk4::Widget {
     pill.upcast()
 }
 
+/// The drag area of the collapsed window, which has no header: the pill itself
+/// (WID-42). It moves with the pin on or off (AD-075), and its click still
+/// expands.
+pub fn pill_area(pill: &gtk4::Widget, pinned: bool) -> gtk4::Widget {
+    let area = drag_area(pill, model::window_draggable(pinned, true));
+    area.add_css_class("pill-surface");
+    area
+}
+
 fn escape_markup(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -244,8 +253,8 @@ pub enum Drag {
 }
 
 /// The pin keeps the window above others (`_NET_WM_STATE_ABOVE`, in `ui.rs`)
-/// and locks its position, so this decides which widget wraps the draggable
-/// region.
+/// and locks the expanded window's position, so this decides which widget wraps
+/// the draggable region.
 pub fn drag(draggable: bool) -> Drag {
     if draggable {
         Drag::Moves
@@ -1178,6 +1187,20 @@ mod tests {
                 !has_window_handle(&header_for(true)),
                 "the pinned header must not be draggable"
             );
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn the_pinned_pill_has_a_drag_handle_and_the_pinned_header_has_none() {
+        crate::gtk_test::with_gtk(|| {
+            for pinned in [true, false] {
+                let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+                let area = pill_area(pill.upcast_ref(), pinned);
+                assert!(has_window_handle(&area), "pill with pinned={pinned}");
+                assert!(area.has_css_class("pill-surface"));
+            }
+            assert!(!has_window_handle(&header_for(true)), "pinned header");
         });
     }
 

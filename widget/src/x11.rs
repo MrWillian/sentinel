@@ -118,6 +118,7 @@ struct Handle {
 
 type Watch = (gtk4::glib::SourceId, RawFd);
 type OnStateChanged = Rc<dyn Fn(u32)>;
+type OnMoved = Rc<dyn Fn()>;
 
 /// The shared connection, opened on first use and kept for the process.
 #[derive(Clone)]
@@ -133,6 +134,10 @@ pub struct X11 {
     /// The window whose `_NET_WM_STATE` we asked to observe. The selection is
     /// per connection, so it has to be made again after every reconnect.
     watched: Rc<Cell<Option<u32>>>,
+    /// Called when the watched window was configured: moved or resized.
+    on_moved: Rc<RefCell<Option<OnMoved>>>,
+    /// A `ConfigureNotify` for the watched window is waiting to be reported.
+    moved: Rc<Cell<bool>>,
     /// Whether a drain of the queued events is already scheduled.
     drain_scheduled: Rc<Cell<bool>>,
     /// The window already reported as not managed, so a window that is mapped
@@ -150,6 +155,8 @@ impl X11 {
             watch: Rc::new(RefCell::new(None)),
             on_state: Rc::new(RefCell::new(None)),
             watched: Rc::new(Cell::new(None)),
+            on_moved: Rc::new(RefCell::new(None)),
+            moved: Rc::new(Cell::new(false)),
             drain_scheduled: Rc::new(Cell::new(false)),
             unmanaged_noted: Rc::new(Cell::new(None)),
         }
@@ -336,6 +343,12 @@ impl X11 {
                 return false;
             }
         };
+        if self.moved.replace(false) {
+            let handler = self.on_moved.borrow().clone();
+            if let Some(handler) = handler {
+                handler();
+            }
+        }
         if changed.is_empty() {
             return true;
         }
@@ -510,7 +523,8 @@ impl X11 {
         .flatten()
     }
 
-    /// Asks to receive `PropertyNotify` for this window on our own connection.
+    /// Asks to receive `PropertyNotify` and `ConfigureNotify` for this window on
+    /// our own connection.
     /// X11 event masks are per client, so GDK's selection is untouched.
     pub fn watch_state(&self, xid: u32) -> bool {
         // Remembered before the attempt: a reconnect restores it.
@@ -534,7 +548,8 @@ impl X11 {
                 .conn
                 .change_window_attributes(
                     xid,
-                    &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+                    &ChangeWindowAttributesAux::new()
+                        .event_mask(EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY),
                 )
                 .map_err(connection)?
                 .check()
@@ -583,6 +598,12 @@ impl X11 {
         }
     }
 
+    /// Sets the handler for moves of the watched window. The manager reports
+    /// them as `ConfigureNotify`, during a drag it runs too.
+    pub fn on_moved(&self, handler: OnMoved) {
+        *self.on_moved.borrow_mut() = Some(handler);
+    }
+
     /// Reads everything waiting on the connection. Returns the windows whose
     /// `_NET_WM_STATE` or `WM_STATE` changed: the first means the state may
     /// need repairing, the second that the window manager has just taken the
@@ -600,6 +621,11 @@ impl X11 {
                     let relevant = notify.atom == atoms.state || notify.atom == atoms.wm_state;
                     if relevant && !changed.contains(&notify.window) {
                         changed.push(notify.window);
+                    }
+                }
+                Ok(Some(x11rb::protocol::Event::ConfigureNotify(notify))) => {
+                    if self.watched.get() == Some(notify.window) {
+                        self.moved.set(true);
                     }
                 }
                 Ok(Some(_)) => {}
@@ -800,6 +826,33 @@ mod tests {
             "taking the window over reached the handler"
         );
         assert_eq!(x11.is_managed(win), Some(true), "and now it is managed");
+
+        let _ = conn.destroy_window(win);
+        let _ = conn.flush();
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    /// Host test: a move made by someone else, as the window manager does at
+    /// the end of a drag, reaches the move handler.
+    #[test]
+    #[ignore = "needs a display; run with --ignored"]
+    fn a_move_by_someone_else_reaches_the_move_handler() {
+        let Some((conn, win, _, _)) = probe_window() else {
+            return;
+        };
+        let paths = temp_paths();
+        let x11 = Rc::new(X11::new(Log::new(&paths)));
+        assert!(x11.watch_state(win), "the watch was installed");
+
+        let fired = Rc::new(Cell::new(0u32));
+        let counter = Rc::clone(&fired);
+        x11.on_moved(Rc::new(move || counter.set(counter.get() + 1)));
+        x11.on_state_changed(Rc::new(|_| {}));
+
+        conn.configure_window(win, &ConfigureWindowAux::new().x(40).y(50))
+            .unwrap();
+        conn.flush().unwrap();
+        assert!(pump_until(|| fired.get() > 0), "the move was reported");
 
         let _ = conn.destroy_window(win);
         let _ = conn.flush();
