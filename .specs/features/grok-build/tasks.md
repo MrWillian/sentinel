@@ -223,8 +223,8 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Downgrade remove só o arquivo do Sentinel; falha na remoção não troca o binário
-- [ ] Gate Full passa
+- [x] Downgrade remove só o arquivo do Sentinel; falha na remoção não troca o binário
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full

@@ -97,6 +97,11 @@ fn is_ours(bytes: &[u8]) -> bool {
     handlers > 0
 }
 
+/// Whether `file` is a regular file with only Sentinel's hooks.
+pub(crate) fn has_sentinel_hooks(file: &Path) -> bool {
+    !is_link(file) && std::fs::read(file).is_ok_and(|bytes| is_ours(&bytes))
+}
+
 /// A link is the user's, whatever it points to: never followed, replaced or
 /// removed.
 fn is_link(file: &Path) -> bool {

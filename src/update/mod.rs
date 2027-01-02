@@ -34,6 +34,10 @@ const FIRST_WITH_UPDATE: Version = Version(0, 4, 0);
 /// The first release that integrates other agents (Cursor, opencode). Rolling
 /// back below it removes those integrations before the old install runs.
 const FIRST_WITH_AGENT_INTEGRATIONS: Version = Version(0, 5, 0);
+/// The first release that integrates Grok Build. A threshold that is too high
+/// only removes a file the destination's install writes again; one that is too
+/// low leaves a hook that nothing removes.
+const FIRST_WITH_GROK: Version = Version(0, 7, 0);
 
 /// What the command line asked for.
 #[derive(Debug, Clone, Default)]
@@ -490,23 +494,60 @@ fn restore_clause(removed: &[&'static str], report: &RestoreReport) -> String {
     }
 }
 
+fn read_record(paths: &Paths) -> serde_json::Value {
+    std::fs::read_to_string(crate::installer::install_record(paths))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+/// The Grok hook file to remove before installing `to`: going back to a release
+/// without Grok, and only when there is something at that path.
+fn grok_to_remove(paths: &Paths, sys: &dyn System, from: Version, to: Version) -> Option<PathBuf> {
+    if to >= from || to >= FIRST_WITH_GROK {
+        return None;
+    }
+    let file = crate::installer::agents::grok::recorded_file(
+        paths,
+        read_record(paths).pointer("/agents/integrated/grok"),
+        sys.grok_home().as_deref(),
+    );
+    match std::fs::symlink_metadata(&file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        _ => Some(file),
+    }
+}
+
 /// Backup of the agent integrations and binaries a rollback can remove.
 struct Rollback {
     cursor: SavedFile,
     opencode: SavedFile,
+    /// The Grok hook file, only when the destination does not know it.
+    grok: Option<SavedFile>,
+    /// The destination does not know the Cursor and opencode integrations.
+    before_agents: bool,
     binaries: [SavedFile; 2],
     cursor_had_hooks: bool,
     opencode_had_plugin: bool,
+    grok_had_hooks: bool,
     removed: Vec<&'static str>,
 }
 
 impl Rollback {
-    fn capture(paths: &Paths) -> Result<Self, Stop> {
+    fn capture(paths: &Paths, before_agents: bool, grok: Option<PathBuf>) -> Result<Self, Stop> {
         let bin = paths.bin_file();
         let widget = bin.with_file_name("sentinel-widget");
         let cursor_had_hooks = crate::installer::agents::cursor::has_sentinel_hooks(paths);
         let opencode_had_plugin = crate::installer::agents::opencode::has_sentinel_plugin(paths);
+        let grok_had_hooks = grok
+            .as_deref()
+            .is_some_and(crate::installer::agents::grok::has_sentinel_hooks);
         Ok(Self {
+            grok: grok
+                .map(|file| SavedFile::capture("Grok", file, false))
+                .transpose()?,
+            before_agents,
+            grok_had_hooks,
             cursor: SavedFile::capture(
                 "Cursor",
                 crate::installer::agents::cursor::hooks_file(paths),
@@ -527,14 +568,38 @@ impl Rollback {
         })
     }
 
-    /// Removes only the integrations a release before 0.5.0 does not know.
-    /// On failure restores whatever had already been removed and reports it.
-    fn remove_integrations(&mut self, paths: &Paths) -> Result<(), Stop> {
-        let record: serde_json::Value =
-            std::fs::read_to_string(crate::installer::install_record(paths))
-                .ok()
-                .and_then(|raw| serde_json::from_str(&raw).ok())
-                .unwrap_or_else(|| serde_json::json!({}));
+    /// Removes only the integrations the destination does not know. On failure
+    /// restores whatever had already been removed and reports it.
+    fn remove_integrations(&mut self, paths: &Paths, err: &mut dyn Write) -> Result<(), Stop> {
+        if self.before_agents {
+            self.remove_cursor_and_opencode(paths)?;
+        }
+        let Some(saved) = &self.grok else {
+            return Ok(());
+        };
+        let removal = crate::installer::agents::grok::uninstall(&saved.path);
+        if saved.changed_since_capture() {
+            self.removed.push("Grok");
+        }
+        match removal {
+            Ok(warning) => {
+                if let Some(warning) = warning {
+                    let _ = writeln!(err, "aviso: Grok: {warning}");
+                }
+                Ok(())
+            }
+            Err(e) => {
+                let report = self.restore_integrations();
+                Err(fail(format!(
+                    "não foi possível remover os hooks do Grok antes do downgrade: {e}{}; o binário não foi trocado",
+                    restore_clause(&self.removed, &report)
+                )))
+            }
+        }
+    }
+
+    fn remove_cursor_and_opencode(&mut self, paths: &Paths) -> Result<(), Stop> {
+        let record = read_record(paths);
 
         let cursor = crate::installer::agents::cursor::uninstall(
             paths,
@@ -567,7 +632,7 @@ impl Rollback {
 
     fn restore_integrations(&self) -> RestoreReport {
         let mut report = RestoreReport::default();
-        for saved in [&self.cursor, &self.opencode] {
+        for saved in [&self.cursor, &self.opencode].into_iter().chain(&self.grok) {
             if !saved.changed_since_capture() {
                 continue;
             }
@@ -725,8 +790,14 @@ fn restore_after_failed_install(
 
     let cursor_now = crate::installer::agents::cursor::has_sentinel_hooks(paths);
     let opencode_now = crate::installer::agents::opencode::has_sentinel_plugin(paths);
+    let grok_now = backup
+        .grok
+        .as_ref()
+        .is_some_and(|saved| crate::installer::agents::grok::has_sentinel_hooks(&saved.path));
     let hooks_mismatch = !integration_restore_skipped
-        && (cursor_now != backup.cursor_had_hooks || opencode_now != backup.opencode_had_plugin);
+        && (cursor_now != backup.cursor_had_hooks
+            || opencode_now != backup.opencode_had_plugin
+            || grok_now != backup.grok_had_hooks);
     let restoration_failed =
         !binary_failures.is_empty() || !integration_report.failed.is_empty() || hooks_mismatch;
 
@@ -774,7 +845,14 @@ fn restore_after_failed_install(
     } else {
         "sem widget instalado".to_string()
     };
-    let actual = actual_state_phrase(paths, version.as_deref(), &widget);
+    let mut actual = actual_state_phrase(paths, version.as_deref(), &widget);
+    if backup.grok_had_hooks {
+        actual.push_str(if grok_now {
+            "; com os hooks do Grok"
+        } else {
+            "; sem os hooks do Grok"
+        });
+    }
     if restoration_failed {
         let mut parts = vec![format!("a instalação de {to} falhou")];
         if !binary_failures.is_empty() {
@@ -802,9 +880,7 @@ fn restore_after_failed_install(
             }
         }
         if hooks_mismatch {
-            parts.push(
-                "os hooks do Cursor e do opencode não conferem com o estado anterior".to_string(),
-            );
+            parts.push("os hooks dos agentes não conferem com o estado anterior".to_string());
         }
         parts.push(format!("estado verificado: {actual}"));
         let to_text = to.to_string();
@@ -923,9 +999,11 @@ fn install(
     stop_if_raised(interrupted)?;
 
     let mut rollback = None;
-    if to < FIRST_WITH_AGENT_INTEGRATIONS {
-        let mut backup = Rollback::capture(paths)?;
-        backup.remove_integrations(paths)?;
+    let before_agents = to < FIRST_WITH_AGENT_INTEGRATIONS;
+    let grok = grok_to_remove(paths, sys, from, to);
+    if before_agents || grok.is_some() {
+        let mut backup = Rollback::capture(paths, before_agents, grok)?;
+        backup.remove_integrations(paths, err)?;
         rollback = Some(backup);
     }
 
