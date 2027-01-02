@@ -118,6 +118,7 @@ struct Handle {
 
 type Watch = (gtk4::glib::SourceId, RawFd);
 type OnStateChanged = Rc<dyn Fn(u32)>;
+type OnMoved = Rc<dyn Fn()>;
 
 /// The shared connection, opened on first use and kept for the process.
 #[derive(Clone)]
@@ -134,7 +135,7 @@ pub struct X11 {
     /// per connection, so it has to be made again after every reconnect.
     watched: Rc<Cell<Option<u32>>>,
     /// Called when the watched window was configured: moved or resized.
-    on_moved: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
+    on_moved: Rc<RefCell<Option<OnMoved>>>,
     /// A `ConfigureNotify` for the watched window is waiting to be reported.
     moved: Rc<Cell<bool>>,
     /// Whether a drain of the queued events is already scheduled.
@@ -599,7 +600,7 @@ impl X11 {
 
     /// Sets the handler for moves of the watched window. The manager reports
     /// them as `ConfigureNotify`, during a drag it runs too.
-    pub fn on_moved(&self, handler: Rc<dyn Fn()>) {
+    pub fn on_moved(&self, handler: OnMoved) {
         *self.on_moved.borrow_mut() = Some(handler);
     }
 
