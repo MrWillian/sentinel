@@ -10,6 +10,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 **Design**: `.specs/features/grok-build/design.md`
 **Status**: Draft
+**Approved**: o dono aprovou a spec no PR 113. Em 2027-01-01, à pergunta do Grok na 0.6.0 com a regra do modo compartilhado, respondeu - user: "Sim, pode seguir"
 **Build**: `dev/cargo build --workspace --all-targets --locked; dev/cargo clippy --workspace --all-targets --locked -- -D warnings; dev/cargo fmt --all --check; sh dev/frozen-suite.sh`
 **Run rust**: `dev/cargo test --workspace --all-targets --locked`
 
