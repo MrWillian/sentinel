@@ -9,7 +9,10 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `.specs/features/widget-uso-060/design.md`
-**Status**: Draft
+**Status**: Approved
+**Approved**: 2026-12-31 - user: "Aprovo; você mergeia depois da tag"
+
+A citação acima é do dono e cobre só a aprovação original do PR 129 (spec, design e tasks até a T11). T12 e T13 não estão nela: entraram depois, em 2027-01-01, a partir do review do PR 130, e foram aprovadas pelo Tech Lead.
 **Build**: `dev/cargo build --workspace --all-targets --locked; dev/cargo clippy --workspace --all-targets --locked -- -D warnings; dev/cargo fmt --all --check`
 **Run unit**: `dev/cargo test --workspace --all-targets --locked`
 **Run janela**: `sh dev/window-tests.sh`
@@ -83,11 +86,12 @@ T9 → T10
 
 **Done when**:
 
-- [ ] Testes cobrem os três resultados e a liberação da tecla
-- [ ] `guard::tests` passa sem afrouxar nenhuma asserção de aprovação
+- [x] Testes cobrem os três resultados e a liberação da tecla
+- [x] `guard::tests` passa sem afrouxar nenhuma asserção de aprovação
 
 **Tests**: unit
 **Gate**: quick
+**Status**: Implemented
 
 ### T2: Mostrar o sinal de aperto ignorado
 
@@ -98,11 +102,12 @@ T9 → T10
 
 **Done when**:
 
-- [ ] C1 a C6 têm teste de janela
-- [ ] Pedido que sai e pílula recolhida descartam o sinal
+- [x] C1 a C6 têm teste de janela
+- [x] Pedido que sai e pílula recolhida descartam o sinal
 
 **Tests**: integration
 **Gate**: full
+**Status**: Implemented
 
 ### T3: Levar a lista até o botão mesmo em movimento
 
@@ -113,12 +118,13 @@ T9 → T10
 
 **Done when**:
 
-- [ ] O teste falha antes da correção
-- [ ] C7 a C10, C32 e C33 têm teste de janela
-- [ ] Cada movimentação até o botão reinicia a espera
+- [x] O teste falha antes da correção
+- [x] C7 a C10, C32 e C33 têm teste de janela
+- [x] Cada movimentação até o botão reinicia a espera
 
 **Tests**: integration
 **Gate**: full
+**Status**: Implemented
 
 ### T4: Manter o cartão visível pelas setas
 
@@ -129,11 +135,12 @@ T9 → T10
 
 **Done when**:
 
-- [ ] C11, C12 e C34 têm teste de janela
-- [ ] `no_action_without_visible_selection` passa sem mudança
+- [x] C11, C12 e C34 têm teste de janela
+- [x] `no_action_without_visible_selection` passa sem mudança
 
 **Tests**: integration
 **Gate**: full
+**Status**: Implemented
 
 ### T5: Selecionar pelo clique durante o redesenho
 
@@ -431,6 +438,6 @@ Proof: run janela | focus_on_unknown_control_goes_nowhere ... ok
 
 ## Handoff
 
-**Settled mid-build:** none
+**Settled mid-build:** (2027-01-02, escolha do implementador, sem resposta do coordenador; não é aprovação do dono e pode ser revista) num cartão em que a faixa e o botão Aprovar não cabem juntos na área visível, o Enter que só rola mostra o botão inteiro (WUSO-02 AC1) e o sinal fica na faixa, fora da tela; D1 não muda.
 **Dispatched:** none
 **Walked:** none

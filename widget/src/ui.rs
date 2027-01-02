@@ -32,6 +32,86 @@ struct LiveCards {
     root: Option<gtk4::Widget>,
     cards: Vec<(String, gtk4::Widget)>,
     buttons: HashMap<usize, ActionTarget>,
+    bands: Vec<(String, gtk4::Label)>,
+    /// The request whose card says the last press was ignored.
+    signal: Option<Signal>,
+}
+
+impl LiveCards {
+    /// Forgets the tree on screen, used when only the pill is shown.
+    fn forget(&mut self) {
+        self.root = None;
+        self.cards.clear();
+        self.buttons.clear();
+        self.bands.clear();
+        drop_signal(self);
+    }
+}
+
+struct Signal {
+    id: String,
+    /// Removes the signal; `None` only inside that removal.
+    timer: Option<gtk4::glib::SourceId>,
+}
+
+const SIGNAL_TEXT: &str = "Aperte de novo";
+const SIGNAL_TIME: Duration = Duration::from_millis(1500);
+/// CSS class of the card that shows the signal.
+const SIGNAL_CLASS: &str = "press-ignored";
+
+/// Puts the signal on the card that has it and takes it off the others. Only
+/// the band text and a class change, so no card moves or changes size.
+fn paint_signal(live: &LiveCards) {
+    let signalled = live.signal.as_ref().map(|signal| signal.id.as_str());
+    for (id, card) in &live.cards {
+        if Some(id.as_str()) == signalled {
+            card.add_css_class(SIGNAL_CLASS);
+        } else {
+            card.remove_css_class(SIGNAL_CLASS);
+        }
+    }
+    for (id, band) in &live.bands {
+        band.set_label(if Some(id.as_str()) == signalled {
+            SIGNAL_TEXT
+        } else {
+            view::BAND_TEXT
+        });
+    }
+}
+
+fn drop_signal(live: &mut LiveCards) {
+    if let Some(timer) = live.signal.take().and_then(|signal| signal.timer) {
+        timer.remove();
+    }
+}
+
+/// Takes the signal off request `id`, when a press on it was accepted.
+fn clear_signal(live: &RefCell<LiveCards>, id: &str) {
+    let mut live = live.borrow_mut();
+    if live.signal.as_ref().is_some_and(|signal| signal.id == id) {
+        drop_signal(&mut live);
+        paint_signal(&live);
+    }
+}
+
+/// Says on the card of request `id` that a press was ignored, for 1500 ms.
+fn show_signal(live: &Rc<RefCell<LiveCards>>, id: &str) {
+    let weak = Rc::downgrade(live);
+    let timer = gtk4::glib::timeout_add_local_once(SIGNAL_TIME, move || {
+        if let Some(live) = weak.upgrade() {
+            let mut live = live.borrow_mut();
+            // The source is ending: it must not be removed again.
+            live.signal = None;
+            paint_signal(&live);
+        }
+    });
+    let mut live = live.borrow_mut();
+    drop_signal(&mut live);
+    live.signal = Some(Signal {
+        id: id.to_string(),
+        timer: Some(timer),
+    });
+    paint_signal(&live);
 }
 
 struct ArmedClick {
@@ -319,7 +399,62 @@ fn fully_visible(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) -> bool {
         && bounds.y() + bounds.height() <= viewport.height() as f32 + 0.5
 }
 
-/// Scrolls the list just enough to show `widget`.
+/// Stops the list where it is. A wheel turned past an end leaves the scrolled
+/// window decelerating there, and each of its frames would take the list back
+/// from where it is put next.
+fn stop_scrolling(scroll: &gtk4::ScrolledWindow) {
+    if scroll.is_kinetic_scrolling() {
+        // Turning kinetic scrolling off cancels the deceleration in progress.
+        scroll.set_kinetic_scrolling(false);
+        scroll.set_kinetic_scrolling(true);
+    }
+}
+
+/// Puts the card of request `id` on screen: whole when it fits, otherwise with
+/// its top at the top. The position is read inside the list content, so a scroll
+/// that is not on screen yet does not change the answer.
+fn show_card(id: &str, live: &RefCell<LiveCards>, scroll: &gtk4::ScrolledWindow) {
+    // Even a card already on screen must not be taken off it afterwards.
+    stop_scrolling(scroll);
+    let (root, card) = {
+        let live = live.borrow();
+        let card = live.cards.iter().find(|(card_id, _)| card_id == id);
+        let (Some(root), Some((_, card))) = (live.root.clone(), card) else {
+            return;
+        };
+        (root, card.clone())
+    };
+    let (Some(bounds), Some(outer)) = (card.compute_bounds(&root), root.compute_bounds(&root))
+    else {
+        return;
+    };
+    let adjustment = scroll.vadjustment();
+    // The bounds start inside the padding of the root; `outer` says where its
+    // edge is from there.
+    let top = f64::from(bounds.y() - outer.y()) + f64::from(root.margin_top());
+    let bottom = top + f64::from(bounds.height());
+    let (value, page) = (adjustment.value(), adjustment.page_size());
+    if top < value || bottom - top > page {
+        adjustment.set_value(top.floor());
+    } else if bottom > value + page {
+        adjustment.set_value((bottom - page).ceil());
+    }
+}
+
+/// The permission card that `widget` is in.
+fn card_of(widget: &gtk4::Widget) -> Option<gtk4::Widget> {
+    let mut cursor = widget.parent();
+    while let Some(current) = cursor {
+        if current.has_css_class("request-card") {
+            return Some(current);
+        }
+        cursor = current.parent();
+    }
+    None
+}
+
+/// Scrolls the list just enough to show the button `widget` together with the
+/// band of its card, where the signal is, when both fit; otherwise the button.
 fn scroll_to(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) {
     let Some(viewport) = scroll.child() else {
         return;
@@ -328,9 +463,14 @@ fn scroll_to(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) {
         return;
     };
     let adjustment = scroll.vadjustment();
-    let top = f64::from(bounds.y());
-    let bottom = top + f64::from(bounds.height());
+    let bottom = f64::from(bounds.y()) + f64::from(bounds.height());
     let page = f64::from(viewport.height());
+    // The band is the top of the card.
+    let top = card_of(widget)
+        .and_then(|card| card.compute_bounds(&viewport))
+        .map(|card| f64::from(card.y()))
+        .filter(|card_top| bottom - card_top <= page)
+        .unwrap_or_else(|| f64::from(bounds.y()));
     let delta = if top < 0.0 {
         top.floor()
     } else if bottom > page {
@@ -338,6 +478,7 @@ fn scroll_to(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) {
     } else {
         return;
     };
+    stop_scrolling(scroll);
     adjustment.set_value(adjustment.value() + delta);
 }
 
@@ -397,6 +538,19 @@ fn replace_list(
             .map(|request| (request.id.clone(), request.card.clone()))
             .collect();
         live.buttons.clear();
+        live.bands = built
+            .requests
+            .iter()
+            .map(|request| (request.id.clone(), request.band.clone()))
+            .collect();
+        let gone = live
+            .signal
+            .as_ref()
+            .is_some_and(|signal| !live.cards.iter().any(|(id, _)| *id == signal.id));
+        if gone {
+            drop_signal(&mut live);
+        }
+        paint_signal(&live);
         for request in &built.requests {
             for (action, button) in &request.buttons {
                 live.buttons.insert(
@@ -457,6 +611,14 @@ fn observe_cards(
     all_settled
 }
 
+fn approve_button(live: &RefCell<LiveCards>, id: &str) -> Option<gtk4::Widget> {
+    live.borrow()
+        .buttons
+        .values()
+        .find(|target| target.id == id && target.action == model::ButtonAction::Approve)
+        .map(|target| target.button.clone())
+}
+
 /// Whether Enter may approve request `id` now: its Approve button wholly on
 /// screen, this key press new and the wait over. A button off screen is
 /// scrolled to instead.
@@ -468,13 +630,7 @@ fn enter_may_approve(
     new_press: bool,
     now: Instant,
 ) -> bool {
-    let button = live
-        .borrow()
-        .buttons
-        .values()
-        .find(|target| target.id == id && target.action == model::ButtonAction::Approve)
-        .map(|target| target.button.clone());
-    let Some(button) = button else {
+    let Some(button) = approve_button(live, id) else {
         return false;
     };
     if !new_press {
@@ -522,6 +678,163 @@ fn activation_codes(display: &gtk4::gdk::Display) -> Vec<u32> {
     .flatten()
     .map(|mapped| mapped.keycode())
     .collect()
+}
+
+/// What the two key handlers of the window act on.
+struct Keyboard {
+    window: gtk4::Window,
+    model: Rc<RefCell<Model>>,
+    live: Rc<RefCell<LiveCards>>,
+    scroll: gtk4::ScrolledWindow,
+    guard: Rc<RefCell<guard::RequestGuard>>,
+    held: Rc<RefCell<guard::HeldKeys>>,
+    /// What the current press of an activation key is.
+    press: Cell<guard::Press>,
+    collapsed: Rc<Cell<bool>>,
+    sample_cards: Rc<dyn Fn() -> bool>,
+    /// Sends what a key decided.
+    act: Box<dyn Fn(Action)>,
+}
+
+impl Keyboard {
+    /// The capture phase: Enter or space on a focused button.
+    fn button_key(&self, key: gtk4::gdk::Key, code: u32, now: Instant) -> gtk4::glib::Propagation {
+        if !is_activation_key(key) {
+            return gtk4::glib::Propagation::Proceed;
+        }
+        let press = self.held.borrow_mut().press(code);
+        self.press.set(press);
+        let Some(focused) = gtk4::prelude::GtkWindowExt::focus(&self.window) else {
+            return gtk4::glib::Propagation::Proceed;
+        };
+        let approval = self
+            .live
+            .borrow()
+            .buttons
+            .get(&(focused.as_ptr() as usize))
+            .filter(|target| {
+                matches!(
+                    target.action,
+                    model::ButtonAction::Approve | model::ButtonAction::Always
+                )
+            })
+            .map(|target| (target.id.clone(), target.action));
+        let Some((id, action)) = approval else {
+            return gtk4::glib::Propagation::Proceed;
+        };
+        if press != guard::Press::New {
+            if press == guard::Press::Presumed {
+                show_signal(&self.live, &id);
+            }
+            return gtk4::glib::Propagation::Stop;
+        }
+        (self.sample_cards)();
+        // The button clicks a moment after the press, so the wait has to be
+        // over already at the press.
+        let visible = keyboard_may_approve(&focused, &self.scroll, &self.guard, now);
+        let settled = self.held.borrow().settled(now);
+        // Not visible: this press only scrolled the list to the button.
+        if !visible || !settled {
+            show_signal(&self.live, &id);
+        }
+        if !visible || !settled || decide_request(&self.guard.borrow(), &id, action, now).is_none()
+        {
+            return gtk4::glib::Propagation::Stop;
+        }
+        gtk4::glib::Propagation::Proceed
+    }
+
+    /// The bubble phase: the keys that act on the selected card.
+    fn window_key(&self, key: gtk4::gdk::Key, now: Instant) -> gtk4::glib::Propagation {
+        let mapped = match key.name().as_deref() {
+            Some("Return") | Some("KP_Enter") => Some(Key::Enter),
+            Some("Escape") => Some(Key::Escape),
+            Some("Up") => Some(Key::Up),
+            Some("Down") => Some(Key::Down),
+            _ => None,
+        };
+        let Some(mapped) = mapped else {
+            return gtk4::glib::Propagation::Proceed;
+        };
+        let expanded = !self.collapsed.get();
+        (self.sample_cards)();
+        let before = self.model.borrow().selected_id();
+        let action = self
+            .model
+            .borrow_mut()
+            .key_with_expanded(mapped, SystemTime::now(), expanded);
+        if let Some(action) = action {
+            if let Action::Approve(id) = &action {
+                let press = self.press.get();
+                // A new press on an off screen button only scrolls the list.
+                let scrolls = press == guard::Press::New
+                    && approve_button(&self.live, id)
+                        .is_some_and(|button| !fully_visible(&button, &self.scroll));
+                // Scrolls to an off screen button even inside the focus wait.
+                let may = enter_may_approve(
+                    id,
+                    &self.live,
+                    &self.scroll,
+                    &self.guard,
+                    press == guard::Press::New,
+                    now,
+                );
+                let settled = self.held.borrow().settled(now);
+                if !may || !settled {
+                    if scrolls
+                        || press == guard::Press::Presumed
+                        || (press == guard::Press::New && !settled)
+                    {
+                        show_signal(&self.live, id);
+                    }
+                    return gtk4::glib::Propagation::Stop;
+                }
+            }
+            // A selection is shown below, with the other effects of the arrows.
+            if !matches!(action, Action::Select(_)) {
+                if let Action::Approve(id) | Action::Deny(id) = &action {
+                    clear_signal(&self.live, id);
+                }
+                (self.act)(action);
+            }
+        }
+        if matches!(mapped, Key::Up | Key::Down) && expanded {
+            self.show_selection(before);
+        }
+        // A selection the model dropped loses its mark with it.
+        let selected = self.model.borrow().selected_id();
+        mark_selected(&self.live.borrow(), selected.as_deref());
+        gtk4::glib::Propagation::Stop
+    }
+
+    /// After an arrow: the selected card on screen, or the first request when
+    /// none was selected. `before` is the selection the arrow started from.
+    fn show_selection(&self, before: Option<String>) {
+        let selected = self
+            .model
+            .borrow()
+            .selected_id()
+            .or_else(|| self.model.borrow().first_request(SystemTime::now()));
+        let Some(id) = selected else {
+            return;
+        };
+        // At an end of the list the selection stays, and so does the focus.
+        if before.as_ref() != Some(&id) {
+            self.model.borrow_mut().select(Some(id.clone()));
+            let card = {
+                let live = self.live.borrow();
+                mark_selected(&live, Some(&id));
+                live.cards
+                    .iter()
+                    .find(|(card_id, _)| *card_id == id)
+                    .map(|(_, card)| card.clone())
+            };
+            if let Some(card) = card {
+                view::grab_focus_without_scroll(&card);
+            }
+        }
+        show_card(&id, &self.live, &self.scroll);
+    }
 }
 
 pub fn run(renderer: WidgetRenderer) {
@@ -684,10 +997,12 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
         let replies_tx = replies_tx.clone();
         let guard = Rc::clone(&guard);
         let sample_cards = Rc::clone(&sample_cards);
+        let live = Rc::clone(&live);
         move |id, action| {
             sample_cards();
             let decision = decide_request(&guard.borrow(), id, action, Instant::now());
             if let Some(decision) = decision {
+                clear_signal(&live, id);
                 send_decision(&paths, &cfg, &replies_tx, id.to_string(), decision);
             }
         }
@@ -915,60 +1230,35 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     // that was already down when the wait ended, decide nothing. The keyboard
     // also waits after the window gains focus.
     let held_keys = Rc::new(RefCell::new(guard::HeldKeys::default()));
-    let new_press = Rc::new(Cell::new(false));
+    let keyboard = Rc::new(Keyboard {
+        window: window.clone().upcast(),
+        model: Rc::clone(&model),
+        live: Rc::clone(&live),
+        scroll: scroll.clone(),
+        guard: Rc::clone(&guard),
+        held: Rc::clone(&held_keys),
+        press: Cell::new(guard::Press::Repeat),
+        collapsed: Rc::clone(&collapsed),
+        sample_cards: Rc::clone(&sample_cards),
+        act: Box::new({
+            let paths = paths.clone();
+            let cfg = cfg.clone();
+            let replies_tx = replies_tx.clone();
+            move |action| act(&paths, &cfg, &replies_tx, action)
+        }),
+    });
     // A focused button activates on Enter or space before the window sees the
     // key, so approvals are filtered on the way down.
     let button_keys = gtk4::EventControllerKey::new();
     button_keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     {
-        let window_for_keys = window.clone();
-        let live = Rc::clone(&live);
-        let scroll = scroll.clone();
-        let guard = Rc::clone(&guard);
-        let sample_cards = Rc::clone(&sample_cards);
-        let new_press = Rc::clone(&new_press);
-        let released_keys = Rc::clone(&held_keys);
-        let gate = Rc::clone(&held_keys);
-        let held_keys = Rc::clone(&held_keys);
+        let pressed = Rc::clone(&keyboard);
         button_keys.connect_key_pressed(move |_, key, code, _| {
-            if !is_activation_key(key) {
-                return gtk4::glib::Propagation::Proceed;
-            }
-            new_press.set(held_keys.borrow_mut().press(code));
-            let Some(focused) = gtk4::prelude::GtkWindowExt::focus(&window_for_keys) else {
-                return gtk4::glib::Propagation::Proceed;
-            };
-            let approval = live
-                .borrow()
-                .buttons
-                .get(&(focused.as_ptr() as usize))
-                .filter(|target| {
-                    matches!(
-                        target.action,
-                        model::ButtonAction::Approve | model::ButtonAction::Always
-                    )
-                })
-                .map(|target| (target.id.clone(), target.action));
-            let Some((id, action)) = approval else {
-                return gtk4::glib::Propagation::Proceed;
-            };
-            if !new_press.get() {
-                return gtk4::glib::Propagation::Stop;
-            }
-            sample_cards();
-            let now = Instant::now();
-            // The button clicks a moment after the press, so the wait has to
-            // be over already at the press.
-            if !keyboard_may_approve(&focused, &scroll, &guard, now)
-                || !gate.borrow().settled(now)
-                || decide_request(&guard.borrow(), &id, action, now).is_none()
-            {
-                return gtk4::glib::Propagation::Stop;
-            }
-            gtk4::glib::Propagation::Proceed
+            pressed.button_key(key, code, Instant::now())
         });
+        let released = Rc::clone(&held_keys);
         button_keys.connect_key_released(move |_, _, code, _| {
-            released_keys.borrow_mut().release(code);
+            released.borrow_mut().release(code);
         });
     }
     window.add_controller(button_keys);
@@ -996,67 +1286,7 @@ fn build(app: &libadwaita::Application, renderer: WidgetRenderer) {
     });
 
     let keys = gtk4::EventControllerKey::new();
-    {
-        let model = Rc::clone(&model);
-        let paths = paths.clone();
-        let cfg = cfg.clone();
-        let replies_tx = replies_tx.clone();
-        let collapsed = Rc::clone(&collapsed);
-        let guard = Rc::clone(&guard);
-        let sample_cards = Rc::clone(&sample_cards);
-        let live = Rc::clone(&live);
-        let scroll = scroll.clone();
-        let new_press = Rc::clone(&new_press);
-        let held_keys = Rc::clone(&held_keys);
-        keys.connect_key_pressed(move |_, key, _, _| {
-            let mapped = match key.name().as_deref() {
-                Some("Return") | Some("KP_Enter") => Some(Key::Enter),
-                Some("Escape") => Some(Key::Escape),
-                Some("Up") => Some(Key::Up),
-                Some("Down") => Some(Key::Down),
-                _ => None,
-            };
-            let Some(mapped) = mapped else {
-                return gtk4::glib::Propagation::Proceed;
-            };
-            let expanded = !collapsed.get();
-            sample_cards();
-            let action = model
-                .borrow_mut()
-                .key_with_expanded(mapped, SystemTime::now(), expanded);
-            if let Some(action) = action {
-                if let Action::Approve(id) = &action {
-                    let now = Instant::now();
-                    // Scrolls to an off screen button even inside the focus wait.
-                    if !enter_may_approve(id, &live, &scroll, &guard, new_press.get(), now)
-                        || !held_keys.borrow().settled(now)
-                    {
-                        return gtk4::glib::Propagation::Stop;
-                    }
-                }
-                if let Action::Select(id) = &action {
-                    // No redraw: moving the focus scrolls the card into view.
-                    let card = {
-                        let live = live.borrow();
-                        mark_selected(&live, Some(id));
-                        live.cards
-                            .iter()
-                            .find(|(card_id, _)| card_id == id)
-                            .map(|(_, card)| card.clone())
-                    };
-                    if let Some(card) = card {
-                        card.grab_focus();
-                    }
-                } else {
-                    act(&paths, &cfg, &replies_tx, action);
-                }
-            }
-            // A selection the model dropped loses its mark with it.
-            let selected = model.borrow().selected_id();
-            mark_selected(&live.borrow(), selected.as_deref());
-            gtk4::glib::Propagation::Stop
-        });
-    }
+    keys.connect_key_pressed(move |_, key, _, _| keyboard.window_key(key, Instant::now()));
     window.add_controller(keys);
 
     // A pointer press on a permission action is bound to the request under the
@@ -1686,12 +1916,7 @@ fn paint(
             body.remove(&child);
         }
         guard_state.borrow_mut().clear();
-        {
-            let mut live = live.borrow_mut();
-            live.root = None;
-            live.cards.clear();
-            live.buttons.clear();
-        }
+        live.borrow_mut().forget();
         let pill = view::build_pill(view_model, &handlers);
         // The collapsed window has no header, so the pill itself is the drag
         // area (WID-42). Its click gesture still expands on release. The rule
@@ -2708,6 +2933,27 @@ mod tests {
         StreamEvent::Snapshot(sentinel::protocol::SessionsResponse { sessions })
     }
 
+    /// The widget's own stylesheet and colours: without its paddings and borders
+    /// the list does not have the geometry the owner sees.
+    fn load_style() {
+        thread_local!(static LOADED: Cell<bool> = const { Cell::new(false) });
+        if LOADED.replace(true) {
+            return;
+        }
+        let display = gtk4::gdk::Display::default().expect("a display");
+        let css = gtk4::CssProvider::new();
+        css.load_from_data(include_str!("style.css"));
+        let theme = gtk4::CssProvider::new();
+        apply_theme(&theme, false);
+        for (provider, above) in [(css, 0), (theme, 1)] {
+            gtk4::style_context_add_provider_for_display(
+                &display,
+                &provider,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + above,
+            );
+        }
+    }
+
     /// The expanded list in a small window, redrawn and measured by the same
     /// functions the widget uses.
     struct Screen {
@@ -2717,12 +2963,13 @@ mod tests {
         live: Rc<RefCell<LiveCards>>,
         /// What the buttons and Enter asked for, as `verb:id`.
         asked: Rc<RefCell<Vec<String>>>,
-        guard: RefCell<guard::RequestGuard>,
+        guard: Rc<RefCell<guard::RequestGuard>>,
         before: Cell<Option<f64>>,
     }
 
     impl Screen {
         fn new(ids: &[&str], body: &str) -> Screen {
+            load_style();
             let window = gtk4::Window::builder()
                 .default_width(340)
                 .default_height(400)
@@ -2739,7 +2986,7 @@ mod tests {
                 model: Rc::new(RefCell::new(Model::new())),
                 live: Rc::new(RefCell::new(LiveCards::default())),
                 asked: Rc::default(),
-                guard: RefCell::new(guard::RequestGuard::new()),
+                guard: Rc::new(RefCell::new(guard::RequestGuard::new())),
                 before: Cell::new(None),
             };
             screen.model.borrow_mut().apply(snapshot(ids, body));
@@ -2883,6 +3130,667 @@ mod tests {
     }
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    const RETURN: u32 = 36;
+    const SPACE: u32 = 65;
+
+    /// The widget's own key handlers over a `Screen`. What they decide is added
+    /// to `asked`.
+    fn keyboard(screen: &Screen) -> Keyboard {
+        let asked = Rc::clone(&screen.asked);
+        Keyboard {
+            window: screen.window.clone(),
+            model: Rc::clone(&screen.model),
+            live: Rc::clone(&screen.live),
+            scroll: screen.scroll.clone(),
+            guard: Rc::clone(&screen.guard),
+            held: Rc::default(),
+            press: Cell::new(guard::Press::Repeat),
+            collapsed: Rc::default(),
+            // `Screen::settle` measures the cards, at the time the test picks.
+            sample_cards: Rc::new(|| true),
+            act: Box::new(move |action| asked.borrow_mut().push(format!("{action:?}"))),
+        }
+    }
+
+    /// A key press as GTK routes it through the two handlers, then the release.
+    /// `true` when a focused button would be left to activate.
+    fn tap(keyboard: &Keyboard, key: gtk4::gdk::Key, code: u32, now: Instant) -> bool {
+        use gtk4::glib::Propagation;
+        let focused_button = keyboard.live.borrow().buttons.contains_key(
+            &gtk4::prelude::GtkWindowExt::focus(&keyboard.window)
+                .map_or(0, |w| w.as_ptr() as usize),
+        );
+        let passed = keyboard.button_key(key, code, now) == Propagation::Proceed;
+        if passed && !focused_button {
+            keyboard.window_key(key, now);
+        }
+        keyboard.held.borrow_mut().release(code);
+        passed && focused_button
+    }
+
+    fn enter_key(keyboard: &Keyboard, now: Instant) -> bool {
+        tap(keyboard, gtk4::gdk::Key::Return, RETURN, now)
+    }
+
+    /// The text of the band of card `id`.
+    fn band(screen: &Screen, id: &str) -> String {
+        let live = screen.live.borrow();
+        let (_, label) = live.bands.iter().find(|(card, _)| card == id).unwrap();
+        label.label().to_string()
+    }
+
+    fn signalled(screen: &Screen) -> Vec<String> {
+        let live = screen.live.borrow();
+        live.cards
+            .iter()
+            .filter(|(_, card)| card.has_css_class(SIGNAL_CLASS))
+            .map(|(id, _)| id.clone())
+            .inspect(|id| assert_eq!(band(screen, id), SIGNAL_TEXT))
+            .collect()
+    }
+
+    /// Two cards laid out and measured a second ago, `r1` selected and focused.
+    fn settled_screen() -> (Screen, Instant) {
+        let screen = Screen::new(&["r1", "r2"], "ls");
+        let t0 = Instant::now();
+        screen.settle(t0 - SECOND);
+        screen.select("r1");
+        assert!(view::grab_focus_without_scroll(&screen.card("r1")));
+        (screen, t0)
+    }
+
+    /// Runs the main loop for `time`, so timers fire.
+    fn run_for(time: Duration) {
+        let context = gtk4::glib::MainContext::default();
+        let until = Instant::now() + time;
+        while Instant::now() < until {
+            while context.iteration(false) {}
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// The ways a press may approve: Enter on the selected card, and Enter or
+    /// space on a focused Approve or Always button.
+    fn approving_presses() -> [(Option<model::ButtonAction>, gtk4::gdk::Key, u32); 5] {
+        use model::ButtonAction::{Always, Approve};
+        let (enter, space) = (gtk4::gdk::Key::Return, gtk4::gdk::Key::space);
+        [
+            (None, enter, RETURN),
+            (Some(Approve), enter, RETURN),
+            (Some(Approve), space, SPACE),
+            (Some(Always), enter, RETURN),
+            (Some(Always), space, SPACE),
+        ]
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn signal_on_presumed_key() {
+        crate::gtk_test::with_gtk(|| {
+            for (button, key, code) in approving_presses() {
+                let (screen, t0) = settled_screen();
+                if let Some(action) = button {
+                    assert!(screen.button("r1", action).grab_focus());
+                }
+                let keyboard = keyboard(&screen);
+                keyboard
+                    .held
+                    .borrow_mut()
+                    .gain_focus(&[RETURN, SPACE], None, t0 - SECOND);
+                assert!(!tap(&keyboard, key, code, t0), "{button:?}");
+                assert!(screen.asked.borrow().is_empty(), "{button:?}");
+                assert_eq!(signalled(&screen), ["r1"], "{button:?} {key:?}");
+                assert_eq!(band(&screen, "r2"), view::BAND_TEXT);
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn signal_inside_focus_wait() {
+        crate::gtk_test::with_gtk(|| {
+            for (button, key, code) in approving_presses() {
+                let (screen, t0) = settled_screen();
+                if let Some(action) = button {
+                    assert!(screen.button("r1", action).grab_focus());
+                }
+                let keyboard = keyboard(&screen);
+                keyboard
+                    .held
+                    .borrow_mut()
+                    .gain_focus(&[], Some(Vec::new()), t0);
+                let almost = t0 + Duration::from_millis(499);
+                assert!(!tap(&keyboard, key, code, almost), "{button:?}");
+                assert!(screen.asked.borrow().is_empty(), "{button:?}");
+                assert_eq!(signalled(&screen), ["r1"], "{button:?} {key:?}");
+            }
+            // The card's own wait, with the window long focused, says nothing.
+            let screen = Screen::new(&["r1"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            screen.select("r1");
+            let keyboard = keyboard(&screen);
+            enter_key(&keyboard, t0 + Duration::from_millis(100));
+            assert!(screen.asked.borrow().is_empty());
+            assert!(signalled(&screen).is_empty());
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn signal_keeps_card_rects() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2"], "ls");
+            screen
+                .window
+                .set_default_size(geometry::MIN.width, geometry::MIN.height);
+            let t0 = Instant::now();
+            screen.settle(t0);
+            let rects = || {
+                let live = screen.live.borrow();
+                ["r1", "r2"].map(|id| live_card_rect(&live, id).expect("laid out"))
+            };
+            let before = rects();
+            show_signal(&screen.live, "r1");
+            screen.settle(t0);
+            assert_eq!(signalled(&screen), ["r1"]);
+            assert_eq!(rects(), before);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn signal_survives_redraw() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, t0) = settled_screen();
+            show_signal(&screen.live, "r1");
+            run_for(Duration::from_millis(800));
+            screen.redraw();
+            screen.settle(t0);
+            assert_eq!(signalled(&screen), ["r1"]);
+            // The 1500 ms count from the signal, not from the redraw.
+            run_for(Duration::from_millis(900));
+            assert!(signalled(&screen).is_empty());
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn signal_clears() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, t0) = settled_screen();
+            show_signal(&screen.live, "r1");
+            run_for(Duration::from_millis(1300));
+            assert_eq!(signalled(&screen), ["r1"]);
+            run_for(Duration::from_millis(400));
+            assert!(signalled(&screen).is_empty());
+            assert_eq!(band(&screen, "r1"), view::BAND_TEXT);
+
+            show_signal(&screen.live, "r1");
+            enter_key(&keyboard(&screen), t0);
+            assert_eq!(*screen.asked.borrow(), [r#"Approve("r1")"#]);
+            assert!(signalled(&screen).is_empty());
+            assert_eq!(band(&screen, "r1"), view::BAND_TEXT);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn signal_does_not_change_approval() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0);
+            screen.select("r1");
+            let keyboard = keyboard(&screen);
+            show_signal(&screen.live, "r1");
+            enter_key(&keyboard, t0 + Duration::from_millis(499));
+            assert!(screen.asked.borrow().is_empty());
+            enter_key(&keyboard, t0 + Duration::from_millis(500));
+            assert_eq!(*screen.asked.borrow(), [r#"Approve("r1")"#]);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn signal_leaves_with_its_request_and_with_the_pill() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, _) = settled_screen();
+            show_signal(&screen.live, "r1");
+            screen
+                .model
+                .borrow_mut()
+                .apply(StreamEvent::SessionGone { id: "s-r1".into() });
+            screen.redraw();
+            assert!(screen.live.borrow().signal.is_none());
+            assert!(signalled(&screen).is_empty());
+
+            show_signal(&screen.live, "r2");
+            screen.live.borrow_mut().forget();
+            assert!(screen.live.borrow().signal.is_none());
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn signal_shows_on_an_off_screen_card_without_more_scrolling() {
+        crate::gtk_test::with_gtk(|| {
+            let screen = Screen::new(&["r1", "r2", "r3", "r4"], "ls");
+            let t0 = Instant::now();
+            screen.settle(t0 - SECOND);
+            screen.select("r1");
+            let adjustment = screen.scroll.vadjustment();
+            adjustment.set_value(adjustment.upper() - adjustment.page_size());
+            screen.settle(t0 - SECOND);
+            let scrolled = adjustment.value();
+            let keyboard = keyboard(&screen);
+            keyboard
+                .held
+                .borrow_mut()
+                .gain_focus(&[RETURN], None, t0 - SECOND);
+            // As in PR 127: a key presumed held does not move the list.
+            enter_key(&keyboard, t0);
+            assert_eq!(adjustment.value(), scrolled);
+            assert_eq!(signalled(&screen), ["r1"]);
+        });
+    }
+
+    /// Real wheel steps down over the list of `screen`, through XTEST.
+    fn wheel(screen: &Screen, steps: usize) {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{self, ConnectionExt};
+        use x11rb::protocol::xtest::ConnectionExt as _;
+        let surface = screen.window.surface().unwrap();
+        let xid = surface.downcast::<X11Surface>().unwrap().xid() as u32;
+        let (connection, number) = x11rb::connect(None).unwrap();
+        let root = connection.setup().roots[number].root;
+        let at = connection
+            .translate_coordinates(xid, root, 170, 200)
+            .unwrap()
+            .reply()
+            .unwrap();
+        let send = |kind: u8, detail: u8, x: i16, y: i16| {
+            connection
+                .xtest_fake_input(kind, detail, 0, root, x, y, 0)
+                .unwrap();
+        };
+        // A pointer left here by an earlier test has to move for the new
+        // window to learn that it is under it.
+        send(xproto::MOTION_NOTIFY_EVENT, 0, at.dst_x + 1, at.dst_y);
+        send(xproto::MOTION_NOTIFY_EVENT, 0, at.dst_x, at.dst_y);
+        for _ in 0..steps {
+            send(xproto::BUTTON_PRESS_EVENT, 5, 0, 0);
+            send(xproto::BUTTON_RELEASE_EVENT, 5, 0, 0);
+        }
+        // A round trip: the server has taken every event before this returns.
+        connection.get_input_focus().unwrap().reply().unwrap();
+    }
+
+    /// Eight cards, measured a second ago, with `r1` selected and focused.
+    fn long_list() -> (Screen, Instant) {
+        let ids: Vec<String> = (1..=8).map(|n| format!("r{n}")).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let screen = Screen::new(&ids, "ls");
+        let t0 = Instant::now();
+        screen.settle(t0 - SECOND);
+        screen.select("r1");
+        assert!(view::grab_focus_without_scroll(&screen.card("r1")));
+        run_for(Duration::from_millis(100));
+        (screen, t0)
+    }
+
+    /// Turns the wheel past the end of the list, so that it is still moving
+    /// there when the test goes on.
+    fn wheel_to_the_end(screen: &Screen) {
+        let adjustment = screen.scroll.vadjustment();
+        wheel(screen, 100);
+        let end = adjustment.upper() - adjustment.page_size();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while adjustment.value() < end - 0.5 {
+            assert!(Instant::now() < deadline, "the wheel never moved the list");
+            run_for(Duration::from_millis(10));
+        }
+        // Until the frame with that position is laid out, the screen and the
+        // geometry still show the one before.
+        run_for(Duration::from_millis(50));
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn enter_during_wheel_reaches_button() {
+        crate::gtk_test::with_gtk(|| {
+            for round in 0..10 {
+                let (screen, _) = long_list();
+                let keyboard = keyboard(&screen);
+                wheel_to_the_end(&screen);
+                let button = screen.approve_button("r1");
+                assert!(!fully_visible(&button, &screen.scroll));
+                enter_key(&keyboard, Instant::now());
+                run_for(Duration::from_millis(500));
+                assert!(fully_visible(&button, &screen.scroll), "round {round}");
+                assert!(screen.asked.borrow().is_empty(), "round {round}");
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn focused_button_during_wheel() {
+        use model::ButtonAction::{Always, Approve};
+        crate::gtk_test::with_gtk(|| {
+            for action in [Approve, Always] {
+                for (key, code) in [
+                    (gtk4::gdk::Key::Return, RETURN),
+                    (gtk4::gdk::Key::space, SPACE),
+                ] {
+                    let (screen, _) = long_list();
+                    let button = screen.button("r1", action);
+                    assert!(view::grab_focus_without_scroll(&button));
+                    let keyboard = keyboard(&screen);
+                    wheel_to_the_end(&screen);
+                    assert!(!fully_visible(&button, &screen.scroll));
+                    assert!(!tap(&keyboard, key, code, Instant::now()), "{action:?}");
+                    run_for(Duration::from_millis(500));
+                    assert!(fully_visible(&button, &screen.scroll), "{action:?} {key:?}");
+                    assert!(screen.asked.borrow().is_empty());
+                    assert_eq!(signalled(&screen), ["r1"]);
+                }
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn scroll_only_press_decides_nothing() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, _) = long_list();
+            let keyboard = keyboard(&screen);
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, Instant::now());
+            assert!(screen.asked.borrow().is_empty());
+            assert_eq!(signalled(&screen), ["r1"]);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn new_wheel_cancels_reposition() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, _) = long_list();
+            let keyboard = keyboard(&screen);
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, Instant::now());
+            run_for(Duration::from_millis(100));
+            let button = screen.approve_button("r1");
+            assert!(fully_visible(&button, &screen.scroll));
+            wheel_to_the_end(&screen);
+            let end = screen.scroll.vadjustment().value();
+            run_for(Duration::from_millis(600));
+            assert_eq!(screen.scroll.vadjustment().value(), end);
+            assert!(!fully_visible(&button, &screen.scroll));
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn enter_waits_from_last_move() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, t0) = long_list();
+            let keyboard = keyboard(&screen);
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, t0);
+            screen.settle(t0);
+            // A second move, later: the wait counts from this one.
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, t0 + SECOND);
+            screen.settle(t0 + SECOND);
+            enter_key(&keyboard, t0 + SECOND + Duration::from_millis(499));
+            assert!(screen.asked.borrow().is_empty());
+            enter_key(&keyboard, t0 + SECOND + Duration::from_millis(500));
+            assert_eq!(*screen.asked.borrow(), [r#"Approve("r1")"#]);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn click_waits_from_last_move() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, t0) = long_list();
+            let keyboard = keyboard(&screen);
+            wheel_to_the_end(&screen);
+            enter_key(&keyboard, t0);
+            screen.settle(t0);
+            // What the window's click gesture does at press and release.
+            let click = |at: Instant| {
+                let guard = screen.guard.borrow();
+                let card = live_card_rect(&screen.live.borrow(), "r1");
+                let action = model::ButtonAction::Approve;
+                let press = ArmedClick {
+                    id: "r1".into(),
+                    action,
+                    card,
+                    card_version: guard.version("r1"),
+                    scroll_moves: 0,
+                    allowed_at_press: decide_request(&guard, "r1", action, at).is_some(),
+                };
+                let target = test_target("r1", action);
+                release_decision(&press, Some(&target), card, 0, &guard, at)
+            };
+            assert_eq!(click(t0 + Duration::from_millis(499)), None);
+            assert_eq!(click(t0 + Duration::from_millis(500)), Some("approve"));
+        });
+    }
+
+    fn arrow(keyboard: &Keyboard, key: gtk4::gdk::Key) {
+        keyboard.window_key(key, Instant::now());
+        // The frame that puts the new position on screen.
+        run_for(Duration::from_millis(50));
+    }
+
+    const UP: gtk4::gdk::Key = gtk4::gdk::Key::Up;
+    const DOWN: gtk4::gdk::Key = gtk4::gdk::Key::Down;
+
+    /// Where the top of card `id` is, in the visible area of the list.
+    fn card_top(screen: &Screen, id: &str) -> f32 {
+        let viewport = screen.scroll.child().unwrap();
+        screen.card(id).compute_bounds(&viewport).unwrap().y()
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn arrow_shows_selected_card() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, _) = long_list();
+            let keyboard = keyboard(&screen);
+            for (key, n) in (2..=8)
+                .map(|n| (DOWN, n))
+                .chain((1..=7).rev().map(|n| (UP, n)))
+            {
+                let id = format!("r{n}");
+                arrow(&keyboard, key);
+                assert_eq!(screen.marked(), [id.as_str()]);
+                assert_eq!(screen.focused(), Some(screen.card(&id)));
+                assert!(fully_visible(&screen.card(&id), &screen.scroll), "{id}");
+            }
+            assert!(screen.asked.borrow().is_empty());
+
+            let body = vec!["echo line"; 60].join("\n");
+            let screen = Screen::new(&["r1", "r2", "r3"], &body);
+            screen.settle(Instant::now());
+            screen.select("r1");
+            let keyboard = self::keyboard(&screen);
+            for (key, id) in [(DOWN, "r2"), (DOWN, "r3"), (UP, "r2")] {
+                arrow(&keyboard, key);
+                assert!(screen.card(id).height() > screen.scroll.height());
+                assert!(card_top(&screen, id).abs() <= 1.0, "{key:?} to {id}");
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn arrow_at_end_scrolls_back() {
+        crate::gtk_test::with_gtk(|| {
+            for (selected, key) in [("r1", UP), ("r8", DOWN), ("r1", DOWN)] {
+                // With the list still, and with the wheel taking it away.
+                for moving in [false, true] {
+                    let (screen, _) = long_list();
+                    screen.select(selected);
+                    let adjustment = screen.scroll.vadjustment();
+                    let keyboard = keyboard(&screen);
+                    let want = match (selected, key) {
+                        ("r1", DOWN) => "r2",
+                        _ => selected,
+                    };
+                    if moving {
+                        wheel_to_the_end(&screen);
+                    } else if selected == "r8" {
+                        adjustment.set_value(0.0);
+                    } else {
+                        adjustment.set_value(adjustment.upper() - adjustment.page_size());
+                    }
+                    run_for(Duration::from_millis(50));
+                    // `r8` is on screen at the end the wheel leaves the list.
+                    if !(moving && selected == "r8") {
+                        assert!(!fully_visible(&screen.card(selected), &screen.scroll));
+                    }
+                    arrow(&keyboard, key);
+                    run_for(Duration::from_millis(500));
+                    assert_eq!(screen.marked(), [want], "{selected} {key:?}");
+                    assert!(
+                        fully_visible(&screen.card(want), &screen.scroll),
+                        "{selected} {key:?} moving={moving}"
+                    );
+                    assert!(screen.asked.borrow().is_empty());
+                }
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn arrow_without_selection_picks_first() {
+        crate::gtk_test::with_gtk(|| {
+            for key in [UP, DOWN] {
+                let (screen, _) = long_list();
+                screen.model.borrow_mut().select(None);
+                mark_selected(&screen.live.borrow(), None);
+                gtk4::prelude::GtkWindowExt::set_focus(&screen.window, None::<&gtk4::Widget>);
+                let adjustment = screen.scroll.vadjustment();
+                adjustment.set_value(adjustment.upper() - adjustment.page_size());
+                run_for(Duration::from_millis(50));
+                arrow(&keyboard(&screen), key);
+                assert_eq!(screen.model.borrow().selected_id().as_deref(), Some("r1"));
+                assert_eq!(screen.marked(), ["r1"]);
+                assert_eq!(screen.focused(), Some(screen.card("r1")));
+                assert!(fully_visible(&screen.card("r1"), &screen.scroll));
+                assert!(screen.asked.borrow().is_empty());
+            }
+        });
+    }
+
+    /// Twelve cards, as QA measured, laid out and measured a second ago.
+    fn twelve_cards() -> (Screen, Instant) {
+        let ids: Vec<String> = (1..=12).map(|n| format!("r{n}")).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let screen = Screen::new(&ids, "ls");
+        let t0 = Instant::now();
+        screen.settle(t0 - SECOND);
+        run_for(Duration::from_millis(100));
+        (screen, t0)
+    }
+
+    fn band_widget(screen: &Screen, id: &str) -> gtk4::Widget {
+        let live = screen.live.borrow();
+        let (_, label) = live.bands.iter().find(|(card, _)| card == id).unwrap();
+        label.clone().upcast()
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn arrows_show_whole_cards_in_both_directions() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, _) = twelve_cards();
+            screen.select("r1");
+            assert!(view::grab_focus_without_scroll(&screen.card("r1")));
+            let keyboard = keyboard(&screen);
+            let mut cut = Vec::new();
+            for (key, n) in (2..=12)
+                .map(|n| (DOWN, n))
+                .chain((1..=11).rev().map(|n| (UP, n)))
+            {
+                let id = format!("r{n}");
+                arrow(&keyboard, key);
+                assert_eq!(screen.marked(), [id.as_str()]);
+                assert!(screen.card(&id).height() <= screen.scroll.height());
+                if !fully_visible(&screen.card(&id), &screen.scroll) {
+                    cut.push((key, id));
+                }
+            }
+            assert!(cut.is_empty(), "cut cards: {cut:?}");
+
+            // At each end, with the card taken off screen, and with the wheel.
+            let adjustment = screen.scroll.vadjustment();
+            for (id, key, away) in [("r1", UP, f64::MAX), ("r12", DOWN, 0.0)] {
+                screen.select(id);
+                adjustment.set_value(away.min(adjustment.upper() - adjustment.page_size()));
+                run_for(Duration::from_millis(50));
+                arrow(&keyboard, key);
+                run_for(Duration::from_millis(500));
+                assert!(fully_visible(&screen.card(id), &screen.scroll), "{id}");
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn scroll_only_press_shows_the_button_and_the_signal() {
+        use model::ButtonAction::{Always, Approve};
+        crate::gtk_test::with_gtk(|| {
+            let mut hidden = Vec::new();
+            // The first card is reached going up, the last going down.
+            for (id, upwards) in [("r1", true), ("r12", false)] {
+                for focused in [None, Some(Approve), Some(Always)] {
+                    for wheel_moving in [false, true] {
+                        // The helper only turns the wheel down.
+                        if wheel_moving && !upwards {
+                            continue;
+                        }
+                        let (screen, _) = twelve_cards();
+                        screen.select(id);
+                        let target = match focused {
+                            Some(action) => screen.button(id, action),
+                            None => screen.card(id),
+                        };
+                        assert!(view::grab_focus_without_scroll(&target));
+                        let adjustment = screen.scroll.vadjustment();
+                        if wheel_moving {
+                            wheel_to_the_end(&screen);
+                        } else {
+                            let end = adjustment.upper() - adjustment.page_size();
+                            adjustment.set_value(if upwards { end } else { 0.0 });
+                            run_for(Duration::from_millis(50));
+                        }
+                        let button = screen.button(id, focused.unwrap_or(Approve));
+                        assert!(!fully_visible(&button, &screen.scroll));
+                        enter_key(&keyboard(&screen), Instant::now());
+                        run_for(Duration::from_millis(500));
+                        assert!(screen.asked.borrow().is_empty());
+                        assert_eq!(signalled(&screen), [id]);
+                        let seen = (
+                            fully_visible(&button, &screen.scroll),
+                            fully_visible(&band_widget(&screen, id), &screen.scroll),
+                        );
+                        if seen != (true, true) {
+                            hidden.push((id, focused, wheel_moving, seen));
+                        }
+                    }
+                }
+            }
+            assert!(hidden.is_empty(), "(button, signal) seen: {hidden:?}");
+        });
+    }
 
     #[test]
     #[ignore = "needs a display; run with --ignored under Xvfb"]

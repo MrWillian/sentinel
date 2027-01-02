@@ -151,23 +151,46 @@ pub fn may_query_keyboard(session_type: Option<&str>, wayland_display: Option<&s
     session_type == Some("x11") && wayland_display.is_none_or(str::is_empty)
 }
 
+/// What a press of an activation key is. Only [`Press::New`] may decide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    New,
+    /// First press of a key counted as down since the window gained focus,
+    /// because the display could not tell whether it was.
+    Presumed,
+    /// The key is already down: auto-repeat, or a key the display reported as
+    /// held when the window gained focus.
+    Repeat,
+}
+
 /// Activation keys that are down, by hardware key code, and how long the
 /// window has had focus. Auto-repeat sends more presses with no release
 /// between them, so only the first one is new.
 #[derive(Debug, Default)]
 pub struct HeldKeys {
     down: HashSet<u32>,
+    /// Keys counted as down without being known to be, not yet pressed here.
+    presumed: HashSet<u32>,
     focused_at: Option<Instant>,
 }
 
 impl HeldKeys {
-    /// Records a press. `true` when the key was not already down.
-    pub fn press(&mut self, code: u32) -> bool {
-        self.down.insert(code)
+    /// Records a press and says what it is.
+    pub fn press(&mut self, code: u32) -> Press {
+        let presumed = self.presumed.remove(&code);
+        let added = self.down.insert(code);
+        if presumed {
+            Press::Presumed
+        } else if added {
+            Press::New
+        } else {
+            Press::Repeat
+        }
     }
 
     pub fn release(&mut self, code: u32) {
         self.down.remove(&code);
+        self.presumed.remove(&code);
     }
 
     /// Starts over when the window gains focus: releases that happened
@@ -176,10 +199,11 @@ impl HeldKeys {
     /// cannot tell, in which case all of them count as down until released.
     /// The keyboard wait also restarts; the cards' own wait is not touched.
     pub fn gain_focus(&mut self, candidates: &[u32], down: Option<Vec<u32>>, now: Instant) {
-        self.down = down
-            .unwrap_or_else(|| candidates.to_vec())
-            .into_iter()
-            .collect();
+        self.presumed.clear();
+        if down.is_none() {
+            self.presumed.extend(candidates);
+        }
+        self.down = down.unwrap_or_default().into_iter().collect();
         self.focused_at = Some(now);
     }
 
@@ -302,11 +326,11 @@ mod tests {
     #[test]
     fn a_key_is_new_only_until_it_is_released() {
         let mut held = HeldKeys::default();
-        assert!(held.press(36));
-        assert!(!held.press(36));
-        assert!(held.press(65));
+        assert_eq!(held.press(36), Press::New);
+        assert_eq!(held.press(36), Press::Repeat);
+        assert_eq!(held.press(65), Press::New);
         held.release(36);
-        assert!(held.press(36));
+        assert_eq!(held.press(36), Press::New);
     }
 
     #[test]
@@ -315,10 +339,10 @@ mod tests {
         let mut held = HeldKeys::default();
         held.press(65);
         held.gain_focus(&[36, 65, 104], Some(vec![36]), t0);
-        assert!(!held.press(36));
-        assert!(held.press(65));
+        assert_eq!(held.press(36), Press::Repeat);
+        assert_eq!(held.press(65), Press::New);
         held.release(36);
-        assert!(held.press(36));
+        assert_eq!(held.press(36), Press::New);
     }
 
     #[test]
@@ -326,10 +350,34 @@ mod tests {
         let mut held = HeldKeys::default();
         held.gain_focus(&[36, 65, 104], None, Instant::now());
         for code in [36, 65, 104] {
-            assert!(!held.press(code));
+            assert_eq!(held.press(code), Press::Presumed);
+            assert_eq!(held.press(code), Press::Repeat);
             held.release(code);
-            assert!(held.press(code));
+            assert_eq!(held.press(code), Press::New);
         }
+    }
+
+    #[test]
+    fn a_presumed_key_released_before_any_press_is_new() {
+        let mut held = HeldKeys::default();
+        held.gain_focus(&[36, 65], None, Instant::now());
+        held.release(36);
+        assert_eq!(held.press(36), Press::New);
+        assert_eq!(held.press(65), Press::Presumed);
+    }
+
+    #[test]
+    fn a_new_focus_gain_replaces_what_was_presumed() {
+        let t0 = Instant::now();
+        let mut held = HeldKeys::default();
+        held.gain_focus(&[36, 65], None, t0);
+        held.gain_focus(&[36, 65], Some(vec![65]), t0);
+        assert_eq!(held.press(36), Press::New);
+        assert_eq!(held.press(65), Press::Repeat);
+        held.release(65);
+        held.press(36);
+        held.gain_focus(&[36], None, t0);
+        assert_eq!(held.press(36), Press::Presumed);
     }
 
     #[test]
