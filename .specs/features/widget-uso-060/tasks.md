@@ -438,6 +438,6 @@ Proof: run janela | focus_on_unknown_control_goes_nowhere ... ok
 
 ## Handoff
 
-**Settled mid-build:** none
+**Settled mid-build:** (2027-01-02, escolha do implementador, sem resposta do coordenador; não é aprovação do dono e pode ser revista) num cartão em que a faixa e o botão Aprovar não cabem juntos na área visível, o Enter que só rola mostra o botão inteiro (WUSO-02 AC1) e o sinal fica na faixa, fora da tela; D1 não muda.
 **Dispatched:** none
 **Walked:** none
