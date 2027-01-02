@@ -1,6 +1,7 @@
 //! Per-agent installation: the choice, detection and the installation record.
 
 pub mod cursor;
+pub mod grok;
 pub mod opencode;
 
 use crate::agent::Agent;
@@ -8,7 +9,7 @@ use crate::config::Paths;
 use serde_json::{json, Value};
 use std::ffi::OsStr;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What the owner asked for with `--agent` and `--skip-agent`, recorded across installs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -112,6 +113,35 @@ pub(crate) fn write_json_atomic(file: &std::path::Path, value: &Value) -> Result
     let mut text = serde_json::to_string_pretty(value).expect("serializable");
     text.push('\n');
     write_bytes_atomic(file, text.as_bytes())
+}
+
+/// Moves a file of an integration that is not ours out of the way, never over
+/// an older backup. The backup name keeps the agent from loading it.
+fn back_up(file: &Path) -> Result<PathBuf, String> {
+    let now = time::OffsetDateTime::now_utc();
+    let stamp = format!(
+        "{:04}{:02}{:02}{:02}{:02}{:02}",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    );
+    let name = file.file_name().and_then(OsStr::to_str).unwrap_or("config");
+    let mut backup = file.with_file_name(format!("{name}.sentinel-bak-{stamp}"));
+    let mut n = 1;
+    while std::fs::symlink_metadata(&backup).is_ok() {
+        backup = file.with_file_name(format!("{name}.sentinel-bak-{stamp}-{n}"));
+        n += 1;
+    }
+    std::fs::rename(file, &backup).map_err(|e| {
+        format!(
+            "não foi possível fazer backup de {}: {e}; nada foi alterado",
+            file.display()
+        )
+    })?;
+    Ok(backup)
 }
 
 /// Applied set: `(detected ∪ include) − skip`, in the stable order of [`Agent::ALL`].

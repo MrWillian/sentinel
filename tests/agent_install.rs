@@ -1294,3 +1294,283 @@ fn legacy_cursor_on_path_still_integrates_beside_grok() {
     assert!(rec["agents"]["integrated"].get("cursor").is_some(), "{rec}");
     let _ = std::fs::remove_dir_all(&paths.home);
 }
+
+/// [`FakeSystem`] with `GROK_HOME` set.
+struct GrokHome(FakeSystem, PathBuf);
+
+impl System for GrokHome {
+    fn claude_version(&self) -> Option<String> {
+        self.0.claude_version()
+    }
+    fn systemctl(&self, args: &[&str]) -> Result<(), String> {
+        self.0.systemctl(args)
+    }
+    fn daemon_active(&self) -> bool {
+        self.0.daemon_active()
+    }
+    fn daemon_enabled(&self) -> bool {
+        self.0.daemon_enabled()
+    }
+    fn update_icon_cache(&self, theme_dir: &Path) -> Result<(), String> {
+        self.0.update_icon_cache(theme_dir)
+    }
+    fn path_var(&self) -> Option<OsString> {
+        self.0.path_var()
+    }
+    fn grok_home(&self) -> Option<PathBuf> {
+        Some(self.1.clone())
+    }
+    fn widget_load_errors(&self, path: &Path) -> Vec<String> {
+        self.0.widget_load_errors(path)
+    }
+    fn has_display(&self) -> bool {
+        self.0.has_display()
+    }
+    fn widget_running(&self) -> bool {
+        self.0.widget_running()
+    }
+    fn stop_widget(&self, path: &Path, which: Stop) -> Result<(), String> {
+        self.0.stop_widget(path, which)
+    }
+    fn start_widget(&self, path: &Path) -> Result<(), String> {
+        self.0.start_widget(path)
+    }
+}
+
+fn grok_home_system(paths: &Paths, grok_home: &Path) -> GrokHome {
+    let path = Some(empty_bin(paths).into_os_string());
+    GrokHome(FakeSystem { path }, grok_home.to_path_buf())
+}
+
+fn grok_choice() -> Choice {
+    Choice {
+        include: vec![Agent::Grok],
+        skip: Vec::new(),
+    }
+}
+
+fn grok_file(paths: &Paths) -> PathBuf {
+    paths.home.join(".grok/hooks/sentinel.json")
+}
+
+/// A hooks folder with the files of two other programs.
+fn grok_neighbors(paths: &Paths) -> Vec<(String, Vec<u8>)> {
+    let hooks = paths.home.join(".grok/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    std::fs::write(
+        hooks.join("orca-status.json"),
+        br#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/orca/grok.sh"}]}]}}"#,
+    )
+    .unwrap();
+    std::fs::write(hooks.join("other.json"), b"{}\n").unwrap();
+    plugin_files(&hooks)
+}
+
+#[test]
+fn grok_install_writes_only_its_file() {
+    let paths = temp_paths("grok-write");
+    let neighbors = grok_neighbors(&paths);
+    install(&paths, &grok_choice());
+    let command = format!(
+        "\"{}\" hook --agent grok || true",
+        paths.bin_file().display()
+    );
+    let entry = json!([{ "hooks": [{ "type": "command", "command": command, "timeout": 5 }] }]);
+    assert_eq!(
+        read_json(&grok_file(&paths)),
+        json!({ "hooks": {
+            "UserPromptSubmit": entry,
+            "Stop": entry,
+            "StopFailure": entry,
+            "StopCancelled": entry,
+        } })
+    );
+    assert_eq!(
+        without_ours_grok(&paths),
+        neighbors,
+        "another hook file changed"
+    );
+    assert!(!cursor_file(&paths).exists());
+    assert_eq!(
+        record(&paths)["agents"]["integrated"]["grok"],
+        json!({ "file": grok_file(&paths).display().to_string() })
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+fn without_ours_grok(paths: &Paths) -> Vec<(String, Vec<u8>)> {
+    plugin_files(&paths.home.join(".grok/hooks"))
+        .into_iter()
+        .filter(|(name, _)| name != "sentinel.json")
+        .collect()
+}
+
+#[test]
+fn grok_install_honours_grok_home() {
+    let paths = temp_paths("grok-env");
+    let custom = paths.home.join("grok-custom");
+    let file = custom.join("hooks/sentinel.json");
+    let sys = grok_home_system(&paths, &custom);
+    let run = |sys: &dyn System, choice: &Choice| {
+        installer::install_with_choice(&paths, &Config::default(), &source_bin(&paths), sys, choice)
+            .unwrap()
+    };
+    run(&sys, &grok_choice());
+    assert!(file.is_file());
+    assert!(!paths.home.join(".grok").exists());
+    assert_eq!(
+        record(&paths)["agents"]["integrated"]["grok"]["file"],
+        file.display().to_string()
+    );
+    // `uninstall` goes to the recorded file, even without the variable.
+    let plain = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    installer::uninstall(&paths, &plain).unwrap();
+    assert!(!file.exists());
+
+    // A relative value is not a folder to write to.
+    let relative = grok_home_system(&paths, Path::new("relative"));
+    run(&relative, &grok_choice());
+    assert!(grok_file(&paths).is_file());
+
+    // The folder changed: the file of the old one goes.
+    run(&sys, &grok_choice());
+    assert!(file.is_file());
+    assert!(!grok_file(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn grok_install_keeps_third_party_files() {
+    let paths = temp_paths("grok-neighbors");
+    let neighbors = grok_neighbors(&paths);
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::write(cursor_file(&paths), CURSOR_THIRD_PARTY).unwrap();
+    let choice = Choice {
+        include: vec![Agent::Grok],
+        skip: vec![Agent::Cursor],
+    };
+    install(&paths, &choice);
+    assert_eq!(without_ours_grok(&paths), neighbors);
+    assert_eq!(
+        read_json(&cursor_file(&paths)),
+        serde_json::from_str::<Value>(CURSOR_THIRD_PARTY).unwrap()
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn grok_symlink_is_never_touched() {
+    let ours = br#"{"hooks":{"Stop":[{"hooks":[{"command":"/x/sentinel hook --agent grok"}]}]}}"#;
+    for (tag, content) in [
+        ("ours", Some(ours.as_slice())),
+        ("theirs", Some(b"{}\n".as_slice())),
+        ("broken", None),
+    ] {
+        let paths = temp_paths(&format!("grok-link-{tag}"));
+        let target = paths.home.join("dotfiles/sentinel.json");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        if let Some(content) = content {
+            std::fs::write(&target, content).unwrap();
+        }
+        let file = grok_file(&paths);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&target, &file).unwrap();
+        let intact = |step: &str| {
+            assert_eq!(std::fs::read_link(&file).unwrap(), target, "{tag} {step}");
+            assert_eq!(
+                std::fs::read(&target).ok().as_deref(),
+                content,
+                "{tag} {step}"
+            );
+            assert_eq!(tree_names(file.parent().unwrap()), ["sentinel.json"]);
+        };
+        let report = install(&paths, &grok_choice());
+        intact("install");
+        let warning = report.warnings.join("\n");
+        assert!(warning.contains("sentinel.json é um link"), "{warning}");
+        assert!(warning.contains("apague o link"), "{warning}");
+        assert!(record(&paths)["agents"]["integrated"].get("grok").is_none());
+        let sys = FakeSystem {
+            path: Some(empty_bin(&paths).into_os_string()),
+        };
+        let report = installer::uninstall(&paths, &sys).unwrap();
+        intact("uninstall");
+        let warning = report.warnings.join("\n");
+        assert!(warning.contains("sentinel.json é um link"), "{warning}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
+fn grok_foreign_file_is_backed_up_and_kept() {
+    let mixed = br#"{"hooks":{"Stop":[{"hooks":[
+        {"type":"command","command":"\"/x/sentinel\" hook --agent grok || true"},
+        {"type":"command","command":"/opt/mine.sh"}]}]}}"#;
+    for (tag, content) in [
+        ("mixed", mixed.as_slice()),
+        ("invalid", b"not json".as_slice()),
+    ] {
+        let paths = temp_paths(&format!("grok-foreign-{tag}"));
+        let file = grok_file(&paths);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, content).unwrap();
+
+        let sys = FakeSystem {
+            path: Some(empty_bin(&paths).into_os_string()),
+        };
+        let report = installer::uninstall(&paths, &sys).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), content, "{tag}");
+        assert!(report.warnings.join("\n").contains("mantido"), "{tag}");
+
+        let report = install(&paths, &grok_choice());
+        assert!(
+            report.warnings.join("\n").contains("sentinel-bak-"),
+            "{tag}"
+        );
+        let names = tree_names(file.parent().unwrap());
+        let backup = names
+            .iter()
+            .find(|name| name.starts_with("sentinel.json.sentinel-bak-"))
+            .unwrap_or_else(|| panic!("{tag}: {names:?}"));
+        assert!(!backup.ends_with(".json"), "{backup}");
+        assert_eq!(
+            std::fs::read(file.with_file_name(backup)).unwrap(),
+            content,
+            "{tag}"
+        );
+        assert!(read_json(&file)["hooks"]["Stop"].is_array(), "{tag}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
+fn grok_install_is_idempotent() {
+    let paths = temp_paths("grok-twice");
+    let neighbors = grok_neighbors(&paths);
+    install(&paths, &grok_choice());
+    let first = std::fs::read(grok_file(&paths)).unwrap();
+    let names = tree_names(&paths.home.join(".grok/hooks"));
+    let record_first = record(&paths);
+    install(&paths, &grok_choice());
+    assert_eq!(std::fs::read(grok_file(&paths)).unwrap(), first);
+    assert_eq!(tree_names(&paths.home.join(".grok/hooks")), names);
+    assert_eq!(record(&paths), record_first);
+    assert_eq!(without_ours_grok(&paths), neighbors);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn grok_uninstall_removes_only_ours() {
+    let paths = temp_paths("grok-uninstall");
+    let neighbors = grok_neighbors(&paths);
+    install(&paths, &grok_choice());
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    assert!(!grok_file(&paths).exists());
+    assert_eq!(plugin_files(&paths.home.join(".grok/hooks")), neighbors);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}

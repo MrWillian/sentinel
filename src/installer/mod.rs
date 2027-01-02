@@ -52,6 +52,10 @@ pub trait System {
     fn update_icon_cache(&self, theme_dir: &Path) -> Result<(), String>;
     /// The process `PATH`, used to warn when `~/.local/bin` is missing from it.
     fn path_var(&self) -> Option<OsString>;
+    /// `GROK_HOME`, where Grok keeps its folder instead of `~/.grok`.
+    fn grok_home(&self) -> Option<PathBuf> {
+        None
+    }
     /// What keeps the `sentinel-widget` at `path` from loading; empty when it loads.
     fn widget_load_errors(&self, path: &Path) -> Vec<String>;
     /// Whether there is a graphical session to open the widget in.
@@ -134,6 +138,10 @@ impl System for RealSystem {
 
     fn path_var(&self) -> Option<OsString> {
         std::env::var_os("PATH")
+    }
+
+    fn grok_home(&self) -> Option<PathBuf> {
+        std::env::var_os("GROK_HOME").map(PathBuf::from)
     }
 
     fn widget_load_errors(&self, path: &Path) -> Vec<String> {
@@ -346,8 +354,7 @@ fn integrate_agents(
                         report.warnings.push(format!("Cursor: {e}"));
                     }
                 },
-                // No installer for the Grok yet (GRK-06).
-                Agent::Grok => {}
+                Agent::Grok => integrate_grok(paths, dest, sys, &mut integrated, report),
                 Agent::Opencode => match agents::opencode::install(paths) {
                     Ok((meta, warning)) => {
                         report
@@ -377,12 +384,32 @@ fn integrate_agents(
                         .warnings
                         .extend(warning.map(|w| format!("opencode: {w}")));
                 }),
-                Agent::Claude | Agent::Grok => Ok(()),
+                Agent::Grok => {
+                    let file = agents::grok::recorded_file(
+                        paths,
+                        old.as_ref(),
+                        sys.grok_home().as_deref(),
+                    );
+                    agents::grok::uninstall(&file).map(|warning| {
+                        report
+                            .warnings
+                            .extend(warning.map(|w| format!("Grok: {w}")));
+                    })
+                }
+                Agent::Claude => Ok(()),
             };
-            if let Err(e) = removed {
-                report.warnings.push(format!("{}: {e}", agent.label()));
+            match removed {
+                Ok(()) => {
+                    integrated.remove(name);
+                }
+                Err(e) => {
+                    report.warnings.push(format!("{}: {e}", agent.label()));
+                    // The Grok record keeps the folder `uninstall` has to go back to.
+                    if agent != Agent::Grok {
+                        integrated.remove(name);
+                    }
+                }
             }
-            integrated.remove(name);
         }
     }
     agents::write_record(record, choice, Value::Object(integrated));
@@ -392,6 +419,50 @@ fn integrate_agents(
             install_record(paths).display()
         )
     })
+}
+
+/// Writes the Grok hook file. One recorded in another folder (`GROK_HOME`
+/// changed) is removed, so the turns are not reported twice.
+fn integrate_grok(
+    paths: &Paths,
+    dest: &Path,
+    sys: &dyn System,
+    integrated: &mut serde_json::Map<String, Value>,
+    report: &mut Report,
+) {
+    let name = Agent::Grok.wire();
+    let file = agents::grok::hooks_file(paths, sys.grok_home().as_deref());
+    let recorded = integrated
+        .get(name)
+        .and_then(|meta| meta.get("file"))
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .filter(|recorded| recorded != &file);
+    match agents::grok::install(&file, dest) {
+        Ok((meta, warning)) => {
+            report
+                .warnings
+                .extend(warning.map(|w| format!("Grok: {w}")));
+            let Some(meta) = meta else {
+                integrated.remove(name);
+                return;
+            };
+            if let Some(recorded) = recorded {
+                match agents::grok::uninstall(&recorded) {
+                    Ok(warning) => report
+                        .warnings
+                        .extend(warning.map(|w| format!("Grok: {w}"))),
+                    Err(e) => report.warnings.push(format!("Grok: {e}")),
+                }
+            }
+            integrated.insert(name.to_string(), meta);
+            report.summary.push(format!(
+                "Grok: hooks em {}; o Grok só os roda em pasta confiável; o uninstall remove o arquivo do Sentinel",
+                file.display()
+            ));
+        }
+        Err(e) => report.warnings.push(format!("Grok: {e}")),
+    }
 }
 
 fn merge_cursor_meta(old: Option<&Value>, new: Value) -> Value {
@@ -595,6 +666,17 @@ pub fn uninstall(paths: &Paths, sys: &dyn System) -> Result<Report, String> {
             .warnings
             .extend(warning.map(|w| format!("opencode: {w}"))),
         Err(e) => report.warnings.push(format!("opencode: {e}")),
+    }
+    let grok_file = agents::grok::recorded_file(
+        paths,
+        record.pointer("/agents/integrated/grok"),
+        sys.grok_home().as_deref(),
+    );
+    match agents::grok::uninstall(&grok_file) {
+        Ok(warning) => report
+            .warnings
+            .extend(warning.map(|w| format!("Grok: {w}"))),
+        Err(e) => report.warnings.push(format!("Grok: {e}")),
     }
     let _ = std::fs::remove_file(install_record(paths));
     report.warnings.extend(systemd::uninstall(paths, sys));

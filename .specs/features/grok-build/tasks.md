@@ -185,8 +185,8 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Testes com `orca-status.json`, link válido e quebrado, arquivo de terceiro e `GROK_HOME`
-- [ ] Gate Full passa
+- [x] Testes com `orca-status.json`, link válido e quebrado, arquivo de terceiro e `GROK_HOME`
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full
