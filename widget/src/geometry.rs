@@ -107,6 +107,34 @@ pub fn keep_inside(origin: (i32, i32), size: Size, workarea: Rect, scale: i32) -
     )
 }
 
+/// The position to save and to ask for: `(0, 0)` means "nothing saved"
+/// (`x11::position_needs_restore`, `X11::place`), so a window at that corner is
+/// kept one pixel below it.
+pub fn remembered(at: (i32, i32)) -> (i32, i32) {
+    if at == (0, 0) {
+        (0, 1)
+    } else {
+        at
+    }
+}
+
+/// An expand that had to move the window to fit (AD-075): where the pill was,
+/// and where and how large the window was then put.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shift {
+    pub pill: (i32, i32),
+    pub window: (i32, i32),
+    pub size: Size,
+}
+
+impl Shift {
+    /// Where the collapsing pill returns to, or `None` when the owner moved or
+    /// resized the expanded window, which then decides where the pill goes.
+    pub fn back(self, at: (i32, i32), size: Size) -> Option<(i32, i32)> {
+        (at == self.window && size == self.size).then_some(self.pill)
+    }
+}
+
 /// Whether the owner can drag the window's edges: only unpinned and expanded
 /// (AJU-06 AC 3). Pinned locks the size with the position (AD-029), and the pill
 /// takes its own size from its text (AD-036).
@@ -362,6 +390,55 @@ mod tests {
             ..area
         };
         assert_eq!(keep_inside((1000, 300), INITIAL, small, 1), (1000, 0));
+    }
+
+    #[test]
+    fn a_pill_at_any_corner_returns_to_it_after_each_of_two_cycles() {
+        let area = Rect {
+            x: 0,
+            y: 32,
+            width: 1280,
+            height: 944,
+        };
+        for corner in [(0, 32), (1233, 32), (0, 965), (1233, 965)] {
+            let mut pill = corner;
+            for _ in 0..2 {
+                let window = remembered(keep_inside(pill, INITIAL, area, 1));
+                let shift = Shift {
+                    pill,
+                    window,
+                    size: INITIAL,
+                };
+                pill = shift.back(window, INITIAL).expect("nothing was touched");
+                assert_eq!(pill, corner);
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_moved_or_resized_while_expanded_does_not_send_the_pill_back() {
+        let shift = Shift {
+            pill: (1233, 965),
+            window: (940, 356),
+            size: INITIAL,
+        };
+        assert_eq!(shift.back((940, 356), INITIAL), Some((1233, 965)));
+        assert_eq!(shift.back((941, 356), INITIAL), None, "moved");
+        assert_eq!(shift.back((940, 356), MIN), None, "resized");
+    }
+
+    #[test]
+    fn a_window_kept_at_the_screen_corner_is_not_nothing_saved() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 1024,
+        };
+        let target = keep_inside((-20, -5), INITIAL, area, 1);
+        assert_eq!(target, (0, 0));
+        assert_eq!(remembered(target), (0, 1));
+        assert_eq!(remembered((0, 300)), (0, 300));
     }
 
     #[test]
