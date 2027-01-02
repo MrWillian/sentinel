@@ -328,11 +328,13 @@ async fn grok_fixtures_go_from_running_to_done() {
             native!("StopFailure"),
         ),
     ] {
-        assert_silent_success(&hook(&paths, &GROK, &[], prompt).await, case);
+        // Each case is a turn of its own.
+        let (prompt, end) = (of_turn(prompt, case), of_turn(end, case));
+        assert_silent_success(&hook(&paths, &GROK, &[], &prompt.to_string()).await, case);
         let running = card(&d, "rodando").await;
         assert_eq!(running["agent"], "grok", "{case}");
         assert_eq!(running["cwd"], "/tmp/p", "{case}");
-        assert_silent_success(&hook(&paths, &GROK, &[], end).await, case);
+        assert_silent_success(&hook(&paths, &GROK, &[], &end.to_string()).await, case);
         card(&d, "terminou").await;
     }
     d.stop().await;
@@ -656,5 +658,20 @@ async fn grok_send_now_replaces_the_open_turn() {
     report(&d, done).await;
     assert_eq!(state_of_native(&d).await, "terminou");
     assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
+    d.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_prompt_of_an_ended_turn_is_ignored() {
+    let d = Daemon::start("grok-ended-prompt", config(3)).await;
+    // The end of the turn overtakes its own prompt.
+    report(&d, &of_turn(native!("Stop"), "turn-a")).await;
+    report(&d, &of_turn(native!("UserPromptSubmit"), "turn-a")).await;
+    assert_eq!(state_of_native(&d).await, "terminou");
+    assert_eq!(settled(&d, 1).await, 1, "{:?}", d.fake.shown());
+
+    // The next turn starts as usual.
+    report(&d, &of_turn(native!("UserPromptSubmit"), "turn-b")).await;
+    assert_eq!(state_of_native(&d).await, "rodando");
     d.stop().await;
 }

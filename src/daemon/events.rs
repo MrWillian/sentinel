@@ -67,6 +67,15 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
         if turn.is_some_and(|turn| st.turn_ended(&key, turn)) {
             return StatusCode::ACCEPTED;
         }
+        // A Grok prompt that arrives after the end of its own turn is ignored
+        // too: no later report would take the session out of `rodando`.
+        let prompt = body
+            .generation_id
+            .as_deref()
+            .filter(|_| agent == Agent::Grok && body.hook_event == "UserPromptSubmit");
+        if prompt.is_some_and(|turn| st.turn_ended(&key, turn)) {
+            return StatusCode::ACCEPTED;
+        }
         st.touch_session_with_agent(
             agent,
             &body.session_id,
@@ -81,10 +90,8 @@ pub(crate) async fn handle(AxState(app): AxState<App>, Json(body): Json<EventBod
         if let Some(turn) = turn {
             st.end_turn(&key, turn);
         }
-        if agent == Agent::Grok && body.hook_event == "UserPromptSubmit" {
-            if let Some(turn) = body.generation_id.as_deref() {
-                st.start_turn(&key, turn);
-            }
+        if let Some(turn) = prompt {
+            st.start_turn(&key, turn);
         }
         match body.hook_event.as_str() {
             "UserPromptSubmit" => st.set_snippet(&key, None),
