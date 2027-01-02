@@ -2070,3 +2070,154 @@ fn only_version_and_update_touch_the_network() {
         );
     }
 }
+
+/// Sentinel's Grok hook file, as `install` writes it.
+fn grok_hooks(paths: &Paths) -> String {
+    let command = format!(
+        "\"{}\" hook --agent grok || true",
+        paths.bin_file().display()
+    );
+    serde_json::json!({ "hooks": {
+        "Stop": [{ "hooks": [{ "type": "command", "command": command, "timeout": 5 }] }]
+    } })
+    .to_string()
+}
+
+fn write_grok_hooks(paths: &Paths, file: &Path) -> PathBuf {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, grok_hooks(paths)).unwrap();
+    std::fs::write(file.with_file_name("orca-status.json"), b"{\"hooks\":{}}\n").unwrap();
+    file.to_path_buf()
+}
+
+#[test]
+fn downgrade_removes_grok_hooks() {
+    // The old package's install sees the hook file already gone.
+    let paths = home("rollback-grok");
+    let file = write_grok_hooks(&paths, &paths.home.join("grok-custom/hooks/sentinel.json"));
+    std::fs::create_dir_all(&paths.state_dir).unwrap();
+    std::fs::write(
+        paths.state_dir.join("install.json"),
+        serde_json::json!({ "agents": { "integrated": {
+            "grok": { "file": file.display().to_string() }
+        } } })
+        .to_string(),
+    )
+    .unwrap();
+    let log = scratch("rollback-grok-log").join("install.log");
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo \"sentinel 0.5.0\" ;;\ninstall)\n  if [ -e \"{}\" ]; then echo present; else echo removed; fi >> \"{}\"\n  ;;\nesac\n",
+        file.display(),
+        log.display()
+    );
+    let (bytes, sha) = package_with_script(&paths, &script);
+    let server = Server::release("v0.5.0", &bytes, &sha);
+    let out = update(
+        pinned("v0.5.0"),
+        &env(&server.base, Version(0, 7, 0)),
+        &paths,
+    );
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert_eq!(
+        out.out,
+        "Revertido de v0.7.0 para v0.5.0.\n\
+         Integrações removidas antes do downgrade: Grok.\n"
+    );
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "removed\n");
+    assert!(!file.exists());
+    assert_eq!(
+        std::fs::read(file.with_file_name("orca-status.json")).unwrap(),
+        b"{\"hooks\":{}}\n"
+    );
+
+    // Below 0.5.0 the other integrations go too.
+    let fx = fixture(
+        "rollback-grok-all",
+        Version(0, 7, 0),
+        "v0.4.1",
+        Install::Copies,
+    );
+    write_agent_record(&fx.paths, false);
+    write_rollback_agents(&fx.paths, true);
+    let file = write_grok_hooks(&fx.paths, &fx.paths.home.join(".grok/hooks/sentinel.json"));
+    let out = update(pinned("v0.4.1"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 0, "{}", out.err);
+    assert!(
+        out.out
+            .contains("Integrações removidas antes do downgrade: Cursor, opencode, Grok."),
+        "{}",
+        out.out
+    );
+    assert!(!file.exists());
+
+    // A destination that knows Grok, and an upgrade, leave the file alone.
+    for (tag, installed, target) in [
+        ("rollback-grok-known", Version(0, 8, 0), "v0.7.0"),
+        ("rollback-grok-upgrade", Version(0, 5, 0), "v0.6.0"),
+    ] {
+        let fx = fixture(tag, installed, target, Install::Copies);
+        let file = write_grok_hooks(&fx.paths, &fx.paths.home.join(".grok/hooks/sentinel.json"));
+        let out = update(pinned(target), &fx.env, &fx.paths);
+        assert_eq!(out.code, 0, "{tag}: {}", out.err);
+        assert!(!out.out.contains("removidas"), "{tag}: {}", out.out);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            grok_hooks(&fx.paths),
+            "{tag}"
+        );
+    }
+
+    // A failed install puts the file back.
+    let fx = fixture(
+        "rollback-grok-restore",
+        Version(0, 7, 0),
+        "v0.5.0",
+        Install::Fails,
+    );
+    let file = write_grok_hooks(&fx.paths, &fx.paths.home.join(".grok/hooks/sentinel.json"));
+    let out = update(pinned("v0.5.0"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.err
+            .contains("integrações removidas e restauradas: Grok"),
+        "{}",
+        out.err
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        grok_hooks(&fx.paths)
+    );
+}
+
+#[test]
+fn downgrade_aborts_when_grok_cleanup_fails() {
+    let fx = fixture(
+        "rollback-grok-fail",
+        Version(0, 7, 0),
+        "v0.4.1",
+        Install::Copies,
+    );
+    write_agent_record(&fx.paths, false);
+    write_rollback_agents(&fx.paths, true);
+    let hooks_path = fx.paths.home.join(".cursor/hooks.json");
+    let hooks_before = std::fs::read(&hooks_path).unwrap();
+    let plugin = fx.paths.home.join(".config/opencode/plugins/sentinel.js");
+    let plugin_before = std::fs::read(&plugin).unwrap();
+    // A folder where the file should be cannot be read nor removed.
+    let file = fx.paths.home.join(".grok/hooks/sentinel.json");
+    std::fs::create_dir_all(&file).unwrap();
+    let out = update(pinned("v0.4.1"), &fx.env, &fx.paths);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.err
+            .contains("não foi possível remover os hooks do Grok"),
+        "{}",
+        out.err
+    );
+    assert!(out.err.contains("o binário não foi trocado"), "{}", out.err);
+    assert_eq!(fx.bin("sentinel"), "old-sentinel");
+    assert!(fx.log().is_empty(), "the old package install ran");
+    assert_eq!(std::fs::read(&hooks_path).unwrap(), hooks_before);
+    assert_eq!(std::fs::read(&plugin).unwrap(), plugin_before);
+    assert!(file.is_dir());
+}

@@ -195,8 +195,8 @@ IDs `GRK-01` a `GRK-12` são os do PRD; `GRK-13` é o spike. `GRKNF-01` a `GRKNF
 | GRK-03 | Sessão no painel | Tasks | Done |
 | GRK-04 | Sessão no painel | Tasks | Pending |
 | GRK-05 | Abrir | Tasks | Pending |
-| GRK-06 | Instalar | Tasks | Pending |
-| GRK-07 | Instalar | Tasks | Pending |
+| GRK-06 | Instalar | Tasks | Done |
+| GRK-07 | Instalar | Tasks | Done |
 | GRK-08 | Sessão no painel | Tasks | Done |
 | GRK-09 | Sessão no painel | Tasks | Done |
 | GRK-10 | Sessão no painel | Tasks | Done |

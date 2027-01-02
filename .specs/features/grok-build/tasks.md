@@ -10,6 +10,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 
 **Design**: `.specs/features/grok-build/design.md`
 **Status**: Draft
+**Approved**: o dono aprovou a spec no PR 113. Em 2027-01-01, à pergunta do Grok na 0.6.0 com a regra do modo compartilhado, respondeu - user: "Sim, pode seguir"
 **Build**: `dev/cargo build --workspace --all-targets --locked; dev/cargo clippy --workspace --all-targets --locked -- -D warnings; dev/cargo fmt --all --check; sh dev/frozen-suite.sh`
 **Run rust**: `dev/cargo test --workspace --all-targets --locked`
 
@@ -185,8 +186,8 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Testes com `orca-status.json`, link válido e quebrado, arquivo de terceiro e `GROK_HOME`
-- [ ] Gate Full passa
+- [x] Testes com `orca-status.json`, link válido e quebrado, arquivo de terceiro e `GROK_HOME`
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full
@@ -204,8 +205,8 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Matriz testada: só Grok; Grok e Cursor antigo; só Cursor; outro programa `grok`; `--agent` e `--skip-agent`
-- [ ] Gate Full passa
+- [x] Matriz testada: só Grok; Grok e Cursor antigo; só Cursor; outro programa `grok`; `--agent` e `--skip-agent`
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full
@@ -223,8 +224,8 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Downgrade remove só o arquivo do Sentinel; falha na remoção não troca o binário
-- [ ] Gate Full passa
+- [x] Downgrade remove só o arquivo do Sentinel; falha na remoção não troca o binário
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full
@@ -332,6 +333,7 @@ T12 → T13 → T14
 
 - [ ] `faq.md` nos dois idiomas, sem logotipo e sem data futura; `npm --prefix site run test:unit` passa
 - [ ] O PR desta task só entra junto da release, com o OK do dono
+- [ ] Release: baixar `FIRST_WITH_GROK` (`src/update/mod.rs`) de `0.7.0` para `0.6.0` se o Grok sai na `0.6.0`
 
 **Tests**: unit
 **Gate**: build

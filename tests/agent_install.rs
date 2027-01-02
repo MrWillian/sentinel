@@ -209,7 +209,8 @@ fn agent_flag_integrates_an_undetected_agent_and_records_it() {
         };
         assert!(agents::detect(
             &paths,
-            Some(empty_bin(&paths).as_os_str().to_owned().as_ref())
+            Some(empty_bin(&paths).as_os_str().to_owned().as_ref()),
+            None
         )
         .is_empty());
         let report = install(&paths, &choice);
@@ -1201,96 +1202,435 @@ fn install_with_path_and_choice(
         .unwrap()
 }
 
+fn detected(paths: &Paths, path: &Path) -> Vec<Agent> {
+    agents::detect(paths, Some(path.as_os_str()), None)
+}
+
 #[test]
-fn cursor_editor_with_grok_on_path_integrates_and_warns() {
-    let paths = temp_paths("agent-cursor-editor-grok");
-    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
-    std::fs::write(cursor_file(&paths), CURSOR_THIRD_PARTY).unwrap();
+fn grok_detected_is_integrated_and_reported() {
+    let paths = temp_paths("grok-detected");
     let (_grok, bin) = fake_grok_launcher(&paths);
-
-    let detected = agents::detect(&paths, Some(bin.as_os_str()));
-    assert!(detected.contains(&Agent::Cursor), "{detected:?}");
-    assert!(agents::grok_present(&paths, Some(bin.as_os_str())));
-
     let report = install_with_path(&paths, bin);
-    assert!(cursor_file(&paths).is_file());
-    let hooks = read_json(&cursor_file(&paths));
-    assert!(
-        hooks["hooks"]["beforeSubmitPrompt"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| entry["command"]
-                .as_str()
-                .is_some_and(|c| c.contains("--agent cursor"))),
-        "{hooks}"
+    assert!(grok_file(&paths).is_file());
+    let line = format!(
+        "Grok: hooks em {}; o Grok só os roda em pasta confiável; o uninstall remove o arquivo do Sentinel",
+        grok_file(&paths).display()
     );
-    let warning = report.warnings.join("\n");
-    assert!(warning.contains("Grok"), "{warning}");
-    assert!(warning.contains("suportado"), "{warning}");
-    let rec = record(&paths);
-    assert!(rec["agents"]["integrated"].get("cursor").is_some(), "{rec}");
-    assert!(rec["agents"]["integrated"].get("claude").is_some(), "{rec}");
-    assert!(report.summary.join("\n").contains("Cursor"));
+    assert!(report.summary.contains(&line), "{:?}", report.summary);
+    assert!(record(&paths)["agents"]["integrated"].get("grok").is_some());
+    assert!(!cursor_file(&paths).exists());
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
 #[test]
-fn grok_only_without_cursor_hooks_is_not_integrated_and_warns() {
-    let paths = temp_paths("agent-grok-only");
-    let (_grok, bin) = fake_grok_launcher(&paths);
+fn grok_detection_ignores_other_programs() {
+    // A program that is only called `grok`, and a link to one.
+    let paths = temp_paths("grok-other-program");
+    let bin = paths.home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    executable(&bin.join("grok"), b"#!/bin/sh\n");
+    assert!(detected(&paths, &bin).is_empty());
+    let other = paths.home.join("opt/grok-patterns");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    executable(&other, b"#!/bin/sh\n");
+    std::fs::remove_file(bin.join("grok")).unwrap();
+    std::os::unix::fs::symlink(&other, bin.join("grok")).unwrap();
+    assert!(detected(&paths, &bin).is_empty());
+    install_with_path(&paths, bin.clone());
+    assert!(!paths.home.join(".grok").exists());
 
-    assert!(agents::detect(&paths, Some(bin.as_os_str())).is_empty());
-    assert!(agents::grok_present(&paths, Some(bin.as_os_str())));
-
-    let report = install_with_path(&paths, bin);
-    assert!(!paths.home.join(".cursor").exists());
-    assert!(!cursor_file(&paths).exists(), "Cursor hooks were created");
-    let warning = report.warnings.join("\n");
-    assert!(warning.contains("Grok"), "{warning}");
-    assert!(warning.contains("suportado"), "{warning}");
-    let rec = record(&paths);
-    assert!(rec["agents"]["integrated"].get("cursor").is_none(), "{rec}");
-    assert!(rec["agents"]["integrated"].get("claude").is_some(), "{rec}");
-    assert!(!report.summary.join("\n").contains("Cursor"));
-    let _ = std::fs::remove_dir_all(&paths.home);
-}
-
-#[test]
-fn explicit_agent_cursor_with_only_grok_on_path_integrates_and_warns() {
-    let paths = temp_paths("agent-grok-explicit-cursor");
-    let (_grok, bin) = fake_grok_launcher(&paths);
-    let choice = Choice {
-        include: vec![Agent::Cursor],
-        skip: Vec::new(),
-    };
-    assert!(agents::detect(&paths, Some(bin.as_os_str())).is_empty());
-    let report = install_with_path_and_choice(&paths, bin, &choice);
-    assert!(
-        cursor_file(&paths).is_file(),
-        "explicit --agent cursor skipped"
+    // Each sign on its own: the target of `grok`, the folder, `GROK_HOME`.
+    let host = paths.home.join("opt/agent-host-2.0.31");
+    executable(&host, b"#!/bin/sh\n");
+    std::fs::remove_file(bin.join("grok")).unwrap();
+    std::os::unix::fs::symlink(&host, bin.join("grok")).unwrap();
+    assert_eq!(detected(&paths, &bin), [Agent::Grok]);
+    std::fs::remove_file(bin.join("grok")).unwrap();
+    let custom = paths.home.join("grok-custom");
+    std::fs::create_dir_all(&custom).unwrap();
+    assert_eq!(
+        agents::detect(&paths, Some(bin.as_os_str()), Some(&custom)),
+        [Agent::Grok]
     );
-    let warning = report.warnings.join("\n");
-    assert!(warning.contains("Grok"), "{warning}");
-    assert!(report.summary.join("\n").contains("Cursor"));
-    let rec = record(&paths);
-    assert!(rec["agents"]["integrated"].get("cursor").is_some(), "{rec}");
+    std::fs::create_dir_all(paths.home.join(".grok")).unwrap();
+    assert_eq!(detected(&paths, &bin), [Agent::Grok]);
     let _ = std::fs::remove_dir_all(&paths.home);
 }
 
 #[test]
-fn legacy_cursor_on_path_still_integrates_beside_grok() {
+fn legacy_cursor_is_detected_beside_grok() {
     let paths = temp_paths("agent-grok-legacy");
     let (_grok, bin) = fake_grok_launcher(&paths);
-    // `cursor-agent` still points to the legacy Cursor while `agent` is Grok.
+    assert_eq!(detected(&paths, &bin), [Agent::Grok]);
+
+    // `~/.cursor` does not mean the Cursor on a machine with Grok.
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    assert_eq!(detected(&paths, &bin), [Agent::Grok]);
+
+    // An installed version does.
+    let versions = paths.home.join(".local/share/cursor-agent/versions");
+    std::fs::create_dir_all(&versions).unwrap();
+    assert_eq!(detected(&paths, &bin), [Agent::Grok], "no version yet");
+    std::fs::create_dir_all(versions.join("2026.01.01-abc")).unwrap();
+    assert_eq!(detected(&paths, &bin), [Agent::Cursor, Agent::Grok]);
+    std::fs::remove_dir_all(&versions).unwrap();
+
+    // So does a launcher that is not Grok, while `agent` is.
     std::fs::remove_file(bin.join("cursor-agent")).unwrap();
     executable(&bin.join("cursor-agent"), b"#!/bin/sh\n");
-    let detected = agents::detect(&paths, Some(bin.as_os_str()));
-    assert!(detected.contains(&Agent::Cursor), "{detected:?}");
-    let report = install_with_path(&paths, bin);
+    assert_eq!(detected(&paths, &bin), [Agent::Cursor, Agent::Grok]);
+    install_with_path(&paths, bin);
     assert!(cursor_file(&paths).is_file());
-    assert!(report.warnings.join("\n").contains("Grok"));
+    assert!(grok_file(&paths).is_file());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn cursor_entries_left_on_a_grok_only_machine_are_kept_and_mentioned() {
+    let paths = temp_paths("grok-cursor-leftover");
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    let report = install(&paths, &Choice::default());
+    assert!(!report.warnings.join("\n").contains("--skip-agent cursor"));
+    let before = std::fs::read(cursor_file(&paths)).unwrap();
+
+    let (_grok, bin) = fake_grok_launcher(&paths);
+    let report = install_with_path(&paths, bin);
+    assert_eq!(std::fs::read(cursor_file(&paths)).unwrap(), before);
+    let warning = report.warnings.join("\n");
+    assert!(warning.contains("--skip-agent cursor"), "{warning}");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn agent_grok_flag_integrates_undetected() {
+    let paths = temp_paths("grok-flag");
+    prelink_binaries(&paths);
+    assert!(detected(&paths, &empty_bin(&paths)).is_empty());
+    let (code, stdout, stderr) = cli_install(&paths, &["--agent", "grok"]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(grok_file(&paths).is_file());
+    assert!(stdout.contains("Grok: hooks em "), "{stdout}");
     let rec = record(&paths);
-    assert!(rec["agents"]["integrated"].get("cursor").is_some(), "{rec}");
+    assert_eq!(rec["agents"]["include"], json!(["grok"]));
+    assert!(rec["agents"]["integrated"].get("grok").is_some(), "{rec}");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn skip_agent_grok_removes_only_grok() {
+    let paths = temp_paths("grok-skip");
+    let neighbors = grok_neighbors(&paths);
+    std::fs::create_dir_all(paths.home.join(".config/opencode")).unwrap();
+    prelink_binaries(&paths);
+    let (code, _, stderr) = cli_install(&paths, &["--agent", "cursor"]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(grok_file(&paths).is_file(), "the folder detects Grok");
+    let cursor = std::fs::read(cursor_file(&paths)).unwrap();
+    let plugin = std::fs::read(opencode_file(&paths)).unwrap();
+
+    let (code, stdout, stderr) = cli_install(&paths, &["--skip-agent", "grok"]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(!grok_file(&paths).exists());
+    assert_eq!(without_ours_grok(&paths), neighbors);
+    assert_eq!(std::fs::read(cursor_file(&paths)).unwrap(), cursor);
+    assert_eq!(std::fs::read(opencode_file(&paths)).unwrap(), plugin);
+    assert!(!stdout.contains("Grok"), "{stdout}");
+    let rec = record(&paths);
+    assert_eq!(rec["agents"]["skip"], json!(["grok"]));
+    assert!(rec["agents"]["integrated"].get("grok").is_none(), "{rec}");
+    // The choice is reapplied on the next install.
+    let (code, _, stderr) = cli_install(&paths, &[]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(!grok_file(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn grok_is_not_reported_as_unsupported() {
+    let paths = temp_paths("grok-supported");
+    let (_grok, bin) = fake_grok_launcher(&paths);
+    let report = install_with_path(&paths, bin);
+    let shown = format!("{:?}{:?}", report.warnings, report.summary);
+    assert!(!shown.contains("suportado"), "{shown}");
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+/// [`FakeSystem`] with `GROK_HOME` set.
+struct GrokHome(FakeSystem, PathBuf);
+
+impl System for GrokHome {
+    fn claude_version(&self) -> Option<String> {
+        self.0.claude_version()
+    }
+    fn systemctl(&self, args: &[&str]) -> Result<(), String> {
+        self.0.systemctl(args)
+    }
+    fn daemon_active(&self) -> bool {
+        self.0.daemon_active()
+    }
+    fn daemon_enabled(&self) -> bool {
+        self.0.daemon_enabled()
+    }
+    fn update_icon_cache(&self, theme_dir: &Path) -> Result<(), String> {
+        self.0.update_icon_cache(theme_dir)
+    }
+    fn path_var(&self) -> Option<OsString> {
+        self.0.path_var()
+    }
+    fn grok_home(&self) -> Option<PathBuf> {
+        Some(self.1.clone())
+    }
+    fn widget_load_errors(&self, path: &Path) -> Vec<String> {
+        self.0.widget_load_errors(path)
+    }
+    fn has_display(&self) -> bool {
+        self.0.has_display()
+    }
+    fn widget_running(&self) -> bool {
+        self.0.widget_running()
+    }
+    fn stop_widget(&self, path: &Path, which: Stop) -> Result<(), String> {
+        self.0.stop_widget(path, which)
+    }
+    fn start_widget(&self, path: &Path) -> Result<(), String> {
+        self.0.start_widget(path)
+    }
+}
+
+fn grok_home_system(paths: &Paths, grok_home: &Path) -> GrokHome {
+    let path = Some(empty_bin(paths).into_os_string());
+    GrokHome(FakeSystem { path }, grok_home.to_path_buf())
+}
+
+fn grok_choice() -> Choice {
+    Choice {
+        include: vec![Agent::Grok],
+        skip: Vec::new(),
+    }
+}
+
+fn grok_file(paths: &Paths) -> PathBuf {
+    paths.home.join(".grok/hooks/sentinel.json")
+}
+
+/// A hooks folder with the files of two other programs.
+fn grok_neighbors(paths: &Paths) -> Vec<(String, Vec<u8>)> {
+    let hooks = paths.home.join(".grok/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    std::fs::write(
+        hooks.join("orca-status.json"),
+        br#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/orca/grok.sh"}]}]}}"#,
+    )
+    .unwrap();
+    std::fs::write(hooks.join("other.json"), b"{}\n").unwrap();
+    plugin_files(&hooks)
+}
+
+#[test]
+fn grok_install_writes_only_its_file() {
+    let paths = temp_paths("grok-write");
+    let neighbors = grok_neighbors(&paths);
+    install(&paths, &grok_choice());
+    let command = format!(
+        "\"{}\" hook --agent grok || true",
+        paths.bin_file().display()
+    );
+    let entry = json!([{ "hooks": [{ "type": "command", "command": command, "timeout": 5 }] }]);
+    assert_eq!(
+        read_json(&grok_file(&paths)),
+        json!({ "hooks": {
+            "UserPromptSubmit": entry,
+            "Stop": entry,
+            "StopFailure": entry,
+            "StopCancelled": entry,
+        } })
+    );
+    assert_eq!(
+        without_ours_grok(&paths),
+        neighbors,
+        "another hook file changed"
+    );
+    assert!(!cursor_file(&paths).exists());
+    assert_eq!(
+        record(&paths)["agents"]["integrated"]["grok"],
+        json!({ "file": grok_file(&paths).display().to_string() })
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+fn without_ours_grok(paths: &Paths) -> Vec<(String, Vec<u8>)> {
+    plugin_files(&paths.home.join(".grok/hooks"))
+        .into_iter()
+        .filter(|(name, _)| name != "sentinel.json")
+        .collect()
+}
+
+#[test]
+fn grok_install_honours_grok_home() {
+    let paths = temp_paths("grok-env");
+    let custom = paths.home.join("grok-custom");
+    let file = custom.join("hooks/sentinel.json");
+    let sys = grok_home_system(&paths, &custom);
+    let run = |sys: &dyn System, choice: &Choice| {
+        installer::install_with_choice(&paths, &Config::default(), &source_bin(&paths), sys, choice)
+            .unwrap()
+    };
+    run(&sys, &grok_choice());
+    assert!(file.is_file());
+    assert!(!paths.home.join(".grok").exists());
+    assert_eq!(
+        record(&paths)["agents"]["integrated"]["grok"]["file"],
+        file.display().to_string()
+    );
+    // `uninstall` goes to the recorded file, even without the variable.
+    let plain = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    installer::uninstall(&paths, &plain).unwrap();
+    assert!(!file.exists());
+
+    // A relative value is not a folder to write to.
+    let relative = grok_home_system(&paths, Path::new("relative"));
+    run(&relative, &grok_choice());
+    assert!(grok_file(&paths).is_file());
+
+    // The folder changed: the file of the old one goes.
+    run(&sys, &grok_choice());
+    assert!(file.is_file());
+    assert!(!grok_file(&paths).exists());
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn grok_install_keeps_third_party_files() {
+    let paths = temp_paths("grok-neighbors");
+    let neighbors = grok_neighbors(&paths);
+    std::fs::create_dir_all(paths.home.join(".cursor")).unwrap();
+    std::fs::write(cursor_file(&paths), CURSOR_THIRD_PARTY).unwrap();
+    let choice = Choice {
+        include: vec![Agent::Grok],
+        skip: vec![Agent::Cursor],
+    };
+    install(&paths, &choice);
+    assert_eq!(without_ours_grok(&paths), neighbors);
+    assert_eq!(
+        read_json(&cursor_file(&paths)),
+        serde_json::from_str::<Value>(CURSOR_THIRD_PARTY).unwrap()
+    );
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn grok_symlink_is_never_touched() {
+    let ours = br#"{"hooks":{"Stop":[{"hooks":[{"command":"/x/sentinel hook --agent grok"}]}]}}"#;
+    for (tag, content) in [
+        ("ours", Some(ours.as_slice())),
+        ("theirs", Some(b"{}\n".as_slice())),
+        ("broken", None),
+    ] {
+        let paths = temp_paths(&format!("grok-link-{tag}"));
+        let target = paths.home.join("dotfiles/sentinel.json");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        if let Some(content) = content {
+            std::fs::write(&target, content).unwrap();
+        }
+        let file = grok_file(&paths);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&target, &file).unwrap();
+        let intact = |step: &str| {
+            assert_eq!(std::fs::read_link(&file).unwrap(), target, "{tag} {step}");
+            assert_eq!(
+                std::fs::read(&target).ok().as_deref(),
+                content,
+                "{tag} {step}"
+            );
+            assert_eq!(tree_names(file.parent().unwrap()), ["sentinel.json"]);
+        };
+        let report = install(&paths, &grok_choice());
+        intact("install");
+        let warning = report.warnings.join("\n");
+        assert!(warning.contains("sentinel.json é um link"), "{warning}");
+        assert!(warning.contains("apague o link"), "{warning}");
+        assert!(record(&paths)["agents"]["integrated"].get("grok").is_none());
+        let sys = FakeSystem {
+            path: Some(empty_bin(&paths).into_os_string()),
+        };
+        let report = installer::uninstall(&paths, &sys).unwrap();
+        intact("uninstall");
+        let warning = report.warnings.join("\n");
+        assert!(warning.contains("sentinel.json é um link"), "{warning}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
+fn grok_foreign_file_is_backed_up_and_kept() {
+    let mixed = br#"{"hooks":{"Stop":[{"hooks":[
+        {"type":"command","command":"\"/x/sentinel\" hook --agent grok || true"},
+        {"type":"command","command":"/opt/mine.sh"}]}]}}"#;
+    for (tag, content) in [
+        ("mixed", mixed.as_slice()),
+        ("invalid", b"not json".as_slice()),
+    ] {
+        let paths = temp_paths(&format!("grok-foreign-{tag}"));
+        let file = grok_file(&paths);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, content).unwrap();
+
+        let sys = FakeSystem {
+            path: Some(empty_bin(&paths).into_os_string()),
+        };
+        let report = installer::uninstall(&paths, &sys).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), content, "{tag}");
+        assert!(report.warnings.join("\n").contains("mantido"), "{tag}");
+
+        let report = install(&paths, &grok_choice());
+        assert!(
+            report.warnings.join("\n").contains("sentinel-bak-"),
+            "{tag}"
+        );
+        let names = tree_names(file.parent().unwrap());
+        let backup = names
+            .iter()
+            .find(|name| name.starts_with("sentinel.json.sentinel-bak-"))
+            .unwrap_or_else(|| panic!("{tag}: {names:?}"));
+        assert!(!backup.ends_with(".json"), "{backup}");
+        assert_eq!(
+            std::fs::read(file.with_file_name(backup)).unwrap(),
+            content,
+            "{tag}"
+        );
+        assert!(read_json(&file)["hooks"]["Stop"].is_array(), "{tag}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+}
+
+#[test]
+fn grok_install_is_idempotent() {
+    let paths = temp_paths("grok-twice");
+    let neighbors = grok_neighbors(&paths);
+    install(&paths, &grok_choice());
+    let first = std::fs::read(grok_file(&paths)).unwrap();
+    let names = tree_names(&paths.home.join(".grok/hooks"));
+    let record_first = record(&paths);
+    install(&paths, &grok_choice());
+    assert_eq!(std::fs::read(grok_file(&paths)).unwrap(), first);
+    assert_eq!(tree_names(&paths.home.join(".grok/hooks")), names);
+    assert_eq!(record(&paths), record_first);
+    assert_eq!(without_ours_grok(&paths), neighbors);
+    let _ = std::fs::remove_dir_all(&paths.home);
+}
+
+#[test]
+fn grok_uninstall_removes_only_ours() {
+    let paths = temp_paths("grok-uninstall");
+    let neighbors = grok_neighbors(&paths);
+    install(&paths, &grok_choice());
+    let sys = FakeSystem {
+        path: Some(empty_bin(&paths).into_os_string()),
+    };
+    installer::uninstall(&paths, &sys).unwrap();
+    assert!(!grok_file(&paths).exists());
+    assert_eq!(plugin_files(&paths.home.join(".grok/hooks")), neighbors);
     let _ = std::fs::remove_dir_all(&paths.home);
 }

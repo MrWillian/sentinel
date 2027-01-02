@@ -30,34 +30,6 @@ fn is_link(file: &Path) -> bool {
     std::fs::symlink_metadata(file).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
-/// Moves a `sentinel.js` that is not ours out of the way, never over an older
-/// backup.
-fn back_up(file: &Path) -> Result<PathBuf, String> {
-    let now = time::OffsetDateTime::now_utc();
-    let stamp = format!(
-        "{:04}{:02}{:02}{:02}{:02}{:02}",
-        now.year(),
-        u8::from(now.month()),
-        now.day(),
-        now.hour(),
-        now.minute(),
-        now.second()
-    );
-    let mut backup = file.with_file_name(format!("sentinel.js.sentinel-bak-{stamp}"));
-    let mut n = 1;
-    while std::fs::symlink_metadata(&backup).is_ok() {
-        backup = file.with_file_name(format!("sentinel.js.sentinel-bak-{stamp}-{n}"));
-        n += 1;
-    }
-    std::fs::rename(file, &backup).map_err(|e| {
-        format!(
-            "não foi possível fazer backup de {}: {e}; nada foi alterado",
-            file.display()
-        )
-    })?;
-    Ok(backup)
-}
-
 /// Writes the plugin only when its content changed; third-party plugins stay
 /// untouched. The warning says where a `sentinel.js` of the user's went, or that
 /// it is a link and the plugin was not updated; then there is nothing to record.
@@ -91,7 +63,7 @@ pub fn install(paths: &Paths) -> Result<(Option<Value>, Option<String>), String>
     let mut warning = None;
     let exists = std::fs::symlink_metadata(&file).is_ok();
     if exists && !old.as_ref().is_ok_and(|old| is_ours(old)) {
-        let backup = back_up(&file)?;
+        let backup = super::back_up(&file)?;
         warning = Some(format!(
             "{} não é do Sentinel; foi guardado em {} antes de gravar o plugin",
             file.display(),
