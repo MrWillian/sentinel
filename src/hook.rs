@@ -4,6 +4,7 @@
 //! Claude Code falls back to its own dialog (RF-08, RNF-01).
 
 mod cursor;
+mod grok;
 pub mod translate;
 
 use crate::agent::Agent;
@@ -11,7 +12,7 @@ use crate::agents::claude;
 use crate::config::{Config, Paths};
 use crate::portcheck::{self, Ownership};
 use crate::procinfo::{ProcId, ProcRoot};
-use crate::protocol::{DecisionResponse, HookInput, SessionOrigin};
+use crate::protocol::{DecisionResponse, EventBody, HookInput, SessionOrigin};
 use crate::token;
 use serde_json::Value;
 use std::io::{self, Read, Write};
@@ -28,18 +29,26 @@ pub fn run(stdin: impl Read, stdout: impl Write, paths: &Paths, cfg: &Config) ->
     run_with(stdin, stdout, paths, cfg, portcheck::check)
 }
 
+/// Sent for a payload an adapter does not read. The daemon knows no such event,
+/// so it warns about the agent and creates no session (AGE-13). Nothing of the
+/// payload goes with it.
+const UNRECOGNIZED: &str = "unrecognized";
+
 /// The hook of the agent named by `sentinel hook --agent <nome>`. Every agent
 /// fails open: it always returns 0 and never prints a decision when the daemon
 /// is down.
 pub fn run_agent(
     agent: Agent,
-    mut stdin: impl Read,
+    stdin: impl Read,
     stdout: impl Write,
     paths: &Paths,
     cfg: &Config,
 ) -> i32 {
     match agent {
         Agent::Claude => run(stdin, stdout, paths, cfg),
+        // Grok Build may import `~/.cursor/hooks.json`, and sets this in every
+        // hook it runs: its own hook already reports the turn (GRK-11).
+        Agent::Cursor if std::env::var_os("GROK_HOOK_EVENT").is_some() => drain(stdin),
         Agent::Cursor => {
             let _ = cursor::forward(
                 stdin,
@@ -51,12 +60,38 @@ pub fn run_agent(
             );
             0
         }
-        // opencode integrates through its plugin, not a hook.
-        Agent::Opencode => {
-            let mut raw = String::new();
-            let _ = stdin.read_to_string(&mut raw);
+        Agent::Grok => {
+            let _ = grok::forward(stdin, paths, cfg, portcheck::check);
             0
         }
+        // opencode integrates through its plugin, not a hook.
+        Agent::Opencode => drain(stdin),
+    }
+}
+
+/// Reads the payload to the end, so its writer does not see a closed pipe, and
+/// does nothing with it.
+fn drain(mut stdin: impl Read) -> i32 {
+    let _ = io::copy(&mut stdin, &mut io::sink());
+    0
+}
+
+fn unrecognized(agent: Agent) -> EventBody {
+    EventBody {
+        session_id: String::new(),
+        cwd: String::new(),
+        hook_event: UNRECOGNIZED.to_string(),
+        message: None,
+        notification_type: None,
+        last_assistant_message: None,
+        transcript_path: None,
+        claude_pid: None,
+        claude_starttime: None,
+        agent: Some(agent.wire().to_string()),
+        agent_pid: None,
+        agent_starttime: None,
+        origin: None,
+        generation_id: None,
     }
 }
 

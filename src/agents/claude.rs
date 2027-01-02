@@ -8,9 +8,9 @@ use serde_json::Value;
 ///
 /// Grok Build also imports `~/.claude/settings.json` and sends its own native
 /// envelope, with camelCase keys plus Claude's snake_case aliases. Identify it
-/// only by fields Claude Code never sends: its turn events carry `promptId` and
-/// no `transcript_path` (the 2.0.25 fixtures confirm both), plus the camelCase
-/// common keys. Event names alone cannot tell them apart: `StopFailure` is also
+/// only by fields Claude Code never sends: the camelCase common keys, or a
+/// `promptId` without `transcript_path` (2.0.25; the turn events of 2.0.31 may
+/// carry a `transcript_path`, and still have the camelCase keys). Event names alone cannot tell them apart: `StopFailure` is also
 /// a Claude Code event and must stay on Claude's path.
 pub fn is_foreign_payload(payload: &Value) -> bool {
     let grok_turn = payload.get("promptId").is_some() && payload.get("transcript_path").is_none();

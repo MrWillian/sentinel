@@ -387,6 +387,8 @@ mod tests {
         for agent in Agent::ALL {
             let tag = format!("expire-{}", agent.wire());
             let root = match agent {
+                // No process marker yet: its session never holds a pid.
+                Agent::Grok => continue,
                 Agent::Claude => proc_tree(&tag, &[(80, "claude", 1, 800)]),
                 Agent::Opencode => proc_tree(&tag, &[(80, "opencode2", 1, 800)]),
                 Agent::Cursor => {

@@ -2805,10 +2805,10 @@ mod tests {
 
     #[test]
     fn unknown_agent_shows_the_hexagon_and_its_name() {
-        let card = card_after(agent_session("a", "grok", "rodando"), 0);
+        let card = card_after(agent_session("a", "outro-agente", "rodando"), 0);
         assert_eq!(card.symbol, Some(Symbol::Outro));
-        assert_eq!(card.agent.as_deref(), Some("grok"));
-        assert_eq!(symbol_name(&card), Some("grok"));
+        assert_eq!(card.agent.as_deref(), Some("outro-agente"));
+        assert_eq!(symbol_name(&card), Some("outro-agente"));
     }
 
     #[test]
@@ -2986,7 +2986,7 @@ mod tests {
         let one = pill(["claude"; 3]);
         assert_eq!(one.tone, Tone::Warning);
         assert_eq!(pill(["claude", "cursor", "opencode"]), one);
-        assert_eq!(pill(["grok", "cursor", "opencode"]), one);
+        assert_eq!(pill(["outro-agente", "cursor", "opencode"]), one);
     }
 
     #[test]

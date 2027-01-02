@@ -386,7 +386,7 @@ mod tests {
         assert_eq!(ask.agent(), Some(Agent::Claude));
 
         let other: EventBody = serde_json::from_str(
-            r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","agent":"grok"}"#,
+            r#"{"session_id":"s","cwd":"/p","hook_event":"Stop","agent":"outro-agente"}"#,
         )
         .unwrap();
         assert_eq!(other.agent(), None);

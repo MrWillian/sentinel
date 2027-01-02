@@ -106,9 +106,9 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Os testes da tabela "Frozen-suite" do design usam `outro-agente` ou `intruso`
-- [ ] Sufixo de nome repetido sai do fim do id para o Grok
-- [ ] Gate Full passa
+- [x] Os testes da tabela "Frozen-suite" do design usam `outro-agente` ou `intruso`
+- [x] Sufixo de nome repetido sai do fim do id para o Grok
+- [x] Gate Full passa
 
 **Tests**: unit
 **Gate**: full
@@ -126,8 +126,8 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Todas as linhas da tabela têm teste sobre fixture real
-- [ ] Gate Quick passa
+- [x] Todas as linhas da tabela têm teste sobre fixture real
+- [x] Gate Quick passa
 
 **Tests**: unit
 **Gate**: quick
@@ -145,9 +145,9 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Saída vazia e código 0 com daemon vivo, fora do ar e payload ruim
-- [ ] O hook do Claude segue ignorando o payload nativo
-- [ ] Gate Full passa
+- [x] Saída vazia e código 0 com daemon vivo, fora do ar e payload ruim
+- [x] O hook do Claude segue ignorando o payload nativo
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full
@@ -165,9 +165,9 @@ T12 → T13 → T14
 
 **Done when**:
 
-- [ ] Stop + StopCancelled do mesmo id notifica uma vez; relato atrasado não tira de `Rodando`; sem id notifica
-- [ ] Com `2.0.31/sequence-send-now.json`, o `UserPromptSubmit` novo encerra o turno anterior, que não tem relato de fim
-- [ ] Gate Full passa
+- [x] Stop + StopCancelled do mesmo id notifica uma vez; relato atrasado não tira de `Rodando`; sem id notifica
+- [x] Com `2.0.31/sequence-send-now.json`, o `UserPromptSubmit` novo encerra o turno anterior, que não tem relato de fim
+- [x] Gate Full passa
 
 **Tests**: integration
 **Gate**: full

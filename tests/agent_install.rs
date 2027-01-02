@@ -228,7 +228,7 @@ fn agent_flag_integrates_an_undetected_agent_and_records_it() {
                 assert!(opencode_file(&paths).is_file());
                 assert!(!cursor_file(&paths).exists());
             }
-            Agent::Claude => unreachable!(),
+            Agent::Claude | Agent::Grok => unreachable!(),
         }
         let summary = report.summary.join("\n");
         assert!(summary.contains(agent.label()), "{summary}");
