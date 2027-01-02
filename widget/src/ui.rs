@@ -424,11 +424,14 @@ fn show_card(id: &str, live: &RefCell<LiveCards>, scroll: &gtk4::ScrolledWindow)
         };
         (root, card.clone())
     };
-    let Some(bounds) = card.compute_bounds(&root) else {
+    let (Some(bounds), Some(outer)) = (card.compute_bounds(&root), root.compute_bounds(&root))
+    else {
         return;
     };
     let adjustment = scroll.vadjustment();
-    let top = f64::from(bounds.y()) + f64::from(root.margin_top());
+    // The bounds start inside the padding of the root; `outer` says where its
+    // edge is from there.
+    let top = f64::from(bounds.y() - outer.y()) + f64::from(root.margin_top());
     let bottom = top + f64::from(bounds.height());
     let (value, page) = (adjustment.value(), adjustment.page_size());
     if top < value || bottom - top > page {
@@ -438,7 +441,20 @@ fn show_card(id: &str, live: &RefCell<LiveCards>, scroll: &gtk4::ScrolledWindow)
     }
 }
 
-/// Scrolls the list just enough to show `widget`.
+/// The permission card that `widget` is in.
+fn card_of(widget: &gtk4::Widget) -> Option<gtk4::Widget> {
+    let mut cursor = widget.parent();
+    while let Some(current) = cursor {
+        if current.has_css_class("request-card") {
+            return Some(current);
+        }
+        cursor = current.parent();
+    }
+    None
+}
+
+/// Scrolls the list just enough to show the button `widget` together with the
+/// band of its card, where the signal is, when both fit; otherwise the button.
 fn scroll_to(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) {
     let Some(viewport) = scroll.child() else {
         return;
@@ -447,9 +463,14 @@ fn scroll_to(widget: &gtk4::Widget, scroll: &gtk4::ScrolledWindow) {
         return;
     };
     let adjustment = scroll.vadjustment();
-    let top = f64::from(bounds.y());
-    let bottom = top + f64::from(bounds.height());
+    let bottom = f64::from(bounds.y()) + f64::from(bounds.height());
     let page = f64::from(viewport.height());
+    // The band is the top of the card.
+    let top = card_of(widget)
+        .and_then(|card| card.compute_bounds(&viewport))
+        .map(|card| f64::from(card.y()))
+        .filter(|card_top| bottom - card_top <= page)
+        .unwrap_or_else(|| f64::from(bounds.y()));
     let delta = if top < 0.0 {
         top.floor()
     } else if bottom > page {
@@ -2912,6 +2933,27 @@ mod tests {
         StreamEvent::Snapshot(sentinel::protocol::SessionsResponse { sessions })
     }
 
+    /// The widget's own stylesheet and colours: without its paddings and borders
+    /// the list does not have the geometry the owner sees.
+    fn load_style() {
+        thread_local!(static LOADED: Cell<bool> = const { Cell::new(false) });
+        if LOADED.replace(true) {
+            return;
+        }
+        let display = gtk4::gdk::Display::default().expect("a display");
+        let css = gtk4::CssProvider::new();
+        css.load_from_data(include_str!("style.css"));
+        let theme = gtk4::CssProvider::new();
+        apply_theme(&theme, false);
+        for (provider, above) in [(css, 0), (theme, 1)] {
+            gtk4::style_context_add_provider_for_display(
+                &display,
+                &provider,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + above,
+            );
+        }
+    }
+
     /// The expanded list in a small window, redrawn and measured by the same
     /// functions the widget uses.
     struct Screen {
@@ -2927,6 +2969,7 @@ mod tests {
 
     impl Screen {
         fn new(ids: &[&str], body: &str) -> Screen {
+            load_style();
             let window = gtk4::Window::builder()
                 .default_width(340)
                 .default_height(400)
@@ -3372,6 +3415,9 @@ mod tests {
                 .xtest_fake_input(kind, detail, 0, root, x, y, 0)
                 .unwrap();
         };
+        // A pointer left here by an earlier test has to move for the new
+        // window to learn that it is under it.
+        send(xproto::MOTION_NOTIFY_EVENT, 0, at.dst_x + 1, at.dst_y);
         send(xproto::MOTION_NOTIFY_EVENT, 0, at.dst_x, at.dst_y);
         for _ in 0..steps {
             send(xproto::BUTTON_PRESS_EVENT, 5, 0, 0);
@@ -3398,7 +3444,7 @@ mod tests {
     /// there when the test goes on.
     fn wheel_to_the_end(screen: &Screen) {
         let adjustment = screen.scroll.vadjustment();
-        wheel(screen, 30);
+        wheel(screen, 100);
         let end = adjustment.upper() - adjustment.page_size();
         let deadline = Instant::now() + Duration::from_secs(5);
         while adjustment.value() < end - 0.5 {
@@ -3641,6 +3687,108 @@ mod tests {
                 assert!(fully_visible(&screen.card("r1"), &screen.scroll));
                 assert!(screen.asked.borrow().is_empty());
             }
+        });
+    }
+
+    /// Twelve cards, as QA measured, laid out and measured a second ago.
+    fn twelve_cards() -> (Screen, Instant) {
+        let ids: Vec<String> = (1..=12).map(|n| format!("r{n}")).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let screen = Screen::new(&ids, "ls");
+        let t0 = Instant::now();
+        screen.settle(t0 - SECOND);
+        run_for(Duration::from_millis(100));
+        (screen, t0)
+    }
+
+    fn band_widget(screen: &Screen, id: &str) -> gtk4::Widget {
+        let live = screen.live.borrow();
+        let (_, label) = live.bands.iter().find(|(card, _)| card == id).unwrap();
+        label.clone().upcast()
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn arrows_show_whole_cards_in_both_directions() {
+        crate::gtk_test::with_gtk(|| {
+            let (screen, _) = twelve_cards();
+            screen.select("r1");
+            assert!(view::grab_focus_without_scroll(&screen.card("r1")));
+            let keyboard = keyboard(&screen);
+            let mut cut = Vec::new();
+            for (key, n) in (2..=12)
+                .map(|n| (DOWN, n))
+                .chain((1..=11).rev().map(|n| (UP, n)))
+            {
+                let id = format!("r{n}");
+                arrow(&keyboard, key);
+                assert_eq!(screen.marked(), [id.as_str()]);
+                assert!(screen.card(&id).height() <= screen.scroll.height());
+                if !fully_visible(&screen.card(&id), &screen.scroll) {
+                    cut.push((key, id));
+                }
+            }
+            assert!(cut.is_empty(), "cut cards: {cut:?}");
+
+            // At each end, with the card taken off screen, and with the wheel.
+            let adjustment = screen.scroll.vadjustment();
+            for (id, key, away) in [("r1", UP, f64::MAX), ("r12", DOWN, 0.0)] {
+                screen.select(id);
+                adjustment.set_value(away.min(adjustment.upper() - adjustment.page_size()));
+                run_for(Duration::from_millis(50));
+                arrow(&keyboard, key);
+                run_for(Duration::from_millis(500));
+                assert!(fully_visible(&screen.card(id), &screen.scroll), "{id}");
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "needs a display; run with --ignored under Xvfb"]
+    fn scroll_only_press_shows_the_button_and_the_signal() {
+        use model::ButtonAction::{Always, Approve};
+        crate::gtk_test::with_gtk(|| {
+            let mut hidden = Vec::new();
+            // The first card is reached going up, the last going down.
+            for (id, upwards) in [("r1", true), ("r12", false)] {
+                for focused in [None, Some(Approve), Some(Always)] {
+                    for wheel_moving in [false, true] {
+                        // The helper only turns the wheel down.
+                        if wheel_moving && !upwards {
+                            continue;
+                        }
+                        let (screen, _) = twelve_cards();
+                        screen.select(id);
+                        let target = match focused {
+                            Some(action) => screen.button(id, action),
+                            None => screen.card(id),
+                        };
+                        assert!(view::grab_focus_without_scroll(&target));
+                        let adjustment = screen.scroll.vadjustment();
+                        if wheel_moving {
+                            wheel_to_the_end(&screen);
+                        } else {
+                            let end = adjustment.upper() - adjustment.page_size();
+                            adjustment.set_value(if upwards { end } else { 0.0 });
+                            run_for(Duration::from_millis(50));
+                        }
+                        let button = screen.button(id, focused.unwrap_or(Approve));
+                        assert!(!fully_visible(&button, &screen.scroll));
+                        enter_key(&keyboard(&screen), Instant::now());
+                        run_for(Duration::from_millis(500));
+                        assert!(screen.asked.borrow().is_empty());
+                        assert_eq!(signalled(&screen), [id]);
+                        let seen = (
+                            fully_visible(&button, &screen.scroll),
+                            fully_visible(&band_widget(&screen, id), &screen.scroll),
+                        );
+                        if seen != (true, true) {
+                            hidden.push((id, focused, wheel_moving, seen));
+                        }
+                    }
+                }
+            }
+            assert!(hidden.is_empty(), "(button, signal) seen: {hidden:?}");
         });
     }
 
